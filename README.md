@@ -5,7 +5,9 @@
 **Paper:** [QED: An Open-Source Multi-Agent System for Generating Mathematical Proofs on Open Problems](https://arxiv.org/abs/2604.24021)
 
 <details>
-<summary><b>Citation</b></summary>
+<summary><b>Citations</b></summary>
+
+For the QED system, cite the workshop paper.
 
 ```bibtex
 @inproceedings{an2026qed,
@@ -14,6 +16,17 @@
     booktitle={3rd AI for Math Workshop: Toward Self-Evolving Scientific Agents},
     year={2026},
     url={https://openreview.net/forum?id=EPCNlZRUc3}
+}
+```
+
+For the wave-equation weight construction and its applications, cite the [Carleman paper](https://arxiv.org/abs/2609.06283).
+
+```bibtex
+@article{an2026carleman,
+    title={{Carleman} Estimates for Wave Equations on the Half-Line: {AI}-Assisted Weights and Applications},
+    author={An, Chenyang and Wang, Yu and Ye, Qihao and Zhang, Zhongqiang and Zhuang, Qiao},
+    journal={arXiv preprint arXiv:2609.06283},
+    year={2026}
 }
 ```
 
@@ -74,7 +87,7 @@ See the [full expert comments](proved_statements/analysis-May-19-2026/README.md#
 
 **Workflow:** Chenyang An ran QED in decomposition mode. QED produced the proof through 1 plan, 2 revisions, and 7 attempted proofs in total. The proof was verified by Professor Yilong Zhang.
 
-**Problems and proofs:** [`proved_statements/algberaicgeometry-May-17-2026/`](proved_statements/algberaicgeometry-May-17-2026/)
+**Problems and proofs:** [`proved_statements/algebraicgeometry-May-17-2026/`](proved_statements/algebraicgeometry-May-17-2026/)
 
 <details>
 <summary><b>Expert comment (Yilong Zhang)</b></summary>
@@ -83,7 +96,7 @@ See the [full expert comments](proved_statements/analysis-May-19-2026/README.md#
 
 "The proof is **elementary and elegant**. (The first lemma is essentially residue theory in complex analysis, and the second is essentially reduced to Picard-Lefschetz theory for curves.) It provides a different point of view on the integral version of the invariant cycle theorem in degree one."
 
-See the [full expert comments](proved_statements/algberaicgeometry-May-17-2026/README.md#expert-comments-from-professor-yilong-zhang) for complete details.
+See the [full expert comments](proved_statements/algebraicgeometry-May-17-2026/README.md#expert-comments-from-professor-yilong-zhang) for complete details.
 
 </details>
 
@@ -165,6 +178,8 @@ QED takes a LaTeX problem statement, orchestrates multiple LLMs to search for a 
 
 The pipeline runs in three stages: literature survey (Stage 0), the decomposition prover (Stage 1), and the proof-effort summary (Stage 2).
 
+The literature survey, decomposer, and prover share the mathematical guidance in [`skill/super_math_skill.md`](skill/super_math_skill.md).
+
 **Easy short-circuit.** During Stage 0, the survey agent classifies the problem as Easy / Medium / Hard. If the classification is **Easy**, the survey agent writes `proof.md` directly and the pipeline exits — Stages 1 and 2 are skipped, so `proof_effort_summary.md`, `summary_log/`, and `decomposition/` are not produced. Medium / Hard problems run all three stages.
 
 ## Getting Started
@@ -177,19 +192,19 @@ The pipeline runs in three stages: literature survey (Stage 0), the decompositio
 | `pyyaml` | Config parsing | `pip install pyyaml` |
 | [Claude CLI](https://code.claude.com/docs/en/setup) | LLM backend | `curl -fsSL https://claude.ai/install.sh \| bash` (macOS/Linux/WSL) |
 | [Codex CLI](https://github.com/openai/codex) | LLM backend | `npm install -g @openai/codex` |
-| [Gemini CLI](https://github.com/google-gemini/gemini-cli) | LLM backend | `npm install -g @google/gemini-cli` |
+| [Google Antigravity CLI](https://antigravity.google/download) | LLM backend | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` (macOS/Linux) |
 
 You need at least one model CLI installed. Install only the ones you plan to use — every agent role in `config.yaml` can be set to `"claude"`, `"codex"`, or `"gemini"`.
 
-The configuration prioritizes capability for mathematical proof search. Model selections were checked against official documentation on **September 22, 2026**:
+The configuration prioritizes capability for mathematical proof search. Model selections were checked against official documentation on **December 6, 2026**:
 
 | Provider | Selected model | Reasoning |
 |----------|----------------|-----------|
-| Codex | [GPT-6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra) (`gpt-6-astra`), OpenAI's most capable model | `max` |
-| Claude | [Claude Fable 5.1](https://platform.claude.com/docs/en/models/fable-5-1/overview) (`claude-fable-5-1`), Anthropic's choice for the most demanding reasoning | Adaptive thinking; use `CLAUDE_CODE_EFFORT_LEVEL=max` for maximum effort |
-| Gemini | [Gemini 3.1 Pro Preview](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview) (`gemini-3.1-pro-preview`), selected for complex reasoning | `HIGH` for API access; CLI/model defaults for saved Google login (see subscription track) |
+| Codex | [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra) (`gpt-6.2-astra`), OpenAI's most capable model | `ultra` in Codex CLI |
+| Claude | [Claude Fable 5.2](https://platform.claude.com/docs/en/models/fable-5-2/overview) (`claude-fable-5-2`), Anthropic's choice for demanding reasoning | Adaptive thinking at `max` effort |
+| Gemini | [Gemini 4 Carbon](https://aistudio.google.com/docs/latest-model) (`gemini-4-carbon`), selected for complex reasoning | `HIGH` |
 
-All shipped agent roles use Codex and inherit its global model and reasoning setting. Change an agent's `provider` to use Claude or Gemini. These are provider-specific choices for this workflow, not a measured ranking on QED's problems. Fable 5.1 requires [Claude Code 2.1.257 or later](https://code.claude.com/docs/en/model-config).
+All shipped agent roles use Codex and inherit its global model and reasoning setting. Change an agent's `provider` to use Claude or Gemini. These are provider-specific choices for this workflow, not a measured ranking on QED's problems. Fable 5.2 requires [Claude Code 2.1.321 or later](https://code.claude.com/docs/en/model-config).
 
 ### Installation
 
@@ -229,7 +244,7 @@ Then install the model CLIs you plan to use:
 # Install at least one model CLI; these are separate from Python dependencies.
 curl -fsSL https://claude.ai/install.sh | bash  # Claude (macOS/Linux/WSL)
 npm install -g @openai/codex               # Codex
-npm install -g @google/gemini-cli          # Gemini
+curl -fsSL https://antigravity.google/cli/install.sh | bash  # Gemini (macOS/Linux)
 ```
 
 You can also use an existing Python 3.11+ environment: activate it, install the dependencies, and set `QED_PYTHON` as above.
@@ -247,14 +262,14 @@ python -m streamlit run ui/app.py
 
 This opens the app in your browser (default: <http://localhost:8501>). From there:
 
-1. **Edit the problem** — paste your LaTeX problem statement in the *Problem* tab (or point it at an existing `.tex` file).
-2. **Pick providers / models** — the *Configuration* tab edits `config.yaml` in place (per-agent provider, model, reasoning effort, etc.).
-3. **Run** — hit **Start**. The *Progress* panel shows live indicators for Survey → Decomposition Loop → Summary, with token usage and the latest agent log tail.
-4. **Resume** — if a previous run was interrupted, the UI auto-detects prior progress in the output directory and offers to continue from the last checkpoint.
+1. **Edit the problem** — paste your LaTeX problem statement in the **Problem statement (LaTeX)** field.
+2. **Pick providers / models** — edit the per-run settings in the sidebar. Edit `config.yaml` to change the defaults.
+3. **Run** — hit **Run**. The *Progress* panel shows live indicators for Survey → Decomposition Loop → Summary, with token usage and the latest agent log tail.
+4. **Resume** — load the previous output directory and select **Resume From...** to choose a checkpoint.
 
-Please don't refresh the page. You will lose the pipeline progress if you refresh.
+Keep the page open to retain control of the running process. After a refresh, use **Load** to view progress saved in the output directory.
 
-The UI uses the same `pipeline.py` under the hood, so anything you can configure on the command line is available in the UI.
+The UI uses the same `pipeline.py` under the hood.
 
 ### Quick Start (Terminal — Alternative)
 
@@ -286,11 +301,11 @@ When the run finishes, your proof is at `<output>/proof.md`. For Medium / Hard p
 Run this from the repository root with your venv or Conda environment activated:
 
 ```bash
-# Prompt/config checks plus a short live request to each enabled pipeline provider
+# Prompt/config checks plus a short live request for each distinct pipeline configuration
 python code/smoke_test.py --config config.yaml
 ```
 
-The live check requires authenticated model CLIs and consumes a small amount of model usage. It also runs automatically before `run.sh` starts the proof pipeline. A successful check requires the expected assistant response; CLI error output does not count as success.
+The live check requires authenticated model CLIs and consumes model usage. It runs automatically before `run.sh` starts the proof pipeline. Roles with the same settings share one request. Each check reports the model and reasoning setting and expects `SMOKE_TEST_OK`.
 
 ## Standalone Proof Verifier
 
@@ -328,6 +343,8 @@ Reports are written to `standalone_verifier_result/`:
 | `report.md` | Always — combined final report |
 | `structural_report.md` | Hard problems — structural verifier's raw output |
 | `detailed_report.md` | Hard problems, structural PASS — detailed verifier's raw output |
+
+If you reuse an output directory, a skipped stage can leave a report from an earlier run. Use `report.md` for the current result.
 
 ### Options
 
@@ -392,8 +409,8 @@ Keep the model configuration below. QED reuses Codex's saved credentials; it doe
 
 ```yaml
 codex:
-  model: "gpt-6-astra"
-  reasoning_effort: "max"
+  model: "gpt-6.2-astra"
+  reasoning_effort: "ultra"
 ```
 
 These calls are billed to your OpenAI Platform account separately from a ChatGPT subscription. See the [official OpenAI authentication documentation](https://learn.chatgpt.com/docs/auth).
@@ -406,26 +423,26 @@ Create a key in the [Claude Console](https://platform.claude.com/) and set:
 claude:
   provider: "api_key"
   api_key:
-    model: "claude-fable-5-1"
+    model: "claude-fable-5-2"
     key: "your-anthropic-api-key"
 ```
 
-QED passes this key to Claude Code as `ANTHROPIC_API_KEY`. In this project, exporting that variable alone is insufficient: the runner clears it before applying `claude.api_key.key`. API usage uses your Anthropic API account. See [Claude Code authentication](https://code.claude.com/docs/en/authentication).
+QED passes this key to Claude Code as `ANTHROPIC_API_KEY`. Leave `key` empty to use an exported `ANTHROPIC_API_KEY`. API usage uses your Anthropic API account. See [Claude Code authentication](https://code.claude.com/docs/en/authentication).
 
 **Gemini API**
 
-Create a key in [Google AI Studio](https://aistudio.google.com/apikey) and set:
+Create a key in [Google AI Studio](https://aistudio.google.com/apikey). Use [Antigravity CLI 1.5.8 or later](https://antigravity.google/docs/changelog/?tab=cli) and set `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`. Then set:
 
 ```yaml
 gemini:
-  model: "gemini-3.1-pro-preview"
+  model: "gemini-4-carbon"
   thinking_level: "HIGH"
   api_key: "your-gemini-api-key"
 ```
 
-QED passes this key as `GEMINI_API_KEY`. API quotas and billing apply independently of Google AI subscription access. See [Gemini CLI API-key authentication](https://geminicli.com/docs/get-started/authentication/#use-gemini-api-key).
+QED passes this key as `GEMINI_API_KEY`. Leave `api_key` empty to use an exported key. API quotas and billing apply independently of Google AI subscription access. See [Antigravity CLI authentication](https://antigravity.google/docs/install/).
 
-Claude and Gemini keys entered in `config.yaml` are also included in QED's saved run configuration; keep both the configuration and run outputs private.
+QED redacts configured API keys from new run snapshots and startup logs. Keep configuration files and older run outputs private.
 
 **Optional: Claude through AWS Bedrock**
 
@@ -435,17 +452,17 @@ For AWS-billed access, configure credentials, model access, and a supported regi
 claude:
   provider: "bedrock"
   bedrock:
-    model: "anthropic.claude-fable-5-1"
+    model: "global.anthropic.claude-fable-5-2"
     aws_profile: "default"
 ```
 
-QED sets `CLAUDE_CODE_USE_BEDROCK=1` and `AWS_PROFILE`. Use the Bedrock-specific model ID above for any Claude per-agent overrides too.
+QED sets `CLAUDE_CODE_USE_BEDROCK=1` and `AWS_PROFILE`. Use the Bedrock-specific model ID above for any Claude per-agent overrides too. Fable 5.2 requires the [AWS data-retention opt-in](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-fable-5-2.html) (`aws_review`).
 
 ### Track 2: Subscription access
 
 **Codex / ChatGPT subscription**
 
-**QED can use GPT-6 Astra through your ChatGPT/Codex subscription without an OpenAI API key**, provided your account and workspace have model access. Sign in through Codex:
+**QED can use GPT-6.2 Astra through your ChatGPT/Codex subscription without an OpenAI API key**, provided your account and workspace have model access. Sign in through Codex:
 
 ```bash
 codex login         # Sign in with ChatGPT in the browser
@@ -456,8 +473,8 @@ If switching from a saved API-key login, run `codex logout` before signing in ag
 
 ```yaml
 codex:
-  model: "gpt-6-astra"
-  reasoning_effort: "max"
+  model: "gpt-6.2-astra"
+  reasoning_effort: "ultra"
 ```
 
 The pipeline and standalone verifier both call `codex exec` and reuse that login. Usage follows your Codex allowance and applicable credits. See the [official OpenAI authentication documentation](https://learn.chatgpt.com/docs/auth).
@@ -477,49 +494,45 @@ Use `/login` to select the subscription account and `/status` to confirm the act
 claude:
   provider: "subscription"
   subscription:
-    model: "claude-fable-5-1"
+    model: "claude-fable-5-2"
 ```
 
 No Anthropic API key is needed for this route. Fable access depends on your plan and may use paid usage credits; QED's non-interactive calls can consume those credits without an interactive consent prompt. See [Claude authentication](https://code.claude.com/docs/en/authentication) and [Fable usage credits](https://code.claude.com/docs/en/model-config#fable-and-usage-credits).
 
 **Gemini / Google account or subscription**
 
-Start Gemini CLI and select **Sign in with Google**. For Google AI Pro or Ultra, use the account associated with the subscription:
+Start Antigravity CLI and sign in with the account associated with your subscription. If switching from API-key access, remove `modelProvider` from `~/.gemini/antigravity-cli/settings.json` first.
 
 ```bash
-unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_GENAI_USE_VERTEXAI
-gemini
+agy
+agy models
 ```
 
 Then set:
 
 ```yaml
 gemini:
-  model: "gemini-3.1-pro-preview"
+  model: "gemini-4-carbon"
   api_key: ""
-  thinking_level: ""
-  thinking_budget: null
+  thinking_level: "HIGH"
 ```
 
-Also remove any per-agent `thinking_level` or `thinking_budget` overrides. **This is required for cached-login use in the current QED runner:** explicit thinking overrides create a temporary Gemini home that does not contain your saved login. Empty thinking settings preserve the normal CLI configuration and model-default thinking. This does not change the selected model.
-
-Gemini headless calls can reuse a cached Google login; account eligibility, model access, and quotas still apply. See [Gemini CLI authentication](https://geminicli.com/docs/get-started/authentication/) and [Gemini CLI configuration](https://geminicli.com/docs/reference/configuration/).
+Antigravity headless calls can reuse a cached Google login. Carbon requires an eligible account, such as paid Google AI Pro or Ultra. See [Google model availability](https://antigravity.google/docs/models/).
 
 ### Model versions and reasoning (both tracks)
 
 The selected models are listed under [Prerequisites](#prerequisites). Authentication changes how requests are authorized and billed; each agent still inherits its model settings from `config.yaml` unless overridden.
 
-For Claude Fable 5.1, use Claude Code **2.1.257 or later**. Update an existing native installation and request maximum reasoning effort:
+For Claude Fable 5.2, use Claude Code **2.1.321 or later**. Update an existing native installation:
 
 ```bash
 claude update
 claude --version
-export CLAUDE_CODE_EFFORT_LEVEL=max
 ```
 
-Launch QED from that shell so Claude calls inherit the effort setting. For other installation methods, follow the [Claude setup guide](https://code.claude.com/docs/en/setup). See [Claude model and effort configuration](https://code.claude.com/docs/en/model-config).
+QED sets `CLAUDE_CODE_EFFORT_LEVEL` from `claude.reasoning_effort` (default configuration: `max`). For other installation methods, follow the [Claude setup guide](https://code.claude.com/docs/en/setup). See [Claude model and effort configuration](https://code.claude.com/docs/en/model-config).
 
-For Codex, update with `npm install -g @openai/codex@latest` if your CLI does not support `max`. QED uses `max` with its own agent pipeline; Codex's `ultra` also enables automatic delegation. See [Codex models and reasoning](https://learn.chatgpt.com/docs/models).
+For Codex, update with `npm install -g @openai/codex@latest` if your CLI does not support `ultra`. Codex can delegate work to subagents at `ultra` effort. If you request `ultra` on a known model with a lower limit, QED uses that model’s maximum. See [Codex models and reasoning](https://learn.chatgpt.com/docs/models#know-when-to-use-max-or-ultra).
 
 After completing either track, run the [Runtime Checks](#runtime-checks), then use the shared [UI](#quick-start-ui-mode--recommended), [terminal](#quick-start-terminal--alternative), or [standalone verifier](#standalone-proof-verifier) instructions above. The live check consumes usage under the authentication method you selected.
 
@@ -537,19 +550,19 @@ decomposition:
 
     single_prover:
       provider: "claude"
-      model: "claude-fable-5-1"     # use anthropic.claude-fable-5-1 for Bedrock
+      model: "claude-fable-5-1"     # use global.anthropic.claude-fable-5-1 for Bedrock
 
     detailed_verifier:
       provider: "gemini"
-      model: "gemini-3.1-pro-preview"
-      thinking_level: "HIGH"        # API track only; omit for saved Google login
+      model: "gemini-4-carbon"
+      thinking_level: "HIGH"
 
     # Falls back entirely to global codex defaults
     structural_verifier:
       provider: "codex"
 ```
 
-The override knobs are provider-specific: `model` for all three; `reasoning_effort` for Codex; `thinking_level` / `thinking_budget` for Gemini. For Claude, the **auth mode** (subscription / api_key / bedrock) stays global (controlled by `claude.provider`); only the `model` string can be overridden per agent.
+All three providers accept a `model` override. Use `reasoning_effort` for Codex or Claude and `thinking_level` for Gemini. The legacy `gemini` CLI also accepts `thinking_budget`. For Claude, the **auth mode** (subscription / api_key / bedrock) stays global (controlled by `claude.provider`).
 
 The same dict shape applies to:
 
@@ -616,7 +629,7 @@ No agent framework is used. All model calls are bash subprocesses:
 
 - **Claude:** `claude -p --output-format json --model <model> <prompt>`
 - **Codex:** `codex --search -m <model> exec --json -C <dir> <prompt>`
-- **Gemini:** `gemini -m <model> -o json -p <prompt>`
+- **Gemini:** `agy --model <model> --effort <level> --output-format json -p <prompt>`
 
 Each call is wrapped in `asyncio.run_in_executor` so the event loop stays non-blocking. Token usage from each call is parsed from JSON stdout and tracked in `TOKEN_USAGE.md` and `token_usage.json`.
 
@@ -721,9 +734,10 @@ QED/
 │   └── additional_verify_rule_global.md
 │
 ├── skill/
-│   └── super_math_skill.md            # Proof methodology system prompt
+│   └── super_math_skill.md            # Shared survey, decomposition, and proof guidance
 │
 └── ui/                                # Streamlit web UI (experimental)
+    ├── archived/                      # Historical UI for the previous pipeline
     ├── app.py
     ├── config_panel.py
     ├── process_manager.py
@@ -733,7 +747,7 @@ QED/
 
 ## Security Warning
 
-This pipeline runs all model CLIs with permissions bypassed (`--dangerously-skip-permissions` for Claude, `--dangerously-bypass-approvals-and-sandbox` for Codex, `--approval-mode yolo` for Gemini). Agents can read, write, and execute files without confirmation.
+The default configuration runs all model CLIs with permissions bypassed (`--permission-mode bypassPermissions` for Claude, `--dangerously-bypass-approvals-and-sandbox` for Codex, `--dangerously-skip-permissions` for Antigravity). Agents can read, write, and execute files without confirmation.
 
 **Recommendations:**
 - Review the prompts in `prompts/` before running.

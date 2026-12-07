@@ -4,6 +4,13 @@ import copy
 
 import streamlit as st
 
+from model_runner import (
+    CLAUDE_MODEL,
+    DEFAULT_CODEX_MODEL,
+    codex_reasoning_effort,
+    gemini_model as resolve_gemini_model,
+    is_antigravity_cli,
+)
 from utils import (
     load_config,
     ORIGINAL_CONFIG_PATH,
@@ -11,8 +18,19 @@ from utils import (
     AGENT_NAMES,
     PIPELINE_AGENT_NAMES,
     CODEX_REASONING_LEVELS,
-    GEMINI_THINKING_LEVELS,
 )
+
+
+_CLAUDE_EFFORT_LEVELS = ("max", "xhigh", "high", "medium", "low", "auto")
+
+
+def _select_effort(config: dict, levels: tuple, default_label: str, key: str) -> str:
+    current = config.get("reasoning_effort") or default_label
+    options = [default_label, *levels]
+    if current not in options:
+        options.append(current)
+    selected = st.selectbox("Reasoning effort", options, index=options.index(current), key=key)
+    return "" if selected == default_label else selected
 
 
 # ---------------------------------------------------------------------------
@@ -50,10 +68,10 @@ def _render_claude_block(claude_cfg: dict) -> dict:
         key="claude_provider",
     )
 
-    sub_model = sub_cfg.get("model", "claude-fable-5-1")
-    bed_model = bed_cfg.get("model", "anthropic.claude-fable-5-1")
+    sub_model = sub_cfg.get("model", CLAUDE_MODEL)
+    bed_model = bed_cfg.get("model", f"global.anthropic.{CLAUDE_MODEL}")
     bed_profile = bed_cfg.get("aws_profile", "default")
-    api_model = api_cfg.get("model", "claude-fable-5-1")
+    api_model = api_cfg.get("model", CLAUDE_MODEL)
     api_key_val = api_cfg.get("key", "")
 
     if claude_provider == "subscription":
@@ -75,7 +93,18 @@ def _render_claude_block(claude_cfg: dict) -> dict:
             "Anthropic API key", value=api_key_val, type="password",
             key="claude_api_key",
         )
+        st.sidebar.caption(
+            "Enter your Anthropic API key here to use it for this run. "
+            "If you leave this field empty, QED reads `ANTHROPIC_API_KEY` "
+            "from the environment where you started the app. "
+            "For a hosted app, set the variable on the server. "
+            "Claude needs a key from either source in API key mode."
+        )
 
+    with st.sidebar:
+        effort = _select_effort(
+            claude_cfg, _CLAUDE_EFFORT_LEVELS, "Use Claude CLI settings", "claude_effort",
+        )
     with st.sidebar.expander("Claude Advanced"):
         cli_path = st.text_input(
             "CLI path", value=claude_cfg.get("cli_path", "claude"),
@@ -87,7 +116,7 @@ def _render_claude_block(claude_cfg: dict) -> dict:
             key="claude_perm",
         )
 
-    return {
+    result = {
         **claude_cfg,
         "cli_path": cli_path,
         "permission_mode": perm_mode,
@@ -96,57 +125,52 @@ def _render_claude_block(claude_cfg: dict) -> dict:
         "bedrock": {**bed_cfg, "model": bed_model, "aws_profile": bed_profile},
         "api_key": {**api_cfg, "model": api_model, "key": api_key_val},
     }
+    if effort:
+        result["reasoning_effort"] = effort
+    else:
+        result.pop("reasoning_effort", None)
+    return result
 
 
 def _render_codex_block(codex_cfg: dict) -> dict:
     st.sidebar.subheader("Codex (OpenAI)")
     codex_model = st.sidebar.text_input(
-        "Model", value=codex_cfg.get("model", "gpt-6-astra"),
+        "Model", value=codex_cfg.get("model", DEFAULT_CODEX_MODEL),
         key="codex_model",
     )
-    cur_effort = codex_cfg.get("reasoning_effort", "max")
-    if cur_effort not in CODEX_REASONING_LEVELS:
-        cur_effort = "max"
-    codex_effort = st.sidebar.selectbox(
-        "Reasoning effort", list(CODEX_REASONING_LEVELS),
-        index=CODEX_REASONING_LEVELS.index(cur_effort),
-        key="codex_effort",
-    )
+    default_effort = codex_reasoning_effort({"model": codex_model})
+    with st.sidebar:
+        codex_effort = _select_effort(
+            codex_cfg, CODEX_REASONING_LEVELS, f"QED default ({default_effort})", "codex_effort",
+        )
     with st.sidebar.expander("Codex Advanced"):
         codex_cli = st.text_input(
             "CLI path", value=codex_cfg.get("cli_path", "codex"),
             key="codex_cli",
         )
-    return {
+    result = {
         **codex_cfg,
         "cli_path": codex_cli,
         "model": codex_model,
-        "reasoning_effort": codex_effort,
     }
+    if codex_effort:
+        result["reasoning_effort"] = codex_effort
+    else:
+        result.pop("reasoning_effort", None)
+    return result
+
+
+def _gemini_levels(cli_path: str, model: str) -> tuple:
+    levels = ("HIGH", "MEDIUM", "LOW")
+    if is_antigravity_cli(cli_path):
+        if model.lower() == "gemini-4-carbon":
+            return levels
+        return ("MAX", "XHIGH", *levels)
+    return (*levels, "MINIMAL")
 
 
 def _render_gemini_block(gemini_cfg: dict) -> dict:
     st.sidebar.subheader("Gemini (Google)")
-    gemini_model = st.sidebar.text_input(
-        "Model", value=gemini_cfg.get("model", "gemini-3.1-pro-preview"),
-        key="gemini_model",
-    )
-    thinking_options = ("", *GEMINI_THINKING_LEVELS)
-    cur_think = gemini_cfg.get(
-        "thinking_level", "" if gemini_cfg.get("thinking_budget") is not None else "HIGH",
-    )
-    if cur_think not in thinking_options:
-        cur_think = "HIGH"
-    gemini_think = st.sidebar.selectbox(
-        "Thinking level", list(thinking_options),
-        index=thinking_options.index(cur_think),
-        format_func=lambda level: level or "(model default)",
-        key="gemini_think",
-    )
-    gemini_api = st.sidebar.text_input(
-        "Gemini API key", value=gemini_cfg.get("api_key", ""),
-        type="password", key="gemini_api",
-    )
     with st.sidebar.expander("Gemini Advanced"):
         gemini_cli = st.text_input(
             "CLI path", value=gemini_cfg.get("cli_path", "gemini"),
@@ -157,7 +181,27 @@ def _render_gemini_block(gemini_cfg: dict) -> dict:
             value=gemini_cfg.get("approval_mode", "yolo"),
             key="gemini_approval",
         )
-    return {
+    gemini_model = st.sidebar.text_input(
+        "Model", value=resolve_gemini_model({**gemini_cfg, "cli_path": gemini_cli}),
+        key="gemini_model",
+    )
+    thinking_options = ("", *_gemini_levels(gemini_cli, gemini_model))
+    cur_think = gemini_cfg.get(
+        "thinking_level", "" if gemini_cfg.get("thinking_budget") is not None else "HIGH",
+    ) or ""
+    if cur_think.upper() not in thinking_options:
+        thinking_options += (cur_think.upper(),)
+    gemini_think = st.sidebar.selectbox(
+        "Thinking level", list(thinking_options),
+        index=thinking_options.index(cur_think.upper()),
+        format_func=lambda level: level or "(model default)",
+        key="gemini_think",
+    )
+    gemini_api = st.sidebar.text_input(
+        "Gemini API key", value=gemini_cfg.get("api_key", ""),
+        type="password", key="gemini_api",
+    )
+    result = {
         **gemini_cfg,
         "cli_path": gemini_cli,
         "model": gemini_model,
@@ -165,6 +209,9 @@ def _render_gemini_block(gemini_cfg: dict) -> dict:
         "thinking_level": gemini_think,
         "api_key": gemini_api,
     }
+    if gemini_think:
+        result.pop("thinking_budget", None)
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -174,7 +221,7 @@ def _render_gemini_block(gemini_cfg: dict) -> dict:
 _USE_GLOBAL = "(use global)"
 
 
-def _agent_block(name: str, agent_cfg: dict) -> dict:
+def _agent_block(name: str, agent_cfg: dict, gemini_cfg: dict) -> dict:
     """Render the per-agent override widgets for one agent.
 
     Returns a dict with at least ``provider`` and the optional ``model``,
@@ -193,59 +240,56 @@ def _agent_block(name: str, agent_cfg: dict) -> dict:
             index=MODEL_PROVIDERS.index(cur_provider),
             key=f"agent_{name}_provider",
         )
-        model_default = agent_cfg.get("model", "")
+        # Overrides belong to the provider that saved them, including a custom CLI path.
+        selected_cfg = agent_cfg if provider == cur_provider else {}
+        model_key = f"agent_{name}_model"
+        if provider != cur_provider:
+            model_key += f"_{provider}"
         model_value = st.text_input(
             "Model override (blank = use global)",
-            value=model_default,
-            key=f"agent_{name}_model",
+            value=selected_cfg.get("model", ""),
+            key=model_key,
         )
         reasoning_value = None
         thinking_value = None
         thinking_budget = None
         if provider == "codex":
-            opts = [_USE_GLOBAL, *CODEX_REASONING_LEVELS]
-            cur = agent_cfg.get("reasoning_effort", "")
-            if cur not in CODEX_REASONING_LEVELS:
-                idx = 0
-            else:
-                idx = 1 + CODEX_REASONING_LEVELS.index(cur)
-            reasoning_value = st.selectbox(
-                "Reasoning effort",
-                opts, index=idx,
-                key=f"agent_{name}_reasoning",
+            reasoning_value = _select_effort(
+                selected_cfg, CODEX_REASONING_LEVELS, _USE_GLOBAL, f"agent_{name}_reasoning",
+            )
+        elif provider == "claude":
+            reasoning_value = _select_effort(
+                selected_cfg, _CLAUDE_EFFORT_LEVELS, _USE_GLOBAL, f"agent_{name}_claude_reasoning",
             )
         elif provider == "gemini":
-            opts = [_USE_GLOBAL, *GEMINI_THINKING_LEVELS]
-            cur = agent_cfg.get("thinking_level", "")
-            if cur not in GEMINI_THINKING_LEVELS:
-                idx = 0
-            else:
-                idx = 1 + GEMINI_THINKING_LEVELS.index(cur)
+            cli = selected_cfg.get("cli_path", gemini_cfg["cli_path"])
+            opts = [_USE_GLOBAL, *_gemini_levels(cli, model_value or gemini_cfg["model"])]
+            cur = (selected_cfg.get("thinking_level") or "").upper()
+            if cur and cur not in opts:
+                opts.append(cur)
             thinking_value = st.selectbox(
                 "Thinking level",
-                opts, index=idx,
+                opts, index=opts.index(cur) if cur else 0,
                 key=f"agent_{name}_thinking",
             )
-            cur_budget = agent_cfg.get("thinking_budget", 0)
-            thinking_budget = st.number_input(
-                "Thinking budget (0 = use global)",
-                min_value=0, max_value=200_000,
-                value=int(cur_budget) if isinstance(cur_budget, int) else 0,
-                step=1024,
-                key=f"agent_{name}_thinking_budget",
-            )
+            if not is_antigravity_cli(cli) and thinking_value == _USE_GLOBAL:
+                thinking_budget = st.number_input(
+                    "Thinking budget (blank = use global)",
+                    min_value=-1, value=selected_cfg.get("thinking_budget"),
+                    step=1, key=f"agent_{name}_thinking_budget",
+                )
 
-    out = {k: v for k, v in agent_cfg.items()
+    out = {k: v for k, v in selected_cfg.items()
            if k not in ("provider", "model", "reasoning_effort",
                         "thinking_level", "thinking_budget")}
     out["provider"] = provider
     if model_value.strip():
         out["model"] = model_value.strip()
-    if reasoning_value and reasoning_value != _USE_GLOBAL:
+    if reasoning_value:
         out["reasoning_effort"] = reasoning_value
     if thinking_value and thinking_value != _USE_GLOBAL:
         out["thinking_level"] = thinking_value
-    if thinking_budget:
+    if thinking_budget is not None:
         out["thinking_budget"] = int(thinking_budget)
     return out
 
@@ -289,7 +333,7 @@ def render_config_panel() -> dict:
             key="decomp_max_decompositions",
         )
         decomp_agents = {
-            name: _agent_block(name, models_cfg.get(name, {}))
+            name: _agent_block(name, models_cfg.get(name, {}), gemini_block)
             for name in AGENT_NAMES
         }
 
@@ -297,7 +341,7 @@ def render_config_panel() -> dict:
     pipeline_cfg = cfg.get("pipeline", {})
     with st.sidebar.expander("Pipeline Agents (Stage 0 & 2)", expanded=False):
         pipeline_agents = {
-            name: _agent_block(name, pipeline_cfg.get(name, {}))
+            name: _agent_block(name, pipeline_cfg.get(name, {}), gemini_block)
             for name in PIPELINE_AGENT_NAMES
         }
 

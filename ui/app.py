@@ -7,8 +7,8 @@ import datetime
 import os
 import sys
 
-# Ensure the ui/ directory is on the import path so sibling modules resolve.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+ui_dir = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [ui_dir, os.path.join(os.path.dirname(ui_dir), "code")]
 
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
@@ -79,12 +79,6 @@ for key, default in _DEFAULTS.items():
 if st.session_state.run_active:
     st_autorefresh(interval=4000, key="auto_refresh")
     if not is_alive(st.session_state.process):
-        proc = st.session_state.process
-        if proc is not None and hasattr(proc, "_log_fh"):
-            try:
-                proc._log_fh.close()
-            except OSError:
-                pass
         st.session_state.run_active = False
         st.session_state.process = None
 

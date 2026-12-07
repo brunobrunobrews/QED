@@ -28,7 +28,7 @@ Chenyang An, Yu Wang, Qihao Ye, Zhongqiang Zhang, and Qiao Zhuang (2026). [Carle
 
 ```bibtex
 @article{an2026carleman,
-    title={Carleman Estimates for Wave Equations on the Half-Line: {AI}-Assisted Weights and Applications},
+    title={{Carleman} Estimates for Wave Equations on the Half-Line: {AI}-Assisted Weights and Applications},
     author={An, Chenyang and Wang, Yu and Ye, Qihao and Zhang, Zhongqiang and Zhuang, Qiao},
     journal={arXiv preprint arXiv:2609.06283},
     year={2026}

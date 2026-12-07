@@ -15,7 +15,6 @@ PROJECT_ROOT = os.path.dirname(UI_DIR)
 RUN_SH = os.path.join(PROJECT_ROOT, "run.sh")
 HUMAN_HELP_DIR = os.path.join(PROJECT_ROOT, "human_help")
 DEFAULT_OUTPUT_ROOT = os.path.join(UI_DIR, "proof_runs")
-ACTIVE_CONFIG_PATH = os.path.join(PROJECT_ROOT, ".config_run_active.yaml")
 ORIGINAL_CONFIG_PATH = os.path.join(PROJECT_ROOT, "config.yaml")
 
 GLOBAL_PROVE_HH = os.path.join(HUMAN_HELP_DIR, "additional_prove_human_help_global.md")
@@ -38,8 +37,7 @@ AGENT_NAMES = (
 # Stage 0 and Stage 2 agents (config.yaml: pipeline.*)
 PIPELINE_AGENT_NAMES = ("literature_survey", "proof_summary")
 
-CODEX_REASONING_LEVELS = ("max", "xhigh", "high", "medium", "low")
-GEMINI_THINKING_LEVELS = ("HIGH", "MEDIUM", "LOW", "NONE")
+CODEX_REASONING_LEVELS = ("ultra", "max", "xhigh", "high", "medium", "low")
 
 
 # ---------------------------------------------------------------------------
@@ -50,15 +48,6 @@ def load_config(path: str) -> dict:
     """Read a YAML config file and return the parsed dict."""
     with open(path) as f:
         return yaml.safe_load(f) or {}
-
-
-def save_config(config: dict, path: str) -> None:
-    """Write *config* dict to a YAML file at *path*."""
-    parent = os.path.dirname(path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    with open(path, "w") as f:
-        yaml.dump(config, f, default_flow_style=False, sort_keys=False)
 
 
 # ---------------------------------------------------------------------------

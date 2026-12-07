@@ -25,6 +25,9 @@ from datetime import datetime
 
 import yaml
 
+from model_runner import (CLAUDE_MODEL, claude_environment, claude_result_text,
+                          make_claude_options, redact_config)
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -36,45 +39,6 @@ def load_prompt(prompts_dir: str, name: str, **kwargs) -> str:
     with open(path) as f:
         template = f.read()
     return template.format(**kwargs)
-
-
-def make_claude_options(claude_cfg: dict, working_dir: str) -> dict:
-    """Build options dict for the Claude CLI subprocess runner.
-
-    Supports three providers:
-      - "subscription": Claude Pro/Max subscription (no keys, model IDs or aliases)
-      - "bedrock": AWS Bedrock (requires AWS credentials)
-      - "api_key": Anthropic API key (requires ANTHROPIC_API_KEY)
-    """
-    provider = claude_cfg.get("provider", "subscription")
-    env = {}
-
-    if provider == "subscription":
-        sub_cfg = claude_cfg.get("subscription", {})
-        model = sub_cfg.get("model", "claude-fable-5-1")
-    elif provider == "api_key":
-        api_cfg = claude_cfg.get("api_key", {})
-        model = api_cfg.get("model", "claude-fable-5-1")
-        key = api_cfg.get("key", "")
-        if key:
-            env["ANTHROPIC_API_KEY"] = key
-        # If key is empty we defer the failure: pipelines that don't actually
-        # invoke Claude (e.g. all-codex configs) should still be able to start.
-        # If Claude is later invoked, the CLI will surface its own auth error.
-    elif provider == "bedrock":
-        bedrock_cfg = claude_cfg.get("bedrock", {})
-        model = bedrock_cfg.get("model", "anthropic.claude-fable-5-1")
-        env["CLAUDE_CODE_USE_BEDROCK"] = "1"
-        env["AWS_PROFILE"] = bedrock_cfg.get("aws_profile", "default")
-    else:
-        raise ValueError(f"config.yaml: unknown claude.provider '{provider}'. Use 'subscription', 'bedrock', or 'api_key'.")
-
-    return {
-        "cli_path": claude_cfg.get("cli_path", "claude"),
-        "model": model,
-        "cwd": working_dir,
-        "env": env,
-    }
 
 
 def check_prerequisites(config: dict):
@@ -418,15 +382,14 @@ async def run_agent(
     ``claude_opts["cwd"]`` and has full tool access (file read/write, bash).
     """
     cli_path = claude_opts.get("cli_path", "claude")
-    model = claude_opts.get("model", "claude-fable-5-1")
+    model = claude_opts.get("model", CLAUDE_MODEL)
     cwd = claude_opts.get("cwd", ".")
-    extra_env = claude_opts.get("env", {})
 
     cmd = [
         cli_path,
         "-p",
         "--output-format", "json",
-        "--dangerously-skip-permissions",
+        "--permission-mode", claude_opts.get("permission_mode", "bypassPermissions"),
         "--model", model,
     ]
     if instructions:
@@ -437,11 +400,7 @@ async def run_agent(
     if logger:
         logger.log(f"[Claude] Starting {call_name} (model={model})")
 
-    # Build environment with provider-specific vars (bedrock, api_key)
-    env = None
-    if extra_env:
-        env = os.environ.copy()
-        env.update(extra_env)
+    env = claude_environment(claude_opts)
 
     def _call():
         return subprocess.run(
@@ -476,20 +435,20 @@ async def run_agent(
 
     try:
         data = json.loads(result.stdout)
-        response = data.get("result", "")
+        response = claude_result_text(data)
 
         for _, model_stats in data.get("modelUsage", {}).items():
             input_tokens += model_stats.get("inputTokens", 0)
             output_tokens += model_stats.get("outputTokens", 0)
     except (json.JSONDecodeError, ValueError) as exc:
         if logger:
-            logger.log(f"[Claude] JSON parse error: {exc}")
+            logger.log(f"[Claude] Invalid result: {exc}")
             if result.stdout.strip():
                 logger.log(f"[Claude] Raw stdout (first 1000 chars): {result.stdout.strip()[:1000]}")
-        response = result.stdout.strip()
-
-    if result.returncode != 0 and logger:
-        logger.log(f"[Claude] Non-zero exit code: {result.returncode}")
+    if result.returncode != 0:
+        response = ""
+        if logger:
+            logger.log(f"[Claude] Non-zero exit code: {result.returncode}")
 
     # Log the response (truncated for readability)
     if logger and response:
@@ -530,7 +489,7 @@ async def run_auxiliary_agent(
     from model_runner import run_model_for_agent
 
     if logger:
-        logger.log(f"[Auxiliary] Running {call_name} with role config={agent_role_cfg}")
+        logger.log(f"[Auxiliary] Running {call_name} with role config={redact_config(agent_role_cfg)}")
 
     return await run_model_for_agent(
         agent_role_cfg=agent_role_cfg,
@@ -709,7 +668,11 @@ async def main():
     # Snapshot the config actually used by this run so the UI (and the user)
     # can verify what was active. Overwrite on every invocation so resumes
     # reflect the latest config.
-    shutil.copy2(args.config, os.path.join(output_dir, "config_used.yaml"))
+    snapshot_path = os.path.join(output_dir, "config_used.yaml")
+    if os.path.exists(snapshot_path) and os.path.samefile(snapshot_path, args.config):
+        raise ValueError("Choose an input configuration outside the run's config_used.yaml file.")
+    with open(snapshot_path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(redact_config(config), f, sort_keys=False)
 
     claude_opts = make_claude_options(claude_cfg, output_dir)
     tracker = TokenTracker(output_dir, claude_opts["model"])
@@ -747,7 +710,7 @@ async def main():
             print("(file not found)")
         print()
 
-    _print_file("CONFIGURATION", args.config)
+    _print_file("CONFIGURATION", snapshot_path)
     _print_file("PROBLEM STATEMENT", problem_copy)
     _print_file(
         "HUMAN GUIDANCE (prove)",

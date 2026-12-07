@@ -24,12 +24,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from model_runner import run_model, run_model_for_agent, run_claude_agent, ModelRunnerError
+from model_runner import (ModelRunnerError, make_claude_options, redact_config,
+                          resolve_agent_provider_config, run_model_for_agent)
 
 
 # ---------------------------------------------------------------------------
 # Configuration defaults
 # ---------------------------------------------------------------------------
+
+MATH_SKILL_PATH = Path(__file__).resolve().parents[1] / "skill" / "super_math_skill.md"
 
 DEFAULT_CONFIG = {
     "max_proof_attempts": 3,     # REVISE_PROOF limit: proof attempts per revision
@@ -699,7 +702,7 @@ def get_agent_role_cfg(config: dict, agent_name: str) -> dict:
     if not isinstance(role_cfg, dict) or "provider" not in role_cfg:
         raise ValueError(
             f"decomposition.models.{agent_name} must be a dict with a 'provider' key "
-            f"(e.g. {{provider: 'codex', model: 'gpt-5.5'}}). Got: {role_cfg!r}"
+            "(e.g. {provider: 'codex'})."
         )
     return role_cfg
 
@@ -719,35 +722,8 @@ def get_claude_opts_for_role(config: dict, role_cfg: dict) -> dict:
     For non-Claude providers, returns an empty dict — the codex/gemini runners
     read their config directly from the (already-merged) provider section.
     """
-    if role_cfg.get("provider") != "claude":
-        return {}
-    claude_cfg = config.get("claude", {})
-    auth_mode = claude_cfg.get("provider", "subscription")
-    model_override = role_cfg.get("model")
-    if auth_mode == "subscription":
-        model = model_override or claude_cfg.get("subscription", {}).get("model", "claude-fable-5-1")
-        env = {}
-    elif auth_mode == "bedrock":
-        bedrock = claude_cfg.get("bedrock", {})
-        model = model_override or bedrock.get("model", "anthropic.claude-fable-5-1")
-        env = {
-            "CLAUDE_CODE_USE_BEDROCK": "1",
-            "AWS_PROFILE": bedrock.get("aws_profile", "default"),
-        }
-    elif auth_mode == "api_key":
-        api_cfg = claude_cfg.get("api_key", {})
-        model = model_override or api_cfg.get("model", "claude-fable-5-1")
-        env = {"ANTHROPIC_API_KEY": api_cfg.get("key", "")}
-    else:
-        raise ValueError(
-            f"config.yaml: unknown claude.provider {auth_mode!r}. "
-            f"Use 'subscription', 'bedrock', or 'api_key'."
-        )
-    return {
-        "cli_path": claude_cfg.get("cli_path", "claude"),
-        "model": model,
-        "env": env,
-    }
+    provider, section = resolve_agent_provider_config(config, role_cfg)
+    return make_claude_options(section) if provider == "claude" else {}
 
 
 # ---------------------------------------------------------------------------
@@ -846,6 +822,7 @@ async def run_decomposer(
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
         call_name=f"decomposer_{mode.lower()}",
+        instructions=read_file(MATH_SKILL_PATH) or None,
     )
 
     # Save LLM response into structured path (in revision directory)
@@ -955,6 +932,7 @@ async def run_single_prover(
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
         call_name=f"single_prover_a{state.attempt}_r{state.revision}_p{state.proof}",
+        instructions=read_file(MATH_SKILL_PATH) or None,
     )
 
     # Save LLM response into structured path
@@ -1443,7 +1421,7 @@ async def run_decomposition_prover(
 
     # Log model configuration
     models = decomp_config.get("models", DEFAULT_MODELS)
-    decomp_logger.log(f"Model configuration: {models}")
+    decomp_logger.log(f"Model configuration: {redact_config(models)}")
 
     # --- Resume detection ---
     resume_info = detect_decomposition_resume(output_dir)

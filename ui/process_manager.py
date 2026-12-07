@@ -5,12 +5,13 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
+
+import yaml
 
 from utils import (
     PROJECT_ROOT,
     RUN_SH,
-    ACTIVE_CONFIG_PATH,
-    save_config,
     is_survey_complete,
     decomp_root,
     attempt_dir,
@@ -33,37 +34,29 @@ def start_pipeline(
 ) -> subprocess.Popen:
     """Start the pipeline as a background subprocess.
 
-    Writes *config* to ``.config_run_active.yaml`` at project root, then
-    invokes ``run.sh <problem_file> <output_dir> <config_path>``. stdout
-    and stderr are redirected to ``<output_dir>/pipeline_stdout.log``.
+    Send this run's config on stdin. Capture output in pipeline_stdout.log.
     """
-    save_config(config, ACTIVE_CONFIG_PATH)
-    config_abs = os.path.abspath(ACTIVE_CONFIG_PATH)
     problem_abs = os.path.abspath(problem_file)
     output_abs = os.path.abspath(output_dir)
 
     os.makedirs(output_abs, exist_ok=True)
     log_path = os.path.join(output_abs, "pipeline_stdout.log")
-    log_fh = open(log_path, "a")
     env = os.environ.copy()
     env.setdefault("QED_PYTHON", sys.executable)
 
-    proc = subprocess.Popen(
-        ["bash", RUN_SH, problem_abs, output_abs, config_abs],
-        stdout=log_fh,
-        stderr=subprocess.STDOUT,
-        preexec_fn=os.setsid,
-        cwd=PROJECT_ROOT,
-        env=env,
-    )
-    proc._log_fh = log_fh
-    return proc
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as run_config, open(log_path, "a") as log:
+        yaml.safe_dump(config, run_config, sort_keys=False)
+        run_config.seek(0)
+        return subprocess.Popen(
+            ["bash", RUN_SH, problem_abs, output_abs, "-"],
+            stdin=run_config, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=True, cwd=PROJECT_ROOT, env=env,
+        )
 
 
 def kill_pipeline(proc: subprocess.Popen | None) -> None:
     """Kill the pipeline and its entire process tree."""
     if proc is None or proc.poll() is not None:
-        _close_log(proc)
         return
     try:
         pgid = os.getpgid(proc.pid)
@@ -75,15 +68,6 @@ def kill_pipeline(proc: subprocess.Popen | None) -> None:
             proc.wait(timeout=3)
     except (ProcessLookupError, OSError):
         pass
-    _close_log(proc)
-
-
-def _close_log(proc: subprocess.Popen | None) -> None:
-    if proc is not None and hasattr(proc, "_log_fh"):
-        try:
-            proc._log_fh.close()
-        except OSError:
-            pass
 
 
 def is_alive(proc: subprocess.Popen | None) -> bool:

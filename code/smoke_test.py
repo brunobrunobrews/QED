@@ -8,6 +8,8 @@ import argparse
 import asyncio
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -15,8 +17,29 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from pipeline import load_prompt, make_claude_options
-from decomposition_prover import load_prompt as decomp_load_prompt
+from pipeline import load_prompt
+from model_runner import (DEFAULT_CODEX_MODEL, claude_environment, claude_result_text,
+                          codex_reasoning_effort, gemini_model, is_antigravity_cli,
+                          make_claude_options, parse_codex_result, parse_gemini_result,
+                          resolve_agent_provider_config, run_codex_cli, run_gemini_cli)
+from decomposition_prover import DEFAULT_MODELS, load_prompt as decomp_load_prompt
+
+
+def check_claude_settings(provider: str) -> None:
+    """Reject user settings that would change the configured Claude provider."""
+    path = os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
+    try:
+        with open(path) as f:
+            settings_env = json.load(f).get("env", {})
+    except (OSError, ValueError, AttributeError):
+        return
+    if not isinstance(settings_env, dict):
+        return
+    bedrock = str(settings_env.get("CLAUDE_CODE_USE_BEDROCK", "")).lower() in ("1", "true")
+    if provider in ("subscription", "api_key") and bedrock:
+        raise ValueError(f"Claude provider {provider!r} conflicts with CLAUDE_CODE_USE_BEDROCK in {path}.")
+    if provider == "subscription" and settings_env.get("ANTHROPIC_API_KEY"):
+        raise ValueError(f"Claude subscription access conflicts with ANTHROPIC_API_KEY in {path}.")
 
 
 async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
@@ -26,20 +49,12 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
 
     Args:
         config: Parsed config dict (from yaml.safe_load).
-        config_path: Path to config.yaml (used to resolve project paths).
-            If None, resolves from this file's location.
+        config_path: Optional path to the configuration under test.
     """
-    # Resolve project root: config.yaml lives at project_base/config.yaml
-    if config_path:
-        project_base = os.path.dirname(os.path.abspath(config_path))
-    else:
-        script_dir = os.path.dirname(os.path.abspath(__file__))
-        project_base = os.path.dirname(script_dir)
+    project_base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
     prompts_dir = os.path.join(project_base, "prompts")
     skill_dir = os.path.join(project_base, "skill")
-
-    claude_cfg = config.get("claude", {})
 
     passed = 0
     failed = 0
@@ -248,168 +263,51 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
         check("Skill loading", False, str(e))
 
     # -------------------------------------------------------
-    # Determine which providers are actually used by the configured pipeline.
-    # Skip connectivity tests for providers that no role references.
+    # Test 5: Config validation
     # -------------------------------------------------------
-    import shutil
-    import subprocess
-
-    pipeline_cfg_for_use = config.get("pipeline", {})
-    providers_in_use: set[str] = set()
-
-    def _role_provider(role_cfg) -> str | None:
-        if isinstance(role_cfg, dict):
-            p = role_cfg.get("provider")
-            return p.lower() if isinstance(p, str) else None
-        return None
-
-    for agent_key in ("literature_survey", "proof_summary"):
-        prov = _role_provider(pipeline_cfg_for_use.get(agent_key))
-        if prov:
-            providers_in_use.add(prov)
-
-    decomp_models = config.get("decomposition", {}).get("models", {})
-    for v in decomp_models.values():
-        prov = _role_provider(v)
-        if prov:
-            providers_in_use.add(prov)
-
-    providers_in_use = {p for p in providers_in_use if p in {"claude", "codex", "gemini"}}
-
-    # -------------------------------------------------------
-    # Test 5: Claude CLI connectivity (provider-aware)
-    # -------------------------------------------------------
-    provider = claude_cfg.get("provider", "subscription")
-    run_claude_test = "claude" in providers_in_use
-    if not run_claude_test:
-        print("\n=== Test 5: Claude CLI connectivity [SKIPPED — Claude not used by any role] ===")
-    else:
-        print(f"\n=== Test 5: Claude CLI connectivity (provider: {provider}) ===")
-
-    # Detect if ~/.claude/settings.json injects provider vars that would
-    # override the config.yaml provider selection.
-    _PROVIDER_VARS = ("CLAUDE_CODE_USE_BEDROCK", "ANTHROPIC_API_KEY",
-                      "AWS_PROFILE", "ANTHROPIC_MODEL")
-    cli_settings_path = os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
-    cli_settings_conflict = False
-    if run_claude_test and os.path.exists(cli_settings_path):
-        import json as _json_settings
-        try:
-            with open(cli_settings_path) as _sf:
-                cli_settings = _json_settings.load(_sf)
-            settings_env = cli_settings.get("env", {})
-            if provider == "subscription" and settings_env.get("CLAUDE_CODE_USE_BEDROCK"):
-                check("No settings.json provider conflict", False,
-                      "~/.claude/settings.json has CLAUDE_CODE_USE_BEDROCK set — "
-                      "the CLI will use Bedrock regardless of config.yaml provider='subscription'. "
-                      "Either set provider to 'bedrock' in config.yaml, or remove "
-                      "CLAUDE_CODE_USE_BEDROCK from ~/.claude/settings.json")
-                cli_settings_conflict = True
-            elif provider == "subscription" and settings_env.get("ANTHROPIC_API_KEY"):
-                check("No settings.json provider conflict", False,
-                      "~/.claude/settings.json has ANTHROPIC_API_KEY set — "
-                      "the CLI will use API key auth regardless of config.yaml provider='subscription'. "
-                      "Either set provider to 'api_key' in config.yaml, or remove "
-                      "ANTHROPIC_API_KEY from ~/.claude/settings.json")
-                cli_settings_conflict = True
-            elif provider == "api_key" and settings_env.get("CLAUDE_CODE_USE_BEDROCK"):
-                check("No settings.json provider conflict", False,
-                      "~/.claude/settings.json has CLAUDE_CODE_USE_BEDROCK set — "
-                      "the CLI may use Bedrock instead of your API key. "
-                      "Remove CLAUDE_CODE_USE_BEDROCK from ~/.claude/settings.json")
-                cli_settings_conflict = True
-            else:
-                check("No settings.json provider conflict", True)
-        except Exception:
-            pass  # Can't read settings — not a conflict we can detect
-
-    cli_path = claude_cfg.get("cli_path", "claude")
-    if not run_claude_test:
-        pass
-    elif shutil.which(cli_path) is not None:
-        check(f"Claude CLI '{cli_path}' found", True)
-
-        # Build options via make_claude_options so we get the right model
-        # and env vars for the configured provider.
-        try:
-            opts = make_claude_options(claude_cfg, tempfile.gettempdir())
-        except ValueError as e:
-            check(f"Claude config valid ({provider})", False, str(e))
-            opts = None
-
-        if opts is not None:
-            check(f"Claude config valid ({provider})", True)
-
-            # Strip vars that cause provider cross-contamination, then
-            # add back only the ones for the configured provider.
-            clean_env = {k: v for k, v in os.environ.items()
-                         if k not in _PROVIDER_VARS}
-            clean_env.update(opts["env"])
-
-            model = opts["model"]
-            try:
-                result = subprocess.run(
-                    [cli_path, "-p", "--output-format", "json",
-                     "--model", model,
-                     "Reply with exactly: SMOKE_TEST_OK"],
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    env=clean_env, text=True, timeout=60,
-                )
-                data = json.loads(result.stdout)
-                text = data.get("result", "")
-                check("Claude CLI exits successfully",
-                      result.returncode == 0 and not data.get("is_error", False),
-                      f"Exit code {result.returncode}, stderr: {result.stderr[:200]}")
-                check(f"Claude CLI responds ({provider}, model={model})",
-                      len(text) > 0,
-                      f"Empty response, stderr: {result.stderr[:200]}")
-                check("Claude CLI response valid",
-                      text.strip() == "SMOKE_TEST_OK",
-                      f"Got: {text[:100]}")
-            except subprocess.TimeoutExpired:
-                check(f"Claude CLI responds ({provider})", False, "Timed out after 60s")
-            except Exception as e:
-                check(f"Claude CLI connectivity ({provider})", False, str(e))
-    else:
-        check(f"Claude CLI '{cli_path}' found", False,
-              "Install Claude Code using the instructions in README.md")
-
-    # -------------------------------------------------------
-    # Test 6: Config validation
-    # -------------------------------------------------------
-    print("\n=== Test 6: Config validation ===")
+    print("\n=== Test 5: Config validation ===")
     pipeline_cfg = config.get("pipeline", {})
-    check("claude config present", "claude" in config, "Missing claude config")
 
     prover_cfg = config.get("prover", {})
     prover_mode = prover_cfg.get("mode", "decomposition")
     check("prover.mode is 'decomposition'", prover_mode == "decomposition",
           f"Only 'decomposition' is supported; got: {prover_mode}")
 
-    print("\n=== Test 6b: Decomposition config validation ===")
+    print("\n=== Test 5b: Decomposition config validation ===")
     decomp_cfg = config.get("decomposition", {})
     check("decomposition config present", bool(decomp_cfg),
           "Missing decomposition config")
 
     valid_providers = {"claude", "codex", "gemini"}
 
-    def _validate_role(label: str, role_cfg) -> None:
+    active_configs: list[tuple[str, dict]] = []
+
+    def _validate_role(label: str, role_cfg, *, active: bool) -> None:
         if not isinstance(role_cfg, dict):
             check(f"{label} is a dict", False,
-                  f"Expected dict like {{provider: 'codex', model: 'gpt-5.5'}}, got: {role_cfg!r}")
+                  "Specify a mapping with a provider field.")
             return
         check(f"{label} is a dict", True)
         provider = role_cfg.get("provider")
-        ok = isinstance(provider, str) and provider.lower() in valid_providers
+        ok = isinstance(provider, str) and provider.strip().lower() in valid_providers
         check(f"{label}.provider valid ({provider})",
               ok, f"Invalid or missing provider for {label}")
+        if ok and active:
+            try:
+                name, section = resolve_agent_provider_config(config, role_cfg)
+                if name == "codex":
+                    section["reasoning_effort"] = codex_reasoning_effort(section)
+                effective = (name, section)
+            except (AttributeError, TypeError, ValueError) as exc:
+                check(f"{label} model settings", False, str(exc))
+                return
+            if effective not in active_configs:
+                active_configs.append(effective)
 
     # Validate decomposition model assignments
     decomp_models = decomp_cfg.get("models", {})
-    required_agents = ["decomposer", "single_prover", "regulator",
-                      "structural_verifier", "detailed_verifier", "verdict"]
-    for agent in required_agents:
-        _validate_role(f"decomposition.models.{agent}", decomp_models.get(agent))
+    for agent, default_role in DEFAULT_MODELS.items():
+        _validate_role(f"decomposition.models.{agent}", decomp_models.get(agent, default_role), active=True)
 
     # Validate limits
     max_proof = decomp_cfg.get("max_proof_attempts", 3)
@@ -420,154 +318,70 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     check("max_decompositions > 0", max_decomp > 0, f"Invalid: {max_decomp}")
 
     # -------------------------------------------------------
-    # Test 7: Auxiliary agent providers config validation
+    # Test 6: Auxiliary agent providers config validation
     # -------------------------------------------------------
-    print("\n=== Test 7: Auxiliary agent providers ===")
+    print("\n=== Test 6: Auxiliary agent providers ===")
     for agent_key in ("literature_survey", "proof_summary"):
-        _validate_role(f"pipeline.{agent_key}", pipeline_cfg.get(agent_key))
+        _validate_role(f"pipeline.{agent_key}", pipeline_cfg.get(agent_key), active=True)
 
     # -------------------------------------------------------
-    # Test 7b: Standalone verifier agents (if present)
+    # Test 6b: Standalone verifier agents (if present)
     # -------------------------------------------------------
     sv_cfg = config.get("standalone_verifier", {})
     if sv_cfg:
-        print("\n=== Test 7b: Standalone verifier agents ===")
+        print("\n=== Test 6b: Standalone verifier agents ===")
         for agent_key in ("judge", "structural_verifier", "detailed_verifier", "problem_reviewer"):
-            _validate_role(f"standalone_verifier.{agent_key}", sv_cfg.get(agent_key))
+            _validate_role(f"standalone_verifier.{agent_key}", sv_cfg.get(agent_key), active=False)
 
     # -------------------------------------------------------
-    # Test 8: Non-Claude provider connectivity (when needed)
+    # Test 7: Connectivity for each effective pipeline configuration
     # -------------------------------------------------------
-    providers_to_test = {p for p in providers_in_use if p != "claude"}
-
-    if providers_to_test:
-        print(f"\n=== Test 8: Non-Claude provider connectivity (testing: {', '.join(sorted(providers_to_test))}) ===")
-        import json as _json_test
-
-        # --- Codex ---
-        if "codex" in providers_to_test:
-            codex_cfg = config.get("codex", {})
-            codex_cli = codex_cfg.get("cli_path", "codex")
-            if shutil.which(codex_cli) is not None:
-                try:
-                    codex_model = codex_cfg.get("model", "gpt-6-astra")
-                    codex_reasoning = codex_cfg.get("reasoning_effort", "max")
-                    # Mirror model_runner.run_codex_agent so the exit-code
-                    # check reflects how Codex behaves at runtime.
-                    with tempfile.TemporaryDirectory(prefix="qed-codex-smoke-") as codex_cwd:
-                        codex_result = subprocess.run(
-                            [codex_cli, "--search", "-m", codex_model,
-                             "-c", f'model_reasoning_effort="{codex_reasoning}"',
-                             "exec", "--json",
-                             "--skip-git-repo-check",
-                             "--dangerously-bypass-approvals-and-sandbox",
-                             "-C", codex_cwd,
-                             "Reply with exactly: SMOKE_TEST_OK"],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, timeout=120, cwd=codex_cwd,
-                        )
-                    codex_resp = ""
-                    for line in codex_result.stdout.splitlines():
-                        if not line.strip():
-                            continue
-                        event = _json_test.loads(line)
-                        if event.get("type") == "item.completed":
-                            item = event.get("item", {})
-                            if item.get("type") == "agent_message":
-                                codex_resp = item.get("text", "").strip()
-                    # Non-zero exit is treated as a warning if a response was
-                    # produced (matches run_codex_agent's tolerance).
-                    exit_ok = codex_result.returncode == 0 or bool(codex_resp)
-                    check("Codex CLI exits cleanly (or returned a response)",
-                          exit_ok,
-                          f"Exit code {codex_result.returncode}, stderr: {codex_result.stderr[:200]}")
-                    check("Codex responds", len(codex_resp) > 0, "Empty response")
-                    check("Codex response valid",
-                          codex_resp == "SMOKE_TEST_OK",
-                          f"Got: {codex_resp[:100]}")
-                except subprocess.TimeoutExpired:
-                    check("Codex connectivity", False, "Timed out after 120s")
-                except Exception as e:
-                    check("Codex connectivity", False, str(e))
+    print("\n=== Test 7: Pipeline model connectivity ===")
+    prompt = "Reply with exactly: SMOKE_TEST_OK"
+    for provider, section in active_configs:
+        cli = section.get("cli_path", provider)
+        label = f"{provider} ({cli})"
+        try:
+            if provider == "claude":
+                opts = make_claude_options(section)
+                model = opts["model"]
+                env = claude_environment(opts)
+                setting = f"effort={env.get('CLAUDE_CODE_EFFORT_LEVEL') or 'CLI default'}"
+            elif provider == "codex":
+                model = section.get("model", DEFAULT_CODEX_MODEL)
+                setting = f"effort={codex_reasoning_effort(section)}"
             else:
-                check(f"Codex CLI '{codex_cli}' found", False,
-                      "Install codex or switch decomposition.models.* away from codex")
-
-        # --- Gemini ---
-        if "gemini" in providers_to_test:
-            gemini_cfg = config.get("gemini", {})
-            gemini_cli = gemini_cfg.get("cli_path", "gemini")
-            gemini_api_key = gemini_cfg.get("api_key", "")
-            if shutil.which(gemini_cli) is not None:
-                try:
-                    gemini_model = gemini_cfg.get("model", "gemini-3.1-pro-preview")
-                    gemini_approval_mode = gemini_cfg.get("approval_mode", "yolo")
-                    gemini_thinking_level = gemini_cfg.get("thinking_level", "")
-                    gemini_thinking_budget = gemini_cfg.get("thinking_budget")
-                    gemini_env = os.environ.copy()
-                    if gemini_api_key:
-                        gemini_env["GEMINI_API_KEY"] = gemini_api_key
-
-                    thinking_config = {}
-                    if gemini_thinking_level:
-                        thinking_config["thinkingLevel"] = gemini_thinking_level
-                    if gemini_thinking_budget is not None:
-                        thinking_config["thinkingBudget"] = gemini_thinking_budget
-
-                    if thinking_config:
-                        with tempfile.TemporaryDirectory(prefix="qed-gemini-home-") as gemini_home:
-                            settings_dir = os.path.join(gemini_home, ".gemini")
-                            os.makedirs(settings_dir, exist_ok=True)
-                            settings_path = os.path.join(settings_dir, "settings.json")
-                            settings = {
-                                "modelConfigs": {
-                                    "overrides": [
-                                        {
-                                            "match": {"model": gemini_model},
-                                            "modelConfig": {
-                                                "generateContentConfig": {
-                                                    "thinkingConfig": thinking_config,
-                                                }
-                                            },
-                                        }
-                                    ]
-                                }
-                            }
-                            with open(settings_path, "w", encoding="utf-8") as f:
-                                json.dump(settings, f)
-                            gemini_env["GEMINI_CLI_HOME"] = gemini_home
-                            gemini_result = subprocess.run(
-                                [gemini_cli, "-m", gemini_model, "--approval-mode", gemini_approval_mode, "-o", "json",
-                                 "-p", "Reply with exactly: SMOKE_TEST_OK"],
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, timeout=120, env=gemini_env,
-                            )
-                    else:
-                        gemini_result = subprocess.run(
-                            [gemini_cli, "-m", gemini_model, "--approval-mode", gemini_approval_mode, "-o", "json",
-                             "-p", "Reply with exactly: SMOKE_TEST_OK"],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, timeout=120, env=gemini_env,
-                        )
-                    check("Gemini CLI exits cleanly", gemini_result.returncode == 0,
-                          f"Exit code {gemini_result.returncode}, stderr: {gemini_result.stderr[:300]}")
-                    # Parse JSON response
-                    gemini_data = _json_test.loads(gemini_result.stdout)
-                    gemini_resp = gemini_data.get("response", "")
-                    check("Gemini responds", len(gemini_resp) > 0,
-                          f"Empty response, stdout: {gemini_result.stdout[:200]}")
-                    check("Gemini response valid",
-                          not gemini_data.get("error") and gemini_resp.strip() == "SMOKE_TEST_OK",
-                          f"Got: {gemini_resp[:100]}")
-                except subprocess.TimeoutExpired:
-                    check("Gemini connectivity", False, "Timed out after 120s")
-                except Exception as e:
-                    check("Gemini connectivity", False, str(e))
-            else:
-                check(f"Gemini CLI '{gemini_cli}' found", False,
-                      "Install gemini or switch decomposition.models.* away from gemini")
-    else:
-        print("\n=== Test 8: Non-Claude provider connectivity [SKIPPED — no non-Claude providers enabled] ===")
+                model = gemini_model(section)
+                level = section.get("thinking_level")
+                if section.get("thinking_budget") is not None:
+                    setting = f"thinking_budget={section['thinking_budget']}"
+                elif is_antigravity_cli(cli):
+                    setting = f"effort={level.lower() if level else 'CLI default'}"
+                else:
+                    setting = f"thinking_level={level or 'CLI default'}"
+            label = f"{label}, model={model}, {setting}"
+            if shutil.which(cli) is None:
+                raise ValueError(f"Cannot find executable {cli!r}.")
+            with tempfile.TemporaryDirectory(prefix=f"qed-{provider}-smoke-") as work_dir:
+                if provider == "claude":
+                    check_claude_settings(section.get("provider", "subscription"))
+                    result = subprocess.run(
+                        [cli, "-p", "--output-format", "json", "--model", model, prompt],
+                        capture_output=True, text=True, cwd=work_dir, env=env,
+                        timeout=60,
+                    )
+                    if result.returncode:
+                        raise RuntimeError(f"Claude exited with code {result.returncode}. {result.stderr[:200]}")
+                    response = claude_result_text(json.loads(result.stdout))
+                elif provider == "codex":
+                    response = parse_codex_result(run_codex_cli(prompt, section, work_dir, timeout=120))
+                else:
+                    response = parse_gemini_result(run_gemini_cli(prompt, section, work_dir, timeout=120))
+            check(label, response.strip() == "SMOKE_TEST_OK", f"Got: {response[:100]}")
+        except subprocess.TimeoutExpired as exc:
+            check(label, False, f"Timed out after {exc.timeout}s")
+        except Exception as exc:
+            check(label, False, str(exc))
 
     # -------------------------------------------------------
     # Summary

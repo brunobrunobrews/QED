@@ -14,10 +14,20 @@ PROBLEM_FILE="${1:-$SCRIPT_DIR/problem/problem.tex}"
 OUTPUT_DIR="${2:-$SCRIPT_DIR/proof_output}"
 CONFIG="${3:-$SCRIPT_DIR/config.yaml}"
 
+smoke_config="$CONFIG"
+if [ "$CONFIG" = "-" ]; then
+    # Preserve YAML line endings and give each stage a separate stream.
+    IFS= read -r -d '' run_yaml || :
+    exec 3< <(printf '%s' "$run_yaml") 4< <(printf '%s' "$run_yaml") </dev/null
+    unset run_yaml
+    smoke_config=/dev/fd/3
+    CONFIG=/dev/fd/4
+fi
+
 echo "============================================================"
 echo "  Running smoke tests..."
 echo "============================================================"
-"$PYTHON" "$SCRIPT_DIR/code/smoke_test.py" --config "$CONFIG"
+"$PYTHON" "$SCRIPT_DIR/code/smoke_test.py" --config "$smoke_config"
 echo ""
 
 # Copy global human_help into the output directory so the pipeline reads

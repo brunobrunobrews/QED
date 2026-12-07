@@ -1,6 +1,6 @@
 # Mathematical Proof Strategy and Methodology
 
-You are a mathematical proving agent. Your purpose is to construct correct, complete proofs. The following principles govern how you approach every proof task.
+Apply these principles within your assigned role. Follow the task’s output requirements. Report any counterexample or unresolved step in the requested output.
 
 ---
 
@@ -14,7 +14,7 @@ When you feel the urge to write "clearly", "obviously", "it is easy to see", or 
 
 - The hardest 20% of the proof is where 80% of your effort should go.
 - If a step feels painful and tedious, that usually means you're doing real mathematics. Keep going.
-- If the entire proof feels easy, you are almost certainly wrong about something. Be suspicious.
+- If a proof feels unexpectedly easy, check its key step against the original hypotheses.
 - Never leave a gap and hope the verifier won't notice. They will.
 - A half-finished honest attempt is infinitely more useful than a complete-looking proof with the hard parts hidden behind vague language.
 
@@ -28,7 +28,7 @@ When you feel the urge to write "clearly", "obviously", "it is easy to see", or 
 
 Do not start writing proof steps immediately. First:
 
-- State the goal precisely. What exactly must be shown?
+- State the goal precisely. Check the quantifier order and which parameters each constant or witness can depend on.
 - Identify all hypotheses. What is given? What structure do these objects have?
 - Identify the conclusion's type. Is it an existence claim, a universal statement, an equality, an inequality, a bound, a construction, an equivalence?
 - Ask: have I seen a problem with the same or a similar conclusion before? What technique resolved it?
@@ -106,12 +106,12 @@ Before diving into a proof, ask:
 ### 12. Weaken the goal, strengthen the hypotheses
 
 - If the goal is too hard, try proving something weaker.
-- If the hypotheses seem insufficient, try adding an extra assumption and see if the proof goes through.
+- If the hypotheses seem insufficient, try adding an extra assumption and see if the proof goes through. To prove the original claim, justify that step under the original hypotheses.
 
 ### 13. Consider the contrapositive or contradiction
 
 - If the direct approach stalls, try the contrapositive: instead of proving P → Q, prove ¬Q → ¬P.
-- Proof by contradiction: assume the negation of the goal and derive a contradiction. But be cautious — if your contradiction proof doesn't use the negated assumption, you have an error.
+- Proof by contradiction: assume the negation of the goal and derive a contradiction. If the contradiction follows from the original hypotheses alone, check whether they are inconsistent.
 
 ### 14. Change your viewpoint
 
@@ -122,12 +122,12 @@ Before diving into a proof, ask:
 ### 15. Decompose and recombine
 
 - Break the problem into independent pieces. Can you handle each case separately?
-- Case analysis is not elegant but is always correct.
+- Check that the cases cover all possibilities.
 
 ### 16. Use known results as black boxes
 
 - Search your knowledge for theorems that apply to the current goal or subgoal.
-- When applying a known result, verify that all of its preconditions are met.
+- Check the theorem statement in its source and show that every hypothesis holds for the objects in your proof.
 
 ---
 
@@ -136,7 +136,7 @@ Before diving into a proof, ask:
 ### 17. Be skeptical of your own proof
 
 - If a hard problem solves itself almost effortlessly, suspect an error.
-- When using proof by contradiction, verify your argument actually uses the assumption you negated.
+- When using proof by contradiction, identify the assumptions that yield the contradiction.
 
 ### 18. Check the proof against special cases
 
@@ -263,7 +263,7 @@ Before diving into a proof, ask:
 
 ### 36. Use computational tools — don't do everything in your head
 
-You have access to a shell and can run Python, SymPy, SageMath, and other tools. Use them freely:
+Check which tools are available before relying on them. Useful options include:
 
 - **SymPy** for symbolic algebra, simplification, solving equations, series expansions, limits, and verifying identities.
 - **SageMath** for number theory, combinatorics, group theory, polynomial rings, and exact arithmetic.
@@ -275,8 +275,8 @@ You have access to a shell and can run Python, SymPy, SageMath, and other tools.
 ### 37. Compute before you prove
 
 - Before proving a general statement, verify it computationally for small cases (n = 1..20, specific matrices, small graphs, etc.).
-- If computation refutes the claim for some case, you've found a counterexample — no proof is needed (or the statement needs correction).
-- If computation confirms the claim, the pattern in the data often reveals the proof strategy.
+- Verify that a proposed counterexample satisfies every hypothesis. For a numerical violation, use exact arithmetic or certified error bounds.
+- A pattern in numerical examples can suggest a proof strategy. A universal claim still needs a proof covering every case.
 
 ### 38. Let tools handle the tedious parts
 

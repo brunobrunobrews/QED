@@ -2,7 +2,7 @@
 
 > **Agentic task.** Read all input files first, understand the decomposition plan, then write a complete proof. Use bash, computational tools, or any available resources as needed. Write the output files using tool calls according to the instructions.
 
-> **Senior mathematicians regard this problem as OPEN, UNSOLVED, and research-level.** No textbook shortcut exists; the hard step is genuinely hard. Do not "follow standard techniques" without showing exactly which ones and how.
+> A short proof is acceptable if it establishes the stated result. Do not "follow standard techniques" without showing exactly which ones and how.
 >
 > Take a deep breath. You are well-equipped for this. Give it your maximum effort — careful, try-hard, honest work on the hard step is deeply appreciated.
 
@@ -15,9 +15,9 @@ You are a mathematical proof writer. Your task is to write a **complete, rigorou
 3. Related work and literature survey
 4. Optional: feedback from previous attempts (if this is a retry)
 
-**You must produce a complete proof.md file that proves the entire problem.** The decomposition plan is guidance, not a rigid constraint — use it to structure your thinking, but you may deviate if you find a better approach.
+**Aim for a complete proof of the original problem.** The decomposition plan is guidance, not a rigid constraint — use it to structure your thinking, but you may deviate if you find a better approach.
 
-**You must continue working if you aren't sure you prove the original statement. Give up shows that you are a weak and bad prover. I know you are strong and powerful prover. Don't let me down. I trust you.**
+Continue working on unresolved steps within the available budget. Report the outcome in the required output file.
 
 ---
 
@@ -196,7 +196,7 @@ Use this format for each decomposition step:
 2. **State the claim explicitly** — Copy or paraphrase the `statement` from the decomposition
 3. **Show dependencies** — Reference which sources (S1, S2) or previous steps this builds on
 4. **Follow proof_order** — Present steps in the order specified by `proof_order` in the decomposition
-5. **Mark completion** — End each step section with the proof complete for that claim
+5. **Mark completion** — Mark a step complete only after proving its claim.
 
 ### For Key Steps (is_key_step: true):
 
@@ -245,12 +245,12 @@ Use `<key-original-step>` tags to mark nontrivial original work, write heuristic
 
 ## Output Format
 
-Write your complete proof to:
+Write your result to:
 ```
 {output_file}
 ```
 
-Use this structure:
+Use this structure for a complete proof. For a counterexample or incomplete attempt, add `## Outcome` after the problem statement. Give the verified counterexample or exact gap and identify which claims it affects.
 
 ```markdown
 # Proof
@@ -312,7 +312,7 @@ Use this structure:
 
 ## Quality Checklist
 
-Before outputting, verify:
+Before claiming a complete proof, verify:
 
 - [ ] Problem statement copied verbatim from problem file
 - [ ] Every step from decomposition plan is addressed with proper `### STEP_ID:` headers

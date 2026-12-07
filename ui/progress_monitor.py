@@ -4,7 +4,9 @@ import os
 import re
 
 import streamlit as st
+import yaml
 
+from model_runner import redact_config
 from utils import (
     decomp_root,
     attempt_dir,
@@ -172,6 +174,10 @@ def parse_smoke_test_status(output_dir: str) -> dict:
     if not content.strip():
         return result
 
+    # A resume appends another run to the same log.
+    content = content.rsplit("  Running smoke tests...\n", 1)[-1]
+    # Older runs could print the original config after the smoke test.
+    content = content.partition("\nCONFIGURATION\n")[0]
     result["started"] = True
 
     match = re.search(
@@ -182,12 +188,7 @@ def parse_smoke_test_status(output_dir: str) -> dict:
         result["passed"] = int(match.group(1))
         result["failed"] = int(match.group(2))
         result["ok"] = result["failed"] == 0
-        end_pos = content.find("=" * 20, match.end())
-        if end_pos != -1:
-            nl = content.find("\n", end_pos)
-            result["log"] = content[: nl + 1 if nl != -1 else end_pos + 60]
-        else:
-            result["log"] = content[: match.end() + 100]
+        result["log"] = content[:match.end()]
     else:
         result["log"] = content
 
@@ -278,23 +279,22 @@ def _badge(done: bool, label: str) -> str:
 
 
 def _render_run_config(output_dir: str) -> None:
-    """Show the config snapshot that was active when this run started.
-
-    The pipeline copies the YAML it was invoked with to
-    ``<output>/config_used.yaml`` so the user can verify what was actually used
-    (UI form state can be edited mid-run; this file is the source of truth).
-    """
+    """Display the run configuration. Older snapshots can contain API keys."""
     path = os.path.join(output_dir, "config_used.yaml")
     content = read_file(path)
     if not content.strip():
         return
     rel = _file_link(path, output_dir)
     with st.expander(f"Configuration used  `{rel}`", expanded=False):
-        st.caption(
-            "This is the config snapshot the pipeline read at startup. "
-            "Edits made in the sidebar after the run started are NOT reflected here."
-        )
-        st.code(content, language="yaml")
+        try:
+            config = yaml.safe_load(content)
+        except yaml.YAMLError:
+            config = None
+        if not isinstance(config, dict):
+            st.warning("The configuration snapshot must contain a YAML mapping.")
+            return
+        st.caption("These settings applied when the pipeline started.")
+        st.code(yaml.safe_dump(redact_config(config), sort_keys=False), language="yaml")
 
 
 # ---------------------------------------------------------------------------

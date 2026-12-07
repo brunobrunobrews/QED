@@ -8,16 +8,16 @@
 # =============================================================================
 # MODEL PROVIDERS
 # =============================================================================
-# Capability-focused defaults verified 2026-09-22 for mathematical proof search.
+# Capability-focused defaults verified 2026-12-06 for mathematical proof search.
 
 # --- Claude (Anthropic) ---
-# Fable 5.1 requires Claude Code 2.1.257 or later.
+# Fable 5.2 requires Claude Code 2.1.321 or later.
 # Anthropic's most capable generally available model for demanding reasoning:
-# https://platform.claude.com/docs/en/models/fable-5-1/overview
-# For maximum Claude effort, launch with CLAUDE_CODE_EFFORT_LEVEL=max.
+# https://platform.claude.com/docs/en/models/fable-5-2/overview
 claude:
   cli_path: "claude"
   permission_mode: "bypassPermissions"
+  reasoning_effort: "max"  # highest effort for Fable 5.2
 
   # Choose ONE provider: "subscription", "bedrock", or "api_key"
   provider: "api_key"
@@ -25,34 +25,44 @@ claude:
   # --- Option 1: Claude subscription (Pro/Max) ---
   # No API key needed; requires Fable access on your plan.
   subscription:
-    model: "claude-fable-5-1"
+    model: "claude-fable-5-2"
 
   # --- Option 2: AWS Bedrock ---
   bedrock:
-    model: "anthropic.claude-fable-5-1"  # 1M context by default
+    model: "global.anthropic.claude-fable-5-2"  # requires Bedrock aws_review opt-in
     aws_profile: "default"
 
   # --- Option 3: Anthropic API key ---
   api_key:
-    model: "claude-fable-5-1"
-    key: ""  # paste your Anthropic API key here
+    model: "claude-fable-5-2"
+    # Claude uses this key when claude.provider is "api_key".
+    # If all roles use Codex, you can leave this field empty.
+    # To keep the key outside this file, leave key: "" below.
+    # Before starting QED, run this command in the same terminal.
+    # Replace YOUR_API_KEY with your actual Anthropic API key.
+    #   export ANTHROPIC_API_KEY="YOUR_API_KEY"
+    # For a hosted UI, set this variable on the server that runs QED.
+    # Alternatively, enter the actual key in a private config file or in the UI.
+    # An explicit key takes priority over the environment variable.
+    # If both are empty, QED cannot start a Claude call with this authentication method.
+    key: ""
 
 # --- Codex (OpenAI) ---
-# https://developers.openai.com/api/docs/models/gpt-6-astra
+# https://developers.openai.com/api/docs/models/gpt-6.2-astra
 codex:
   cli_path: "codex"
-  model: "gpt-6-astra"
-  reasoning_effort: "max"  # maximum single-agent reasoning
+  model: "gpt-6.2-astra"
+  reasoning_effort: "ultra"  # Codex can delegate work to subagents
 
 # --- Gemini (Google) ---
-# Pro is selected for complex reasoning; HIGH maximizes its thinking depth.
-# https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview
+# Antigravity CLI runs Carbon at high effort for scientific reasoning.
+# https://aistudio.google.com/docs/latest-model
 gemini:
-  cli_path: "gemini"
-  model: "gemini-3.1-pro-preview"
+  cli_path: "agy"
+  model: "gemini-4-carbon"
   approval_mode: "yolo"
-  thinking_level: "HIGH"  # Gemini 3 thinking strength; for Gemini 2.5 use thinking_budget instead
-  api_key: ""  # paste your Google Gemini API key here, leave empty if Gemini CLI is already logged in with subscription
+  thinking_level: "HIGH"
+  api_key: ""  # Use your agy login, or configure Gemini API access as described in README.md.
 
 
 
@@ -76,9 +86,9 @@ pipeline:
   # or gemini). Optional fields override the global provider section for this
   # agent only:
   #   model: "..."             # overrides {provider}.model
-  #   reasoning_effort: "..."  # (codex only)
+  #   reasoning_effort: "..."  # Codex or Claude
   #   thinking_level: "..."    # (gemini only)
-  #   thinking_budget: N       # (gemini only)
+  #   thinking_budget: N       # legacy gemini CLI only
   # Knobs not set here fall back to the global codex:/gemini:/claude: section.
 
   # Literature survey agent (Stage 0).
@@ -108,8 +118,8 @@ decomposition:
   # Per-agent model selection. Each entry is a dict like:
   #   decomposer:
   #     provider: "codex"
-  #     model: "gpt-6-astra"        # optional — overrides global codex.model
-  #     reasoning_effort: "max"    # optional — overrides global codex.reasoning_effort
+  #     model: "gpt-6.2-astra"        # optional — overrides global codex.model
+  #     reasoning_effort: "ultra"    # optional — overrides global codex.reasoning_effort
   # Unset knobs fall back to the global codex:/gemini:/claude: section.
   models:
     decomposer:

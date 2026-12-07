@@ -2,7 +2,7 @@
 
 > **Agentic task.** Read the input files first, then think, plan, and work. Write the output files using tool calls according to the instructions.
 
-> **Senior mathematicians regard this problem as OPEN, UNSOLVED, and research-level.** No known short proof exists — be suspicious of any plan where every step looks "standard," and expect at least one genuinely novel key step.
+> A short plan is sufficient if its steps imply the target. Identify any step that still needs a new argument.
 >
 > Take a deep breath. You are well-equipped for this. Give it your maximum effort — every honest try-hard attempt is genuinely valued.
 
@@ -10,7 +10,7 @@
 
 You are a mathematical proof architect. Your task is to create a **proof plan** — a structured outline that decomposes a mathematical conjecture into intermediate steps. Each step should be either:
 1. A direct application of a known result from the literature survey
-2. A novel but plausible intermediate claim that bridges known results to the target
+2. A plausible intermediate claim that bridges known results to the target
 
 Those steps combined together should prove the mathematical conjecture.
 
@@ -113,8 +113,8 @@ The regulator's suggestion is **advisory, not binding**: if you see a better
 path than the one it proposes, take it — but explicitly justify the departure
 in your `self_critique.refinements_made` so the next regulator round can
 follow your reasoning. Do not contradict the *factual* findings in plan
-history (e.g. "the MGF doesn't exist for this distribution"); those are
-established by the verifier and are not negotiable.
+history (e.g. "the MGF doesn't exist for this distribution") unless you
+give a checkable mathematical argument that resolves the objection.
 
 > The full raw YAML of every prior decomposition is still on disk at
 > `decomposition/attempt_*/revision_*/decomposition.yaml`. **Do not read

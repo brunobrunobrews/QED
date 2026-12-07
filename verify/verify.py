@@ -12,7 +12,7 @@ Usage:
     python verify/verify.py problem.txt --problem-only         # problem-only mode
     python verify/verify.py problem.txt proof.txt -o report.md
     python verify/verify.py problem.txt proof.txt --provider gemini
-    python verify/verify.py problem.txt proof.txt --provider claude --model claude-fable-5-1
+    python verify/verify.py problem.txt proof.txt --provider claude --model claude-fable-5-2
     python verify/verify.py problem.txt proof.txt --config /path/to/config.yaml
 """
 from __future__ import annotations
@@ -23,7 +23,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 
 import yaml
 
@@ -35,6 +34,11 @@ import yaml
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(SCRIPT_DIR)
 DEFAULT_CONFIG = os.path.join(REPO_ROOT, "config.yaml")
+
+sys.path.insert(0, os.path.join(REPO_ROOT, "code"))
+from model_runner import (CLAUDE_MODEL, claude_environment, claude_result_text,
+                          make_claude_options, parse_codex_result, parse_gemini_result,
+                          resolve_agent_provider_config, run_codex_cli, run_gemini_cli)
 
 PROMPT_JUDGE = os.path.join(SCRIPT_DIR, "prompt_judge.md")
 PROMPT_STRUCTURAL = os.path.join(SCRIPT_DIR, "prompt_verify_structural.md")
@@ -49,38 +53,6 @@ PROMPT_CHECK_PROBLEM = os.path.join(SCRIPT_DIR, "prompt_check_problem.md")
 def load_config(path: str) -> dict:
     with open(path) as f:
         return yaml.safe_load(f)
-
-
-def make_claude_options(claude_cfg: dict) -> dict:
-    """Build options dict for the Claude CLI (mirrors pipeline.py)."""
-    provider = claude_cfg.get("provider", "subscription")
-    env = {}
-
-    if provider == "subscription":
-        sub_cfg = claude_cfg.get("subscription", {})
-        model = sub_cfg.get("model", "claude-fable-5-1")
-    elif provider == "api_key":
-        api_cfg = claude_cfg.get("api_key", {})
-        model = api_cfg.get("model", "claude-fable-5-1")
-        key = api_cfg.get("key", "")
-        if key:
-            env["ANTHROPIC_API_KEY"] = key
-        # If key is empty we defer the failure: configs that don't invoke
-        # Claude (e.g. all-codex setups) should still load cleanly. If Claude
-        # is later invoked, the CLI will surface its own auth error.
-    elif provider == "bedrock":
-        bedrock_cfg = claude_cfg.get("bedrock", {})
-        model = bedrock_cfg.get("model", "anthropic.claude-fable-5-1")
-        env["CLAUDE_CODE_USE_BEDROCK"] = "1"
-        env["AWS_PROFILE"] = bedrock_cfg.get("aws_profile", "default")
-    else:
-        raise ValueError(f"Unknown claude.provider '{provider}'.")
-
-    return {
-        "cli_path": claude_cfg.get("cli_path", "claude"),
-        "model": model,
-        "env": env,
-    }
 
 
 def resolve_agent_role_cfg(config: dict, agent_name: str,
@@ -99,11 +71,11 @@ def resolve_agent_role_cfg(config: dict, agent_name: str,
     if not isinstance(raw, dict) or "provider" not in raw:
         raise ValueError(
             f"standalone_verifier.{agent_name} must be a dict with a 'provider' key "
-            f"(e.g. {{provider: 'codex', model: 'gpt-5.5'}}). Got: {raw!r}"
+            "(e.g. {provider: 'codex'})."
         )
     role_cfg = dict(raw)
-    if cli_provider:
-        role_cfg["provider"] = cli_provider
+    if cli_provider and cli_provider != role_cfg["provider"].strip().lower():
+        role_cfg = {"provider": cli_provider}
     if cli_model:
         role_cfg["model"] = cli_model
     return role_cfg
@@ -118,29 +90,7 @@ def merge_provider_section(config: dict, role_cfg: dict) -> tuple[str, dict]:
     For ``claude``, the per-agent ``model`` override slots into whichever
     auth block (subscription/api_key/bedrock) ``claude.provider`` selects.
     """
-    provider = role_cfg["provider"].lower().strip()
-    if provider not in ("claude", "codex", "gemini"):
-        raise ValueError(
-            f"Unknown provider {provider!r}; expected 'claude', 'codex', or 'gemini'."
-        )
-    overrides = {k: v for k, v in role_cfg.items() if k != "provider"}
-    global_section = config.get(provider, {})
-
-    if provider == "claude":
-        merged = dict(global_section)
-        auth_mode = merged.get("provider", "subscription")
-        if "model" in overrides:
-            sub = dict(merged.get(auth_mode, {}))
-            sub["model"] = overrides["model"]
-            merged[auth_mode] = sub
-        for k, v in overrides.items():
-            if k == "model":
-                continue
-            merged[k] = v
-        return provider, merged
-
-    merged = {**global_section, **overrides}
-    return provider, merged
+    return resolve_agent_provider_config(config, role_cfg)
 
 
 # ---------------------------------------------------------------------------
@@ -160,161 +110,49 @@ def load_prompt(path: str, **kwargs) -> str:
 def run_claude(prompt: str, claude_opts: dict, model_override: str | None = None) -> str:
     """Invoke Claude CLI and return response text."""
     cli_path = claude_opts.get("cli_path", "claude")
-    model = model_override or claude_opts.get("model", "claude-fable-5-1")
-    extra_env = claude_opts.get("env", {})
+    model = model_override or claude_opts.get("model", CLAUDE_MODEL)
 
     cmd = [
         cli_path,
         "-p",
         "--output-format", "json",
-        "--dangerously-skip-permissions",
+        "--permission-mode", claude_opts.get("permission_mode", "bypassPermissions"),
         "--model", model,
         prompt,
     ]
 
-    _PROVIDER_VARS = ("CLAUDE_CODE_USE_BEDROCK", "ANTHROPIC_API_KEY",
-                      "AWS_PROFILE", "ANTHROPIC_MODEL")
-    env = {k: v for k, v in os.environ.items() if k not in _PROVIDER_VARS}
-    env.update(extra_env)
+    env = claude_environment(claude_opts)
 
     result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, env=env)
 
     if result.returncode != 0:
-        print(f"[Claude] Non-zero exit code: {result.returncode}", file=sys.stderr)
-        if result.stderr.strip():
-            print(f"[Claude] stderr: {result.stderr.strip()[:500]}", file=sys.stderr)
+        raise RuntimeError(f"Claude CLI exited with code {result.returncode}. {result.stderr.strip()[:500]}")
 
     try:
-        data = json.loads(result.stdout)
-        response = data.get("result", "")
-    except (json.JSONDecodeError, ValueError):
-        response = result.stdout.strip()
-
-    if not response.strip():
-        raise RuntimeError(f"Claude returned empty response. "
-                           f"Exit code: {result.returncode}")
-    return response
+        return claude_result_text(json.loads(result.stdout))
+    except ValueError as exc:
+        raise RuntimeError(f"Invalid Claude CLI response: {exc}") from exc
 
 
 def run_codex(prompt: str, codex_cfg: dict, model_override: str | None = None) -> str:
     """Invoke Codex CLI and return response text."""
-    cli_path = codex_cfg.get("cli_path", "codex")
-    model = model_override or codex_cfg.get("model", "gpt-6-astra")
-    reasoning = codex_cfg.get("reasoning_effort", "max")
-
-    cmd = [
-        cli_path,
-        "--search",
-        "-m", model,
-        "-c", f'model_reasoning_effort="{reasoning}"',
-        "exec",
-        "--json",
-        "--skip-git-repo-check",
-        "--dangerously-bypass-approvals-and-sandbox",
-        "-C", os.getcwd(),
-        prompt,
-    ]
-
-    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True)
-
-    response = ""
-    try:
-        lines = result.stdout.strip().split("\n")
-        events = [json.loads(line) for line in lines if line.strip()]
-        for event in events:
-            if event.get("type") == "item.completed":
-                item = event.get("item", {})
-                if item.get("type") == "agent_message":
-                    response = item.get("text", "")
-    except (json.JSONDecodeError, ValueError):
-        response = ""
-
-    # Codex sometimes exits non-zero (warning) while still producing a valid
-    # agent_message. Treat the response as authoritative.
-    if result.returncode != 0:
-        msg = (f"[Codex] Non-zero exit code: {result.returncode}"
-               + (" (treating as warning since response was parsed)"
-                  if response.strip() else ""))
-        print(msg, file=sys.stderr)
-        if result.stderr.strip():
-            print(f"[Codex] stderr: {result.stderr.strip()[:500]}", file=sys.stderr)
-
-    if not response.strip():
-        raise RuntimeError(f"Codex returned empty response. "
-                           f"Exit code: {result.returncode}")
-    return response
+    if model_override:
+        codex_cfg = {**codex_cfg, "model": model_override}
+    result = run_codex_cli(prompt, codex_cfg, os.getcwd())
+    if result.returncode:
+        print(f"[Codex] Exit code {result.returncode}: {result.stderr.strip()[:500]}", file=sys.stderr)
+    return parse_codex_result(result)
 
 
 def run_gemini(prompt: str, gemini_cfg: dict, model_override: str | None = None) -> str:
-    """Invoke Gemini CLI and return response text."""
-    cli_path = gemini_cfg.get("cli_path", "gemini")
-    model = model_override or gemini_cfg.get("model", "gemini-3.1-pro-preview")
-    api_key = gemini_cfg.get("api_key", "")
-    approval_mode = gemini_cfg.get("approval_mode", "yolo")
-    thinking_level = gemini_cfg.get("thinking_level", "")
-    thinking_budget = gemini_cfg.get("thinking_budget")
-
-    cmd = [
-        cli_path,
-        "-m", model,
-        "--approval-mode", approval_mode,
-        "-o", "json",
-        "-p", prompt,
-    ]
-
-    env = os.environ.copy()
-    if api_key:
-        env["GEMINI_API_KEY"] = api_key
-
-    thinking_config = {}
-    if thinking_level:
-        thinking_config["thinkingLevel"] = thinking_level
-    if thinking_budget is not None:
-        thinking_config["thinkingBudget"] = thinking_budget
-
-    if thinking_config:
-        with tempfile.TemporaryDirectory(prefix="qed-gemini-home-") as gemini_home:
-            settings_dir = os.path.join(gemini_home, ".gemini")
-            os.makedirs(settings_dir, exist_ok=True)
-            settings_path = os.path.join(settings_dir, "settings.json")
-            settings = {
-                "modelConfigs": {
-                    "overrides": [{
-                        "match": {"model": model},
-                        "modelConfig": {
-                            "generateContentConfig": {
-                                "thinkingConfig": thinking_config,
-                            }
-                        },
-                    }]
-                }
-            }
-            with open(settings_path, "w") as f:
-                json.dump(settings, f)
-            env["GEMINI_CLI_HOME"] = gemini_home
-            result = subprocess.run(cmd, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, text=True, env=env)
-    else:
-        result = subprocess.run(cmd, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, env=env)
-
-    if result.returncode != 0:
-        print(f"[Gemini] Non-zero exit code: {result.returncode}", file=sys.stderr)
-        if result.stderr.strip():
-            print(f"[Gemini] stderr: {result.stderr.strip()[:500]}", file=sys.stderr)
-
-    try:
-        data = json.loads(result.stdout)
-        response = data.get("response", "")
-    except (json.JSONDecodeError, ValueError):
-        response = result.stdout.strip()
-
-    if not response.strip():
-        raise RuntimeError(f"Gemini returned empty response. "
-                           f"Exit code: {result.returncode}")
-    return response
+    """Invoke the configured Gemini client and return its validated response."""
+    if model_override:
+        gemini_cfg = {**gemini_cfg, "model": model_override}
+    result = run_gemini_cli(prompt, gemini_cfg)
+    if result.stderr.strip():
+        print(f"[Gemini] stderr: {result.stderr.strip()[:500]}", file=sys.stderr)
+    return parse_gemini_result(result)
 
 
 def run_model_for_role(role_cfg: dict, prompt: str, config: dict) -> str:

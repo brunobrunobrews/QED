@@ -13,7 +13,6 @@ import json
 import os
 import subprocess
 import tempfile
-import time
 from datetime import datetime
 
 
@@ -77,6 +76,65 @@ class ModelRunnerError(Exception):
 # Claude wrapper
 # ---------------------------------------------------------------------------
 
+CLAUDE_MODEL = "claude-fable-5-2"
+
+
+def make_claude_options(claude_cfg: dict, working_dir: str | None = None) -> dict:
+    """Select a model and credentials for the configured Claude provider."""
+    provider = claude_cfg.get("provider", "subscription")
+    if provider not in ("subscription", "api_key", "bedrock"):
+        raise ValueError(f"Unknown Claude provider {provider!r}. Use 'subscription', 'api_key', or 'bedrock'.")
+    settings = claude_cfg.get(provider, {})
+    default_model = CLAUDE_MODEL
+    env = {}
+    if provider == "api_key":
+        env["ANTHROPIC_API_KEY"] = settings.get("key") or os.environ.get("ANTHROPIC_API_KEY", "")
+    elif provider == "bedrock":
+        default_model = f"global.anthropic.{CLAUDE_MODEL}"
+        env["CLAUDE_CODE_USE_BEDROCK"] = "1"
+        env["AWS_PROFILE"] = settings.get("aws_profile", "default")
+
+    options = {
+        "cli_path": claude_cfg.get("cli_path", "claude"),
+        "permission_mode": claude_cfg.get("permission_mode", "bypassPermissions"),
+        "reasoning_effort": claude_cfg.get("reasoning_effort"),
+        "model": settings.get("model", default_model),
+        "env": env,
+    }
+    if working_dir is not None:
+        options["cwd"] = working_dir
+    return options
+
+
+def claude_environment(options: dict) -> dict:
+    """Isolate the selected Claude provider before invoking the CLI."""
+    extra_env = options.get("env", {})
+    if "ANTHROPIC_API_KEY" in extra_env and not extra_env["ANTHROPIC_API_KEY"].strip():
+        raise ValueError("Claude API access requires ANTHROPIC_API_KEY or claude.api_key.key.")
+    provider_vars = {
+        "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+        "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "AWS_PROFILE", "ANTHROPIC_MODEL",
+    }
+    env = {k: v for k, v in os.environ.items() if k not in provider_vars}
+    env.update(extra_env)
+    if options.get("reasoning_effort"):
+        env["CLAUDE_CODE_EFFORT_LEVEL"] = options["reasoning_effort"]
+    return env
+
+
+def claude_result_text(data: object) -> str:
+    """Return the assistant text from a successful Claude CLI result."""
+    if not isinstance(data, dict) or data.get("type", "result") != "result":
+        raise ValueError("Claude returned an invalid result object")
+    if data.get("is_error") or data.get("subtype", "success") != "success":
+        detail = data.get("result") or data.get("errors") or data.get("subtype", "")
+        raise ValueError(f"Claude reported an error: {str(detail)[:500]}")
+    response = data.get("result")
+    if not isinstance(response, str) or not response.strip():
+        raise ValueError("Claude returned no assistant text")
+    return response
+
+
 async def run_claude_agent(
     prompt: str,
     working_dir: str,
@@ -98,26 +156,19 @@ async def run_claude_agent(
         instructions: Optional system prompt to append.
     """
     cli_path = claude_opts.get("cli_path", "claude")
-    model = claude_opts.get("model", "claude-fable-5-1")
-    extra_env = claude_opts.get("env", {})
+    model = claude_opts.get("model", CLAUDE_MODEL)
+    env = claude_environment(claude_opts)
 
     cmd = [
         cli_path,
         "-p",
         "--output-format", "json",
-        "--dangerously-skip-permissions",
+        "--permission-mode", claude_opts.get("permission_mode", "bypassPermissions"),
         "--model", model,
     ]
     if instructions:
         cmd += ["--append-system-prompt", instructions]
     cmd.append(prompt)
-
-    # Build environment: start from inherited env, strip vars that cause
-    # provider cross-contamination, then add back only the configured ones.
-    _PROVIDER_VARS = ("CLAUDE_CODE_USE_BEDROCK", "ANTHROPIC_API_KEY",
-                      "AWS_PROFILE", "ANTHROPIC_MODEL")
-    env = {k: v for k, v in os.environ.items() if k not in _PROVIDER_VARS}
-    env.update(extra_env)
 
     def _call():
         return subprocess.run(
@@ -174,57 +225,33 @@ async def run_claude_agent(
         response = ""
         input_tokens = 0
         output_tokens = 0
-        json_parse_error = None
+        response_error = None
 
         try:
             data = json.loads(result.stdout)
-            response = data.get("result", "")
+            usage = data.get("modelUsage") if isinstance(data, dict) else None
+            if isinstance(usage, dict):
+                for stats in usage.values():
+                    if isinstance(stats, dict):
+                        input_tokens += stats.get("inputTokens", 0)
+                        output_tokens += stats.get("outputTokens", 0)
+            response = claude_result_text(data)
+        except ValueError as exc:
+            response_error = str(exc)
+            error_type = "json_parse_error" if isinstance(exc, json.JSONDecodeError) else "invalid_response"
 
-            for _, model_stats in data.get("modelUsage", {}).items():
-                input_tokens += model_stats.get("inputTokens", 0)
-                output_tokens += model_stats.get("outputTokens", 0)
-        except (json.JSONDecodeError, ValueError) as exc:
-            json_parse_error = str(exc)
-            if logger:
-                logger.log(f"[Claude] JSON parse error: {exc}")
-                if result.stdout.strip():
-                    logger.log(f"[Claude] Raw stdout (first 1000 chars): {result.stdout.strip()[:1000]}")
-            response = result.stdout.strip()
-
-        # Check for non-zero exit code (indicates CLI failure) — retryable
         if result.returncode != 0:
-            if logger:
-                logger.log(f"[Claude] Non-zero exit code: {result.returncode} "
-                           f"(attempt {attempt}/{MAX_RETRIES})")
-            last_error = ModelRunnerError(
-                provider="claude",
-                error_type="non_zero_exit",
-                message=f"Claude CLI exited with code {result.returncode}",
-                exit_code=result.returncode,
-                stderr=result.stderr,
-                stdout=result.stdout,
-            )
-            if attempt < MAX_RETRIES:
-                wait = RETRY_BACKOFF[attempt - 1]
-                if logger:
-                    logger.log(f"[Claude] Retrying in {wait}s...")
-                await asyncio.sleep(wait)
-                continue
-            if tracker:
-                tracker.record(call_name or "claude", input_tokens, output_tokens,
-                               (datetime.now() - start).total_seconds(),
-                               provider="claude", model=model)
-            raise last_error
+            error_type = "non_zero_exit"
+            response_error = f"Claude CLI exited with code {result.returncode}"
 
-        # Check for empty response (might indicate silent failure) — retryable
-        if not response.strip():
+        if response_error:
             if logger:
-                logger.log(f"[Claude] Empty response received "
+                logger.log(f"[Claude] {response_error} "
                            f"(attempt {attempt}/{MAX_RETRIES})")
             last_error = ModelRunnerError(
                 provider="claude",
-                error_type="empty_response",
-                message="Claude returned empty response" + (f" (JSON parse error: {json_parse_error})" if json_parse_error else ""),
+                error_type=error_type,
+                message=response_error,
                 exit_code=result.returncode,
                 stderr=result.stderr,
                 stdout=result.stdout,
@@ -262,6 +289,78 @@ async def run_claude_agent(
 # Codex wrapper
 # ---------------------------------------------------------------------------
 
+DEFAULT_CODEX_MODEL = "gpt-6.2-astra"
+# Highest efforts for general-purpose models in the 2026-12-06 Codex CLI catalog.
+CODEX_MODEL_MAX_EFFORT = {
+    DEFAULT_CODEX_MODEL: "ultra", "gpt-6.2-sol": "ultra",
+    "gpt-6.1-terra": "ultra", "gpt-6.1-sol": "ultra",
+    "gpt-6-astra": "ultra", "gpt-6-sol": "ultra", "gpt-6-luna": "max",
+    "gpt-5.6-sol": "ultra", "gpt-5.6-terra": "ultra", "gpt-5.6-luna": "max",
+    "gpt-5.5": "xhigh",
+}
+
+
+def codex_reasoning_effort(config: dict) -> str:
+    model = config.get("model", DEFAULT_CODEX_MODEL)
+    requested = config.get("reasoning_effort")
+    if requested and requested != "ultra":
+        return requested
+    return CODEX_MODEL_MAX_EFFORT.get(model, requested or "max")
+
+
+def run_codex_cli(prompt: str, config: dict, working_dir: str, timeout=None):
+    cmd = [
+        config.get("cli_path", "codex"), "--search", "-m", config.get("model", DEFAULT_CODEX_MODEL),
+        "-c", f'model_reasoning_effort="{codex_reasoning_effort(config)}"',
+        "exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox",
+        "-C", working_dir, prompt,
+    ]
+    return subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                          cwd=working_dir, timeout=timeout)
+
+
+def parse_codex_result(result, tracker=None, call_name="", model="", elapsed=0.0) -> str:
+    """Read the assistant response and reject a failed turn, even after a progress message."""
+    details = dict(exit_code=result.returncode, stderr=result.stderr, stdout=result.stdout)
+    response = ""
+    input_tokens = output_tokens = 0
+    try:
+        for line in result.stdout.splitlines():
+            if not line.strip():
+                continue
+            event = json.loads(line)
+            if not isinstance(event, dict):
+                raise ValueError("Expected a Codex event object.")
+            kind = event.get("type")
+            if kind == "turn.failed":
+                error = event.get("error")
+                message = error.get("message") if isinstance(error, dict) else error
+                raise ModelRunnerError("codex", "turn_failed", message or "Codex turn failed.", **details)
+            if kind in ("error", "turn.started"):
+                response = ""
+            elif kind == "item.completed":
+                item = event.get("item") or {}
+                if item.get("type") == "agent_message" and item.get("phase") != "commentary":
+                    response = item.get("text", "")
+            elif kind == "turn.completed":
+                usage = event.get("usage") or {}
+                input_tokens += usage.get("input_tokens", 0)
+                output_tokens += usage.get("output_tokens", 0)
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise ModelRunnerError("codex", "json_parse_error", f"Invalid Codex output: {exc}", **details) from exc
+    finally:
+        if tracker:
+            tracker.record(call_name or "codex", input_tokens, output_tokens, elapsed,
+                           provider="codex", model=model)
+
+    # Some CLI versions exit nonzero after returning an assistant message.
+    if not isinstance(response, str) or not response.strip():
+        if result.returncode:
+            raise ModelRunnerError("codex", "non_zero_exit", f"Codex exited with code {result.returncode}.", **details)
+        raise ModelRunnerError("codex", "empty_response", "Codex returned no response text.", **details)
+    return response
+
+
 async def run_codex_agent(
     prompt: str,
     working_dir: str,
@@ -270,147 +369,123 @@ async def run_codex_agent(
     tracker=None,
     call_name: str = "",
 ) -> str:
-    """Run the Codex CLI as a proof-search agent. Returns response text.
-
-    Args:
-        prompt: The full prompt string to send.
-        working_dir: Directory the agent operates in (cwd for subprocess).
-        codex_config: Dict with keys: cli_path, model, reasoning_effort.
-        logger: Optional PipelineLogger for streaming output.
-        tracker: Optional TokenTracker for recording token usage.
-        call_name: Human-readable label for this call.
-    """
-    cli_path = codex_config.get("cli_path", "codex")
-    model = codex_config.get("model", "gpt-6-astra")
-    reasoning = codex_config.get("reasoning_effort", "max")
-
-    cmd = [
-        cli_path,
-        "--search",
-        "-m", model,
-        "-c", f'model_reasoning_effort="{reasoning}"',
-        "exec",
-        "--json",
-        "--skip-git-repo-check",
-        "--dangerously-bypass-approvals-and-sandbox",
-        "-C", working_dir,
-        prompt,
-    ]
-
-    def _call():
-        return subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            cwd=working_dir,
-        )
-
+    model = codex_config.get("model", DEFAULT_CODEX_MODEL)
     start = datetime.now()
     if logger:
         logger.log(f"[Codex] Starting {call_name} (model={model})")
-
     try:
-        result = await asyncio.get_event_loop().run_in_executor(None, _call)
-    except Exception as exc:
+        result = await asyncio.to_thread(run_codex_cli, prompt, codex_config, working_dir)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         elapsed = (datetime.now() - start).total_seconds()
-        if logger:
-            logger.log(f"[Codex] EXCEPTION: {type(exc).__name__}: {exc}")
         if tracker:
-            tracker.record(call_name or "codex", 0, 0, elapsed,
-                           provider="codex", model=model)
-        raise ModelRunnerError(
-            provider="codex",
-            error_type="subprocess_error",
-            message=f"Failed to execute Codex CLI: {type(exc).__name__}: {exc}",
-        )
+            tracker.record(call_name or "codex", 0, 0, elapsed, provider="codex", model=model)
+        raise ModelRunnerError("codex", "subprocess_error", str(exc)) from exc
 
     elapsed = (datetime.now() - start).total_seconds()
-
-    # Log stderr if present (contains error messages from CLI)
-    if result.stderr and result.stderr.strip() and logger:
+    if logger and result.stderr.strip():
         logger.log(f"[Codex] stderr:\n{result.stderr.strip()}")
-
-    # --- Parse JSONL output (adapted from test_call.py:41-67) ---
-    response = ""
-    input_tokens = 0
-    output_tokens = 0
-    json_parse_error = None
-
-    try:
-        lines = result.stdout.strip().split("\n")
-        events = [json.loads(line) for line in lines if line.strip()]
-
-        for event in events:
-            if event.get("type") == "item.completed":
-                item = event.get("item", {})
-                if item.get("type") == "agent_message":
-                    response = item.get("text", "")
-            elif event.get("type") == "turn.completed":
-                usage = event.get("usage", {})
-                input_tokens += usage.get("input_tokens", 0)
-                output_tokens += usage.get("output_tokens", 0)
-    except (json.JSONDecodeError, ValueError) as exc:
-        json_parse_error = str(exc)
-        if logger:
-            logger.log(f"[Codex] JSON parse error: {exc}")
-            if result.stdout.strip():
-                logger.log(f"[Codex] Raw stdout (first 1000 chars): {result.stdout.strip()[:1000]}")
-        # JSON mode must produce an assistant message, not raw CLI diagnostics.
-        response = ""
-
-    # The Codex CLI sometimes exits non-zero (e.g. "Reading additional input
-    # from stdin..." warning → exit code 1) even when it produced a valid
-    # agent_message. Treat the response payload as authoritative: a non-zero
-    # exit is only fatal if we could not parse any usable response.
-    if result.returncode != 0:
-        if logger:
-            logger.log(f"[Codex] Non-zero exit code: {result.returncode} "
-                       f"(treating as warning since response was parsed)" if response.strip()
-                       else f"[Codex] Non-zero exit code: {result.returncode}")
-        if not response.strip():
-            if tracker:
-                tracker.record(call_name or "codex", input_tokens, output_tokens,
-                               elapsed, provider="codex", model=model)
-            raise ModelRunnerError(
-                provider="codex",
-                error_type="non_zero_exit",
-                message=f"Codex CLI exited with code {result.returncode}",
-                exit_code=result.returncode,
-                stderr=result.stderr,
-                stdout=result.stdout,
-            )
-
-    # Check for empty response (might indicate silent failure)
-    if not response.strip():
-        if logger:
-            logger.log(f"[Codex] Empty response received")
-        if tracker:
-            tracker.record(call_name or "codex", input_tokens, output_tokens,
-                           elapsed, provider="codex", model=model)
-        raise ModelRunnerError(
-            provider="codex",
-            error_type="empty_response",
-            message="Codex returned empty response" + (f" (JSON parse error: {json_parse_error})" if json_parse_error else ""),
-            exit_code=result.returncode,
-            stderr=result.stderr,
-            stdout=result.stdout,
-        )
-
+    response = parse_codex_result(result, tracker, call_name, model, elapsed)
     if logger:
-        logger.log(f"[Codex] Completed {call_name} in {elapsed:.0f}s "
-                    f"({input_tokens} in / {output_tokens} out)")
-
-    if tracker:
-        tracker.record(call_name or "codex", input_tokens, output_tokens,
-                       elapsed, provider="codex", model=model)
-
+        logger.log(f"[Codex] Completed {call_name} in {elapsed:.0f}s (exit code {result.returncode})")
     return response
 
 
 # ---------------------------------------------------------------------------
 # Gemini wrapper
 # ---------------------------------------------------------------------------
+
+def is_antigravity_cli(cli_path: str) -> bool:
+    return os.path.basename(cli_path).lower() in ("agy", "agy.exe")
+
+
+def gemini_model(config: dict) -> str:
+    # Older configurations can omit cli_path and use the original Gemini CLI.
+    if is_antigravity_cli(config.get("cli_path", "gemini")):
+        return config.get("model", "gemini-4-carbon")
+    return config.get("model", "gemini-3.1-pro-preview")
+
+
+def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None):
+    """Run the selected Gemini client. Both clients return a JSON envelope."""
+    cli_path = config.get("cli_path", "gemini")
+    model = gemini_model(config)
+    approval = config.get("approval_mode", "yolo")
+    level = config.get("thinking_level")
+    budget = config.get("thinking_budget")
+    env = os.environ.copy()
+    if config.get("api_key"):
+        env["GEMINI_API_KEY"] = config["api_key"]
+    options = dict(capture_output=True, text=True, cwd=working_dir, timeout=timeout, env=env)
+
+    if is_antigravity_cli(cli_path):
+        if budget is not None:
+            raise ValueError("Antigravity CLI cannot use thinking_budget. Set thinking_level or omit both settings.")
+        cmd = [cli_path, "--model", model, "--output-format", "json", "-p", prompt]
+        if level:
+            cmd.extend(["--effort", level.lower()])
+        if approval == "yolo":
+            cmd.append("--dangerously-skip-permissions")
+        else:
+            mode = "accept-edits" if approval == "auto_edit" else approval
+            cmd.extend(["--mode", mode])
+        return subprocess.run(cmd, **options)
+
+    cmd = [cli_path, "-m", model, "--approval-mode", approval, "-o", "json", "-p", prompt]
+    if not level and budget is None:
+        return subprocess.run(cmd, **options)
+    if level and budget is not None:
+        raise ValueError("Select one Gemini thinking setting. Use thinking_level or thinking_budget.")
+
+    thinking_config = {"thinkingLevel": level} if level else {"thinkingBudget": budget}
+    settings = {"modelConfigs": {"overrides": [{
+        "match": {"model": model},
+        "modelConfig": {"generateContentConfig": {"thinkingConfig": thinking_config}},
+    }]}}
+    with tempfile.TemporaryDirectory(prefix="qed-gemini-home-") as gemini_home:
+        settings_dir = os.path.join(gemini_home, ".gemini")
+        os.makedirs(settings_dir)
+        with open(os.path.join(settings_dir, "settings.json"), "w", encoding="utf-8") as f:
+            json.dump(settings, f)
+        env["GEMINI_CLI_HOME"] = gemini_home
+        return subprocess.run(cmd, **options)
+
+
+def parse_gemini_result(result, tracker=None, call_name="", model="", elapsed=0.0) -> str:
+    """Return assistant text. Reject failed calls and invalid JSON envelopes."""
+    details = dict(exit_code=result.returncode, stderr=result.stderr, stdout=result.stdout)
+    try:
+        data = json.loads(result.stdout)
+    except ValueError:
+        data = None
+
+    input_tokens = output_tokens = 0
+    if tracker and isinstance(data, dict):
+        if "usage" in data:  # Antigravity includes thinking tokens in output_tokens.
+            usage = data.get("usage") or {}
+            input_tokens = usage.get("input_tokens", 0)
+            output_tokens = usage.get("output_tokens", 0)
+        else:
+            for stats in data.get("stats", {}).get("models", {}).values():
+                tokens = stats.get("tokens", {})
+                input_tokens += tokens.get("input", 0)
+                output_tokens += tokens.get("candidates", 0) + tokens.get("thoughts", 0)
+    if tracker:
+        tracker.record(call_name or "gemini", input_tokens, output_tokens, elapsed,
+                       provider="gemini", model=model)
+    if result.returncode:
+        message = data.get("error") if isinstance(data, dict) else None
+        raise ModelRunnerError("gemini", "non_zero_exit", str(message) if message else
+                               f"Gemini CLI exited with code {result.returncode}.", **details)
+    if not isinstance(data, dict):
+        raise ModelRunnerError("gemini", "json_parse_error", "Expected a JSON object from Gemini.", **details)
+    if data.get("error") or data.get("status", "SUCCESS") != "SUCCESS":
+        message = data.get("error") or data.get("status")
+        raise ModelRunnerError("gemini", "cli_error", str(message), **details)
+    response = data.get("response")
+    if not isinstance(response, str) or not response.strip():
+        raise ModelRunnerError("gemini", "empty_response", "Gemini returned no response text.", **details)
+    return response
+
 
 async def run_gemini_agent(
     prompt: str,
@@ -420,177 +495,44 @@ async def run_gemini_agent(
     tracker=None,
     call_name: str = "",
 ) -> str:
-    """Run the Gemini CLI as a proof-search agent. Returns response text.
-
-    Args:
-        prompt: The full prompt string to send.
-        working_dir: Directory the agent operates in (cwd for subprocess).
-        gemini_config: Dict with keys: cli_path, model, api_key,
-            approval_mode, thinking_level, thinking_budget.
-        logger: Optional PipelineLogger for streaming output.
-        tracker: Optional TokenTracker for recording token usage.
-        call_name: Human-readable label for this call.
-    """
-    cli_path = gemini_config.get("cli_path", "gemini")
-    model = gemini_config.get("model", "gemini-3.1-pro-preview")
-    api_key = gemini_config.get("api_key", "")
-    approval_mode = gemini_config.get("approval_mode", "yolo")
-    thinking_level = gemini_config.get("thinking_level", "")
-    thinking_budget = gemini_config.get("thinking_budget")
-
-    cmd = [
-        cli_path,
-        "-m", model,
-        "--approval-mode", approval_mode,
-        "-o", "json",   # JSON output for metadata extraction
-        "-p", prompt,
-    ]
-
-    def _call():
-        env = os.environ.copy()
-        if api_key:
-            env["GEMINI_API_KEY"] = api_key
-
-        thinking_config = {}
-        if thinking_level:
-            thinking_config["thinkingLevel"] = thinking_level
-        if thinking_budget is not None:
-            thinking_config["thinkingBudget"] = thinking_budget
-
-        if thinking_config:
-            with tempfile.TemporaryDirectory(prefix="qed-gemini-home-") as gemini_home:
-                settings_dir = os.path.join(gemini_home, ".gemini")
-                os.makedirs(settings_dir, exist_ok=True)
-                settings_path = os.path.join(settings_dir, "settings.json")
-                settings = {
-                    "modelConfigs": {
-                        "overrides": [
-                            {
-                                "match": {"model": model},
-                                "modelConfig": {
-                                    "generateContentConfig": {
-                                        "thinkingConfig": thinking_config,
-                                    }
-                                },
-                            }
-                        ]
-                    }
-                }
-                with open(settings_path, "w", encoding="utf-8") as f:
-                    json.dump(settings, f)
-                env["GEMINI_CLI_HOME"] = gemini_home
-                return subprocess.run(
-                    cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    cwd=working_dir,
-                    env=env,
-                )
-
-        return subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            cwd=working_dir,
-            env=env,
-        )
-
+    """Run Gemini and record token usage on the pipeline thread."""
+    model = gemini_model(gemini_config)
     start = datetime.now()
     if logger:
         logger.log(f"[Gemini] Starting {call_name} (model={model})")
-
     try:
-        result = await asyncio.get_event_loop().run_in_executor(None, _call)
-    except Exception as exc:
+        result = await asyncio.to_thread(run_gemini_cli, prompt, gemini_config, working_dir)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         elapsed = (datetime.now() - start).total_seconds()
-        if logger:
-            logger.log(f"[Gemini] EXCEPTION: {type(exc).__name__}: {exc}")
         if tracker:
-            tracker.record(call_name or "gemini", 0, 0, elapsed,
-                           provider="gemini", model=model)
-        raise ModelRunnerError(
-            provider="gemini",
-            error_type="subprocess_error",
-            message=f"Failed to execute Gemini CLI: {type(exc).__name__}: {exc}",
-        )
+            tracker.record(call_name or "gemini", 0, 0, elapsed, provider="gemini", model=model)
+        raise ModelRunnerError("gemini", "subprocess_error", str(exc)) from exc
 
     elapsed = (datetime.now() - start).total_seconds()
-
-    # Log stderr if present (contains error messages from CLI)
-    if result.stderr and result.stderr.strip() and logger:
+    if result.stderr and logger:
         logger.log(f"[Gemini] stderr:\n{result.stderr.strip()}")
-
-    # --- Parse JSON output (adapted from test_call.py:74-121) ---
-    response = ""
-    input_tokens = 0
-    output_tokens = 0
-    json_parse_error = None
-
-    try:
-        data = json.loads(result.stdout)
-        response = data.get("response", "")
-
-        for _, model_stats in data.get("stats", {}).get("models", {}).items():
-            tokens = model_stats.get("tokens", {})
-            input_tokens += tokens.get("input", 0)
-            output_tokens += tokens.get("candidates", 0)
-            output_tokens += tokens.get("thoughts", 0)  # include thinking tokens
-    except (json.JSONDecodeError, ValueError) as exc:
-        json_parse_error = str(exc)
-        if logger:
-            logger.log(f"[Gemini] JSON parse error: {exc}")
-            if result.stdout.strip():
-                logger.log(f"[Gemini] Raw stdout (first 1000 chars): {result.stdout.strip()[:1000]}")
-        response = result.stdout.strip()
-
-    # Check for non-zero exit code (indicates CLI failure)
-    if result.returncode != 0:
-        if logger:
-            logger.log(f"[Gemini] Non-zero exit code: {result.returncode}")
-        if tracker:
-            tracker.record(call_name or "gemini", input_tokens, output_tokens,
-                           elapsed, provider="gemini", model=model)
-        raise ModelRunnerError(
-            provider="gemini",
-            error_type="non_zero_exit",
-            message=f"Gemini CLI exited with code {result.returncode}",
-            exit_code=result.returncode,
-            stderr=result.stderr,
-            stdout=result.stdout,
-        )
-
-    # Check for empty response (might indicate silent failure)
-    if not response.strip():
-        if logger:
-            logger.log(f"[Gemini] Empty response received")
-        if tracker:
-            tracker.record(call_name or "gemini", input_tokens, output_tokens,
-                           elapsed, provider="gemini", model=model)
-        raise ModelRunnerError(
-            provider="gemini",
-            error_type="empty_response",
-            message="Gemini returned empty response" + (f" (JSON parse error: {json_parse_error})" if json_parse_error else ""),
-            exit_code=result.returncode,
-            stderr=result.stderr,
-            stdout=result.stdout,
-        )
-
+    response = parse_gemini_result(result, tracker, call_name, model, elapsed)
     if logger:
-        logger.log(f"[Gemini] Completed {call_name} in {elapsed:.0f}s "
-                    f"({input_tokens} in / {output_tokens} out)")
-
-    if tracker:
-        tracker.record(call_name or "gemini", input_tokens, output_tokens,
-                       elapsed, provider="gemini", model=model)
-
+        logger.log(f"[Gemini] Completed {call_name} in {elapsed:.0f}s")
     return response
 
 
 # ---------------------------------------------------------------------------
-# Per-agent override resolution
+# Provider configuration
 # ---------------------------------------------------------------------------
+
+def redact_config(config: dict) -> dict:
+    """Return a copy with API keys redacted, including keys in per-agent overrides."""
+    snapshot = {}
+    for name, value in config.items():
+        if isinstance(value, dict):
+            snapshot[name] = redact_config(value)
+        elif name in ("key", "api_key") and value:
+            snapshot[name] = "[redacted]"
+        else:
+            snapshot[name] = value
+    return snapshot
+
 
 def resolve_agent_provider_config(
     full_config: dict,
@@ -600,7 +542,7 @@ def resolve_agent_provider_config(
 
     Each agent role in config.yaml is a dict of the form::
 
-        { provider: "codex", model: "gpt-5.5", reasoning_effort: "xhigh" }
+        { provider: "codex", reasoning_effort: "high" }
 
     The provider name picks the global section (``codex:`` / ``gemini:`` /
     ``claude:``). Any other keys override the corresponding fields from the
@@ -615,15 +557,10 @@ def resolve_agent_provider_config(
     a shallow copy of the global section with per-agent fields overlaid.
     """
     if not isinstance(agent_role_cfg, dict):
-        raise ValueError(
-            f"Agent role config must be a dict like "
-            f"{{provider: 'codex', model: 'gpt-5.5'}}, got: {agent_role_cfg!r}"
-        )
+        raise ValueError("Use a mapping for each agent role, such as {provider: 'codex'}.")
     provider = agent_role_cfg.get("provider")
     if not provider:
-        raise ValueError(
-            f"Agent role config is missing required 'provider' field: {agent_role_cfg!r}"
-        )
+        raise ValueError("Set the provider field for the agent role.")
     provider = provider.lower().strip()
     if provider not in ("claude", "codex", "gemini"):
         raise ValueError(
@@ -650,6 +587,11 @@ def resolve_agent_provider_config(
 
     # codex / gemini: flat dict merge
     merged = {**global_section, **overrides}
+    if provider == "gemini":
+        if overrides.get("thinking_budget") is not None and "thinking_level" not in overrides:
+            merged.pop("thinking_level", None)
+        if overrides.get("thinking_level") and "thinking_budget" not in overrides:
+            merged.pop("thinking_budget", None)
     return provider, merged
 
 
@@ -680,14 +622,23 @@ async def run_model(
         logger: Optional PipelineLogger.
         tracker: Optional TokenTracker.
         call_name: Human-readable label.
-        instructions: System instructions (used only for Claude).
+        instructions: Shared guidance, appended to Claude's system prompt or
+            prepended to the task prompt for Codex and Gemini.
 
     Returns:
         The agent's response text.
     """
+    if instructions and provider in ("codex", "gemini"):
+        prompt = (
+            "# Shared guidance\n\n"
+            "Apply this guidance within your assigned role. The assigned task "
+            "below governs scope, required actions, and output format.\n\n"
+            f"{instructions}\n\n# Assigned task\n\n{prompt}"
+        )
+
     if provider == "claude":
         return await run_claude_agent(
-            prompt, working_dir, claude_opts or {},
+            prompt, working_dir, claude_opts or make_claude_options(config.get("claude", {})),
             logger=logger, tracker=tracker, call_name=call_name,
             instructions=instructions,
         )
@@ -724,7 +675,7 @@ async def run_model_for_agent(
     invokes :func:`run_model` with an effective config in which the chosen
     provider's section has been overlaid with the per-agent overrides.
 
-    For ``claude``, also overlays the per-agent ``model`` into ``claude_opts``.
+    Role settings take precedence over prebuilt Claude options.
     """
     provider, merged_provider_cfg = resolve_agent_provider_config(
         config, agent_role_cfg
@@ -732,10 +683,14 @@ async def run_model_for_agent(
     effective_config = dict(config)
     effective_config[provider] = merged_provider_cfg
 
-    if provider == "claude":
-        effective_claude_opts = dict(claude_opts or {})
-        if "model" in agent_role_cfg:
-            effective_claude_opts["model"] = agent_role_cfg["model"]
+    if provider == "claude" and claude_opts:
+        effective_claude_opts = dict(claude_opts)
+        auth_mode = merged_provider_cfg.get("provider", "subscription")
+        if auth_mode in agent_role_cfg:
+            effective_claude_opts.update(make_claude_options(merged_provider_cfg))
+        for key in ("cli_path", "model", "permission_mode", "reasoning_effort"):
+            if key in agent_role_cfg:
+                effective_claude_opts[key] = agent_role_cfg[key]
     else:
         effective_claude_opts = claude_opts
 
