@@ -221,7 +221,7 @@ def _render_gemini_block(gemini_cfg: dict) -> dict:
 _USE_GLOBAL = "(use global)"
 
 
-def _agent_block(name: str, agent_cfg: dict, gemini_cfg: dict) -> dict:
+def _agent_block(name: str, agent_cfg: dict, gemini_cfg: dict, tiers: dict | None = None) -> dict:
     """Render the per-agent override widgets for one agent.
 
     Returns a dict with at least ``provider`` and the optional ``model``,
@@ -231,7 +231,14 @@ def _agent_block(name: str, agent_cfg: dict, gemini_cfg: dict) -> dict:
     container = st.container(border=True)
     with container:
         st.markdown(f"**{name.replace('_', ' ').title()}**")
-        cur_provider = agent_cfg.get("provider", "codex")
+        tier = agent_cfg.get("tier")
+        tier_cfg = (tiers or {}).get(tier, {}) if tier else {}
+        if tier:
+            st.caption(f"Tier **{tier}** (config.yaml `tiers:`): "
+                       f"{tier_cfg.get('model', 'global model')}, "
+                       f"effort {tier_cfg.get('reasoning_effort', 'global')}. "
+                       "Blank fields below use the tier.")
+        cur_provider = agent_cfg.get("provider") or tier_cfg.get("provider", "claude" if tier else "codex")
         if cur_provider not in MODEL_PROVIDERS:
             cur_provider = "codex"
         provider = st.selectbox(
@@ -333,7 +340,7 @@ def render_config_panel() -> dict:
             key="decomp_max_decompositions",
         )
         decomp_agents = {
-            name: _agent_block(name, models_cfg.get(name, {}), gemini_block)
+            name: _agent_block(name, models_cfg.get(name, {}), gemini_block, cfg.get("tiers"))
             for name in AGENT_NAMES
         }
 

@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import board
 from model_runner import (ModelRunnerError, make_claude_options, redact_config,
                           resolve_agent_provider_config, run_model_for_agent)
 
@@ -48,6 +49,9 @@ DEFAULT_MODELS = {
     "structural_verifier": {"provider": "codex"},
     "detailed_verifier": {"provider": "codex"},
     "verdict": {"provider": "codex"},
+    # Split prover mode (decomposition.prover_mode: split)
+    "key_prover": {"provider": "codex"},
+    "detail_prover": {"provider": "codex"},
 }
 
 
@@ -103,6 +107,18 @@ def parse_report_verdict(report: str) -> str | None:
                 if words and words != {"PASS"}:
                     return "FAIL"
     return "PASS"
+
+
+def agent_instructions(output_dir: str, handle: str, *extra: str | None) -> str:
+    """Appended system prompt for an agent: role-specific text plus the board
+    section, including the messages addressed to it since its last call."""
+    parts = [e for e in extra if e]
+    try:
+        unread = board.unread_for(output_dir, handle)
+        parts.append(board.agent_instructions(output_dir, handle, unread=unread))
+    except Exception as exc:  # the board must never break a run
+        print(f"[DecompProver] board unavailable for @{handle}: {exc}")
+    return "\n\n".join(parts)
 
 
 def read_file(path: str) -> str:
@@ -271,6 +287,7 @@ class DecompositionLogger:
             details_str = " | " + " | ".join(f"{k}={v}" for k, v in details.items())
         message = f"[{agent.upper()}] {action} (model={model}){details_str}"
         self.log(message)
+        self.board_event(f"▶ @{agent}: {action}{details_str}")
 
     def log_agent_result(
         self,
@@ -289,6 +306,14 @@ class DecompositionLogger:
         if tokens_out is not None:
             parts.append(f"tokens_out={tokens_out}")
         self.log(" | ".join(parts))
+        self.board_event(f"✔ @{agent}: {result}")
+
+    def board_event(self, text: str, to=None, type: str = "event", refs=None) -> None:
+        """Post an orchestrator message on the shared agent board (never fatal)."""
+        try:
+            board.post(self.output_dir, "orchestrator", text, to=to, type=type, refs=refs)
+        except Exception as exc:  # the board must never break a run
+            print(f"[DecompProver] board post failed: {exc}")
 
     def save_agent_output(
         self,
@@ -316,6 +341,63 @@ def parse_regulator_decision(response: str) -> str:
         return "REVISE_PROOF"
     # Default to REVISE_PROOF if unclear (cheapest retry option)
     return "REVISE_PROOF"
+
+
+# Appended to the regulator's system prompt: localize failures so the next
+# proof attempt can be a targeted patch instead of a full rewrite.
+REGULATOR_EXTRA = """## Localizing the failure (required)
+
+Besides your decision, write one line exactly of the form
+
+    Failing steps: STEP_ID, STEP_ID
+
+listing the decomposition step IDs whose proof text must change, or
+`Failing steps: UNKNOWN` if the failure cannot be localized to specific steps.
+Include a key step if the failure involves it. With REVISE_PROOF, only the
+listed steps are rewritten; everything else is kept verbatim.
+
+If the input is an escalation from a prover (verification phase
+"escalation"), judge its evidence. An escalation with a counterexample or a
+precise obstruction usually calls for REVISE_PLAN or REWRITE; an unsupported
+one (the step is merely hard) calls for REVISE_PROOF, and you should say why.
+
+Phase "integrity" means the detail prover altered the architect's key-step
+blocks. The key steps themselves are not at fault: choose REVISE_PROOF and
+list only the non-key steps whose sections must change (or UNKNOWN).
+"""
+
+
+def parse_failing_steps(text: str) -> list[str] | None:
+    """Step IDs from the regulator's ``Failing steps:`` line; None if unknown."""
+    matches = re.findall(r"failing\s+steps\s*:\s*(.+)", text or "", re.IGNORECASE)
+    if not matches:
+        return None
+    ids = [t.strip(" `*.") for t in re.split(r"[,\s]+", matches[-1]) if t.strip(" `*.")]
+    if not ids or ids[0].upper() in ("UNKNOWN", "NONE", "N/A", "ALL"):
+        return None
+    return ids
+
+
+_KEY_BLOCK = re.compile(r"<key-original-step>(.*?)</key-original-step>", re.DOTALL)
+
+
+def _normalize(text: str) -> str:
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def check_key_step_integrity(key_steps_text: str, proof_text: str) -> list[str]:
+    """Return the key-step blocks (shortened) missing verbatim from the proof.
+
+    The architect's ``<key-original-step>`` blocks must appear in the worker's
+    final proof unchanged (whitespace aside). This costs no tokens.
+    """
+    proof_norm = _normalize(proof_text)
+    missing = []
+    for block in _KEY_BLOCK.findall(key_steps_text or ""):
+        norm = _normalize(block)
+        if norm and norm not in proof_norm:
+            missing.append(norm[:160] + ("..." if len(norm) > 160 else ""))
+    return missing
 
 
 # ---------------------------------------------------------------------------
@@ -727,6 +809,23 @@ def detect_decomposition_resume(output_dir: str) -> dict:
 # Helper to get model for an agent
 # ---------------------------------------------------------------------------
 
+def apply_tier(config: dict, role_cfg: dict) -> dict:
+    """Resolve ``tier: architect|worker`` against the top-level ``tiers:`` map.
+
+    The tier supplies defaults (provider, model, reasoning_effort, ...); keys
+    set on the role itself win. Roles without a tier are returned unchanged.
+    """
+    if not isinstance(role_cfg, dict) or not role_cfg.get("tier"):
+        return role_cfg
+    tier = role_cfg["tier"]
+    tiers = config.get("tiers", {}) or {}
+    if tier not in tiers:
+        raise ValueError(f"Unknown tier {tier!r}; define it under tiers: in config.yaml.")
+    merged = {"provider": "claude", **(tiers[tier] or {})}
+    merged.update({k: v for k, v in role_cfg.items() if k != "tier"})
+    return merged
+
+
 def get_agent_role_cfg(config: dict, agent_name: str) -> dict:
     """Return the per-agent role config dict for *agent_name*.
 
@@ -737,6 +836,7 @@ def get_agent_role_cfg(config: dict, agent_name: str) -> dict:
     decomp_config = config.get("decomposition", {})
     models = decomp_config.get("models", DEFAULT_MODELS)
     role_cfg = models.get(agent_name, DEFAULT_MODELS.get(agent_name, {"provider": "claude"}))
+    role_cfg = apply_tier(config, role_cfg)
     if not isinstance(role_cfg, dict) or "provider" not in role_cfg:
         raise ValueError(
             f"decomposition.models.{agent_name} must be a dict with a 'provider' key "
@@ -860,7 +960,7 @@ async def run_decomposer(
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
         call_name=f"decomposer_{mode.lower()}",
-        instructions=read_file(MATH_SKILL_PATH) or None,
+        instructions=agent_instructions(state.output_dir, "decomposer", read_file(MATH_SKILL_PATH)),
     )
 
     # Save LLM response into structured path (in revision directory)
@@ -892,6 +992,55 @@ async def run_decomposer(
     return decomposition
 
 
+SPLIT_DETAIL_INSTRUCTIONS = """\
+## Split mode: you are the detail prover (`@detail_prover`, worker)
+
+The architect (`@key_prover`) has already proved the key steps in
+`{key_steps_file}`. Your job:
+
+1. Prove every step that is NOT a key step, rigorously, including every claim
+   listed under "Relies on." in the key-step file, exactly as stated there.
+2. Assemble the complete proof in the required output format. Insert each
+   key step's `<key-original-step>` block **verbatim**: do not edit, shorten
+   or "fix" it. A Python check compares them character for character
+   (whitespace aside) and rejects the proof if they differ.
+3. If you believe a key step is wrong, or a step you must prove is false or
+   cannot be proved as stated, escalate on the board with your evidence (see
+   below). Do not change the plan or the key steps yourself.
+
+Spend your effort on the non-key steps; the key steps are done.
+"""
+
+PATCH_INSTRUCTIONS = """\
+## Patch mode: targeted revision
+
+The previous proof has been copied to the output file `{output_file}`. Edit it
+in place with the Edit tool. Rewrite only the sections for these steps:
+{patch_steps}. Keep every other section verbatim, then make sure the proof
+still reads coherently (fix references and the assembly where the changed
+steps are used). The verification feedback explains what failed.
+{key_note}"""
+
+
+def _role_call_name(role: str, state: DecompositionState) -> str:
+    return f"{role}_a{state.attempt}_r{state.revision}_p{state.proof}"
+
+
+def _previous_proof_dir(state: DecompositionState) -> str:
+    return os.path.join(state.get_revision_dir(), f"proof_{state.proof - 1}") if state.proof > 1 else ""
+
+
+def _previous_verification_file(prev_proof_dir: str) -> str:
+    """The decisive report of the previous attempt: detailed if it exists, else structural."""
+    if not prev_proof_dir:
+        return ""
+    for name in ("detailed_verification.md", "structural_verification.md"):
+        path = os.path.join(prev_proof_dir, name)
+        if os.path.exists(path):
+            return path
+    return ""
+
+
 async def run_single_prover(
     state: DecompositionState,
     problem_file: str,
@@ -901,38 +1050,43 @@ async def run_single_prover(
     claude_opts: dict,
     decomp_logger: DecompositionLogger = None,
     tracker=None,
+    role: str = "single_prover",
+    extra_instructions: str | None = None,
+    patch_steps: list[str] | None = None,
+    key_note: str = "",
+    patch_source: str | None = None,
 ) -> str:
-    """Run the single prover agent to write a complete proof following the decomposition plan."""
+    """Write the proof for the current attempt.
 
-    role_cfg = get_agent_role_cfg(config, "single_prover")
+    ``role`` is ``single_prover`` (original single-agent mode) or
+    ``detail_prover`` (split mode: the worker who proves the non-key steps and
+    assembles the proof). With ``patch_steps`` the previous proof is copied to
+    the output file and only those steps are rewritten.
+    """
+    role_cfg = get_agent_role_cfg(config, role)
     model_provider = role_cfg["provider"]
 
-    # Resolve human help file from output_dir (run.sh copies the global files
-    # there, and the UI edits them in-place).
     human_help_file = os.path.join(state.output_dir, "human_help", "additional_prove_human_help_global.md")
 
-    # Build the output path
     proof_dir = state.get_proof_dir()
     os.makedirs(proof_dir, exist_ok=True)
     output_file = os.path.join(proof_dir, "proof.md")
-
-    # Decomposition is in the revision directory
     decomposition_file = os.path.join(state.get_revision_dir(), "decomposition.yaml")
 
     # Previous proof context: only for REVISE_PROOF (same revision, proof > 1)
-    # For new revision or new attempt, these are empty
-    previous_proof_file = ""
-    previous_verification_file = ""
-    if state.proof > 1:
-        prev_proof_dir = os.path.join(state.get_revision_dir(), f"proof_{state.proof - 1}")
-        previous_proof_file = os.path.join(prev_proof_dir, "proof.md")
-        # Use structural if detailed doesn't exist, otherwise use detailed
-        detailed_path = os.path.join(prev_proof_dir, "detailed_verification.md")
-        structural_path = os.path.join(prev_proof_dir, "structural_verification.md")
-        if os.path.exists(detailed_path):
-            previous_verification_file = detailed_path
-        elif os.path.exists(structural_path):
-            previous_verification_file = structural_path
+    prev_dir = _previous_proof_dir(state)
+    previous_proof_file = os.path.join(prev_dir, "proof.md") if prev_dir else ""
+    previous_verification_file = _previous_verification_file(prev_dir)
+
+    instructions = [read_file(MATH_SKILL_PATH), extra_instructions]
+    patch_source = patch_source or previous_proof_file
+    if patch_steps and patch_source and os.path.exists(patch_source):
+        if os.path.abspath(patch_source) != os.path.abspath(output_file):
+            write_file(output_file, read_file(patch_source))
+        instructions.append(PATCH_INSTRUCTIONS.format(
+            output_file=output_file, patch_steps=", ".join(patch_steps), key_note=key_note))
+    elif patch_steps:
+        patch_steps = None  # nothing to patch: write the proof in full
 
     scratchpad_file = os.path.join(proof_dir, "scratchpad.md")
 
@@ -950,16 +1104,17 @@ async def run_single_prover(
         scratchpad_file=scratchpad_file,
     )
 
+    action = (f"Patching steps {', '.join(patch_steps)}" if patch_steps
+              else "Writing complete proof")
     if decomp_logger:
         decomp_logger.log_agent_call(
-            "single_prover", "Writing complete proof",
-            model_provider,
+            role, action, model_provider,
             {"attempt": state.attempt, "revision": state.revision, "proof": state.proof}
         )
         decomp_logger.update_status(
             state="PROVING",
             proof=state.proof,
-            recent_activity=f"Writing proof (attempt {state.attempt}, revision {state.revision}, proof {state.proof})"
+            recent_activity=f"{action} (attempt {state.attempt}, revision {state.revision}, proof {state.proof})"
         )
 
     response = await run_model_for_agent(
@@ -969,15 +1124,14 @@ async def run_single_prover(
         config=config,
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
-        call_name=f"single_prover_a{state.attempt}_r{state.revision}_p{state.proof}",
-        instructions=read_file(MATH_SKILL_PATH) or None,
+        call_name=_role_call_name(role, state),
+        instructions=agent_instructions(state.output_dir, role, *instructions),
     )
 
-    # Save LLM response into structured path
     if decomp_logger:
         resp_path = os.path.join(proof_dir, "prover_response.md")
         decomp_logger.save_agent_output(response, resp_path)
-        decomp_logger.log_agent_result("single_prover", "Proof written")
+        decomp_logger.log_agent_result(role, "Proof written")
 
     # Read the file the agent wrote via tool call
     content = read_file(output_file)
@@ -989,9 +1143,188 @@ async def run_single_prover(
             if proof_start >= 0:
                 content = content[proof_start:]
 
-    # Save the proof
     state.save_proof(content)
     return content
+
+
+async def run_key_prover(
+    state: DecompositionState,
+    problem_file: str,
+    related_work_file: str,
+    prompts_dir: str,
+    config: dict,
+    claude_opts: dict,
+    decomp_logger: DecompositionLogger = None,
+    tracker=None,
+    revise_steps: list[str] | None = None,
+) -> str:
+    """Architect: prove the plan's key steps into ``key_steps.md``.
+
+    CREATE mode proves every key step. REVISE mode (``revise_steps``) starts
+    from a copy of the previous attempt's file and rewrites only those steps.
+    Returns the path to the key-step file.
+    """
+    role_cfg = get_agent_role_cfg(config, "key_prover")
+    model_provider = role_cfg["provider"]
+    proof_dir = state.get_proof_dir()
+    os.makedirs(proof_dir, exist_ok=True)
+    output_file = os.path.join(proof_dir, "key_steps.md")
+    prev_dir = _previous_proof_dir(state)
+    mode = "REVISE" if revise_steps else "CREATE"
+    if revise_steps and prev_dir:
+        write_file(output_file, read_file(os.path.join(prev_dir, "key_steps.md")))
+
+    prompt = load_prompt(
+        prompts_dir,
+        "decomposition-prover/key_prover.md",
+        mode=mode,
+        revise_steps=", ".join(revise_steps or []) or "(all key steps)",
+        problem_file=problem_file,
+        decomposition_file=os.path.join(state.get_revision_dir(), "decomposition.yaml"),
+        related_work_file=related_work_file,
+        human_help_file=os.path.join(state.output_dir, "human_help", "additional_prove_human_help_global.md"),
+        verification_feedback_file=_previous_verification_file(prev_dir) if revise_steps else "",
+        output_file=output_file,
+        output_dir=state.output_dir,
+        scratchpad_file=os.path.join(proof_dir, "key_scratchpad.md"),
+    )
+    action = f"Revising key steps {', '.join(revise_steps)}" if revise_steps else "Proving key steps"
+    if decomp_logger:
+        decomp_logger.log_agent_call(
+            "key_prover", action, model_provider,
+            {"attempt": state.attempt, "revision": state.revision, "proof": state.proof}
+        )
+        decomp_logger.update_status(state="PROVING_KEY_STEPS", proof=state.proof, recent_activity=action)
+
+    response = await run_model_for_agent(
+        agent_role_cfg=role_cfg,
+        prompt=prompt,
+        working_dir=state.output_dir,
+        config=config,
+        claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
+        tracker=tracker,
+        call_name=_role_call_name("key_prover", state),
+        instructions=agent_instructions(state.output_dir, "key_prover", read_file(MATH_SKILL_PATH)),
+    )
+    if not read_file(output_file).strip():
+        write_file(output_file, response)
+    if decomp_logger:
+        decomp_logger.save_agent_output(response, os.path.join(proof_dir, "key_prover_response.md"))
+        decomp_logger.log_agent_result("key_prover", "Key-step proofs written")
+    return output_file
+
+
+async def run_proof_writers(
+    state: DecompositionState,
+    problem_file: str,
+    related_work_file: str,
+    prompts_dir: str,
+    config: dict,
+    claude_opts: dict,
+    decomp_logger: DecompositionLogger = None,
+    tracker=None,
+) -> list[dict]:
+    """Produce ``proof.md`` for the current attempt; return board escalations.
+
+    ``decomposition.prover_mode``:
+
+    - ``single``: one prover writes the whole proof (original QED).
+    - ``split``: the architect (``key_prover``) proves the key steps, then the
+      worker (``detail_prover``) proves the rest and assembles the proof.
+
+    On a REVISE_PROOF retry the regulator's ``Failing steps:`` line turns the
+    attempt into a targeted patch: failing key steps go back to the
+    architect, failing routine steps to the worker; the rest is kept verbatim.
+    Returns ``{"escalations": [...], "integrity": [...]}``: board escalations
+    posted by the provers, and (split mode) key-step blocks still missing
+    verbatim from the proof after one repair pass. Either one means the
+    caller should go to the regulator instead of verifying the proof.
+    """
+    decomp_config = config.get("decomposition", {}) or {}
+    mode = decomp_config.get("prover_mode", "single")
+    common = dict(state=state, problem_file=problem_file, related_work_file=related_work_file,
+                  prompts_dir=prompts_dir, config=config, claude_opts=claude_opts,
+                  decomp_logger=decomp_logger, tracker=tracker)
+    since = board.last_id(state.output_dir)
+
+    prev_dir = _previous_proof_dir(state)
+    failing = (parse_failing_steps(read_file(os.path.join(prev_dir, "regulator_decision.md")))
+               if prev_dir and decomp_config.get("patch_mode", True) else None)
+
+    if mode != "split":
+        await run_single_prover(**common, role="single_prover", patch_steps=failing)
+        return {"escalations": board.escalations_since(state.output_dir, since, senders=["single_prover"]),
+                "integrity": []}
+
+    decomposition = state.load_decomposition() or {}
+    key_ids = [str(k) for k in (decomposition.get("key_steps") or [])]
+    key_file = os.path.join(state.get_proof_dir(), "key_steps.md")
+    prev_key_file = os.path.join(prev_dir, "key_steps.md") if prev_dir else ""
+
+    failing_keys = [f for f in (failing or []) if f in key_ids]
+    if not prev_dir or not os.path.exists(prev_key_file):
+        await run_key_prover(**common)                       # first attempt of this plan
+    elif failing_keys:
+        await run_key_prover(**common, revise_steps=failing_keys)
+    else:
+        write_file(key_file, read_file(prev_key_file))       # key steps unchanged
+        if decomp_logger:
+            decomp_logger.log("Key steps unchanged; reusing the previous key_steps.md")
+
+    escalations = board.escalations_since(state.output_dir, since, senders=["key_prover"])
+    if escalations:
+        # The architect says the plan is broken: do not spend the worker on it.
+        return {"escalations": escalations, "integrity": []}
+
+    key_note = ""
+    if failing_keys:
+        key_note = (f"The key steps {', '.join(failing_keys)} were revised in {key_file}: "
+                    f"replace their blocks in the proof with the new ones verbatim.")
+    await run_single_prover(
+        **common, role="detail_prover",
+        extra_instructions=SPLIT_DETAIL_INSTRUCTIONS.format(key_steps_file=key_file),
+        patch_steps=failing, key_note=key_note,
+    )
+    escalations = board.escalations_since(state.output_dir, since, senders=["key_prover", "detail_prover"])
+    proof_file = os.path.join(state.get_proof_dir(), "proof.md")
+    missing = check_key_step_integrity(read_file(key_file), read_file(proof_file))
+    if missing and not escalations:
+        # One cheap repair pass by the worker before giving up on this proof.
+        if decomp_logger:
+            decomp_logger.log(f"Key-step integrity: {len(missing)} block(s) altered; asking the worker to restore them")
+            decomp_logger.board_event(
+                f"{len(missing)} key-step block(s) were not inserted verbatim; @detail_prover restore them.",
+                to=["detail_prover"], type="info")
+        await run_single_prover(
+            **common, role="detail_prover",
+            extra_instructions=SPLIT_DETAIL_INSTRUCTIONS.format(key_steps_file=key_file),
+            patch_steps=["(key-step blocks only)"], patch_source=proof_file,
+            key_note=(f"The proof does not contain these key-step blocks verbatim. Copy each "
+                      f"<key-original-step> block from {key_file} into the proof exactly, "
+                      f"replacing your altered version:\n- " + "\n- ".join(missing)),
+        )
+        missing = check_key_step_integrity(read_file(key_file), read_file(proof_file))
+        escalations = board.escalations_since(state.output_dir, since, senders=["key_prover", "detail_prover"])
+    return {"escalations": escalations, "integrity": missing}
+
+
+def blocked_report(writers: dict) -> tuple[str, str]:
+    """(phase, report) for a proof that must skip verification, or ("", "")."""
+    if writers.get("escalations"):
+        body = board.format_messages(writers["escalations"])
+        return "escalation", (
+            "# Escalation from the provers\n\n"
+            "Verification was skipped: a prover reported that the plan or a step cannot "
+            "be carried out as given. Judge the evidence below.\n\n"
+            f"{body}\n### Overall Verdict: FAIL\n")
+    if writers.get("integrity"):
+        items = "\n".join(f"- {m}" for m in writers["integrity"])
+        return "integrity", (
+            "# Key-step integrity failure\n\n"
+            "Verification was skipped: the assembled proof does not contain these key-step "
+            "blocks verbatim, even after a repair pass by the detail prover:\n\n"
+            f"{items}\n\n### Overall Verdict: FAIL\n")
+    return "", ""
 
 
 async def run_regulator(
@@ -1090,6 +1423,7 @@ max_decompositions: {decomp_config.get('max_decompositions', 3)}
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
         call_name=f"regulator_{mode.lower()}_a{state.attempt}_r{state.revision}_p{state.proof}",
+        instructions=agent_instructions(state.output_dir, "regulator", REGULATOR_EXTRA),
     )
 
     # Check if the agent wrote the file via tool call
@@ -1186,7 +1520,7 @@ async def run_structural_verification(
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
         call_name="proof_verify_structural" + call_suffix,
-        instructions=instructions,
+        instructions=agent_instructions(state.output_dir, "structural_verifier", instructions),
     )
 
     # Fall back to the agent's returned message if it did not write the file via tool call.
@@ -1262,7 +1596,7 @@ async def run_detailed_verification(
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
         call_name="proof_verify_detailed" + call_suffix,
-        instructions=instructions,
+        instructions=agent_instructions(state.output_dir, "detailed_verifier", instructions),
     )
 
     # Fall back to the agent's returned message if it did not write the file via tool call.
@@ -1401,6 +1735,32 @@ def _combined_feedback(structural_file: str, detailed_file: str) -> str:
             f"# Detailed Verification\n\n{detailed}")
 
 
+CANNOT_FOLLOW_INSTRUCTIONS = """## When you cannot follow a step
+
+Distinguish "this step is wrong" from "I cannot follow this step". If you find
+a definite error, report it as usual. If instead you lose the argument (a
+step may well be correct but you cannot verify it), post a `cannot_follow`
+message on the board with `--refs STEP_ID`, saying exactly where and why you
+lost it. Then finish your report, listing those steps as UNVERIFIED. A
+stronger verifier will re-run this pass; do not FAIL a step only because you
+could not follow it.
+"""
+
+
+def escalation_override(config: dict) -> dict | None:
+    """Role override for re-running a verification pass at a stronger tier.
+
+    ``verification_cascade.escalate_tier`` (default ``architect``) names an
+    entry under ``tiers:``; returns None when it is unset or undefined.
+    """
+    cascade = (config.get("decomposition", {}) or {}).get("verification_cascade", {}) or {}
+    tier = cascade.get("escalate_tier", "architect")
+    tiers = config.get("tiers", {}) or {}
+    if not tier or tier not in tiers:
+        return None
+    return {k: v for k, v in (tiers[tier] or {}).items() if k != "provider"} | {"tier_name": tier}
+
+
 async def run_verification_cascade(
     state: DecompositionState,
     problem_file: str,
@@ -1459,6 +1819,46 @@ async def run_verification_cascade(
         return await run_detailed_verification(**common, structural_report_file=structural_report,
                                                output_name=name, **kw)
 
+    escalate = escalation_override(config)
+
+    def _same_as_verifier(handle: str) -> bool:
+        """Escalating to the model/effort the verifier already uses is pointless."""
+        role_cfg = get_agent_role_cfg(config, handle)
+        if role_cfg.get("provider") != "claude":
+            return False
+        opts = get_claude_opts_for_role(config, role_cfg)
+        return all(opts.get(k) == escalate.get(k) for k in ("model", "reasoning_effort")
+                   if k in escalate)
+
+    async def confirm(kind: str, name: str, *args) -> str:
+        """Full-effort pass; if its verifier posts ``cannot_follow`` on the board,
+        re-run it once at the escalation tier, whose report replaces it."""
+        run = structural if kind == "structural" else detailed
+        handle = f"{kind}_verifier"
+        path = os.path.join(proof_dir, name)
+        if not escalate or _report_nonempty(path) or _same_as_verifier(handle):
+            return await run(name, *args)
+        since = board.last_id(state.output_dir)
+        await run(name, *args, instructions=CANNOT_FOLLOW_INSTRUCTIONS)
+        lost = board.escalations_since(state.output_dir, since, senders=[handle],
+                                       types=("cannot_follow",))
+        if not lost:
+            return path
+        tier = escalate.get("tier_name", "architect")
+        log(f"{kind.capitalize()} verifier could not follow {len(lost)} step(s); "
+            f"re-running at tier {tier}")
+        if decomp_logger:
+            decomp_logger.board_event(
+                f"@{handle} could not follow board #{', #'.join(str(m['id']) for m in lost)}; "
+                f"re-running the {kind} pass at tier {tier}.", type="info")
+        os.replace(path, os.path.join(proof_dir, "unfollowed_" + name))
+        override = {k: v for k, v in escalate.items() if k != "tier_name"}
+        context = ("## Escalated verification\n\nThe previous verifier could not follow these "
+                   "points and asked for a stronger verifier:\n\n" + board.format_messages(lost)
+                   + "\nCheck them with particular care; verify the whole proof as usual.")
+        return await run(name, *args, role_override=override, instructions=context,
+                         call_suffix="_escalated")
+
     cascade = (config.get("decomposition", {}) or {}).get("verification_cascade", {}) or {}
     if cascade.get("enabled", False):
         screen_effort = cascade.get("screen_effort", "medium")
@@ -1494,7 +1894,7 @@ async def run_verification_cascade(
         log("Both screening passes found no definite defect. Running full-effort confirmation...")
 
     # Full-effort verification: the only path that can accept a proof.
-    s_path = await structural("structural_verification.md")
+    s_path = await confirm("structural", "structural_verification.md")
     verdict = await run_verdict(state=state, structural_report_file=s_path,
                                 prompts_dir=prompts_dir, config=config,
                                 claude_opts=claude_opts, mode="STRUCTURAL",
@@ -1502,7 +1902,7 @@ async def run_verification_cascade(
     if verdict == "CONTINUE":
         return {"verdict": "CONTINUE", "phase": "structural", "feedback": read_file(s_path)}
 
-    d_path = await detailed("detailed_verification.md", s_path)
+    d_path = await confirm("detailed", "detailed_verification.md", s_path)
     verdict = await run_verdict(state=state, structural_report_file=s_path,
                                 prompts_dir=prompts_dir, config=config,
                                 claude_opts=claude_opts, mode="FINAL",
@@ -1658,6 +2058,10 @@ async def run_decomposition_prover(
         # Infer which phase produced the failure: detailed if its report
         # exists on disk, otherwise structural.
         resume_phase = "detailed" if detailed_report else "structural"
+        if structural_report.startswith("# Escalation from the provers"):
+            resume_phase = "escalation"
+        elif structural_report.startswith("# Key-step integrity failure"):
+            resume_phase = "integrity"
 
         decision = await run_regulator(
             state=state,
@@ -1771,7 +2175,7 @@ async def run_decomposition_prover(
                     recent_activity=f"Writing proof (proof {state.proof})"
                 )
 
-                proof = await run_single_prover(
+                writers = await run_proof_writers(
                     state=state,
                     problem_file=problem_file,
                     related_work_file=related_work_file,
@@ -1781,20 +2185,33 @@ async def run_decomposition_prover(
                     decomp_logger=decomp_logger,
                     tracker=tracker,
                 )
+            else:
+                writers = {}
 
             resume_point = "verify_structural"  # Normal flow continues to verification
 
-            # === Steps 3-5: verification (screening cascade + full-effort confirmation) ===
-            result = await run_verification_cascade(
-                state=state,
-                problem_file=problem_file,
-                proof_file=proof_file,
-                prompts_dir=prompts_dir,
-                config=config,
-                claude_opts=claude_opts,
-                decomp_logger=decomp_logger,
-                tracker=tracker,
-            )
+            blocked_phase, blocked = blocked_report(writers)
+            if blocked:
+                # Escalation or altered key steps: go straight to the regulator.
+                # The report is stored as the structural report so resume and
+                # the next prover find it where they expect a failed verification.
+                write_file(os.path.join(proof_dir, "structural_verification.md"), blocked)
+                decomp_logger.log(f"Proof blocked ({blocked_phase}); skipping verification")
+                decomp_logger.board_event(f"Proof blocked ({blocked_phase}); @regulator decides.",
+                                          to=["regulator"], type="info")
+                result = {"verdict": "CONTINUE", "phase": blocked_phase, "feedback": blocked}
+            else:
+                # === Steps 3-5: verification (screening cascade + full-effort confirmation) ===
+                result = await run_verification_cascade(
+                    state=state,
+                    problem_file=problem_file,
+                    proof_file=proof_file,
+                    prompts_dir=prompts_dir,
+                    config=config,
+                    claude_opts=claude_opts,
+                    decomp_logger=decomp_logger,
+                    tracker=tracker,
+                )
 
             if result["verdict"] == "DONE":
                 # === Success! ===

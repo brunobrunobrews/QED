@@ -22,7 +22,7 @@ from model_runner import (DEFAULT_CODEX_MODEL, claude_cli_flags, claude_environm
                           codex_reasoning_effort, gemini_model, is_antigravity_cli,
                           make_claude_options, parse_codex_result, parse_gemini_result,
                           resolve_agent_provider_config, run_codex_cli, run_gemini_cli)
-from decomposition_prover import DEFAULT_MODELS, load_prompt as decomp_load_prompt
+from decomposition_prover import DEFAULT_MODELS, apply_tier, load_prompt as decomp_load_prompt
 
 
 def check_claude_settings(provider: str) -> None:
@@ -283,6 +283,11 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     active_configs: list[tuple[str, dict]] = []
 
     def _validate_role(label: str, role_cfg, *, active: bool) -> None:
+        try:
+            role_cfg = apply_tier(config, role_cfg)
+        except ValueError as exc:
+            check(f"{label} tier", False, str(exc))
+            return
         if not isinstance(role_cfg, dict):
             check(f"{label} is a dict", False,
                   "Specify a mapping with a provider field.")

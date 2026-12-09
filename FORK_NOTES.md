@@ -39,3 +39,35 @@ fallback verdict at `low`. Retry limits follow the paper (3/2/3).
 
 **Smoke test.** One low-effort live call per Claude model instead of one per
 effort level; `QED_SKIP_LIVE_SMOKE=1` skips live calls.
+
+**Orchestrator and workers** (`tiers:`, `decomposition.prover_mode: split`).
+Roles can name a tier (`architect` or `worker`) that supplies their model and
+effort. In split mode the architect (`key_prover`) proves only the plan's key
+steps, into `key_steps.md`, and states exactly what it needs from the other
+steps. The worker (`detail_prover`) proves the routine steps and assembles the
+proof, inserting the key-step blocks verbatim. A Python check compares the
+blocks (whitespace aside); if they differ the worker gets one repair pass,
+then the proof goes to the regulator without verification. Decomposer and
+regulator run at the architect tier.
+
+**Targeted patches** (`decomposition.patch_mode`). The regulator now ends its
+decision with `Failing steps: ...`. On REVISE_PROOF the previous proof is
+copied and only those steps are rewritten: failing key steps go back to the
+architect, routine steps to the worker; unchanged key steps are reused.
+
+**Agent board** (`code/board.py`, `<output>/board/`). A shared message log
+(`board.jsonl`, rendered as `BOARD.md`) where agents, the orchestrator and the
+user post and `@mention` each other (groups: `@architect`, `@worker`,
+`@verifiers`, `@all`; `@manager` is the orchestrator). Agents post from Bash
+with `python code/board.py post ...`; each agent receives the messages
+addressed to it at its next call. The orchestrator posts an event for every
+agent call. The UI has an Agent Board section to follow it and post as
+`@human`.
+
+**Escalation ("I need to talk to the manager").** A prover that finds a step
+false or unprovable posts an `escalation` with evidence (counterexample or
+exact obstruction) instead of improvising; the proof then skips verification
+and the regulator judges the evidence. A confirmation verifier that cannot
+follow a step (as opposed to finding it wrong) posts `cannot_follow`; the pass
+is re-run once at `verification_cascade.escalate_tier`, unless that tier is
+the same model and effort the verifier already uses.

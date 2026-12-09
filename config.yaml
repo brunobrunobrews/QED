@@ -112,6 +112,23 @@ pipeline:
 
 
 # =============================================================================
+# MODEL TIERS (orchestrator / workers)
+# =============================================================================
+# A role with `tier: architect` or `tier: worker` takes its defaults from here;
+# keys set on the role itself win. Put your strongest model in `architect`
+# (e.g. model: "claude-fable-5-2" if you have access; it may use paid credits)
+# and a cheaper one in `worker`.
+tiers:
+  architect:
+    provider: "claude"
+    model: "claude-opus-5-5"
+    reasoning_effort: "max"
+  worker:
+    provider: "claude"
+    model: "claude-opus-5-5"
+    reasoning_effort: "high"
+
+# =============================================================================
 # DECOMPOSITION MODE SETTINGS
 # =============================================================================
 
@@ -137,6 +154,20 @@ decomposition:
     enabled: true
     screen_effort: "medium"   # effort for the screening passes
     screen_model: ""          # optional, e.g. "claude-sonnet-5-5"; empty = same model
+    # A confirmation verifier that cannot follow a step (as opposed to finding
+    # it wrong) says so on the board; the pass is then re-run once at this tier.
+    # Empty disables it.
+    escalate_tier: "architect"
+
+  # "single": one prover writes the whole proof (original QED).
+  # "split": the architect (key_prover) proves the key steps, the worker
+  # (detail_prover) proves the rest and assembles the proof, inserting the key
+  # steps verbatim (checked in Python). Either prover can escalate on the
+  # agent board (decomposition/../board/BOARD.md) instead of improvising.
+  prover_mode: "split"
+  # On REVISE_PROOF, rewrite only the steps the regulator lists as failing
+  # (key steps go back to the architect, routine steps to the worker).
+  patch_mode: true
 
   # Per-agent model selection. Each entry is a dict like:
   #   decomposer:
@@ -146,14 +177,17 @@ decomposition:
   # Unset knobs fall back to the global codex:/gemini:/claude: section.
   models:
     decomposer:
-      provider: "claude"           # creates/revises proof decomposition plan
-      reasoning_effort: "max"      # creative core: plan quality drives everything
+      tier: "architect"            # creates/revises proof decomposition plan
+    key_prover:
+      tier: "architect"            # split mode: proves the key steps
+    detail_prover:
+      tier: "worker"               # split mode: routine steps + assembly
     single_prover:
       provider: "claude"           # executes decomposition plan, writes complete proof
       reasoning_effort: "max"      # creative core
     regulator:
-      provider: "claude"           # decides REVISE_PROOF/REVISE_PLAN/REWRITE after verification fails
-      reasoning_effort: "high"     # judgement over existing reports
+      tier: "architect"            # decides REVISE_PROOF/REVISE_PLAN/REWRITE, routes escalations
+      reasoning_effort: "high"     # judgement over existing reports; short output
     structural_verifier:
       provider: "claude"           # structural verification of proof (Phases 1-5)
       reasoning_effort: "max"      # acceptance gate (confirmation pass of the cascade)

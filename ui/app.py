@@ -20,6 +20,7 @@ from utils import (
 )
 from config_panel import render_config_panel
 from progress_monitor import render_progress, scan_progress
+from board_panel import render_board
 from process_manager import (
     start_pipeline,
     kill_pipeline,
@@ -343,3 +344,6 @@ st.divider()
 out_dir = st.session_state.output_dir
 if out_dir:
     render_progress(out_dir, run_active=st.session_state.run_active)
+
+st.divider()
+render_board(out_dir)
