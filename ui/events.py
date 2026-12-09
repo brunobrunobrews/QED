@@ -49,7 +49,8 @@ def _snapshot(out: str) -> dict:
         msgs = []
     return {"status": projects.status(out), "state": (s.get("state") or "").upper(),
             "attempt": s.get("attempt"), "strategies": {k: v.get("status") for k, v in stat.items()},
-            "names": names, "board": max((m.get("id", 0) for m in msgs), default=0), "msgs": msgs}
+            "names": names, "board": max((m.get("id", 0) for m in msgs), default=0), "msgs": msgs,
+            "quiet": projects.heartbeat(out)["state"] == "quiet"}
 
 
 def _grid(snap: dict) -> dict:
@@ -69,6 +70,14 @@ def check(out: str) -> None:
     if prev is None:
         return
     tag = f"{out}|"
+
+    if cur["quiet"] and not prev.get("quiet"):
+        hb = projects.heartbeat(out)
+        notify("No heartbeat", f"The run's process is alive but has not beaten for {int(hb['age'] or 0)} s. "
+               "It may be stuck; the Agents view shows what each agent was doing.",
+               {"tone": "bad"}, sticky=True, id=tag + "quiet" + str(int(hb["since"] or 0)))
+    elif prev.get("quiet") and not cur["quiet"] and cur["status"] == "Running":
+        notify("Heartbeat back", "The run is beating again.", {"tone": "ok"}, seconds=5)
 
     a, b = prev["status"], cur["status"]
     if a != b:

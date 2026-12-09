@@ -13,7 +13,9 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
+import time
 from datetime import datetime
 
 
@@ -186,6 +188,74 @@ class UsageLimitError(ModelRunnerError):
 
 
 USAGE_LIMIT_FILE = "usage_limit.json"
+
+# ---------------------------------------------------------------------------
+# Heartbeat: which agent calls are in flight, written to <run>/heartbeat.json
+# every few seconds and at each call's start and end. The UI reads it to tell
+# a live run from a stuck or dead one, and to show who is doing what.
+# ---------------------------------------------------------------------------
+
+HEARTBEAT_FILE = "heartbeat.json"
+_ACTIVE: dict[int, dict] = {}
+_RECENT: list[dict] = []
+_HB = {"dir": "", "stage": "", "seq": 0}
+
+
+def _branch() -> str:
+    # The orchestrator keeps the branch in a context variable; read it without importing it.
+    var = getattr(sys.modules.get("decomposition_prover"), "CURRENT_BRANCH", None)
+    try:
+        return var.get() or "" if var is not None else ""
+    except LookupError:
+        return ""
+
+
+def write_heartbeat(ended: str = "") -> None:
+    if not _HB["dir"]:
+        return
+    data = {"pid": os.getpid(), "ts": time.time(), "at": datetime.now().isoformat(timespec="seconds"),
+            "stage": _HB["stage"], "active": list(_ACTIVE.values()), "recent": _RECENT[-30:]}
+    if ended:
+        data["ended"] = ended
+    path = os.path.join(_HB["dir"], HEARTBEAT_FILE)
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
+def set_stage(stage: str) -> None:
+    _HB["stage"] = stage
+    write_heartbeat()
+
+
+async def heartbeat_loop(output_dir: str, every: float = 5.0) -> None:
+    """Beat until cancelled (the pipeline runs it beside its stages)."""
+    _HB["dir"] = output_dir
+    while True:
+        write_heartbeat()
+        await asyncio.sleep(every)
+
+
+def _call_started(provider: str, role_cfg: dict, call_name: str) -> int:
+    _HB["seq"] += 1
+    k = _HB["seq"]
+    _ACTIVE[k] = {"call": call_name or provider, "provider": provider,
+                  "model": role_cfg.get("model") or "", "effort": role_cfg.get("reasoning_effort")
+                  or role_cfg.get("thinking_level") or "", "branch": _branch(), "started": time.time()}
+    write_heartbeat()
+    return k
+
+
+def _call_ended(k: int, outcome: str) -> None:
+    c = _ACTIVE.pop(k, None)
+    if c:
+        c.update(ended=time.time(), outcome=outcome)
+        _RECENT.append(c)
+        del _RECENT[:-30]
+    write_heartbeat()
 
 
 def record_usage_limit(output_dir: str, provider: str, message: str) -> None:
@@ -827,8 +897,13 @@ async def run_model_for_agent(
     else:
         effective_claude_opts = claude_opts
 
+    opts = effective_claude_opts if provider == "claude" and effective_claude_opts else {}
+    hb = _call_started(provider, {**merged_provider_cfg,
+                                  **{k: opts[k] for k in ("model", "reasoning_effort") if opts.get(k)},
+                                  **agent_role_cfg}, call_name)
+    outcome = "error"
     try:
-        return await run_model(
+        result = await run_model(
             provider,
             prompt,
             working_dir,
@@ -839,10 +914,19 @@ async def run_model_for_agent(
             call_name=call_name,
             instructions=instructions,
         )
+        outcome = "ok"
+        return result
+    except asyncio.CancelledError:
+        outcome = "cancelled"
+        raise
     except UsageLimitError:
+        outcome = "usage limit"
         raise
     except ModelRunnerError as exc:   # Codex and Gemini report limits as ordinary CLI errors
         if is_usage_limit(str(exc), (exc.stderr or "")[-2000:], (exc.stdout or "")[-2000:]):
+            outcome = "usage limit"
             raise UsageLimitError(exc.provider, "usage_limit", str(exc.args[0] if exc.args else exc)[:300],
                                   exit_code=exc.exit_code, stderr=exc.stderr, stdout=exc.stdout) from exc
         raise
+    finally:
+        _call_ended(hb, outcome)

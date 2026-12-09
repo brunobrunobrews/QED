@@ -177,6 +177,45 @@ def running(out: str) -> bool:
     return False
 
 
+QUIET_AFTER = 20   # seconds without a beat (the pipeline beats every 5 s)
+STARTUP = 300      # the smoke test takes at most a few minutes
+
+
+def heartbeat(out: str, alive: bool | None = None) -> dict:
+    """The pipeline's heartbeat (heartbeat.json, see model_runner).
+
+    state: "alive" (a beat in the last QUIET_AFTER s), "quiet" (the process lives but
+    has not beaten for longer: stuck or busy outside the event loop), "starting" (the
+    process lives and has not beaten yet: run.sh's smoke test), "silent" (alive, never
+    beaten, launched over STARTUP s ago: a run started by an older version, or a smoke
+    test that hangs), "ended" or "none".
+    """
+    alive = running(out) if alive is None else alive
+    try:
+        with open(os.path.join(out, "heartbeat.json"), encoding="utf-8") as f:
+            hb = json.load(f)
+    except (OSError, ValueError):
+        hb = None
+    try:
+        launched = os.path.getmtime(os.path.join(out, PID_FILE))
+    except OSError:
+        launched = None
+    if hb and alive and launched and hb.get("ts", 0) < launched - 1:
+        hb = None                      # left over from an earlier run
+    age = time.time() - hb["ts"] if hb else None
+    if alive:
+        if hb is None:
+            state = "starting" if launched and time.time() - launched < STARTUP else "silent"
+        else:
+            state = "alive" if age <= QUIET_AFTER else "quiet"
+    else:
+        state = "ended" if hb else "none"
+    return {"state": state, "age": age, "stage": (hb or {}).get("stage", ""),
+            "active": (hb or {}).get("active", []) if alive else [],
+            "recent": (hb or {}).get("recent", []), "ended": (hb or {}).get("ended", ""),
+            "since": launched}
+
+
 def kill(out: str) -> None:
     p = pid(out)
     if p is None:

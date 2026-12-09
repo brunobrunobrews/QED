@@ -24,6 +24,7 @@ import board
 import constellation
 import guidance
 import graphs
+import agents_panel
 import ledger
 import lemma_bank
 import projects
@@ -539,6 +540,9 @@ with st.container(horizontal=True, vertical_alignment="center"):
     view = st.segmented_control("View", VIEWS + ["Settings"], key="view", label_visibility="collapsed",
                                 format_func=lambda v: ":material/settings:" if v == "Settings" else v)
     st.space("stretch")
+    if running:   # the heartbeat: is the run alive, and how many agents are working
+        st.html(agents_panel._CSS + agents_panel.heartbeat_html(projects.heartbeat(out, alive=True), compact=True)
+                .replace('class="qa-hb"', 'class="qa-hb" style="margin:0;font-size:12.5px"'))
     st.badge(status, color=STATUS_COLOR.get(status, "gray"), icon=STATUS_ICON.get(status))
 st.html(f'<div class="qed-title">{projects.name(out)}</div>')
 view = view or "Graph"
@@ -591,7 +595,7 @@ elif view == "Provenance":
 elif view == "Pipeline":
     graphs.render_pipeline(out, projects.config(out))
 elif view == "Agents":
-    graphs.render_comm(out)
+    agents_panel.render(out, projects.config(out))
 elif view == "Settings":
     st.markdown("### Project settings")
     name_col, save_col = st.columns([4, 1], vertical_alignment="bottom")

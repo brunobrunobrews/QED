@@ -511,3 +511,14 @@ style (no Mermaid): the whole flow from the literature survey (and its easy
 path) through the cycle to the Stage 2 summary. Checked for overlaps with
 Segoe UI, Arial, Helvetica and Verdana.
 
+
+## Heartbeat and the Agents view
+
+While it runs, the pipeline writes `heartbeat.json` in the run folder every 5 s and at the start and end of every agent call (`model_runner.heartbeat_loop`, `run_model_for_agent`). It holds the stage, the calls in flight (role, model, branch, start time) and the last 30 that finished. The UI reads it (`projects.heartbeat`):
+
+- **alive**: a beat in the last 20 s; the header shows a pulsing green dot and how many agents are working.
+- **quiet**: the process lives but has not beaten for over 20 s (stuck); amber, plus a sticky toast.
+- **starting**: the process lives and has not beaten yet (run.sh's smoke test, up to 5 min).
+- **silent**: alive with no heartbeat after that (a run started by an older version).
+
+The Agents view (`ui/agents_panel.py`) lists every role the project uses: what it is doing now and for how long (branch · attempt · plan · proof), or its last call, plus model, calls and time. The message graph stays below it.
