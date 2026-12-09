@@ -141,3 +141,27 @@ default, each switchable in the UI):
 - *Same-failure cutoff.* If the regulator flags the same plan steps in two
   consecutive proofs, the plan is revised instead of trying another proof;
   the decision file records the override.
+
+**Strategist** (`decomposition.strategist`, prompt `strategist.md`,
+module `code/strategies.py`). Before the first plan, an architect-level agent
+maps the distinct routes to the theorem:
+- families of approach, each viable or dismissed with a reason;
+- concrete strategies with core idea, outline, main obstacle, prior art,
+  novelty, kill criteria, promise and cost;
+- strategies known to fail, marked so no attempt rediscovers them;
+- a diversity-aware ranking.
+
+Each attempt (each REWRITE) pursues one strategy, which is injected into the
+decomposer's instructions together with the strategies that already failed.
+The regulator sees the portfolio and may choose the next one
+(`Next strategy: STn`). When every strategy has been used, the strategist
+runs in EXPAND mode to add new ones, including variants that address why
+earlier ones failed. Ids are permanent, entries it drops are merged back,
+and a fruitless EXPAND or an unusable map is not paid for twice.
+
+State lives in `<out>/strategies/` (`strategies.yaml`, `status.json`,
+`STRATEGIES.md`). Assignment is idempotent per attempt, so resume needs
+nothing special. The UI has a Strategies tab and shows the strategist in the
+pipeline graph. `max_decompositions` bounds how many strategies are tried.
+`strategies.assign` is also the entry point for the parallel branches of
+phase 4: each branch will take one strategy.

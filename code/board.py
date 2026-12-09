@@ -37,12 +37,12 @@ from datetime import datetime
 
 ROLES = (
     "orchestrator", "human",
-    "literature_survey", "decomposer", "key_prover", "detail_prover",
+    "literature_survey", "strategist", "decomposer", "key_prover", "detail_prover",
     "single_prover", "regulator", "structural_verifier", "detailed_verifier",
     "proof_summary",
 )
 GROUPS = {
-    "architect": ("decomposer", "key_prover", "regulator"),
+    "architect": ("strategist", "decomposer", "key_prover", "regulator"),
     "worker": ("detail_prover", "single_prover"),
     "verifiers": ("structural_verifier", "detailed_verifier"),
     "provers": ("key_prover", "detail_prover", "single_prover"),

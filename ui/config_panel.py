@@ -398,6 +398,24 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
                                        "screen_model": screen_model.strip(),
                                        "escalate_tier": "" if escalate == "(off)" else escalate}
 
+        st.markdown("**Strategy map**")
+        stc = decomp_cfg.get("strategist", {}) or {}
+        st_on = st.checkbox("Strategy map before planning", value=bool(stc.get("enabled", False)),
+                            key="arch_st_on",
+                            help="An architect-level agent lists the distinct proof strategies; "
+                                 "each attempt (REWRITE) pursues a different one.")
+        c1, c2 = st.columns(2)
+        out["strategist"] = {
+            **stc, "enabled": st_on,
+            "min_strategies": int(c1.number_input("Min strategies", 1, 50, int(stc.get("min_strategies", 6)),
+                                                  key="arch_st_min", disabled=not st_on)),
+            "max_strategies": int(c2.number_input("Max strategies", 1, 80, int(stc.get("max_strategies", 15)),
+                                                  key="arch_st_max", disabled=not st_on)),
+            "expand_when_exhausted": st.checkbox(
+                "Ask for new strategies when all were tried",
+                value=bool(stc.get("expand_when_exhausted", True)), key="arch_st_exp", disabled=not st_on),
+        }
+
         st.markdown("**Lemma bank**")
         lb = decomp_cfg.get("lemma_bank", {}) or {}
         lb_on = st.checkbox("Enabled", value=bool(lb.get("enabled", True)), key="arch_lb_enabled")

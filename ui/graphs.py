@@ -207,7 +207,10 @@ def pipeline_dot(out_dir: str, config: dict | None = None) -> str:
     ps = pipeline_state(out_dir) if out_dir and os.path.isdir(out_dir) else {"counts": {}, "active": "", "completed": False}
     survey = bool(out_dir) and os.path.isdir(out_dir) and is_survey_complete(out_dir)
 
-    nodes = [("literature_survey", "Literature survey"), ("decomposer", "Decomposer\n(plan)")]
+    strat = (decomp.get("strategist", {}) or {}).get("enabled", False)
+    nodes = [("literature_survey", "Literature survey")]
+    nodes += [("strategist", "Strategist\n(strategy map)")] if strat else []
+    nodes += [("decomposer", "Decomposer\n(plan)")]
     nodes += ([("key_prover", "Key-step prover\n(architect)"), ("detail_prover", "Detail prover\n(worker)")]
               if split else [("single_prover", "Single prover")])
     if cascade:
@@ -252,7 +255,11 @@ def pipeline_dot(out_dir: str, config: dict | None = None) -> str:
         out.append(f'"regulator" -> "detail_prover" [{back}, label="REVISE_PROOF\\n(routine)"];')
     else:
         out.append(f'"regulator" -> "single_prover" [{back}, label="REVISE_PROOF"];')
-    out.append(f'"regulator" -> "decomposer" [{back}, label="REVISE_PLAN /\\nREWRITE"];')
+    if strat:
+        out.append(f'"regulator" -> "decomposer" [{back}, label="REVISE_PLAN"];')
+        out.append(f'"regulator" -> "strategist" [{back}, label="REWRITE\\n(next strategy)"];')
+    else:
+        out.append(f'"regulator" -> "decomposer" [{back}, label="REVISE_PLAN /\\nREWRITE"];')
     out.append("}")
     return "\n".join(out)
 
@@ -335,3 +342,53 @@ def render_comm(out_dir: str) -> None:
     st.graphviz_chart(dot, use_container_width=False)
     st.caption("Arrows: messages (count; thicker = more). Red: escalations; orange: "
                "cannot follow; blue: questions.")
+
+
+# ---------------------------------------------------------------------------
+# Strategy map
+# ---------------------------------------------------------------------------
+
+STATUS_ICON = {"untried": "⚪ untried", "active": "🔵 active", "failed": "🔴 failed",
+               "succeeded": "🟢 succeeded"}
+
+
+def render_strategies(out_dir: str) -> None:
+    import streamlit as st
+    import strategies
+    if not out_dir or not os.path.isdir(out_dir):
+        st.info("No run selected.")
+        return
+    m = strategies.load_map(out_dir)
+    if not m.get("strategies"):
+        st.info("No strategy map yet. It is written before the first plan when "
+                "*Strategy map before planning* is on (Architecture settings).")
+        return
+    stat = strategies.statuses(out_dir)
+    order = {s["id"]: i for i, s in enumerate(strategies.ordered_untried(out_dir))}
+    rows = []
+    for s in m["strategies"]:
+        v = stat[s["id"]]
+        rows.append({"Id": s["id"], "Status": STATUS_ICON.get(v["status"], v["status"]),
+                     "Next": (order[s["id"]] + 1) if s["id"] in order else None,
+                     "Name": s.get("name", "") + (" (known failed)" if s.get("known_failed") else ""),
+                     "Family": s.get("family", ""), "Promise": s.get("promise"), "Cost": s.get("cost"),
+                     "Attempts": ", ".join(map(str, v["attempts"])), "Note": v["note"]})
+    counts = {k: sum(1 for v in stat.values() if v["status"] == k) for k in strategies.STATUSES}
+    st.caption(" · ".join(f"{STATUS_ICON[k]}: {n}" for k, n in counts.items()))
+    st.dataframe(rows, hide_index=True, use_container_width=True)
+    pick = st.selectbox("Details", [s["id"] for s in m["strategies"]],
+                        format_func=lambda i: f"{i} — {(strategies.get(out_dir, i) or {}).get('name', '')}")
+    s = strategies.get(out_dir, pick) or {}
+    for key, label in (("core_idea", "Core idea"), ("main_obstacle", "Main obstacle"),
+                       ("prior_art", "Prior art"), ("novelty", "Novelty"), ("kill_criteria", "Kill criteria")):
+        if s.get(key):
+            st.markdown(f"**{label}.** {s[key]}")
+    if s.get("outline"):
+        st.markdown("**Outline.** " + " → ".join(map(str, s["outline"])))
+    fams = [f for f in m.get("families") or [] if isinstance(f, dict)]
+    if fams:
+        with st.expander(f"Families considered ({len(fams)})"):
+            for f in fams:
+                st.markdown(f"- **{f.get('name', '')}** ({f.get('verdict', '')}): {f.get('reason', '')}")
+    if m.get("coverage_note"):
+        st.caption(f"Coverage: {m['coverage_note']}")

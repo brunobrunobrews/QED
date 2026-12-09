@@ -175,6 +175,17 @@ decomposition:
   # Lemmas start "proposed"; the full-effort detailed verifier of the proof
   # that contains them marks them verified or refuted. Only verified lemmas
   # may be cited as established ([[bank:L3]]).
+  # Strategy map: before the first plan, an architect-level agent lists the
+  # distinct routes to the theorem (families, obstacles, known failures,
+  # ranking). Each attempt (REWRITE) pursues a different one; the regulator
+  # may pick the next with "Next strategy: STn". max_decompositions bounds
+  # how many are tried. See <output>/strategies/STRATEGIES.md.
+  strategist:
+    enabled: true
+    min_strategies: 6
+    max_strategies: 15
+    expand_when_exhausted: true  # ask for new strategies once all were tried
+
   # Token economy (all deterministic; no model calls).
   economy:
     prechecks: true            # reject certain defects in Python before any verifier
@@ -198,6 +209,8 @@ decomposition:
   #     reasoning_effort: "ultra"    # optional — overrides global codex.reasoning_effort
   # Unset knobs fall back to the global codex:/gemini:/claude: section.
   models:
+    strategist:
+      tier: "architect"            # maps the possible proof strategies (if strategist.enabled)
     decomposer:
       tier: "architect"            # creates/revises proof decomposition plan
     key_prover:

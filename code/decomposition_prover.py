@@ -17,6 +17,7 @@ This is the Stage 1 prover orchestrated by pipeline.py.
 """
 
 import asyncio
+import glob
 import json
 import os
 import re
@@ -28,6 +29,7 @@ from typing import Any
 import board
 import lemma_bank
 import prechecks
+import strategies
 from model_runner import (ModelRunnerError, make_claude_options, redact_config,
                           resolve_agent_provider_config, run_model_for_agent)
 
@@ -54,6 +56,8 @@ DEFAULT_MODELS = {
     # Split prover mode (decomposition.prover_mode: split)
     "key_prover": {"provider": "codex"},
     "detail_prover": {"provider": "codex"},
+    # Strategy map (decomposition.strategist.enabled)
+    "strategist": {"provider": "codex"},
 }
 
 
@@ -131,6 +135,112 @@ def bank_settings(config: dict) -> dict:
         "max_adds_per_call": int(cfg.get("max_adds_per_call", 2)),
         "archive_after_failures": int(cfg.get("archive_after_failures", 2)),
     }
+
+
+def strategist_settings(config: dict) -> dict:
+    cfg = (config.get("decomposition", {}) or {}).get("strategist", {}) or {}
+    return {"enabled": bool(cfg.get("enabled", False)),
+            "min_strategies": int(cfg.get("min_strategies", 6)),
+            "max_strategies": int(cfg.get("max_strategies", 15)),
+            "expand_when_exhausted": bool(cfg.get("expand_when_exhausted", True))}
+
+
+async def run_strategist(state, mode: str, problem_file: str, related_work_file: str,
+                         prompts_dir: str, config: dict, claude_opts: dict,
+                         decomp_logger=None, tracker=None) -> bool:
+    """MAP: write the strategy map. EXPAND: add strategies once all are used.
+    Returns True if the map has at least one strategy afterwards."""
+    out = state.output_dir
+    settings = strategist_settings(config)
+    role_cfg = get_agent_role_cfg(config, "strategist")
+    if mode == "EXPAND":
+        strategies.snapshot(out)
+        strategies.render(out)
+    prompt = load_prompt(
+        prompts_dir, "decomposition-prover/strategist.md",
+        mode=mode, problem_file=problem_file, related_work_file=related_work_file,
+        human_help_file=os.path.join(out, "human_help", "additional_prove_human_help_global.md"),
+        plan_history_file=state.get_plan_history_file(),
+        strategies_file=strategies.map_file(out) if mode == "EXPAND" else "",
+        status_file=os.path.join(out, "strategies", "STRATEGIES.md") if mode == "EXPAND" else "",
+        output_file=strategies.map_file(out),
+        min_strategies=settings["min_strategies"], max_strategies=settings["max_strategies"],
+    )
+    if decomp_logger:
+        decomp_logger.log_agent_call("strategist", f"{mode} mode", role_cfg["provider"],
+                                     {"attempt": state.attempt})
+        decomp_logger.update_status(state="STRATEGIZING", recent_activity=f"Strategist ({mode})")
+    response = await run_model_for_agent(
+        agent_role_cfg=role_cfg, prompt=prompt, working_dir=out, config=config,
+        claude_opts=get_claude_opts_for_role(config, role_cfg) if role_cfg["provider"] == "claude" else claude_opts,
+        tracker=tracker, call_name=f"strategist_{mode.lower()}",
+        instructions=agent_instructions(out, "strategist", read_file(MATH_SKILL_PATH)),
+    )
+    if decomp_logger:
+        decomp_logger.save_agent_output(
+            response, os.path.join(out, "strategies", f"strategist_{mode.lower()}_response.md"))
+    if not strategies.load_map(out).get("strategies") and "strategies:" in (response or ""):
+        write_file(strategies.map_file(out), response)   # fall back to the reply text
+    new = strategies.merge_back(out) if mode == "EXPAND" else \
+        [s["id"] for s in strategies.load_map(out).get("strategies", [])]
+    strategies.render(out)
+    ok = bool(strategies.load_map(out).get("strategies"))
+    strategies.note_run(out, mode, state.attempt, len(new) if ok else 0)
+    if decomp_logger:
+        decomp_logger.log_agent_result("strategist", f"{mode}: {len(new)} new strategies" if ok else "no valid map")
+        if ok:
+            decomp_logger.board_event(f"Strategy map ({mode}): {len(new)} new strategies, "
+                                      f"{len(strategies.ordered_untried(out))} untried.", type="info")
+    return ok
+
+
+async def strategy_for_attempt(state, problem_file: str, related_work_file: str, prompts_dir: str,
+                               config: dict, claude_opts: dict, decomp_logger=None, tracker=None) -> str:
+    """Strategy section for this attempt's decomposer (idempotent, resume-safe).
+
+    Maps strategies on first use; on a new attempt marks the previous
+    attempt's strategy failed and assigns the next one (the regulator's
+    ``Next strategy: STn`` if given); expands the map when all are used."""
+    if not strategist_settings(config)["enabled"]:
+        return ""
+    out = state.output_dir
+    if not strategies.load_map(out).get("strategies"):
+        if any(r["mode"] == "MAP" for r in strategies.runs(out)):
+            return ""   # the map was attempted and is unusable; do not pay for it again
+        if not await run_strategist(state, "MAP", problem_file, related_work_file, prompts_dir,
+                                    config, claude_opts, decomp_logger, tracker):
+            if decomp_logger:
+                decomp_logger.log("Warning: no usable strategy map; decomposer chooses freely")
+            return ""
+    if strategies.assigned(out, state.attempt) is None:
+        preferred = None
+        prev = strategies.assigned(out, state.attempt - 1) if state.attempt > 1 else None
+        if prev:
+            prev_dir = os.path.join(out, "decomposition", f"attempt_{state.attempt - 1}")
+            decisions = sorted(glob.glob(os.path.join(prev_dir, "revision_*", "proof_*", "regulator_decision.md")),
+                               key=os.path.getmtime)
+            text = read_file(decisions[-1]) if decisions else ""
+            preferred = strategies.preferred_from(text)
+            m = re.search(r"Strategy in one sentence:\**\s*(.+)", text)
+            if strategies.statuses(out).get(prev, {}).get("status") == "active":
+                strategies.mark(out, prev, "failed",
+                                f"attempt {state.attempt - 1}" + (f": {m.group(1).strip()[:150]}" if m else ""))
+        pick = strategies.assign(out, state.attempt, preferred)
+        last = strategies.runs(out)[-1] if strategies.runs(out) else {}
+        fruitless = last.get("mode") == "EXPAND" and not last.get("new")
+        if pick is None and strategist_settings(config)["expand_when_exhausted"] and not fruitless:
+            if await run_strategist(state, "EXPAND", problem_file, related_work_file, prompts_dir,
+                                    config, claude_opts, decomp_logger, tracker):
+                pick = strategies.assign(out, state.attempt, preferred)
+        if pick is None:
+            if decomp_logger:
+                decomp_logger.log("All strategies used; decomposer chooses freely")
+            return ""
+        if decomp_logger:
+            decomp_logger.log(f"Attempt {state.attempt} pursues strategy {pick['id']}: {pick.get('name', '')}")
+            decomp_logger.board_event(f"Attempt {state.attempt} pursues {pick['id']} "
+                                      f"({pick.get('name', '')}).", type="info")
+    return strategies.decomposer_section(out, state.attempt)
 
 
 def economy_settings(config: dict) -> dict:
@@ -1016,6 +1126,8 @@ async def run_decomposer(
         regulator_guidance: Regulator's suggestions for the decomposer (for REVISE/REWRITE).
     """
 
+    strategy_section = await strategy_for_attempt(
+        state, problem_file, related_work_file, prompts_dir, config, claude_opts, decomp_logger, tracker)
     role_cfg = get_agent_role_cfg(config, "decomposer")
     model_provider = role_cfg["provider"]
 
@@ -1087,6 +1199,7 @@ async def run_decomposer(
         tracker=tracker,
         call_name=f"decomposer_{mode.lower()}",
         instructions=agent_instructions(state.output_dir, "decomposer", read_file(MATH_SKILL_PATH),
+                                        strategy_section,
                                         bank_prompt(state, config, "decomposer", can_add=False)),
     )
 
@@ -1570,7 +1683,8 @@ max_decompositions: {decomp_config.get('max_decompositions', 3)}
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
         call_name=f"regulator_{mode.lower()}_a{state.attempt}_r{state.revision}_p{state.proof}",
-        instructions=agent_instructions(state.output_dir, "regulator", REGULATOR_EXTRA),
+        instructions=agent_instructions(state.output_dir, "regulator", REGULATOR_EXTRA,
+                                        strategies.regulator_section(state.output_dir, state.attempt)),
     )
 
     # Check if the agent wrote the file via tool call
@@ -2426,6 +2540,9 @@ async def run_decomposition_prover(
 
             if result["verdict"] == "DONE":
                 # === Success! ===
+                sid = strategies.assigned(state.output_dir, state.attempt)
+                if sid:
+                    strategies.mark(state.output_dir, sid, "succeeded", f"attempt {state.attempt}")
                 decomp_logger.log("Final verdict: DONE. Proof completed successfully!")
                 decomp_logger.update_status(
                     state="COMPLETED",

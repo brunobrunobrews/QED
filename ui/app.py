@@ -358,13 +358,15 @@ if st.session_state.show_resume and not st.session_state.run_active:
 st.divider()
 
 out_dir = st.session_state.output_dir
-tab_progress, tab_board, tab_proof, tab_pipeline, tab_agents = st.tabs(
-    ["Progress", "Agent Board", "Proof graph", "Pipeline", "Agent graph"])
+tab_progress, tab_board, tab_strat, tab_proof, tab_pipeline, tab_agents = st.tabs(
+    ["Progress", "Agent Board", "Strategies", "Proof graph", "Pipeline", "Agent graph"])
 with tab_progress:
     if out_dir:
         render_progress(out_dir, run_active=st.session_state.run_active)
 with tab_board:
     render_board(out_dir)
+with tab_strat:
+    graphs.render_strategies(out_dir)
 with tab_proof:
     graphs.render_proof_graph(out_dir)
 with tab_pipeline:

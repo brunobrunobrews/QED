@@ -241,6 +241,7 @@ def _prepare_resume_files(output_dir: str, option: dict) -> None:
             "tmp",
             "board",
             "lemmas",
+            "strategies",
         ):
             _rm(os.path.join(output_dir, name))
         for name in (
