@@ -402,9 +402,14 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
         escalate = st.selectbox("When a verifier cannot follow a step, re-run at tier", esc_opts,
                                 index=esc_opts.index(cur_esc) if cur_esc in esc_opts else 0,
                                 key="arch_vc_escalate")
+        confirm_passes = st.number_input(
+            "Clean detailed passes to accept", 1, 5, int(vc.get("confirm_passes", 1)), key="arch_vc_passes",
+            help="Independent detailed verifications a proof must pass before it is accepted. "
+                 "Each extra pass costs one full verification, only on proofs that already passed.")
         out["verification_cascade"] = {**vc, "enabled": enabled, "screen_effort": screen_effort,
                                        "screen_model": screen_model.strip(),
-                                       "escalate_tier": "" if escalate == "(off)" else escalate}
+                                       "escalate_tier": "" if escalate == "(off)" else escalate,
+                                       "confirm_passes": int(confirm_passes)}
 
         st.markdown("**Strategy map**")
         stc = decomp_cfg.get("strategist", {}) or {}
@@ -434,6 +439,22 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
             "max_strategies_tried": int(c3.number_input(
                 "Strategy budget", 0, 100, int(stc.get("max_strategies_tried", 0)), key="arch_st_budget",
                 disabled=not st_on, help="Strategies to try before pausing (0 = no limit).")),
+        })
+        c1, c2, c3, c4 = st.columns(4)
+        sel_opts = ["ucb", "ranked"]
+        cur_sel = stc.get("selection", "ucb")
+        out["strategist"].update({
+            "selection": c1.selectbox(
+                "Next strategy by", sel_opts, index=sel_opts.index(cur_sel) if cur_sel in sel_opts else 0,
+                key="arch_st_sel", disabled=not st_on,
+                format_func=lambda o: {"ucb": "Observed progress (UCB)", "ranked": "Strategist's ranking"}[o]),
+            "ucb_c": float(c2.number_input("Exploration", 0.0, 3.0, float(stc.get("ucb_c", 0.7)), 0.1,
+                                           key="arch_st_ucbc", disabled=not st_on)),
+            "stagnation_after": int(c3.number_input(
+                "Stagnation after", 0, 20, int(stc.get("stagnation_after", 3)), key="arch_st_stag",
+                disabled=not st_on, help="Attempts without progress before a reframe review (0 = never).")),
+            "max_reframes": int(c4.number_input("Reframes", 0, 10, int(stc.get("max_reframes", 1)),
+                                                key="arch_st_reframes", disabled=not st_on)),
         })
 
         st.markdown("**Parallel branches**")

@@ -165,6 +165,10 @@ decomposition:
     # it wrong) says so on the board; the pass is then re-run once at this tier.
     # Empty disables it.
     escalate_tier: "architect"
+    # Independent clean detailed passes needed to accept a proof (Huang & Yang,
+    # IMO 2025 pipeline). 1 = one pass, as in QED. Each extra pass costs one more
+    # full detailed verification, and only on proofs that already passed.
+    confirm_passes: 1
 
   # "single": one prover writes the whole proof (original QED).
   # "split": the architect (key_prover) proves the key steps, the worker
@@ -195,6 +199,17 @@ decomposition:
     max_expansions: 1            # EXPAND rounds before pausing for the user
     attempts_per_strategy: 2     # plan attempts a strategy gets while the judge says VIABLE
     max_strategies_tried: 0      # strategies to try before pausing (0 = no limit)
+    # Which strategy next: "ucb" picks by observed progress (UCB1 bandit: mean
+    # progress of a strategy's attempts plus an exploration bonus; untried ones
+    # start from the strategist's promise, lowered when their family keeps
+    # failing). "ranked" follows the strategist's ranking.
+    selection: "ucb"
+    ucb_c: 0.7                   # exploration weight
+    # Stagnation protocol: if the last N judged attempts did not beat the best
+    # progress so far, the strategist reviews the failed routes, names the
+    # assumptions they share and adds strategies that drop them.
+    stagnation_after: 3
+    max_reframes: 1
     # When the strategy budget runs out the run pauses with a report
     # (strategies/EXHAUSTION_REPORT.md) and the UI asks whether to continue.
 

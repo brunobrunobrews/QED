@@ -250,3 +250,76 @@ A toggle drills into one plan in detail (the former proof graph).
 Fixed in passing: the top-level `proof.md` is written for every proof
 attempt, so the pipeline now checks the pause flag before deciding whether
 to run stage 2.
+
+**Choosing the next strategy by observed progress**
+(`strategist.selection: ucb`, after ResearchMathAgent):
+- Each judged attempt gets a progress score in [0, 1]: the share of plan steps not
+  flagged in its last proof (1 if accepted). A confirmed partial result adds a
+  little; a REFUTED or BLOCKED verdict halves the score.
+- A strategy judged VIABLE goes back to the pool as `viable`.
+- The next strategy is the one with the highest UCB1 score: mean progress plus
+  an exploration bonus.
+- An untried strategy starts from the strategist's promise, lowered for each
+  failure in its family. The run therefore moves away from a family that keeps
+  failing.
+- The regulator's "Next strategy" gets a small bonus.
+- `selection: ranked` keeps the old order.
+
+**Stagnation protocol** (after Station). Suppose the last
+`stagnation_after` judged attempts did not beat the best progress seen
+before them. The strategist then runs in REFRAME mode:
+- It reads the failed routes, the judge's gaps and the bank.
+- It names the assumptions those routes share (`shared_assumptions`).
+- It adds strategies that drop or reverse them.
+
+The decomposer is told those assumptions. The board announces the review.
+At most `max_reframes` reviews run.
+
+**Provenance ledger** (`code/ledger.py`, after Stemma). Every agent call
+appends one line to `ledger.jsonl`:
+- the author, with its branch, and the model;
+- the duration and whether the call succeeded;
+- every artifact it created or changed, each with a stable address and a
+  content hash. Changes are detected exactly, by comparing file snapshots.
+
+Address formats:
+- `qed:a3/r1/p2/proof.md` for a file in an attempt;
+- `qed:strategies/...` for the strategy files;
+- `qed:bank/L5` for a bank entry;
+- `qed:board/57` for a board message.
+
+`ledger.py <dir> who|resolve|list` answers questions from the command line.
+The UI has a Provenance tab. The exhaustion report and the bank's `show` cite
+these addresses.
+
+**Borrowed from published frontier-math prompts.**
+- **Huang & Yang's IMO 2025 pipeline** (arXiv 2507.15855):
+  - The detailed verifier classifies each finding as a Critical Error or a
+    Justification Gap, with location, evidence and the minimal repair.
+  - After a gap it assumes the claim and keeps checking, so one gap does not
+    hide later errors.
+  - Provers answer every finding with FIXED or an argued DISAGREE. The
+    verifier re-judges each disagreement as Upheld or Withdrawn.
+  - Provers never bluff: they write `PARTIAL:` / `GAP:` for what they can and
+    cannot prove.
+  - `verification_cascade.confirm_passes` requires several independent clean
+    detailed passes before a proof is accepted. The default is 1.
+- **The regulator** maps the finding classes to its decisions. It steers with
+  concrete counter-evidence: Aaronson's QMA result came after exactly that
+  kind of pushback.
+- **FunSearch / AlphaEvolve:** the decomposer sees the best earlier attempts,
+  best last, with their progress and addresses.
+
+**UI redesign.**
+- The page header shows the run's status as a badge, plus metric tiles for
+  strategies, attempts, bank and agent calls.
+- Setup is one numbered card: run folder, then problem, brief and guidance.
+  It collapses once the run exists.
+- Stopping asks for confirmation. Resume is a popover.
+- Tabs show an empty state before a run. A Provenance tab is new.
+- The Strategies tab shows the selection score, progress per attempt, a
+  progress chart and the stagnation review.
+- `.streamlit/config.toml` sets a calm dark theme.
+
+Also fixed: a branch's first attempt now writes a plan from scratch (CREATE)
+rather than REWRITE.

@@ -589,7 +589,10 @@ def _main(argv=None) -> int:
             print("no such lemma")
             return 1
         print(_line(lem))
-        print(f"Proof: step {lem['source']['step'] or '?'} of {source_file(args.dir, lem)}")
+        src = lem["source"]
+        print(f"Address: qed:bank/{lem['id']}; source: qed:a{src['attempt']}/r{src['revision']}/p{src['proof']}"
+              f"/proof.md#{src['step'] or '?'} (by @{lem['author']})")
+        print(f"Proof: step {src['step'] or '?'} of {source_file(args.dir, lem)}")
         if lem["note"]:
             print(f"Note: {lem['note']}")
         return 0

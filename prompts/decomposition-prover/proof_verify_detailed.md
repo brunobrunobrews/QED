@@ -126,6 +126,7 @@ Write large results to files and print only summaries. If `len(str(expr)) > 500`
 - Check that proof by contradiction actually uses the negated assumption.
 - Check that induction proofs actually invoke the induction hypothesis.
 - A proof that is "almost right" is still FAIL.
+- Your job is to verify, not to fix: do not repair the proof yourself. Classify each issue (Critical Error vs Justification Gap, section 6f) and state the minimal repair.
 - **Use computational tools to independently verify steps.**
 - **Cross-reference citation verdicts from the structural report.**
 - **Pay special attention to key steps** — they should have the most rigorous arguments.
@@ -206,6 +207,22 @@ Write ALL verification results to:
 **Steps passed:** X / N
 **Steps failed:** Y / N
 **Steps uncertain:** Z / N
+
+### 6f. Findings (classified)
+
+List every issue found above, each on its own entry, classified as:
+- **Critical Error** — an error that breaks the logical chain: a false claim, a wrong computation that matters, an inapplicable citation, circular reasoning. Do not verify steps that depend on it; *do* keep verifying independent steps and cases.
+- **Justification Gap** — the conclusion may well be true, but the argument is incomplete or hand-waved. Note the gap, then **assume the claim and keep verifying** the rest, so one gap does not hide later errors.
+
+| # | Location (step id + short quote) | Class | Evidence | Minimal repair |
+|---|---|---|---|---|
+| F1 | STEP3: "…" | Critical Error / Justification Gap | [why it is wrong or incomplete] | [the smallest change that would fix it, or "plan change needed"] |
+
+If the prover answered an earlier report with `DISAGREE` items, judge each one on its merits first: **Upheld** (the original finding stands; say why) or **Withdrawn** (the prover is right). Do not withdraw a finding just because the prover argued; do not uphold one out of stubbornness.
+
+**Disagreements:** [none / F_old: Upheld | Withdrawn — reason]
+
+Any Critical Error or Justification Gap means the overall verdict is FAIL.
 
 ### 6b. Key Step Analysis
 

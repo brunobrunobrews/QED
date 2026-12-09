@@ -243,6 +243,19 @@ Use `<key-original-step>` tags to mark nontrivial original work, write heuristic
 
 ---
 
+## Honest Partial Results (never bluff)
+
+A wrong argument presented as a proof is the worst possible output: it wastes every later stage. If you cannot prove a step completely:
+- Prove the strongest thing you *can* prove rigorously: a weaker bound, a special case, one direction, the statement under an extra hypothesis. Write it as a full proof and label it `PARTIAL: <exactly what is proved>`, followed by `GAP: <exactly what is missing>`.
+- Never present a heuristic, a numerical observation or a "standard argument" as a proof. Say what it is.
+- A correct answer reached by flawed reasoning counts as a failure.
+
+## Answering a Previous Verification Report
+
+When a previous verification report is given, address **every** finding in it, in a short list at the top of your Scratchpad section:
+- `FIXED <finding>: <what changed>` when you agree, or
+- `DISAGREE <finding>: <detailed argument>` when you are convinced the finding is wrong (the verifier is strict and sometimes mistaken). The verifier will re-judge each disagreement on its merits; an unargued disagreement counts as unaddressed.
+
 ## Output Format
 
 Write your result to:

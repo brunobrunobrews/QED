@@ -1,0 +1,21 @@
+# QED UI theme (Streamlit). A calm dark workspace: one accent, quiet borders.
+[theme]
+base = "dark"
+primaryColor = "#7AA2F7"
+backgroundColor = "#111318"
+secondaryBackgroundColor = "#1A1D24"
+textColor = "#E4E6EB"
+borderColor = "#2A2F3A"
+showWidgetBorder = true
+baseRadius = "0.55rem"
+font = "sans-serif"
+codeFont = "monospace"
+headingFont = "serif"
+showSidebarBorder = true
+
+[theme.sidebar]
+backgroundColor = "#15181E"
+secondaryBackgroundColor = "#1E222A"
+
+[client]
+toolbarMode = "minimal"

@@ -46,6 +46,16 @@ In FINAL mode, all limits are exhausted — your task is to analyze the failure 
 
 ## Decision Criteria
 
+### Reading the findings
+
+The detailed report classifies each issue (section 6f):
+- Only **Justification Gaps** with a stated minimal repair → usually REVISE_PROOF.
+- A **Critical Error** in an execution detail (wrong computation, misapplied citation) → REVISE_PROOF.
+- A **Critical Error** that says a planned claim is *false*, or "plan change needed" → REVISE_PLAN (or REWRITE if the claim was central to the strategy).
+- **Upheld** disagreements count against the prover; **withdrawn** findings are settled.
+
+When you steer, give **concrete counter-evidence**, not "try again": the known result the argument contradicts, a small case where the claim fails, the exact hypothesis that is not met. Concrete pushback is what turns a stuck attempt around.
+
 ### REVISE_PROOF when:
 - The verification issues are **execution errors**, not structural flaws in the plan
 - The prover made computational mistakes, missed edge cases, or had sloppy reasoning

@@ -19,6 +19,7 @@ can each take one strategy through the same ``assign`` call.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -29,7 +30,8 @@ from board import _Lock  # same lock-file helper as the board
 
 # failed = refuted by the judge; blocked = theorem-strength gap (reopenable);
 # exhausted = still judged viable but out of attempts.
-STATUSES = ("untried", "active", "failed", "blocked", "exhausted", "succeeded")
+# viable = judged VIABLE, waiting in the pool for another attempt (UCB selection).
+STATUSES = ("untried", "active", "viable", "failed", "blocked", "exhausted", "succeeded")
 VERDICTS = ("REFUTED", "BLOCKED", "VIABLE")
 NEXT_RE = re.compile(r"next\s+strategy\s*:\s*\**\s*(ST\d+)", re.I)
 
@@ -160,17 +162,26 @@ def assigned(out: str, attempt: int) -> str | None:
     return _load_status(out)["assignments"].get(str(attempt))
 
 
-def assign(out: str, attempt: int, preferred: str | None = None, keep: str | None = None) -> dict | None:
-    """Strategy for ``attempt`` (idempotent). ``keep``: continue an active
-    strategy. Otherwise ``preferred`` if untried, else the best-ranked
-    untried one. None if none is left."""
+def assign(out: str, attempt: int, preferred: str | None = None, keep: str | None = None,
+           choose: str | None = None) -> dict | None:
+    """Strategy for ``attempt`` (idempotent). ``choose``: a specific untried
+    or viable strategy (UCB). ``keep``: continue an active strategy.
+    Otherwise ``preferred`` if untried, else the best-ranked untried one.
+    None if none is left."""
     with _Lock(os.path.join(_dir(out), ".lock")):
         st = _load_status(out)
         sid = st["assignments"].get(str(attempt))
         if sid:
             return get(out, sid)
+        if choose:
+            chosen = get(out, choose)
+            if chosen and st["strategies"].get(choose, {}).get("status", "untried") in ("untried", "viable"):
+                kept = chosen
+            else:
+                return None
+        else:
+            kept = get(out, keep) if keep and st["strategies"].get(keep, {}).get("status") == "active" else None
         untried = ordered_untried(out)
-        kept = get(out, keep) if keep and st["strategies"].get(keep, {}).get("status") == "active" else None
         if not untried and not kept:
             return None
         pick = kept or next((s for s in untried if s["id"] == preferred), untried[0])
@@ -363,7 +374,8 @@ def exhaustion_report(out: str, reason: str) -> str:
             continue
         lines.append(f"## {s['id']} {s.get('name', '')} — {v['status']}")
         for j in v.get("judgments", []):
-            lines += [f"- Attempt {j['attempt']}: **{j['verdict']}**",
+            lines += [f"- Attempt {j['attempt']} (`qed:a{j['attempt']}`, judgment "
+                      f"`qed:strategies/judgments/attempt_{j['attempt']}_{s['id']}.md`): **{j['verdict']}**",
                       f"  - Strongest result: {j['strongest'] or 'none'}",
                       f"  - Exact gap: {j['gap'] or 'not stated'}"]
             if j.get("reopen_if"):
@@ -377,6 +389,86 @@ def exhaustion_report(out: str, reason: str) -> str:
               "- Add guidance first (Guidance panel): the strategist and the decomposer read it.",
               "- Stop: the run ends here; this report and every attempt stay on disk."]
     return "\n".join(lines) + "\n"
+
+
+# --- performance-based selection (UCB1 over the portfolio) ------------------
+
+def record_reward(out: str, sid: str, attempt: int, reward: float) -> None:
+    def fn(st):
+        e = st["strategies"].setdefault(sid, {"status": "untried", "attempts": [], "note": ""})
+        rs = e.setdefault("rewards", [])
+        if not any(r["attempt"] == attempt for r in rs):
+            rs.append({"attempt": attempt, "reward": round(float(reward), 3)})
+        log = st.setdefault("progress", [])
+        if not any(x["attempt"] == attempt for x in log):
+            log.append({"attempt": attempt, "strategy": sid, "reward": round(float(reward), 3)})
+    _update(out, fn)
+
+
+def progress_log(out: str) -> list[dict]:
+    return _load_status(out).get("progress", [])
+
+
+def ucb_scores(out: str, max_attempts: int, c: float = 0.7, preferred: str | None = None,
+               allow_new: bool = True) -> list[tuple[float, str, str]]:
+    """(score, id, why) for every candidate: untried strategies (if allowed)
+    and viable ones with attempts left. Untried: prior from the strategist's
+    promise, lowered by failures in the same family (redirect away from a
+    family that keeps failing). Tried: mean observed progress plus the UCB
+    exploration bonus."""
+    m, stat = load_map(out), statuses(out)
+    total = sum(len(v.get("rewards", [])) for v in stat.values())
+    fam_fail: dict[str, int] = {}
+    for s in m.get("strategies", []):
+        if stat[s["id"]]["status"] in ("failed", "blocked"):
+            fam_fail[str(s.get("family", ""))] = fam_fail.get(str(s.get("family", "")), 0) + 1
+    rank = {s["id"]: i for i, s in enumerate(ordered_untried(out))}
+    out_list = []
+    for s in m.get("strategies", []):
+        v = stat[s["id"]]
+        n = len(v.get("rewards", []))
+        if v["status"] == "untried" and allow_new:
+            prior = (0.1 if s.get("known_failed") else _num(s.get("promise") or 2.5) / 5)
+            prior -= 0.1 * fam_fail.get(str(s.get("family", "")), 0)
+            score = prior + c * math.sqrt(math.log(total + 2))
+            why = f"untried, prior {prior:.2f}"
+        elif v["status"] == "viable" and len(v["attempts"]) < max_attempts and n:
+            mean = sum(r["reward"] for r in v["rewards"]) / n
+            score = mean + c * math.sqrt(math.log(total + 2) / (n + 1))
+            why = f"viable, mean progress {mean:.2f} over {n}"
+        else:
+            continue
+        if s["id"] == preferred:
+            score += 0.15
+            why += ", regulator's pick"
+        out_list.append((round(score, 3), s["id"], why))
+    out_list.sort(key=lambda t: (-t[0], rank.get(t[1], 999)))
+    return out_list
+
+
+def ucb_choose(out: str, max_attempts: int, c: float = 0.7, preferred: str | None = None,
+               allow_new: bool = True) -> str | None:
+    scores = ucb_scores(out, max_attempts, c, preferred, allow_new)
+    return scores[0][1] if scores else None
+
+
+def stagnating(out: str, window: int) -> bool:
+    """No judged attempt in the last ``window`` beat the best progress seen
+    before them (and nothing since the last reframe)."""
+    st = _load_status(out)
+    log = st.get("progress", [])
+    since = st.get("last_reframe_at", 0)
+    log = log[since:]
+    if window <= 0 or len(log) < window + 1:
+        return False
+    best_before = max(x["reward"] for x in log[:-window])
+    return max(x["reward"] for x in log[-window:]) <= best_before
+
+
+def note_reframe(out: str) -> None:
+    def fn(st):
+        st["last_reframe_at"] = len(st.get("progress", []))
+    _update(out, fn)
 
 
 def preferred_from(text: str) -> str | None:
@@ -432,6 +524,19 @@ def decomposer_section(out: str, attempt: int) -> str:
             j = (stat[x["id"]].get("judgments") or [{}])[-1]
             lines.append(f"- {x['id']} {x.get('name', '')} ({stat[x['id']]['status']}): "
                          f"{j.get('gap') or stat[x['id']]['note'] or 'failed'}")
+    assumptions = [a for a in load_map(out).get("shared_assumptions") or [] if isinstance(a, dict)]
+    if assumptions:
+        lines += ["", "The run stagnated earlier. The strategist's review found these assumptions shared "
+                  "by the failed routes; do not adopt them without justification:"]
+        lines += [f"- {a.get('assumption', '')}" + (f" (challenged by {a.get('challenged_by')})"
+                                                    if a.get("challenged_by") else "")
+                  for a in assumptions[:6]]
+    best = sorted((x for x in progress_log(out) if x["attempt"] != attempt and x["reward"] > 0),
+                  key=lambda x: x["reward"])[-4:]
+    if best:   # FunSearch / AlphaEvolve: show the best earlier attempts, best last
+        lines += ["", "Most successful earlier attempts, best last (progress = share of plan steps that "
+                  "passed; reuse what worked, cite them by address):"]
+        lines += [f"- `qed:a{x['attempt']}` ({x['strategy']}): progress {x['reward']:.2f}" for x in best]
     lines += ["", f"Full map: `{map_file(out)}`."]
     return "\n".join(lines)
 
@@ -465,5 +570,10 @@ def render(out: str) -> None:
     if fams:
         lines += ["", "## Families", ""]
         lines += [f"- **{f.get('name', '')}** ({f.get('verdict', '')}): {f.get('reason', '')}" for f in fams]
+    log = progress_log(out)
+    if log:
+        lines += ["", "## Progress per attempt", "",
+                  "| Attempt | Strategy | Progress |", "|---|---|---|"]
+        lines += [f"| {x['attempt']} | {x['strategy']} | {x['reward']:.2f} |" for x in log]
     with open(os.path.join(_dir(out), "STRATEGIES.md"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")

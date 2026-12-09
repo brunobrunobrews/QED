@@ -11,6 +11,12 @@
   - A BLOCKED strategy may be reopened only if you supply a **materially new mechanism, invariant or construction** for its gap; list it under `reopen`. A rephrasing of the same idea is not new.
   - Before adding a strategy, compare it with every existing one (including failed ones). Give each new entry a `differs_from` field naming the closest existing strategy and the mathematical difference. Drop candidates that differ only in wording.
 
+- **REFRAME** (stagnation review): the last several attempts made no progress. Before adding anything:
+  1. Read the failed routes (status file), the judge's gaps, and the bank's failed approaches and partial results (bank file below).
+  2. Identify the **assumptions the failed routes share**: a formulation, an invariant, an induction scheme, a reduction everyone used, a belief about which case is hard. Write them under `shared_assumptions`, each with the evidence that it is an assumption rather than a fact.
+  3. Question each one: what would a proof look like if it were dropped or reversed? Which strategy you add `challenged_by` it?
+  4. Add at least two strategies that drop or reverse a shared assumption, or reformulate the problem (equivalent statement, dual object, different encoding). Same rules as EXPAND for ids, `differs_from` and `reopen`.
+
 ## Your role in the team
 
 You do not plan proofs; the decomposer does. You decide **which fundamentally different routes to the theorem exist**, so that each proof attempt (and later, parallel branches) pursues a distinct one instead of rediscovering the same idea. Each attempt receives exactly one of your strategies and turns it into a step-by-step plan.
@@ -63,9 +69,14 @@ Current strategy map (EXPAND mode only; empty otherwise):
 {strategies_file}
 ```
 
-What happened to each strategy so far (EXPAND mode only; empty otherwise):
+What happened to each strategy so far (EXPAND / REFRAME; empty otherwise):
 ```
 {status_file}
+```
+
+Bank of results, partial results, counterexamples and failed approaches (REFRAME only; empty otherwise):
+```
+{bank_file}
 ```
 
 ## Output
@@ -94,7 +105,11 @@ strategies:
 ranking: [ST1, ST2]   # order in which to try the untried strategies (best first)
 pitfalls:             # problem-specific traps every candidate proof must be checked against
   - "<e.g. a reduction that silently assumes connectivity or introduces a bridge>"
-reopen:               # EXPAND only: blocked strategies with a materially new mechanism
+shared_assumptions:   # REFRAME only
+  - assumption: "<an assumption the failed routes share>"
+    evidence: "<why it is an assumption, not a fact>"
+    challenged_by: ST9
+reopen:               # EXPAND / REFRAME: blocked strategies with a materially new mechanism
   - id: ST2
     mechanism: "<the new mechanism and why it addresses the recorded gap>"
 coverage_note: "<which families or ideas you could not cover, and why>"

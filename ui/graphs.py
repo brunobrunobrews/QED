@@ -171,7 +171,8 @@ def proof_graph_dot(out_dir: str, attempt: int | None = None, revision: int | No
 
 
 STRATEGY_FILL = {"untried": "#f4f6f9", "active": "#dbe8ff", "failed": "#f9d0d3", "blocked": "#ffe0b8",
-                 "exhausted": "#e9e2d8", "succeeded": "#d4f4dd"}
+                 "exhausted": "#e9e2d8", "succeeded": "#d4f4dd",
+                 "viable": "#e6dcff"}
 
 
 def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, bank: bool = True,
@@ -456,7 +457,8 @@ def render_comm(out_dir: str) -> None:
 # Strategy map
 # ---------------------------------------------------------------------------
 
-STATUS_ICON = {"untried": "⚪ untried", "active": "🔵 active", "failed": "🔴 refuted",
+STATUS_ICON = {"untried": "⚪ untried", "active": "🔵 active", "viable": "🟣 viable, waiting",
+               "failed": "🔴 refuted",
                "blocked": "🟠 blocked", "exhausted": "🟤 out of attempts", "succeeded": "🟢 succeeded"}
 
 
@@ -473,6 +475,7 @@ def render_strategies(out_dir: str) -> None:
         return
     stat = strategies.statuses(out_dir)
     order = {s["id"]: i for i, s in enumerate(strategies.ordered_untried(out_dir))}
+    scores = {sid: (sc, why) for sc, sid, why in strategies.ucb_scores(out_dir, max_attempts=99)}
     rows = []
     for s in m["strategies"]:
         v = stat[s["id"]]
@@ -481,11 +484,30 @@ def render_strategies(out_dir: str) -> None:
                      "Name": s.get("name", "") + (" (known failed)" if s.get("known_failed") else ""),
                      "Family": s.get("family", ""), "Promise": s.get("promise"), "Cost": s.get("cost"),
                      "Attempts": ", ".join(map(str, v["attempts"])),
+                     "Progress": ", ".join(f"{r['reward']:.2f}" for r in v.get("rewards", [])),
+                     "Score": scores.get(s["id"], (None,))[0],
                      "Verdict": (v.get("judgments") or [{}])[-1].get("verdict", ""),
                      "Gap / note": (v.get("judgments") or [{}])[-1].get("gap") or v["note"]})
     counts = {k: sum(1 for v in stat.values() if v["status"] == k) for k in strategies.STATUSES}
-    st.caption(" · ".join(f"{STATUS_ICON[k]}: {n}" for k, n in counts.items()))
-    st.dataframe(rows, hide_index=True, use_container_width=True)
+    st.caption(" · ".join(f"{STATUS_ICON.get(k, k)}: {n}" for k, n in counts.items() if n))
+    st.dataframe(rows, hide_index=True, use_container_width=True, column_config={
+        "Progress": st.column_config.TextColumn(help="Observed progress of each attempt, 0 to 1 "
+                                                "(share of plan steps that passed; 1 = verified)."),
+        "Score": st.column_config.NumberColumn(format="%.2f", help="Selection score (UCB): mean "
+                                               "progress plus an exploration bonus; untried strategies "
+                                               "start from the strategist's promise. Highest goes next."),
+        "Next": st.column_config.NumberColumn(help="Position in the strategist's ranking.")})
+    log = strategies.progress_log(out_dir)
+    if len(log) > 1:
+        st.caption("Progress per judged attempt (a flat line triggers the stagnation review).")
+        st.line_chart({"progress": [x["reward"] for x in log]}, height=140, x_label="judged attempt",
+                      y_label="progress")
+    assumptions = [a for a in m.get("shared_assumptions") or [] if isinstance(a, dict)]
+    if assumptions:
+        with st.expander(f"Stagnation review: {len(assumptions)} shared assumption(s) questioned", expanded=True):
+            for a in assumptions:
+                st.markdown(f"- **{a.get('assumption', '')}** — {a.get('evidence', '')}"
+                            + (f" (challenged by {a['challenged_by']})" if a.get("challenged_by") else ""))
     pick = st.selectbox("Details", [s["id"] for s in m["strategies"]],
                         format_func=lambda i: f"{i} — {(strategies.get(out_dir, i) or {}).get('name', '')}")
     s = strategies.get(out_dir, pick) or {}
