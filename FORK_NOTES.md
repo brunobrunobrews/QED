@@ -119,3 +119,25 @@ bookkeeping also runs on the resume-to-regulator path. A manual "Resume
 From..." prunes lemmas whose proofs were deleted (lemma ids are never reused)
 and clears the board and bank on "From scratch". Orchestrator events no
 longer address the agents they mention.
+
+**Token economy** (`decomposition.economy`; all deterministic, all on by
+default, each switchable in the UI):
+- *Pre-checks* (`code/prechecks.py`). Before any verifier, Python rejects
+  defects that are certain from the text: the problem not restated or clearly
+  altered, placeholders (`TODO`, `BLOCKED`...), malformed or unbalanced
+  `<cite>` tags, missing key steps (or missing steps with no declared
+  deviation), and nonexistent or refuted bank lemmas. The rejection is an
+  automatic REVISE_PROOF on the affected sections, with no regulator call. A
+  proof that declares a `## Outcome` (counterexample or gap) goes to the
+  regulator instead. The checks are conservative on purpose, because a false
+  rejection costs a proof attempt.
+- *Incremental screens.* On a targeted revision, the screening passes are told
+  which sections changed since the previous proof and which steps depend on
+  them, so they can concentrate there. The full-effort confirmation still
+  verifies everything, so the acceptance standard is unchanged.
+- *Literature digest.* The survey also writes `related_work_digest.md` (at most
+  400 words). Planner, provers and regulator read the digest by default, and
+  it points to the full survey for when a step needs it.
+- *Same-failure cutoff.* If the regulator flags the same plan steps in two
+  consecutive proofs, the plan is revised instead of trying another proof;
+  the decision file records the override.

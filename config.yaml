@@ -175,6 +175,16 @@ decomposition:
   # Lemmas start "proposed"; the full-effort detailed verifier of the proof
   # that contains them marks them verified or refuted. Only verified lemmas
   # may be cited as established ([[bank:L3]]).
+  # Token economy (all deterministic; no model calls).
+  economy:
+    prechecks: true            # reject certain defects in Python before any verifier
+                               # (problem not restated, placeholders, malformed citations,
+                               # missing key steps, refuted bank lemmas); automatic REVISE_PROOF
+    incremental_screens: true  # on a targeted revision, screens focus on the changed sections
+                               # and their dependents; the full confirmation is unchanged
+    literature_digest: true    # agents read related_work_digest.md (full survey on demand)
+    same_failure_cutoff: true  # same steps failing in two consecutive proofs -> REVISE_PLAN
+
   lemma_bank:
     enabled: true
     hide_on_rewrite: true        # after a REWRITE, show only verified "general" lemmas

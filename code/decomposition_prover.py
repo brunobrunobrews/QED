@@ -27,6 +27,7 @@ from typing import Any
 
 import board
 import lemma_bank
+import prechecks
 from model_runner import (ModelRunnerError, make_claude_options, redact_config,
                           resolve_agent_provider_config, run_model_for_agent)
 
@@ -130,6 +131,71 @@ def bank_settings(config: dict) -> dict:
         "max_adds_per_call": int(cfg.get("max_adds_per_call", 2)),
         "archive_after_failures": int(cfg.get("archive_after_failures", 2)),
     }
+
+
+def economy_settings(config: dict) -> dict:
+    """Token-economy switches (decomposition.economy); all on by default."""
+    cfg = (config.get("decomposition", {}) or {}).get("economy", {}) or {}
+    return {k: bool(cfg.get(k, True)) for k in
+            ("prechecks", "incremental_screens", "literature_digest", "same_failure_cutoff")}
+
+
+def literature_for_agents(related_work_file: str, config: dict) -> str:
+    """Path agents should read for the literature: the short digest the survey
+    wrote (with a pointer to the full survey), or the full survey if none."""
+    if not economy_settings(config)["literature_digest"] or not related_work_file:
+        return related_work_file
+    digest = os.path.join(os.path.dirname(related_work_file), "related_work_digest.md")
+    text = read_file(digest)
+    if not text.strip():
+        return related_work_file
+    pointer = f"Full survey: `{related_work_file}`"
+    if pointer not in text:
+        write_file(digest, text.rstrip() + f"\n\n> {pointer} (open it only if this digest "
+                   "is not enough for a specific step).\n")
+    return digest
+
+
+def repeated_failure(state) -> list[str]:
+    """Plan steps that the regulator flagged in both this proof and the
+    previous one (pseudo-sections excluded); empty if the failures differ."""
+    if state.proof < 2:
+        return []
+    rev = state.get_revision_dir()
+    ids = {str(s.get("id")) for s in (state.load_decomposition() or {}).get("steps", [])
+           if isinstance(s, dict)}
+    cur = parse_failing_steps(read_file(os.path.join(rev, f"proof_{state.proof}", "regulator_decision.md")))
+    prev = parse_failing_steps(read_file(os.path.join(rev, f"proof_{state.proof - 1}", "regulator_decision.md")))
+    cur, prev = set(cur or []) & ids, set(prev or []) & ids
+    return sorted(cur) if cur and cur == prev else []
+
+
+def incremental_section(state, config: dict, proof_file: str) -> str:
+    """Screening hint for a targeted revision: which sections changed since
+    the previous proof and which steps depend on them. Empty when the proof
+    is new or mostly rewritten (then the screens verify everything)."""
+    if not economy_settings(config)["incremental_screens"]:
+        return ""
+    prev_dir = _previous_proof_dir(state)
+    prev_proof = read_file(os.path.join(prev_dir, "proof.md")) if prev_dir else ""
+    new_proof = read_file(proof_file)
+    if not prev_proof or not new_proof:
+        return ""
+    changed = prechecks.changed_sections(prev_proof, new_proof)
+    total = len(prechecks.sections(new_proof))
+    if not changed or len(changed) > max(2, int(total * 0.6)):
+        return ""
+    deps = prechecks.dependents(state.load_decomposition() or {}, changed)
+    report = _previous_verification_file(prev_dir)
+    return (
+        "## Incremental screening\n\n"
+        f"This proof is a targeted revision of the previous attempt (`{os.path.join(prev_dir, 'proof.md')}`). "
+        f"Sections changed: {', '.join(changed)}. Steps that depend on them: {', '.join(deps) or 'none'}. "
+        + (f"The previous attempt's verification report is `{report}`. " if report else "")
+        + "Concentrate on the changed sections, their dependents, the GOAL assembly and anything "
+        "the previous report flagged; you may skim unchanged sections. A full, independent "
+        "verification of the whole proof follows if you find no definite defect."
+    )
 
 
 def bank_after_verdict(state, config: dict, proof_file: str, passed: bool, decomp_logger=None) -> None:
@@ -413,6 +479,10 @@ one (the step is merely hard) calls for REVISE_PROOF, and you should say why.
 Phase "integrity" means the detail prover altered the architect's key-step
 blocks. The key steps themselves are not at fault: choose REVISE_PROOF and
 list only the non-key steps whose sections must change (or UNKNOWN).
+
+Phase "outcome" means the prover reported a counterexample or an incomplete
+attempt (a `## Outcome` section) instead of a proof. Judge whether the
+reported gap is real and which steps it affects.
 """
 
 
@@ -1076,6 +1146,8 @@ in place with the Edit tool. Rewrite only the sections for these steps:
 {patch_steps}. Keep every other section verbatim, then make sure the proof
 still reads coherently (fix references and the assembly where the changed
 steps are used). The verification feedback explains what failed.
+`PROBLEM_STATEMENT` means the Problem Statement section (copy the problem
+verbatim); `CITATIONS` means fix the `<cite>` tags wherever they occur.
 {key_note}"""
 
 
@@ -1953,7 +2025,8 @@ async def run_verification_cascade(
         override = {"reasoning_effort": screen_effort}
         if cascade.get("screen_model"):
             override["model"] = cascade["screen_model"]
-        screen = dict(role_override=override, instructions=SCREEN_INSTRUCTIONS,
+        screen = dict(role_override=override,
+                      instructions=_join(SCREEN_INSTRUCTIONS, incremental_section(state, config, proof_file)),
                       call_suffix="_screen")
         note = (f"> **Screening pass** (effort: {screen_effort}) rejected this proof for a "
                 f"definite defect. The full-effort confirmation was not run.\n\n")
@@ -2033,6 +2106,8 @@ async def run_decomposition_prover(
 
     Returns the content of the final proof.md.
     """
+    # Agents read the survey's short digest by default (pointer to the full survey inside).
+    related_work_file = literature_for_agents(related_work_file, config)
     decomp_config = config.get("decomposition", DEFAULT_CONFIG)
     max_decompositions = decomp_config.get("max_decompositions", 3)
     max_revisions = decomp_config.get("max_revisions", 2)
@@ -2158,6 +2233,10 @@ async def run_decomposition_prover(
             resume_phase = "escalation"
         elif structural_report.startswith("# Key-step integrity failure"):
             resume_phase = "integrity"
+        elif structural_report.startswith("# Pre-check failure"):
+            resume_phase = "precheck"
+        elif structural_report.startswith("# Prover declared an outcome"):
+            resume_phase = "outcome"
 
         bank_after_verdict(state, config, proof_file, False, decomp_logger)
         decision = await run_regulator(
@@ -2300,6 +2379,36 @@ async def run_decomposition_prover(
                 result = {"verdict": "CONTINUE", "phase": blocked_phase, "feedback": blocked}
             if os.path.exists(os.path.join(proof_dir, WRITING_MARKER)):
                 os.remove(os.path.join(proof_dir, WRITING_MARKER))
+
+            # Deterministic pre-checks (no tokens) before any verifier.
+            not_verified_yet = not any(os.path.exists(os.path.join(proof_dir, n)) for n in (
+                "screen_structural_verification.md", "structural_verification.md"))
+            if not blocked and not_verified_yet and economy_settings(config)["prechecks"]:
+                pre = prechecks.run(read_file(proof_file), read_file(problem_file),
+                                    state.load_decomposition() or {}, state.output_dir)
+                if not pre["passed"]:
+                    write_file(os.path.join(proof_dir, "structural_verification.md"), pre["report"])
+                    if pre["needs_regulator"]:
+                        blocked_phase, blocked = "outcome", pre["report"]
+                        result = {"verdict": "CONTINUE", "phase": "outcome", "feedback": blocked}
+                        decomp_logger.board_event("The prover declared an outcome instead of a "
+                                                  "proof; @regulator decides.", to=["regulator"], type="info")
+                    else:
+                        failing = ", ".join(pre["failing"]) or "UNKNOWN"
+                        write_file(os.path.join(proof_dir, "regulator_decision.md"),
+                                   f"## DECISION: REVISE_PROOF\n\nFailing steps: {failing}\n\n"
+                                   "Automatic decision from the deterministic pre-checks "
+                                   "(no regulator call).\n\n" + pre["report"])
+                        decomp_logger.log(f"Pre-checks failed ({len(pre['findings'])} finding(s)); "
+                                          f"automatic REVISE_PROOF on {failing}")
+                        decomp_logger.board_event(
+                            f"Pre-checks rejected the proof before verification: "
+                            + "; ".join(f[1] for f in pre["findings"][:3]), type="info")
+                        bank_after_verdict(state, config, proof_file, False, decomp_logger)
+                        state.new_proof()
+                        resume_point = "prove"
+                        continue
+
             if not blocked:
                 # === Steps 3-5: verification (screening cascade + full-effort confirmation) ===
                 result = await run_verification_cascade(
@@ -2341,6 +2450,26 @@ async def run_decomposition_prover(
             )
 
             regulator_decision_file = os.path.join(proof_dir, "regulator_decision.md")
+
+            # Same steps failing twice in a row: another proof attempt on this
+            # plan is unlikely to help, so revise the plan now (no tokens).
+            if (decision == "REVISE_PROOF" and economy_settings(config)["same_failure_cutoff"]
+                    and state.revision < max_revisions):
+                repeat = repeated_failure(state)
+                if repeat:
+                    decision = "REVISE_PLAN"
+                    note = (f"\n\n## Automatic override: REVISE_PLAN\n\nSteps {', '.join(repeat)} failed "
+                            "in two consecutive proofs, so the plan is revised instead of trying "
+                            "another proof. The plan probably states these steps in a form that "
+                            "cannot be proved, or they need intermediate claims.\n")
+                    text = read_file(regulator_decision_file).replace(
+                        "DECISION: REVISE_PROOF", "DECISION: REVISE_PLAN (overridden)")
+                    write_file(regulator_decision_file, text + note)
+                    decomp_logger.log(f"Same steps failed twice ({', '.join(repeat)}): REVISE_PLAN")
+                    decomp_logger.board_event(
+                        f"Steps {', '.join(repeat)} failed in two consecutive proofs; "
+                        "revising the plan instead of another proof.", type="info")
+
             regulator_guidance = read_file(regulator_decision_file)
 
             if decision == "REVISE_PROOF":

@@ -170,6 +170,7 @@ Create the directory `{related_info_dir}/` if it does not exist, and write these
 | `{related_info_dir}/difficulty_evaluation.md` | Difficulty classification (Easy/Medium/Hard) with justification | **always — written first** |
 | `{proof_file}` | Complete natural-language proof | **only if classified Easy** (per Step 1b) |
 | `{related_info_dir}/related_work.md` | Papers, theorems, lemmas, counterexamples — the full literature survey | **only if classified Medium or Hard** (Easy may skip or write an empty file) |
+| `{related_info_dir}/related_work_digest.md` | At most 400 words: the 3-8 results most likely to matter for a proof (exact statement and citation label each), plus known obstacles or counterexamples to approaches. Written last, from the verified survey. The proving agents read this digest by default and open the full survey only when a step needs it, so include everything a planner must not miss | **only if classified Medium or Hard** |
 
 ## Error Log
 

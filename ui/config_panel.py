@@ -414,6 +414,26 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
                                                           int(lb.get("archive_after_failures", 2)),
                                                           key="arch_lb_archive", disabled=not lb_on)),
         }
+
+        st.markdown("**Token economy** (no model calls)")
+        ec = decomp_cfg.get("economy", {}) or {}
+        out["economy"] = {
+            **ec,
+            "prechecks": st.checkbox(
+                "Pre-checks before verification", value=bool(ec.get("prechecks", True)),
+                key="arch_ec_pre", help="Reject certain defects in Python (problem not restated, "
+                "placeholders, malformed citations, missing key steps) with an automatic REVISE_PROOF."),
+            "incremental_screens": st.checkbox(
+                "Incremental screens on patches", value=bool(ec.get("incremental_screens", True)),
+                key="arch_ec_inc", help="Screens focus on changed sections and their dependents; "
+                "the full confirmation still checks everything."),
+            "literature_digest": st.checkbox(
+                "Agents read the literature digest", value=bool(ec.get("literature_digest", True)),
+                key="arch_ec_lit", help="related_work_digest.md by default, full survey on demand."),
+            "same_failure_cutoff": st.checkbox(
+                "Revise the plan when the same steps fail twice",
+                value=bool(ec.get("same_failure_cutoff", True)), key="arch_ec_cut"),
+        }
     return out
 
 
