@@ -135,12 +135,16 @@ def read_all(output_dir: str) -> list[dict]:
 
 
 def post(output_dir: str, sender: str, text: str, to=None, type: str = "info",
-         refs=None, reply_to: int | None = None, context: dict | None = None) -> dict:
-    """Append a message and refresh BOARD.md. Returns the stored message."""
+         refs=None, reply_to: int | None = None, context: dict | None = None,
+         parse_mentions: bool = True) -> dict:
+    """Append a message and refresh BOARD.md. Returns the stored message.
+
+    ``parse_mentions=False`` keeps ``@handle`` in the text from addressing the
+    message (used for orchestrator events, which no agent needs to receive)."""
     sender = resolve_handles([sender])[0] if resolve_handles([sender]) else str(sender)
     if type not in TYPES:
         type = "info"
-    recipients = resolve_handles(list(to or [])) + mentions(text)
+    recipients = resolve_handles(list(to or [])) + (mentions(text) if parse_mentions else [])
     recipients = [r for i, r in enumerate(recipients) if r not in recipients[:i] and r != sender]
     if type in ESCALATION_TYPES and "orchestrator" not in recipients:
         recipients.append("orchestrator")

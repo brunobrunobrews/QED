@@ -204,6 +204,24 @@ def _wipe_stage2(output_dir: str) -> None:
 
 
 def prepare_resume(output_dir: str, option: dict) -> None:
+    """Clean up for the chosen resume point, then keep the shared stores
+    (agent board, lemma bank) consistent with what is left on disk."""
+    _prepare_resume_files(output_dir, option)
+    if option.get("kind", "scratch") == "scratch":
+        return
+    try:
+        import board
+        import lemma_bank
+        dropped = lemma_bank.prune_missing(output_dir)
+        board.post(output_dir, "orchestrator",
+                   f"Manual resume: {option.get('label', option.get('kind'))}."
+                   + (f" Dropped lemmas from deleted proofs: {', '.join(dropped)}." if dropped else ""),
+                   type="event", parse_mentions=False)
+    except Exception as exc:  # never block a resume on the shared stores
+        print(f"[UI] could not update board/lemma bank on resume: {exc}")
+
+
+def _prepare_resume_files(output_dir: str, option: dict) -> None:
     """Clean up *output_dir* so the next ``start_pipeline`` resumes from *option*.
 
     The decomposition prover's own ``detect_decomposition_resume`` reads the
@@ -221,6 +239,8 @@ def prepare_resume(output_dir: str, option: dict) -> None:
             "literature_survey_log",
             "human_help",
             "tmp",
+            "board",
+            "lemmas",
         ):
             _rm(os.path.join(output_dir, name))
         for name in (

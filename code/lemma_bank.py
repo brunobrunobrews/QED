@@ -106,8 +106,13 @@ def add(output_dir: str, author: str, statement: str, attempt: int, revision: in
         if max_per_call is not None and len(mine) >= max_per_call:
             raise ValueError(f"limit reached: at most {max_per_call} lemmas per call "
                              f"(already added {', '.join(l['id'] for l in mine)})")
+        # Ids are never reused, even after pruning (board messages refer to them).
+        stats = _read_json(_path(output_dir, "stats.json"), {"proofs": [], "citing": []})
+        next_id = max([stats.get("max_id", 0)] + [int(l["id"][1:]) for l in lemmas]) + 1
+        stats["max_id"] = next_id
+        _write_json(_path(output_dir, "stats.json"), stats)
         entry = {
-            "id": f"L{len(lemmas) + 1}",
+            "id": f"L{next_id}",
             "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "author": author,
             "statement": statement,
@@ -122,6 +127,30 @@ def add(output_dir: str, author: str, statement: str, attempt: int, revision: in
         lemmas.append(entry)
         _save(output_dir, lemmas)
     return entry
+
+
+def prune_missing(output_dir: str) -> list[str]:
+    """Drop lemmas whose source proof directory no longer exists (after a
+    manual "Resume From..." deleted it) and usage tags of deleted proofs."""
+    def exists(tag: str) -> bool:
+        m = re.fullmatch(r"a(\d+)r(\d+)p(\d+)", tag)
+        return bool(m) and os.path.isdir(os.path.join(
+            output_dir, "decomposition", f"attempt_{m.group(1)}",
+            f"revision_{m.group(2)}", f"proof_{m.group(3)}"))
+    if not os.path.isdir(bank_dir(output_dir)):
+        return []
+    with _lock(output_dir):
+        lemmas = load(output_dir)
+        keep = [l for l in lemmas if exists(l["source"]["tag"])]
+        for l in keep:
+            l["used_in_passing"] = [t for t in l["used_in_passing"] if exists(t)]
+            l["used_in_failing"] = [t for t in l["used_in_failing"] if exists(t)]
+        stats = _read_json(_path(output_dir, "stats.json"), {"proofs": [], "citing": []})
+        stats["proofs"] = [t for t in stats["proofs"] if exists(t)]
+        stats["citing"] = [t for t in stats["citing"] if exists(t)]
+        _write_json(_path(output_dir, "stats.json"), stats)
+        _save(output_dir, keep)
+    return [l["id"] for l in lemmas if l not in keep]
 
 
 def set_status(output_dir: str, lemma_id: str, status: str, note: str = "") -> None:

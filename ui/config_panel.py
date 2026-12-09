@@ -6,6 +6,7 @@ import streamlit as st
 
 from model_runner import (
     CLAUDE_MODEL,
+    DEFAULT_CLAUDE_TOOLS,
     DEFAULT_CODEX_MODEL,
     codex_reasoning_effort,
     gemini_model as resolve_gemini_model,
@@ -115,11 +116,25 @@ def _render_claude_block(claude_cfg: dict) -> dict:
             value=claude_cfg.get("permission_mode", "bypassPermissions"),
             key="claude_perm",
         )
+        isolate = st.checkbox(
+            "Isolate agent context", value=bool(claude_cfg.get("isolate", True)),
+            key="claude_isolate",
+            help="No MCP servers, slash commands or user settings in agent calls "
+                 "(about 10k instead of about 48k fixed tokens per call).",
+        )
+        known = list(dict.fromkeys(list(DEFAULT_CLAUDE_TOOLS) + list(claude_cfg.get("tools") or [])))
+        tools = st.multiselect(
+            "Agent tools", known,
+            default=[t for t in (claude_cfg.get("tools") or DEFAULT_CLAUDE_TOOLS) if t in known],
+            key="claude_tools", help="Used when context isolation is on.",
+        )
 
     result = {
         **claude_cfg,
         "cli_path": cli_path,
         "permission_mode": perm_mode,
+        "isolate": isolate,
+        "tools": tools,
         "provider": claude_provider,
         "subscription": {**sub_cfg, "model": sub_model},
         "bedrock": {**bed_cfg, "model": bed_model, "aws_profile": bed_profile},
@@ -230,8 +245,14 @@ def _agent_block(name: str, agent_cfg: dict, gemini_cfg: dict, tiers: dict | Non
     """
     container = st.container(border=True)
     with container:
-        st.markdown(f"**{name.replace('_', ' ').title()}**")
+        st.markdown(f"**{name.removeprefix('sv_').replace('_', ' ').title()}**")
         tier = agent_cfg.get("tier")
+        if tiers is not None:
+            tier_opts = ["(none)"] + list(tiers)
+            cur = tier if tier in tiers else "(none)"
+            picked = st.selectbox("Tier", tier_opts, index=tier_opts.index(cur),
+                                  key=f"agent_{name}_tier")
+            tier = None if picked == "(none)" else picked
         tier_cfg = (tiers or {}).get(tier, {}) if tier else {}
         if tier:
             st.caption(f"Tier **{tier}** (config.yaml `tiers:`): "
@@ -288,8 +309,10 @@ def _agent_block(name: str, agent_cfg: dict, gemini_cfg: dict, tiers: dict | Non
 
     out = {k: v for k, v in selected_cfg.items()
            if k not in ("provider", "model", "reasoning_effort",
-                        "thinking_level", "thinking_budget")}
+                        "thinking_level", "thinking_budget", "tier")}
     out["provider"] = provider
+    if tier:
+        out["tier"] = tier
     if model_value.strip():
         out["model"] = model_value.strip()
     if reasoning_value:
@@ -305,6 +328,95 @@ def _agent_block(name: str, agent_cfg: dict, gemini_cfg: dict, tiers: dict | Non
 # Main panel
 # ---------------------------------------------------------------------------
 
+_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def _render_tiers(tiers_cfg: dict) -> dict:
+    """Model tiers that roles can reference (tier: architect / worker)."""
+    out = {}
+    with st.sidebar.expander("Model tiers (architect / worker)", expanded=False):
+        st.caption("Roles with a tier take its model and effort; settings on the role win. "
+                   "Put your strongest model in architect (it may use paid credits).")
+        for name in (list(tiers_cfg) or ["architect", "worker"]):
+            cfg = tiers_cfg.get(name, {}) or {}
+            st.markdown(f"**{name}**")
+            prov = cfg.get("provider", "claude")
+            prov = st.selectbox("Provider", list(MODEL_PROVIDERS),
+                                index=list(MODEL_PROVIDERS).index(prov) if prov in MODEL_PROVIDERS else 0,
+                                key=f"tier_{name}_provider")
+            model = st.text_input("Model (blank = provider default)", value=cfg.get("model", ""),
+                                  key=f"tier_{name}_model")
+            effort_opts = list(_EFFORTS) if prov == "claude" else list(CODEX_REASONING_LEVELS)
+            cur = cfg.get("reasoning_effort", effort_opts[-1])
+            effort = st.selectbox("Effort", effort_opts,
+                                  index=effort_opts.index(cur) if cur in effort_opts else len(effort_opts) - 1,
+                                  key=f"tier_{name}_effort")
+            entry = {k: v for k, v in cfg.items() if k not in ("provider", "model", "reasoning_effort")}
+            entry.update({"provider": prov, "reasoning_effort": effort})
+            if model.strip():
+                entry["model"] = model.strip()
+            out[name] = entry
+    return out
+
+
+def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
+    """Prover mode, patches, verdict, verification cascade and lemma bank."""
+    out = {}
+    with st.sidebar.expander("Architecture", expanded=False):
+        out["prover_mode"] = st.radio(
+            "Prover mode", ["split", "single"], horizontal=True,
+            index=0 if decomp_cfg.get("prover_mode", "single") == "split" else 1,
+            key="arch_prover_mode",
+            help="split: the architect proves the key steps, the worker the rest. "
+                 "single: one prover writes the whole proof (original QED).")
+        out["patch_mode"] = st.checkbox(
+            "Targeted patches on REVISE_PROOF", value=bool(decomp_cfg.get("patch_mode", True)),
+            key="arch_patch_mode", help="Rewrite only the steps the regulator lists as failing.")
+        out["verdict_mode"] = st.radio(
+            "Verdict", ["deterministic", "llm"], horizontal=True,
+            index=0 if decomp_cfg.get("verdict_mode", "deterministic") == "deterministic" else 1,
+            key="arch_verdict_mode", help="deterministic: read the reports in Python (no tokens).")
+
+        st.markdown("**Verification cascade**")
+        vc = decomp_cfg.get("verification_cascade", {}) or {}
+        enabled = st.checkbox("Cheap screening passes first", value=bool(vc.get("enabled", False)),
+                              key="arch_vc_enabled",
+                              help="Screens can only reject, and only for a definite defect.")
+        screen_effort = st.selectbox("Screen effort", list(_EFFORTS),
+                                     index=list(_EFFORTS).index(vc.get("screen_effort", "medium"))
+                                     if vc.get("screen_effort", "medium") in _EFFORTS else 1,
+                                     key="arch_vc_effort", disabled=not enabled)
+        screen_model = st.text_input("Screen model (blank = same model)",
+                                     value=vc.get("screen_model", "") or "",
+                                     key="arch_vc_model", disabled=not enabled)
+        esc_opts = ["(off)"] + list(tiers)
+        cur_esc = vc.get("escalate_tier", "architect") or "(off)"
+        escalate = st.selectbox("When a verifier cannot follow a step, re-run at tier", esc_opts,
+                                index=esc_opts.index(cur_esc) if cur_esc in esc_opts else 0,
+                                key="arch_vc_escalate")
+        out["verification_cascade"] = {**vc, "enabled": enabled, "screen_effort": screen_effort,
+                                       "screen_model": screen_model.strip(),
+                                       "escalate_tier": "" if escalate == "(off)" else escalate}
+
+        st.markdown("**Lemma bank**")
+        lb = decomp_cfg.get("lemma_bank", {}) or {}
+        lb_on = st.checkbox("Enabled", value=bool(lb.get("enabled", True)), key="arch_lb_enabled")
+        out["lemma_bank"] = {
+            **lb,
+            "enabled": lb_on,
+            "hide_on_rewrite": st.checkbox("Hide strategy lemmas after a REWRITE",
+                                           value=bool(lb.get("hide_on_rewrite", True)),
+                                           key="arch_lb_hide", disabled=not lb_on),
+            "max_adds_per_call": int(st.number_input("Max lemmas added per prover call", 0, 10,
+                                                     int(lb.get("max_adds_per_call", 2)),
+                                                     key="arch_lb_max", disabled=not lb_on)),
+            "archive_after_failures": int(st.number_input("Archive after N failed proofs", 1, 10,
+                                                          int(lb.get("archive_after_failures", 2)),
+                                                          key="arch_lb_archive", disabled=not lb_on)),
+        }
+    return out
+
+
 def render_config_panel() -> dict:
     """Render the sidebar and return the full assembled config dict."""
     cfg = _init_config()
@@ -314,11 +426,11 @@ def render_config_panel() -> dict:
     codex_block = _render_codex_block(cfg.get("codex", {}))
     gemini_block = _render_gemini_block(cfg.get("gemini", {}))
 
-    st.sidebar.caption("Prover mode: decomposition (only mode supported)")
-
-    # --- Decomposition agents ---
+    # --- Tiers and architecture ---
     decomp_cfg = cfg.get("decomposition", {})
     models_cfg = decomp_cfg.get("models", {})
+    tiers = _render_tiers(cfg.get("tiers", {}) or {})
+    arch = _render_architecture(decomp_cfg, tiers)
 
     with st.sidebar.expander("Decomposition Agents", expanded=False):
         max_proof_attempts = st.number_input(
@@ -340,7 +452,7 @@ def render_config_panel() -> dict:
             key="decomp_max_decompositions",
         )
         decomp_agents = {
-            name: _agent_block(name, models_cfg.get(name, {}), gemini_block, cfg.get("tiers"))
+            name: _agent_block(name, models_cfg.get(name, {}), gemini_block, tiers)
             for name in AGENT_NAMES
         }
 
@@ -352,12 +464,21 @@ def render_config_panel() -> dict:
             for name in PIPELINE_AGENT_NAMES
         }
 
+    # --- Standalone verifier (verify/verify.py) ---
+    sv_cfg = cfg.get("standalone_verifier", {}) or {}
+    with st.sidebar.expander("Standalone verifier (verify.py)", expanded=False):
+        standalone = {name: _agent_block(f"sv_{name}", sv_cfg.get(name, {}), gemini_block)
+                      for name in sv_cfg}
+
     # --- Assemble final dict; preserve unknown top-level keys ---
     result: dict = copy.deepcopy(cfg) if cfg else {}
     result["claude"] = claude_block
     result["codex"] = codex_block
     result["gemini"] = gemini_block
     result["prover"] = {"mode": "decomposition"}
+    result["tiers"] = tiers
+    if standalone:
+        result["standalone_verifier"] = standalone
     result["pipeline"] = {
         **{name: pipeline_agents[name] for name in PIPELINE_AGENT_NAMES},
     }
@@ -376,5 +497,6 @@ def render_config_panel() -> dict:
         if k not in ("max_proof_attempts", "max_revisions",
                      "max_decompositions", "models"):
             result["decomposition"][k] = v
+    result["decomposition"].update(arch)
 
     return result

@@ -132,6 +132,27 @@ def bank_settings(config: dict) -> dict:
     }
 
 
+def bank_after_verdict(state, config: dict, proof_file: str, passed: bool, decomp_logger=None) -> None:
+    """Lemma-bank bookkeeping once a proof's fate is known (idempotent, so it is
+    also safe on resume): apply the detailed verifier's lemma judgments and
+    record which bank lemmas the proof cited."""
+    b = bank_settings(config)
+    if not b["enabled"]:
+        return
+    try:
+        tag = lemma_bank.proof_tag(state.attempt, state.revision, state.proof)
+        report = read_file(os.path.join(os.path.dirname(proof_file), "detailed_verification.md"))
+        lemma_bank.apply_judgments(state.output_dir, report, tag)
+        archived = lemma_bank.record_outcome(state.output_dir, read_file(proof_file), tag,
+                                             passed=passed,
+                                             archive_after_failures=b["archive_after_failures"])
+        if archived and decomp_logger:
+            decomp_logger.board_event(f"Lemma bank: archived {', '.join(archived)} "
+                                      "(cited only by failed proofs)", type="info")
+    except Exception as exc:  # the bank must never break a run
+        print(f"[DecompProver] lemma bank bookkeeping failed: {exc}")
+
+
 def bank_prompt(state, config: dict, handle: str, can_search: bool = True,
                 can_add: bool = True) -> str:
     """Lemma-bank section for an agent's system prompt ("" when nothing to say)."""
@@ -338,7 +359,8 @@ class DecompositionLogger:
     def board_event(self, text: str, to=None, type: str = "event", refs=None) -> None:
         """Post an orchestrator message on the shared agent board (never fatal)."""
         try:
-            board.post(self.output_dir, "orchestrator", text, to=to, type=type, refs=refs)
+            board.post(self.output_dir, "orchestrator", text, to=to, type=type, refs=refs,
+                       parse_mentions=(type != "event"))
         except Exception as exc:  # the board must never break a run
             print(f"[DecompProver] board post failed: {exc}")
 
@@ -785,6 +807,13 @@ def detect_decomposition_resume(output_dir: str) -> dict:
     result["proof"] = latest_proof
     proof_dir = os.path.join(rev_dir, f"proof_{latest_proof}")
 
+    # Proof writing was interrupted (the marker is removed only once the
+    # writers finished and a blocked proof, if any, was recorded). proof.md may
+    # exist but be a patch-mode copy of the previous, already failed proof.
+    if os.path.exists(os.path.join(proof_dir, WRITING_MARKER)):
+        result["resume_point"] = "prove"
+        return result
+
     # Check verification status
     detailed_path = os.path.join(proof_dir, "detailed_verification.md")
     structural_path = os.path.join(proof_dir, "structural_verification.md")
@@ -1050,6 +1079,10 @@ steps are used). The verification feedback explains what failed.
 {key_note}"""
 
 
+WRITING_MARKER = ".writing"   # in a proof dir while its proof is being written
+KEY_DONE_MARKER = ".key_done"  # key_steps.md of this proof is complete
+
+
 def _role_call_name(role: str, state: DecompositionState) -> str:
     return f"{role}_a{state.attempt}_r{state.revision}_p{state.proof}"
 
@@ -1294,7 +1327,11 @@ async def run_proof_writers(
     prev_key_file = os.path.join(prev_dir, "key_steps.md") if prev_dir else ""
 
     failing_keys = [f for f in (failing or []) if f in key_ids]
-    if not prev_dir or not os.path.exists(prev_key_file):
+    key_done = os.path.join(state.get_proof_dir(), KEY_DONE_MARKER)
+    if os.path.exists(key_done) and read_file(key_file).strip():
+        if decomp_logger:  # resumed after the architect had finished
+            decomp_logger.log("Key steps already complete for this proof; reusing them")
+    elif not prev_dir or not os.path.exists(prev_key_file):
         await run_key_prover(**common)                       # first attempt of this plan
     elif failing_keys:
         await run_key_prover(**common, revise_steps=failing_keys)
@@ -1307,6 +1344,7 @@ async def run_proof_writers(
     if escalations:
         # The architect says the plan is broken: do not spend the worker on it.
         return {"escalations": escalations, "integrity": []}
+    write_file(key_done, "")
 
     detail_extra = "\n\n".join(filter(None, [
         SPLIT_DETAIL_INSTRUCTIONS.format(key_steps_file=key_file),
@@ -1540,7 +1578,7 @@ async def run_structural_verification(
 
     if decomp_logger:
         decomp_logger.log_agent_call(
-            "structural_verifier", "Structural verification of aggregated proof",
+            "structural_verifier", f"Structural verification ({output_name}{call_suffix})",
             model_provider,
             {}
         )
@@ -1616,7 +1654,7 @@ async def run_detailed_verification(
 
     if decomp_logger:
         decomp_logger.log_agent_call(
-            "detailed_verifier", "Detailed verification of aggregated proof",
+            "detailed_verifier", f"Detailed verification ({output_name}{call_suffix})",
             model_provider,
             {}
         )
@@ -2121,6 +2159,7 @@ async def run_decomposition_prover(
         elif structural_report.startswith("# Key-step integrity failure"):
             resume_phase = "integrity"
 
+        bank_after_verdict(state, config, proof_file, False, decomp_logger)
         decision = await run_regulator(
             state=state,
             verification_report=verification_feedback,
@@ -2233,6 +2272,7 @@ async def run_decomposition_prover(
                     recent_activity=f"Writing proof (proof {state.proof})"
                 )
 
+                write_file(os.path.join(proof_dir, WRITING_MARKER), "")
                 writers = await run_proof_writers(
                     state=state,
                     problem_file=problem_file,
@@ -2258,7 +2298,9 @@ async def run_decomposition_prover(
                 decomp_logger.board_event(f"Proof blocked ({blocked_phase}); @regulator decides.",
                                           to=["regulator"], type="info")
                 result = {"verdict": "CONTINUE", "phase": blocked_phase, "feedback": blocked}
-            else:
+            if os.path.exists(os.path.join(proof_dir, WRITING_MARKER)):
+                os.remove(os.path.join(proof_dir, WRITING_MARKER))
+            if not blocked:
                 # === Steps 3-5: verification (screening cascade + full-effort confirmation) ===
                 result = await run_verification_cascade(
                     state=state,
@@ -2271,15 +2313,7 @@ async def run_decomposition_prover(
                     tracker=tracker,
                 )
 
-            if bank_settings(config)["enabled"]:
-                archived = lemma_bank.record_outcome(
-                    state.output_dir, read_file(proof_file),
-                    lemma_bank.proof_tag(state.attempt, state.revision, state.proof),
-                    passed=result["verdict"] == "DONE",
-                    archive_after_failures=bank_settings(config)["archive_after_failures"])
-                if archived:
-                    decomp_logger.board_event(f"Lemma bank: archived {', '.join(archived)} "
-                                              "(cited only by failed proofs)", type="info")
+            bank_after_verdict(state, config, proof_file, result["verdict"] == "DONE", decomp_logger)
 
             if result["verdict"] == "DONE":
                 # === Success! ===

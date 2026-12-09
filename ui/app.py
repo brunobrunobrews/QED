@@ -21,6 +21,8 @@ from utils import (
 from config_panel import render_config_panel
 from progress_monitor import render_progress, scan_progress
 from board_panel import render_board
+import guidance
+import graphs
 from process_manager import (
     start_pipeline,
     kill_pipeline,
@@ -49,7 +51,7 @@ def _verify_hh_path(out_dir: str) -> str:
 # ---------------------------------------------------------------------------
 
 st.set_page_config(
-    page_title="QED Decomposition Pipeline",
+    page_title="QED",
     page_icon="Q",
     layout="wide",
 )
@@ -95,7 +97,7 @@ config = render_config_panel()
 # Title + input section
 # ---------------------------------------------------------------------------
 
-st.title("QED — Decomposition-Mode Pipeline")
+st.title("QED")
 
 st.subheader("Input")
 
@@ -144,10 +146,10 @@ if st.session_state.output_dir and os.path.isdir(st.session_state.output_dir):
     st.caption(f"Current output: `{st.session_state.output_dir}`")
 
 # Problem statement
-st.warning(
-    "The **problem statement** and **global human help** are locked once the pipeline starts. "
-    "To change them on a fresh run, specify a new output directory. "
-    "Edits to the human-help files between runs are picked up by the next agent call."
+st.info(
+    "The **problem statement** is locked once the pipeline starts (use a new output directory "
+    "to change it). **Guidance** below stays editable: a saved change applies from each "
+    "agent's next call and is announced on the agent board."
 )
 problem_text = st.text_area(
     "Problem statement (LaTeX)",
@@ -158,24 +160,37 @@ problem_text = st.text_area(
 )
 st.session_state.problem_text = problem_text
 
-with st.expander("Global Human Help", expanded=False):
+with st.expander("Guidance (live)", expanded=st.session_state.run_active):
     prove_hh = st.text_area(
-        "Prove guidance (additional_prove_human_help_global.md)",
+        "Prove guidance: decomposer, provers, regulator",
         value=st.session_state.global_prove_hh,
         height=150,
         key="prove_hh_input",
-        disabled=st.session_state.run_active,
     )
     st.session_state.global_prove_hh = prove_hh
 
     verify_hh = st.text_area(
-        "Verify rules (additional_verify_rule_global.md)",
+        "Verify rules: verifiers",
         value=st.session_state.global_verify_hh,
         height=150,
         key="verify_hh_input",
-        disabled=st.session_state.run_active,
     )
     st.session_state.global_verify_hh = verify_hh
+
+    _out = st.session_state.output_dir
+    if _out and os.path.isdir(_out):
+        g1, g2 = st.columns([1, 3])
+        with g1:
+            if st.button("Save guidance", use_container_width=True,
+                         help="Writes both files; agents read them at their next call."):
+                changed = [k for k, txt in (("prove", prove_hh), ("verify", verify_hh))
+                           if guidance.save(_out, k, txt)]
+                st.toast("Saved: " + ", ".join(guidance.LABELS[k] for k in changed)
+                         if changed else "No changes to save")
+        with g2:
+            versions = guidance.history(_out, "prove") + guidance.history(_out, "verify")
+            if versions:
+                st.caption(f"{len(versions)} earlier version(s) kept in human_help/history/.")
 
 
 # ---------------------------------------------------------------------------
@@ -271,8 +286,9 @@ if run_clicked:
 
     problem_file = os.path.join(out_dir, "problem.tex")
     write_file(problem_file, st.session_state.problem_text)
-    write_file(_prove_hh_path(out_dir), st.session_state.global_prove_hh)
-    write_file(_verify_hh_path(out_dir), st.session_state.global_verify_hh)
+    # Initial guidance: written quietly (the board starts with it in place).
+    guidance.save(out_dir, "prove", st.session_state.global_prove_hh, notify=False)
+    guidance.save(out_dir, "verify", st.session_state.global_verify_hh, notify=False)
 
     proc = start_pipeline(problem_file, out_dir, config)
     st.session_state.process = proc
@@ -342,8 +358,16 @@ if st.session_state.show_resume and not st.session_state.run_active:
 st.divider()
 
 out_dir = st.session_state.output_dir
-if out_dir:
-    render_progress(out_dir, run_active=st.session_state.run_active)
-
-st.divider()
-render_board(out_dir)
+tab_progress, tab_board, tab_proof, tab_pipeline, tab_agents = st.tabs(
+    ["Progress", "Agent Board", "Proof graph", "Pipeline", "Agent graph"])
+with tab_progress:
+    if out_dir:
+        render_progress(out_dir, run_active=st.session_state.run_active)
+with tab_board:
+    render_board(out_dir)
+with tab_proof:
+    graphs.render_proof_graph(out_dir)
+with tab_pipeline:
+    graphs.render_pipeline(out_dir, config)
+with tab_agents:
+    graphs.render_comm(out_dir)

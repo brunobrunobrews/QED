@@ -92,3 +92,30 @@ It is built to avoid rereading and anchoring:
 - *Evaporation and measurement.* A proposed lemma cited only by failed proofs
   (two by default) is archived. `LEMMAS.md` reports how many finished proofs
   cited the bank; a high rate flags anchoring.
+
+**UI.** The app is now titled QED. Results are in tabs:
+- Progress.
+- Agent Board, with the lemma bank table.
+- Proof graph: the plan's lemmas, key propositions and theorem, with their
+  dependencies and status, plus bank lemmas.
+- Pipeline: a flowchart showing which stage is running and how often each
+  stage ran.
+- Agent graph: who messages whom, with escalations highlighted.
+
+Graphs are Graphviz DOT rendered in the browser; no system Graphviz is
+needed. Guidance is live: prove guidance and verify rules stay editable
+during a run. A saved change applies from each agent's next call, earlier
+versions are kept in `human_help/history/`, and the change is announced on
+the board to the agents it concerns. The sidebar now exposes the whole
+config: model tiers; per-role tier; prover mode; patches; verdict mode;
+verification cascade with its escalation tier; lemma bank; context isolation
+and agent tools; and the standalone verifier.
+
+**Resume hardening.** A `.writing` marker in the proof directory makes resume
+redo an interrupted proof. Without it, a patch-mode copy of the previous,
+failed proof would be verified as if it were new. A `.key_done` marker skips
+the architect when its key steps were already complete. Lemma-bank
+bookkeeping also runs on the resume-to-regulator path. A manual "Resume
+From..." prunes lemmas whose proofs were deleted (lemma ids are never reused)
+and clears the board and bank on "From scratch". Orchestrator events no
+longer address the agents they mention.
