@@ -32,8 +32,14 @@ C = {
 }
 
 
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
 def _q(text: str) -> str:
-    return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    # Control characters (e.g. "\b" of a LaTeX \begin read as a backspace)
+    # make the browser's Graphviz drop every later node; turn them into spaces.
+    text = _CONTROL.sub(" ", str(text))
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def _label(*lines: str) -> str:
