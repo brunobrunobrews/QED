@@ -506,6 +506,8 @@ the doc's palette and hierarchy: dark panels, an outline coloured by role
 librarian and human amber) or by status (green verified, red failing,
 amber blocked), a bold title over muted lines (HTML-like Graphviz labels),
 failures red, the regulator's revisions amber, a new strategy violet. The
-README diagram now shows the current cycle (strategist, selection, composer,
-provers, pre-checks, cascade, regulator).
+README diagram is now `docs/proof-cycle.svg`, a standalone SVG in the same
+style (no Mermaid): the whole flow from the literature survey (and its easy
+path) through the cycle to the Stage 2 summary. Checked for overlaps with
+Segoe UI, Arial, Helvetica and Verdana.
 

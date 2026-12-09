@@ -757,45 +757,7 @@ The default configuration runs all model CLIs with permissions bypassed (`--perm
 
 ## Architecture
 
-```mermaid
-%%{init: {"theme": "base", "themeVariables": {"background": "#0f1117", "primaryColor": "#1c212b", "primaryTextColor": "#e6e8ec", "primaryBorderColor": "#2a2f3a", "lineColor": "#6b7384", "edgeLabelBackground": "#161a22", "tertiaryColor": "#161a22"}}}%%
-flowchart TD
-    P["<b>problem.tex</b>"] --> LS["<b>Literature survey</b><br/>difficulty and related work"]
-    LS -- easy --> OUT
-    LS -- "medium / hard" --> ST["<b>Strategist</b><br/>map of routes"]
-    ST --> SEL["<b>Selection</b><br/>one strategy per attempt"]
-    SEL --> CO["<b>Composer</b><br/>plan: steps and<br/>dependencies"]
-    CO --> PR["<b>Provers</b><br/>key steps: architect<br/>routine steps: worker"]
-    PR --> PC["<b>Pre-checks</b><br/>Python, 0 tokens"]
-    PC --> VC["<b>Verification cascade</b><br/>structural screen,<br/>detailed screen,<br/>full confirmation"]
-    VC --> VD{"<b>Verdict</b>"}
-    VD -- DONE --> OUT["<b>proof.md</b><br/>then the effort summary"]
-    VD -- CONTINUE --> REG["<b>Regulator</b><br/>names the failing steps"]
-    PC -. "safe rejection" .-> PR
-    REG -- "REVISE_PROOF ≤3" --> PR
-    REG -- "REVISE_PLAN ≤2" --> CO
-    REG -- "REWRITE: new attempt" --> SEL
-
-    classDef base fill:#1c212b,stroke:#2a2f3a,color:#e6e8ec,stroke-width:1.2px
-    classDef strat fill:#1c212b,stroke:#b48cff,color:#e6e8ec,stroke-width:1.4px
-    classDef arch fill:#1c212b,stroke:#7aa2ff,color:#e6e8ec,stroke-width:1.4px
-    classDef work fill:#1c212b,stroke:#4fd1c5,color:#e6e8ec,stroke-width:1.4px
-    classDef ver fill:#1c212b,stroke:#3ddc84,color:#e6e8ec,stroke-width:1.4px
-    classDef reg fill:#1c212b,stroke:#f2b33d,color:#e6e8ec,stroke-width:1.4px
-    classDef done fill:#1a3a2b,stroke:#3ddc84,color:#3ddc84,stroke-width:1.6px
-    class P,PC base
-    class LS work
-    class ST,SEL strat
-    class CO,PR arch
-    class VC,VD ver
-    class REG reg
-    class OUT done
-    linkStyle 9 stroke:#3ddc84,stroke-width:1.6px
-    linkStyle 10 stroke:#ff6b6b,stroke-width:1.5px
-    linkStyle 11 stroke:#6b7384,stroke-dasharray:4 4
-    linkStyle 12,13 stroke:#f2b33d,stroke-width:1.5px
-    linkStyle 14 stroke:#b48cff,stroke-width:1.5px
-```
+<p align="center"><img src="docs/proof-cycle.svg" alt="The QED proof cycle: literature survey, strategist, selection, composer, provers, pre-checks, verification cascade, verdict, and the regulator's three retry levels" width="100%"></p>
 
 The full picture, with diagrams of every part (strategies, branches, shared memory, roles, the
 human in the loop, the UI, files on disk, token economy, running out of usage), is in

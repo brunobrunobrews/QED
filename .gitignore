@@ -312,6 +312,7 @@ __pycache__/
 docs/*
 !docs/architecture.html
 !docs/architecture.es.html
+!docs/proof-cycle.svg
 *.pyc
 
 # Streamlit UI runtime data

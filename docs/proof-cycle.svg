@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 660" width="980" height="660" role="img" aria-label="QED proof cycle: literature survey, strategist, selection, composer, provers, pre-checks, verification cascade, verdict and regulator with its three retry levels">
+<style>
+  text { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; fill: #e6e8ec; }
+  .lbl { font-size: 13px; font-weight: 600; }
+  .sm { font-size: 11px; fill: #9aa3b2; font-weight: 400; }
+  .zt { font: 700 11px Consolas, "SF Mono", Menlo, monospace; letter-spacing: .1em; fill: #6b7384; }
+  .box { fill: #1c212b; stroke: #2a2f3a; stroke-width: 1.2; }
+  .ar { stroke: #6b7384; stroke-width: 1.5; fill: none; }
+  .ar-ok { stroke: #3ddc84; } .ar-bad { stroke: #ff6b6b; } .ar-warn { stroke: #f2b33d; }
+  .ar-v { stroke: #b48cff; } .ar-t { stroke: #4fd1c5; }
+</style>
+
+  <defs>
+    <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
+    <marker id="a3g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3ddc84"/></marker>
+    <marker id="a3r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ff6b6b"/></marker>
+    <marker id="a3y" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b33d"/></marker>
+    <marker id="a3v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b48cff"/></marker>
+  </defs>
+  <rect x="0" y="0" width="980" height="660" rx="16" fill="#0f1117"/>
+  <!-- entry: problem, literature survey, easy path -->
+  <rect class="box" x="20" y="24" width="150" height="50" rx="12"/>
+  <text class="lbl" x="36" y="47">problem.tex</text><text class="sm" x="36" y="64">the theorem</text>
+  <rect class="box" x="250" y="24" width="250" height="50" rx="12" style="stroke:#4fd1c5"/>
+  <text class="zt" x="266" y="44">STAGE 0</text>
+  <text class="lbl" x="330" y="45">Literature survey</text><text class="sm" x="266" y="64">difficulty, related work, a short digest</text>
+  <path class="ar" d="M170 49 L248 49" marker-end="url(#a3)"/>
+  <rect x="610" y="29" width="350" height="40" rx="20" fill="#1a3a2b" stroke="#3ddc84"/>
+  <text class="sm" x="628" y="54" style="fill:#3ddc84">easy: the survey writes proof.md and the run ends</text>
+  <path class="ar ar-ok" d="M500 49 L608 49" marker-end="url(#a3g)"/>
+  <text class="sm" x="530" y="42" style="fill:#3ddc84">easy</text>
+  <path class="ar" d="M290 74 C 290 104, 115 96, 115 128" marker-end="url(#a3)"/>
+  <text class="sm" x="300" y="96">medium / hard</text>
+  <text class="zt" x="250" y="124">STAGE 1</text>
+<g transform="translate(0,100)">
+  <!-- strategist -->
+  <rect class="box" x="20" y="30" width="190" height="64" rx="12" style="stroke:#b48cff"/>
+  <text class="lbl" x="36" y="56">Strategist</text><text class="sm" x="36" y="76">map of routes (MAP)</text>
+  <rect class="box" x="20" y="130" width="190" height="64" rx="12" style="stroke:#b48cff"/>
+  <text class="lbl" x="36" y="156">Selection</text><text class="sm" x="36" y="176">picks the attempt's strategy</text>
+  <path class="ar ar-v" d="M115 94 L115 128" marker-end="url(#a3v)"/>
+
+  <!-- decomposer -->
+  <rect class="box" x="270" y="130" width="190" height="64" rx="12" style="stroke:#7aa2ff"/>
+  <text class="lbl" x="286" y="156">Composer</text><text class="sm" x="286" y="176">plan: steps and dependencies</text>
+  <path class="ar" d="M210 162 L268 162" marker-end="url(#a3)"/>
+
+  <!-- provers -->
+  <rect class="box" x="520" y="110" width="210" height="104" rx="12"/>
+  <text class="lbl" x="536" y="134">Provers</text>
+  <text class="sm" x="536" y="154">split: architect proves key steps,</text>
+  <text class="sm" x="536" y="169">worker the routine and assembly;</text>
+  <text class="sm" x="536" y="184">or a single prover</text>
+  <text class="sm" x="536" y="202">Python check: key blocks intact</text>
+  <path class="ar" d="M460 162 L518 162" marker-end="url(#a3)"/>
+
+  <!-- prechecks -->
+  <rect class="box" x="790" y="126" width="170" height="80" rx="12"/>
+  <text class="lbl" x="806" y="150">Pre-checks</text><text class="sm" x="806" y="168">Python, 0 tokens</text>
+  <text class="sm" x="806" y="186">on rejection: straight to</text><text class="sm" x="806" y="200">REVISE_PROOF (dashed)</text>
+  <path class="ar" d="M730 162 L788 162" marker-end="url(#a3)"/>
+
+  <!-- verification -->
+  <rect class="box" x="700" y="250" width="260" height="84" rx="12" style="stroke:#3ddc84"/>
+  <text class="lbl" x="716" y="274">Verification cascade</text>
+  <text class="sm" x="716" y="294">structural screen → detailed screen</text>
+  <text class="sm" x="716" y="310">→ confirmation at full effort</text>
+  <text class="sm" x="716" y="326">(the only one that can accept)</text>
+  <path class="ar" d="M875 206 L875 248" marker-end="url(#a3)"/>
+
+  <!-- verdict -->
+  <rect class="box" x="760" y="380" width="200" height="56" rx="12"/>
+  <text class="lbl" x="776" y="404">Verdict</text><text class="sm" x="776" y="422">read in Python from the reports</text>
+  <path class="ar" d="M860 334 L860 378" marker-end="url(#a3)"/>
+  <!-- done -->
+  <rect x="790" y="470" width="170" height="40" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
+  <text class="lbl" x="834" y="495" style="fill:#3ddc84">DONE · proof.md</text>
+  <path class="ar ar-ok" d="M875 436 L875 468" marker-end="url(#a3g)"/>
+
+  <!-- regulator -->
+  <rect class="box" x="430" y="380" width="230" height="74" rx="12" style="stroke:#f2b33d"/>
+  <text class="lbl" x="446" y="404">Regulator</text>
+  <text class="sm" x="446" y="424">reads reports and evidence; decides</text>
+  <text class="sm" x="446" y="440">and names the "Failing steps"</text>
+  <path class="ar ar-bad" d="M760 408 L662 408" marker-end="url(#a3r)"/>
+  <text class="sm" x="686" y="400">CONTINUE</text>
+  <path class="ar" d="M800 206 C 780 240, 690 236, 676 290 C 668 330, 656 356, 648 376" style="stroke-dasharray:4 4" marker-end="url(#a3)"/>
+
+  <!-- three loops -->
+  <path class="ar ar-warn" d="M545 380 C 545 300, 625 260, 625 216" marker-end="url(#a3y)"/>
+  <text class="sm" x="555" y="300" text-anchor="end" style="fill:#f2b33d">REVISE_PROOF ≤3</text>
+  <text class="sm" x="552" y="314" text-anchor="end">only the failing steps</text>
+  <path class="ar ar-warn" d="M470 380 C 420 300, 365 260, 365 196" marker-end="url(#a3y)"/>
+  <text class="sm" x="372" y="262" text-anchor="end" style="fill:#f2b33d">REVISE_PLAN ≤2</text>
+  <path class="ar ar-warn" d="M430 430 C 250 430, 115 330, 115 196" marker-end="url(#a3y)"/>
+  <text class="sm" x="210" y="452" style="fill:#f2b33d">REWRITE → new attempt</text>
+  <text class="sm" x="210" y="466">first: strategy judge</text>
+  <text class="sm" x="210" y="480">and the next strategy</text>
+</g>
+  <text class="sm" x="960" y="636" text-anchor="end">then Stage 2: proof_effort_summary.md</text>
+</svg>
