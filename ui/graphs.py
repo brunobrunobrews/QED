@@ -56,6 +56,7 @@ def _wrap(text: str, width: int = 34, max_lines: int = 3) -> str:
     """Wrap a label, never inside $…$ (the page typesets those)."""
     flat = " ".join(str(text).split())
     flat = _INLINE.sub(lambda m: "$" + next(g for g in m.groups() if g is not None).strip() + "$", flat)
+    flat = tex.auto(flat)                              # LaTeX written without $…$
     flat = re.sub(r"\$[^$]+\$", lambda m: m.group(0).replace(" ", _NB), flat)
     lines = [l.replace(_NB, " ") for l in textwrap.wrap(flat, width, break_long_words=False)] or [""]
     if len(lines) > max_lines:
@@ -545,7 +546,7 @@ def render_strategies(out_dir: str) -> None:
                 st.markdown(tex.md(f"- **{a.get('assumption', '')}** — {a.get('evidence', '')}"
                             + (f" (challenged by {a['challenged_by']})" if a.get("challenged_by") else "")))
     pick = st.selectbox("Details", [s["id"] for s in m["strategies"]],
-                        format_func=lambda i: f"{i} — {(strategies.get(out_dir, i) or {}).get('name', '')}")
+                        format_func=lambda i: f"{i} — {tex.plain((strategies.get(out_dir, i) or {}).get('name', ''))}")
     s = strategies.get(out_dir, pick) or {}
     for key, label in (("core_idea", "Core idea"), ("main_obstacle", "Main obstacle"),
                        ("prior_art", "Prior art"), ("novelty", "Novelty"), ("kill_criteria", "Kill criteria")):

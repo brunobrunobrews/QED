@@ -297,57 +297,143 @@ TIERS = {
 }
 
 
+# Other providers (ids from the providers' model pages, Dec 2026). agy runs Gemini, codex runs GPT.
+GEMINI_MODELS = {
+    "Gemini 4 Carbon": "gemini-4-carbon", "Gemini 4 Neon": "gemini-4-neon",
+    "Gemini 4 Hydrogen": "gemini-4-hydrogen", "Gemini 3.8 Flash": "gemini-3.8-flash",
+    "Gemini 3.6 Flash": "gemini-3.6-flash", "Gemini 3.5 Lite": "gemini-3.5-flash-lite",
+}
+CODEX_MODELS = {
+    "GPT-6.2 Astra": "gpt-6.2-astra", "GPT-6.2 Sol": "gpt-6.2-sol", "GPT-6 Astra": "gpt-6-astra",
+    "GPT-6.1 Sol": "gpt-6.1-sol", "GPT-6.1 Terra": "gpt-6.1-terra", "GPT-6 Luna": "gpt-6-luna",
+}
+CATALOG = {**{k: ("claude", v) for k, v in MODELS.items()},
+           **{k: ("gemini", v) for k, v in GEMINI_MODELS.items()},
+           **{k: ("codex", v) for k, v in CODEX_MODELS.items()}}
+CODEX_EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
+
+
+def provider_of(model: str) -> str | None:
+    """The provider that runs a model id, from its prefix (None if unknown)."""
+    m = (model or "").lower()
+    if m.startswith("claude-"):
+        return "claude"
+    if m.startswith("gemini-"):
+        return "gemini"
+    if re.match(r"(gpt-|o\d|codex-)", m):
+        return "codex"
+    return None
+
+
+def efforts(provider: str, model: str = "", cfg: dict | None = None) -> tuple:
+    """Effort choices the provider accepts (Gemini: thinking levels, shown in lower case)."""
+    if provider == "codex":
+        return CODEX_EFFORTS
+    if provider == "gemini":
+        agy = os.path.basename(((cfg or {}).get("gemini") or {}).get("cli_path", "agy")).lower() in ("agy", "agy.exe")
+        if agy and model.lower() != "gemini-4-carbon":
+            return ("low", "medium", "high", "xhigh", "max")
+        return ("low", "medium", "high")
+    return EFFORTS
+
+
 def _label(model: str) -> str:
-    return next((k for k, v in MODELS.items() if v == model), model or "default")
+    return next((k for k, (_, v) in CATALOG.items() if v == model), model or "default")
+
+
+def _model_of(cfg: dict, tc: dict) -> tuple[str, str]:
+    """(provider, model id) of a tier, falling back to that provider's global model."""
+    prov = tc.get("provider", "claude")
+    if tc.get("model"):
+        return prov, tc["model"]
+    if prov == "claude":
+        return prov, ((cfg.get("claude") or {}).get("subscription") or {}).get("model", "")
+    return prov, (cfg.get(prov) or {}).get("model", "")
+
+
+def _effort_of(cfg: dict, tc: dict) -> str:
+    prov = tc.get("provider", "claude")
+    if prov == "gemini":
+        v = tc.get("thinking_level") or (cfg.get("gemini") or {}).get("thinking_level", "")
+        return str(v).lower() or "default"
+    glob = (cfg.get(prov) or {}).get("reasoning_effort", "")
+    return tc.get("reasoning_effort") or glob or "default"
 
 
 def quick(cfg: dict) -> dict:
-    """Per tier: model label and effort; plus the number of strategies at once."""
+    """Per tier: provider, model label and effort; plus the number of strategies at once."""
     tiers = cfg.get("tiers") or {}
-    claude = cfg.get("claude", {}) or {}
-    base = (claude.get("subscription", {}) or {}).get("model", "")
     out = {}
     for t in TIERS:
         tc = tiers.get(t) or {}
-        out[t] = _label(tc.get("model") or base)
-        out[f"{t}_effort"] = tc.get("reasoning_effort") or claude.get("reasoning_effort") or "default"
+        prov, model = _model_of(cfg, tc)
+        out[t], out[f"{t}_provider"], out[f"{t}_model_id"] = _label(model), prov, model
+        out[f"{t}_effort"] = _effort_of(cfg, tc)
     out["branches"] = int(((cfg.get("decomposition") or {}).get("parallel") or {}).get("branches", 1) or 1)
     return out
 
 
+_UNTIERED = ("single_prover", "structural_verifier", "detailed_verifier")
+
+
 def _untiered(cfg: dict) -> list[dict]:
-    """Claude agents without a tier (single prover, verifiers): they follow the architect."""
+    """Agents without a tier that follow the architect: single prover and verifiers."""
     roles = ((cfg.get("decomposition") or {}).get("models") or {})
-    return [r for n, r in roles.items() if isinstance(r, dict) and n not in _KEEP and "tier" not in r
-            and r.get("provider", "claude") == "claude"]
+    return [roles[n] for n in _UNTIERED if isinstance(roles.get(n), dict) and "tier" not in roles[n]]
+
+
+def _set_effort(d: dict, provider: str, val: str) -> None:
+    if provider == "gemini":
+        d.pop("reasoning_effort", None)
+        d["thinking_level"] = val.upper()
+    else:
+        d.pop("thinking_level", None)
+        d["reasoning_effort"] = val
+
+
+def _set_model(cfg: dict, d: dict, provider: str, model: str) -> None:
+    """Point one tier or agent at a model, keeping its effort when the provider takes it."""
+    cur = _effort_of(cfg, d).lower()
+    d["provider"], d["model"] = provider, model
+    allowed = efforts(provider, model, cfg)
+    _set_effort(d, provider, cur if cur in allowed else ("high" if "high" in allowed else allowed[-1]))
+
+
+def resolve(label_or_id: str) -> tuple[str, str]:
+    """(provider, model id) for a picker label or a typed id; ValueError if unknown."""
+    if label_or_id in CATALOG:
+        return CATALOG[label_or_id]
+    prov = provider_of(label_or_id)
+    if not prov:
+        raise ValueError(f"Unknown model {label_or_id!r}: ids start with claude-, gemini- or gpt-.")
+    return prov, label_or_id.strip()
 
 
 def apply_quick(cfg: dict, branches: int | None = None, **chips) -> dict:
-    """``strategist=``, ``architect=``, ``worker=`` set a tier's model;
+    """``strategist=``, ``architect=``, ``worker=`` set a tier's model (a
+    picker label or a model id; the provider follows the model);
     ``<tier>_effort=`` its effort. The architect's also apply to the agents
-    without a tier (single prover, verifiers) and to the default model.
-    ``branches`` is the number of strategies attempted at once."""
+    without a tier (single prover, verifiers) and, for Claude, the default
+    model. ``branches`` is the number of strategies attempted at once."""
     claude = cfg.setdefault("claude", {})
     for key, val in chips.items():
         tier, _, what = key.partition("_")
         if tier not in TIERS or not val:
             continue
         tc = cfg.setdefault("tiers", {}).setdefault(tier, {"provider": "claude"})
+        followers = _untiered(cfg) if tier == "architect" else []
         if what == "effort":
-            tc["reasoning_effort"] = val
-            if tier == "architect":
-                for r in _untiered(cfg):
-                    r["reasoning_effort"] = val
+            prov = tc.get("provider", "claude")
+            for d in [tc, *followers]:
+                _set_effort(d, prov, val)
         else:
-            model = MODELS.get(val, val)
-            tc["model"] = model
-            if tier == "architect":
+            prov, model = resolve(val)
+            for d in [tc, *followers]:
+                _set_model(cfg, d, prov, model)
+            if tier == "architect" and prov == "claude":
                 for opt in ("subscription", "api_key"):
                     if isinstance(claude.get(opt), dict) and str(claude[opt].get("model", "")).startswith("claude-"):
                         claude[opt]["model"] = model
-                for r in _untiered(cfg):
-                    if str(r.get("model", "")).startswith("claude-"):
-                        r["model"] = model
     if branches:
         cfg.setdefault("decomposition", {}).setdefault("parallel", {})["branches"] = int(branches)
     return cfg

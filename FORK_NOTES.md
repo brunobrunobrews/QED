@@ -418,6 +418,21 @@ The UI now follows the usual harness layout:
   in place, and label wrapping never splits a formula. The theorem pill
   shows the whole statement and scrolls when it is long. Metric values are
   no longer clipped.
+- **Any provider in the chips.** The model picker lists Claude, Gemini (run
+  by agy) and GPT (run by codex). The IDs come from the providers' model
+  pages, Dec 2026. Picking a model sets the tier's provider too, and the
+  effort picker shows that provider's levels: Gemini thinking levels
+  (Carbon: low to high) and Codex up to ultra. A typed ID is accepted when
+  its prefix names a provider (`claude-`, `gemini-`, `gpt-`); otherwise
+  the picker goes back to the saved model.
+- **LaTeX without delimiters.** Agents often write `T_k^2 - T_{k-1}^2 = k^3`
+  without `$`. `tex.auto` wraps such runs: a run needs one token that is
+  surely math (`x_k`, `x^2`, `\cmd`, `>=`), and snake_case names, paths
+  and URLs are left alone. Every `tex.md` render uses it, as do Graphviz
+  labels and the graph tooltips. Canvas labels and the legend cannot
+  typeset, so `tex.plain` turns them into Unicode (Tₖ² − Tₖ₋₁²).
+- The graph refits on load when its saved view shows less than half of the
+  nodes.
 - **Graph.** A force-directed network of the project: the theorem, one hub
   per strategy, plan steps, and bank records as squares. One colour per
   strategy; rings mark verified (green) and failing or refuted (red). It has

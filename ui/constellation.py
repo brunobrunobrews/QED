@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import os
 
+import tex
+
 KATEX = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist"
 PALETTE = ["#3fb6a8", "#c9a227", "#9b6cd6", "#5fae5a", "#4a90d9", "#d0607a", "#c47a3a", "#6fa3b8"]
 STEP_COLOR = {"verified": "#8ef0b0", "failing": "#ff7a7a", "blocked": "#ffb35c", "key": "#ffe08a",
@@ -94,6 +96,14 @@ def graph_data(out_dir: str) -> dict:
         links.append([nid, step if step in ids else f"S:{sid}"])
     ids = {n["id"] for n in nodes}
     links = [l for l in links if l[0] in ids and l[1] in ids]
+    # The canvas cannot typeset: labels get Unicode; the tooltip (HTML) gets KaTeX.
+    for n in nodes:
+        n["tlabel"] = tex.auto(n["label"])
+        n["label"] = tex.plain(n["label"])
+        n["text"] = tex.auto(n.get("text") or "")
+        n["detail"] = tex.auto(n.get("detail") or "")
+    for c in clusters:
+        c["label"] = tex.plain(c["label"])
     return {"nodes": nodes, "links": links, "clusters": clusters}
 
 
@@ -220,12 +230,14 @@ function draw() {
   ctx.globalAlpha = 1;
 }
 function resize() { W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr;
-  if (!saved) { saved = true; fit(); } else draw(); }
+  // A saved view that shows fewer than half the nodes (the graph changed since) is refit.
+  const seen = nodes.filter(n => sx(n.x) > 0 && sx(n.x) < W && sy(n.y) > 0 && sy(n.y) < H).length;
+  if (!saved || seen * 2 < nodes.length) { saved = true; fit(); } else draw(); }
 function at(px, py) { let best = null, bd = 12; nodes.forEach(n => { const d = Math.hypot(sx(n.x) - px, sy(n.y) - py); if (d < bd) { bd = d; best = n; } }); return best; }
 function show(n, px, py) { if (!n) { tip.classList.remove("on"); return; }
   const c = clusters[n.cluster], kind = {theorem: "theorem", strategy: "strategy", step: "plan step", bank: "bank record"}[n.kind];
   tip.innerHTML = `<div class="k">${kind}${n.status ? " · " + esc(n.status) : ""}${c && n.kind !== "strategy" ? " · " + esc(c.label) : ""}</div>`
-    + `<b>${esc(n.label)}</b>${n.text ? "<div>" + esc(n.text) + "</div>" : ""}${n.detail ? `<div class="k" style="margin-top:4px">${esc(n.detail)}</div>` : ""}`;
+    + `<b>${esc(n.tlabel || n.label)}</b>${n.text ? "<div>" + esc(n.text) + "</div>" : ""}${n.detail ? `<div class="k" style="margin-top:4px">${esc(n.detail)}</div>` : ""}`;
   if (window.renderMathInElement) window.renderMathInElement(tip, {throwOnError: false, delimiters: [
     {left: "$$", right: "$$", display: true}, {left: "\\[", right: "\\]", display: true},
     {left: "$", right: "$", display: false}, {left: "\\(", right: "\\)", display: false}]});

@@ -50,7 +50,7 @@ section[data-testid="stSidebar"] .qed-section { font-family: var(--mono); font-s
 .qed-row-meta { font-family: var(--mono); font-size: 0.7rem; color: #7d8596; margin: -0.85rem 0 0.25rem 0.62rem; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qed-row-meta.on { color: #a9b4c8; }
 /* The input bar: isolated, centred, with its chips underneath. */
-[data-testid="stBottomBlockContainer"] { max-width: 980px; margin: 0 auto; padding-bottom: 20px; }
+[data-testid="stBottomBlockContainer"] { max-width: 1080px; margin: 0 auto; padding: 1rem 24px 20px; }
 /* Sidebar footer (Settings) pinned to the bottom, level with the last row under the pills. */
 section[data-testid="stSidebar"] [data-testid="stSidebarContent"] { display: flex; flex-direction: column; }
 section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { flex: 1 0 auto; display: flex; flex-direction: column; padding-bottom: 20px !important; }
@@ -71,7 +71,7 @@ section[data-testid="stSidebar"] .st-key-defaults_btn button { height: 39px; pad
 [data-testid="stBottomBlockContainer"] [data-testid="stFormSubmitButton"] button { border-radius: 999px; min-height: 38px; width: 38px; padding: 0; }
 /* Markdown tables (they keep LaTeX typeset): compact, header stays in view. */
 [data-testid="stMarkdownContainer"] table { font-size: 0.82rem; width: 100%; }
-[data-testid="stMarkdownContainer"] td { vertical-align: top; overflow-wrap: anywhere; }
+[data-testid="stMarkdownContainer"] td { vertical-align: top; overflow-wrap: break-word; }
 [data-testid="stMarkdownContainer"] thead th { position: sticky; top: 0; background: #1A1D24; z-index: 1; }
 /* Metric values: room for descenders at any zoom (Streamlit clips them). */
 [data-testid="stMetricValue"] > div { line-height: 1.3; overflow: visible; padding-bottom: 0.1em; }
@@ -367,8 +367,9 @@ def save_brief(out_dir, text: str, files) -> bool:
 
 
 CHIP_HELP = {
-    **{t: d + " Left: model (any version, or type a model id). Right: thinking effort. Older models "
-              "take fewer effort levels (4.6: no xhigh; Haiku 4.5: none)." for t, d in projects.TIERS.items()},
+    **{t: d + " Left: model, Claude, Gemini (via agy) or GPT (via codex), or type a model id; the "
+              "provider follows the model. Right: thinking effort, with the levels that provider takes "
+              "(older Claude models take fewer: 4.6 no xhigh, Haiku 4.5 none)." for t, d in projects.TIERS.items()},
     "effort": "Thinking effort for this tier's agents. Older models take fewer levels "
               "(4.6: no xhigh; Haiku 4.5: none).",
     "branches": "How many strategies are attempted at the same time, each on its own proof line. "
@@ -379,24 +380,30 @@ CHIP_HELP = {
 def chips(load, save, key: str, disabled: bool = False) -> None:
     """Quick settings under the pills: one model per tier, effort, strategies at once.
     ``load()`` gives the current config, ``save(cfg)`` stores it."""
-    q = projects.quick(load())
+    cfg = load()
+    q = projects.quick(cfg)
 
     def _chip(field):
-        save(projects.apply_quick(load(), **{field: st.session_state[f"chip_{field}_{key}"]}))
+        try:
+            save(projects.apply_quick(load(), **{field: st.session_state[f"chip_{field}_{key}"]}))
+        except ValueError as e:
+            st.session_state[f"chip_{field}_{key}"] = q[field]    # back to what is saved
+            st.toast(str(e))
 
-    efforts_for = lambda v: list(projects.EFFORTS) + ([v] if v not in projects.EFFORTS else [])
     for tier in projects.TIERS:
-        models = list(projects.MODELS) + ([q[tier]] if q[tier] not in projects.MODELS else [])
-        efforts = efforts_for(q[f"{tier}_effort"])
+        models = list(projects.CATALOG) + ([q[tier]] if q[tier] not in projects.CATALOG else [])
+        efforts = list(projects.efforts(q[f"{tier}_provider"], q[f"{tier}_model_id"], cfg))
+        if q[f"{tier}_effort"] not in efforts:
+            efforts.append(q[f"{tier}_effort"])
         with st.container(horizontal=True, gap=None, width="content", vertical_alignment="bottom", key=f"tier_{tier}_{key}"):
             st.selectbox(tier.capitalize(), models, index=models.index(q[tier]), key=f"chip_{tier}_{key}",
-                         on_change=_chip, args=(tier,), width=108, disabled=disabled, help=CHIP_HELP[tier],
+                         on_change=_chip, args=(tier,), width=150, disabled=disabled, help=CHIP_HELP[tier],
                          accept_new_options=True)
             st.selectbox(f"{tier.capitalize()} effort", efforts, index=efforts.index(q[f"{tier}_effort"]),
-                         key=f"chip_{tier}_effort_{key}", on_change=_chip, args=(f"{tier}_effort",), width=74,
+                         key=f"chip_{tier}_effort_{key}", on_change=_chip, args=(f"{tier}_effort",), width=70,
                          disabled=disabled, label_visibility="collapsed")
     st.selectbox("Strategies", [1, 2, 3, 4], index=min(q["branches"], 4) - 1, key=f"chip_branches_{key}",
-                 on_change=_chip, args=("branches",), width=128, disabled=disabled, help=CHIP_HELP["branches"],
+                 on_change=_chip, args=("branches",), width=120, disabled=disabled, help=CHIP_HELP["branches"],
                  format_func=lambda b: "1 at a time" if b == 1 else f"{b} in parallel")
 
 
@@ -495,7 +502,7 @@ _pause = strategies.paused(out)
 if _pause and not running:
     with st.container(border=True):
         st.markdown("#### :orange[Paused — strategy budget exhausted]")
-        st.markdown(f"{_pause.get('reason', '')}. No strategy has produced a verified proof yet. "
+        st.markdown(tex.md(_pause.get('reason', '')) + f". No strategy has produced a verified proof yet. "
                     "Read the report, add guidance if you like, then continue or stop.")
         with st.expander("Exhaustion report", expanded=False):
             st.markdown(tex.md(read_file(_pause.get("report", ""))) or "(report missing)")
