@@ -387,6 +387,12 @@ The UI now follows the usual harness layout:
   plus Start, Continue or Stop.
 - **Graphviz views** (pipeline, agents, plan graphs) use the harness's dark
   palette.
+- **KaTeX preview.** While you type LaTeX in a pill (`$…$`, `$$…$$`,
+  `\(…\)`, `\[…\]`, theorem-like environments, or bare commands), a rendered
+  preview opens above the pill, or below it when there is more room there.
+  The read-only theorem pill renders its math too. KaTeX 0.16.11 loads from
+  jsDelivr, so the preview needs internet; without it, the pills work as
+  before.
 - **Graph.** A force-directed network of the project: the theorem, one hub
   per strategy, plan steps, and bank records as squares. One colour per
   strategy; rings mark verified (green) and failing or refuted (red). It has

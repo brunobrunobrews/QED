@@ -67,6 +67,11 @@ section[data-testid="stSidebar"] .qed-section { font-family: var(--mono); font-s
 .qed-mention div { display: flex; gap: 10px; justify-content: space-between; padding: 5px 9px; border-radius: 7px; cursor: pointer; color: #E4E6EB; }
 .qed-mention div span { color: #7d8596; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qed-mention div.on { background: #24365E; }
+/* KaTeX preview of the pill being typed in. */
+.qed-tex { position: fixed; z-index: 999; display: none; box-sizing: border-box; overflow: auto; background: #15181E; border: 1px solid #2A2F3A; border-radius: 14px; padding: 8px 14px 10px; box-shadow: 0 8px 28px rgba(0,0,0,.45); color: #E4E6EB; font-size: 0.95rem; line-height: 1.6; animation: qed-pop 140ms var(--ease-out); }
+.qed-tex-cap { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.12em; text-transform: uppercase; color: #7d8596; margin-bottom: 2px; }
+.qed-tex-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.qed-tex .katex-display { margin: 0.4em 0; overflow-x: auto; overflow-y: hidden; }
 @keyframes qed-pop { from { opacity: 0; transform: scale(0.97); } }
 @media (prefers-reduced-motion: reduce) { .qed-mention { animation: none; } }
 .qed-hero { text-align: center; margin-top: 22vh; }
@@ -222,6 +227,59 @@ _MENTION_JS = """<script>
 </script>""" % (json.dumps(MENTION_HANDLES), json.dumps(GUIDE_LABEL))
 
 
+# Live KaTeX preview of whatever is typed in a pill, shown above the pill (or
+# below, when there is more room there). KaTeX loads once from jsDelivr.
+KATEX = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist"
+_PREVIEW_JS = """<script>
+(function (window, document) {
+  if (window.__qedPreview) return; window.__qedPreview = true;
+  const BASE = %s, PILLS = '[data-testid="stBottomBlockContainer"] textarea';
+  const css = document.createElement("link"); css.rel = "stylesheet"; css.href = BASE + "/katex.min.css"; document.head.appendChild(css);
+  const load = src => new window.Promise((ok, no) => { const s = document.createElement("script"); s.src = src;
+    s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+  const ready = load(BASE + "/katex.min.js").then(() => load(BASE + "/contrib/auto-render.min.js")).catch(() => null);
+  const box = document.createElement("div"); box.className = "qed-tex"; document.body.appendChild(box);
+  const DELIMS = [{left: "$$", right: "$$", display: true}, {left: "\\\\[", right: "\\\\]", display: true},
+                  {left: "$", right: "$", display: false}, {left: "\\\\(", right: "\\\\)", display: false}];
+  const ENV = /\\\\(begin|end)\\{(theorem|lemma|proposition|corollary|conjecture|claim|definition|remark|proof)\\*?\\}/g;
+  const isTex = t => /\\$|\\\\[a-zA-Z]|\\\\\\(|\\\\\\[/.test(t);
+  let cur = null;
+  function hide() { box.style.display = "none"; cur = null; }
+  function place(ta) {
+    const r = ta.getBoundingClientRect(), h = box.offsetHeight, above = r.top - 8, below = window.innerHeight - r.bottom - 8;
+    box.style.left = r.left + "px"; box.style.width = r.width + "px";
+    const menu = document.querySelector(".qed-mention"), menuOn = menu && menu.style.display === "block";
+    if (!menuOn && (above >= h || above >= below)) { box.style.top = ""; box.style.bottom = (window.innerHeight - r.top + 8) + "px"; box.style.maxHeight = Math.max(80, above - 8) + "px"; }
+    else { box.style.bottom = ""; box.style.top = (r.bottom + 8) + "px"; box.style.maxHeight = Math.max(80, below - 8) + "px"; }
+  }
+  async function show(ta) {
+    const text = ta.value;
+    if (!isTex(text)) { hide(); return; }
+    await ready; if (!window.katex || !window.renderMathInElement) { hide(); return; }
+    let src = text.replace(ENV, (m, be, env) => be === "begin" ? "\\n" + env[0].toUpperCase() + env.slice(1) + ". " : "\\n").trim();
+    box.innerHTML = '<div class="qed-tex-cap">Preview</div><div class="qed-tex-body"></div>';
+    const body = box.lastChild; body.textContent = src;
+    const hasDelims = /\\$|\\\\\\(|\\\\\\[/.test(src);
+    if (hasDelims) window.renderMathInElement(body, {delimiters: DELIMS, throwOnError: false, errorColor: "#F7768E"});
+    else { try { window.katex.render(src, body, {displayMode: true, throwOnError: false, errorColor: "#F7768E"}); } catch (e) {} }
+    cur = ta; box.style.display = "block"; place(ta);
+  }
+  let t = null;
+  const later = ta => { window.clearTimeout(t); t = window.setTimeout(() => show(ta), 60); };
+  document.addEventListener("input", e => { if (e.target.matches && e.target.matches(PILLS)) later(e.target); }, true);
+  document.addEventListener("focusin", e => { if (e.target.matches && e.target.matches(PILLS)) later(e.target); }, true);
+  document.addEventListener("focusout", e => { if (e.target === cur) window.setTimeout(() => { if (document.activeElement !== cur) hide(); }, 150); }, true);
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && cur) hide(); }, true);
+  window.addEventListener("resize", () => cur && place(cur));
+  // The read-only theorem pill: render its math too.
+  const ro = () => ready.then(() => { if (!window.renderMathInElement) return;
+    document.querySelectorAll(".qed-pill-ro:not([data-tex])").forEach(el => { el.dataset.tex = "1";
+      window.renderMathInElement(el, {delimiters: DELIMS, throwOnError: false}); }); });
+  new window.MutationObserver(ro).observe(document.body, {childList: true, subtree: true}); ro();
+})(window.parent, window.parent.document);
+</script>""" % json.dumps(KATEX)
+
+
 def pills(out_dir):
     """Two prompt pills: the theorem and the brief. Once the run starts the
     theorem is shown read-only; once the strategy map exists the second pill
@@ -232,6 +290,7 @@ def pills(out_dir):
     has_map = bool(out_dir) and os.path.exists(os.path.join(out_dir, "strategies", "strategies.yaml"))
     brief_file = os.path.join(out_dir, "human_help", "strategist_brief.md") if out_dir else ""
     with st.form(f"pills_{out_dir or 'new'}", border=False, clear_on_submit=has_map):
+        components.html(_PREVIEW_JS, height=0)
         if has_run:
             stmt = html_lib.escape(projects.statement(out_dir))
             st.html(f'<div class="qed-pill-cap">Theorem</div><div class="qed-pill-ro" title="{stmt}">{stmt}</div>')
