@@ -403,6 +403,21 @@ The UI now follows the usual harness layout:
   row under the pills.
 - **Progress for runs started outside the UI.** These runs used to show a
   blank Progress view, because there was no UI smoke-test log. Fixed.
+- **Chips under the pills.** They now show on the new-project screen as
+  well, and the project is created with those choices. Each tier
+  (Strategist, Architect, Worker) has a model (any Opus, Sonnet or Haiku
+  version, or a typed model id) and an effort. The architect's also apply
+  to the agents without a tier: the single prover and the verifiers.
+  "Strategies" replaces "branches": how many strategies are attempted at
+  once.
+- **Brief attachments.** Files go to `human_help/brief_files/`. The brief
+  lists their paths, and the strategist reads them before mapping routes.
+- **More LaTeX typeset.** The strategies table and the lemma bank are
+  Markdown tables now, so formulas render; long cells are cut and the full
+  text stays under Details. Graphviz labels with `$…$` or `\(…\)` get KaTeX
+  in place, and label wrapping never splits a formula. The theorem pill
+  shows the whole statement and scrolls when it is long. Metric values are
+  no longer clipped.
 - **Graph.** A force-directed network of the project: the theorem, one hub
   per strategy, plan steps, and bank records as squares. One colour per
   strategy; rings mark verified (green) and failing or refuted (red). It has

@@ -27,7 +27,13 @@ DEFAULTS_PATH = os.path.join(ROOT, "defaults.yaml")
 EXTERNAL = os.path.join(ROOT, ".external.json")
 PID_FILE = ".ui_pid"
 
-MODELS = {"Opus 5.5": "claude-opus-5-5", "Sonnet 5.5": "claude-sonnet-5-5", "Haiku 5.5": "claude-haiku-5-5"}
+# Model picker choices, newest first in each family (exact API ids; no Fable: needs access).
+MODELS = {
+    "Opus 5.5": "claude-opus-5-5", "Opus 5": "claude-opus-5", "Opus 4.8": "claude-opus-4-8",
+    "Opus 4.7": "claude-opus-4-7", "Opus 4.6": "claude-opus-4-6",
+    "Sonnet 5.5": "claude-sonnet-5-5", "Sonnet 5": "claude-sonnet-5", "Sonnet 4.6": "claude-sonnet-4-6",
+    "Haiku 5.5": "claude-haiku-5-5", "Haiku 4.5": "claude-haiku-4-5",
+}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # Agents whose model / effort the quick chips leave alone: cheap helpers by design.
 _KEEP = ("librarian", "verdict")
@@ -241,7 +247,7 @@ def save_defaults(cfg: dict) -> None:
     yaml.safe_dump(cfg, open(DEFAULTS_PATH, "w", encoding="utf-8"), sort_keys=False, allow_unicode=True)
 
 
-def create(problem: str, title: str = "") -> str:
+def create(problem: str, title: str = "", cfg: dict | None = None) -> str:
     """New project folder with the problem and a copy of the default settings."""
     plain = " ".join(re.sub(r"\\(begin|end)\{[^}]*\}", " ", problem).split())
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -252,7 +258,7 @@ def create(problem: str, title: str = "") -> str:
     yaml.safe_dump({"name": title.strip() or _short(plain), "created": stamp},
                    open(os.path.join(out, "project.yaml"), "w", encoding="utf-8"), sort_keys=False,
                    allow_unicode=True)
-    save_config(out, defaults())
+    save_config(out, cfg or defaults())
     return out
 
 
@@ -282,39 +288,66 @@ def save_config(out: str, cfg: dict) -> None:
 # Quick settings (the chips under the input bar)
 # ---------------------------------------------------------------------------
 
+# The three model tiers the chips edit, and the agents that follow each.
+TIERS = {
+    "strategist": "Strategist and strategy judge: map the routes and decide which stay open.",
+    "architect": "Decomposer, key prover, regulator; also the single prover and the verifiers. "
+                 "An agent with its own effort in the settings (the regulator: high) keeps it.",
+    "worker": "Detail prover: routine steps and assembly (split mode).",
+}
+
+
+def _label(model: str) -> str:
+    return next((k for k, v in MODELS.items() if v == model), model or "default")
+
+
 def quick(cfg: dict) -> dict:
+    """Per tier: model label and effort; plus the number of strategies at once."""
     tiers = cfg.get("tiers") or {}
-    arch = tiers.get("architect") or {}
-    model = arch.get("model") or (cfg.get("claude", {}).get("subscription", {}) or {}).get("model", "")
-    effort = arch.get("reasoning_effort") or cfg.get("claude", {}).get("reasoning_effort", "")
-    branches = int(((cfg.get("decomposition") or {}).get("parallel") or {}).get("branches", 1) or 1)
-    label = next((k for k, v in MODELS.items() if v == model), model or "default")
-    return {"model": label, "effort": effort or "default", "branches": branches}
+    claude = cfg.get("claude", {}) or {}
+    base = (claude.get("subscription", {}) or {}).get("model", "")
+    out = {}
+    for t in TIERS:
+        tc = tiers.get(t) or {}
+        out[t] = _label(tc.get("model") or base)
+        out[f"{t}_effort"] = tc.get("reasoning_effort") or claude.get("reasoning_effort") or "default"
+    out["branches"] = int(((cfg.get("decomposition") or {}).get("parallel") or {}).get("branches", 1) or 1)
+    return out
 
 
-def _walk(node, fn, path=()):
-    if isinstance(node, dict):
-        for k, v in node.items():
-            if isinstance(v, (dict, list)):
-                _walk(v, fn, path + (k,))
-            else:
-                fn(node, k, v, path)
-    elif isinstance(node, list):
-        for v in node:
-            _walk(v, fn, path)
+def _untiered(cfg: dict) -> list[dict]:
+    """Claude agents without a tier (single prover, verifiers): they follow the architect."""
+    roles = ((cfg.get("decomposition") or {}).get("models") or {})
+    return [r for n, r in roles.items() if isinstance(r, dict) and n not in _KEEP and "tier" not in r
+            and r.get("provider", "claude") == "claude"]
 
 
-def apply_quick(cfg: dict, model: str | None = None, effort: str | None = None,
-                branches: int | None = None) -> dict:
-    """Set every Claude model / every effort (helpers excepted) and the branch count."""
-    def fn(d, k, v, path):
-        if any(p in _KEEP for p in path):
-            return
-        if model and k == "model" and isinstance(v, str) and v.startswith("claude-") and "bedrock" not in path:
-            d[k] = MODELS.get(model, model)
-        if effort and k == "reasoning_effort" and "codex" not in path and "gemini" not in path:
-            d[k] = effort
-    _walk(cfg, fn)
+def apply_quick(cfg: dict, branches: int | None = None, **chips) -> dict:
+    """``strategist=``, ``architect=``, ``worker=`` set a tier's model;
+    ``<tier>_effort=`` its effort. The architect's also apply to the agents
+    without a tier (single prover, verifiers) and to the default model.
+    ``branches`` is the number of strategies attempted at once."""
+    claude = cfg.setdefault("claude", {})
+    for key, val in chips.items():
+        tier, _, what = key.partition("_")
+        if tier not in TIERS or not val:
+            continue
+        tc = cfg.setdefault("tiers", {}).setdefault(tier, {"provider": "claude"})
+        if what == "effort":
+            tc["reasoning_effort"] = val
+            if tier == "architect":
+                for r in _untiered(cfg):
+                    r["reasoning_effort"] = val
+        else:
+            model = MODELS.get(val, val)
+            tc["model"] = model
+            if tier == "architect":
+                for opt in ("subscription", "api_key"):
+                    if isinstance(claude.get(opt), dict) and str(claude[opt].get("model", "")).startswith("claude-"):
+                        claude[opt]["model"] = model
+                for r in _untiered(cfg):
+                    if str(r.get("model", "")).startswith("claude-"):
+                        r["model"] = model
     if branches:
         cfg.setdefault("decomposition", {}).setdefault("parallel", {})["branches"] = int(branches)
     return cfg

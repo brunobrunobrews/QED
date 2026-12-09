@@ -48,11 +48,26 @@ def _label(*lines: str) -> str:
     return _q("\n".join(l for l in lines if l)).replace("\n", "\\n")
 
 
+_INLINE = re.compile(r"\$\$(.+?)\$\$|\\\((.+?)\\\)|\\\[(.+?)\\\]")
+_NB = " "   # textwrap does not break at it: keeps each $…$ on one line
+
+
 def _wrap(text: str, width: int = 34, max_lines: int = 3) -> str:
-    lines = textwrap.wrap(" ".join(str(text).split()), width) or [""]
+    """Wrap a label, never inside $…$ (the page typesets those)."""
+    flat = " ".join(str(text).split())
+    flat = _INLINE.sub(lambda m: "$" + next(g for g in m.groups() if g is not None).strip() + "$", flat)
+    flat = re.sub(r"\$[^$]+\$", lambda m: m.group(0).replace(" ", _NB), flat)
+    lines = [l.replace(_NB, " ") for l in textwrap.wrap(flat, width, break_long_words=False)] or [""]
     if len(lines) > max_lines:
         lines = lines[:max_lines]
-        lines[-1] = lines[-1][: width - 1] + "…"
+        last = lines[-1]
+        if len(last) > width - 1:
+            cut = last[: width - 1]
+            if cut.count("$") % 2:                     # never leave a formula open:
+                end = last.find("$", width - 1)        # finish it if short, else drop it
+                cut = last[: end + 1] if 0 <= end < 2 * width else cut[: cut.rindex("$")].rstrip()
+            last = cut
+        lines[-1] = last + "…"
     return "\n".join(lines)
 
 
@@ -503,18 +518,14 @@ def render_strategies(out_dir: str) -> None:
                      "Gap / note": (v.get("judgments") or [{}])[-1].get("gap") or v["note"]})
     counts = {k: sum(1 for v in stat.values() if v["status"] == k) for k in strategies.STATUSES}
     st.caption(" · ".join(f"{STATUS_ICON.get(k, k)}: {n}" for k, n in counts.items() if n))
-    st.dataframe(rows, hide_index=True, width="stretch", column_config={
-        "Reward": st.column_config.TextColumn(help="Verifiers' outcome of each attempt, 0 to 1: 1 = "
-                                              "verified proof; otherwise the verified share of the plan "
-                                              "(key steps double) plus a little for a verified bank entry."),
-        "Gap level": st.column_config.TextColumn(help="The judge's gap level for the last attempt: 1 a "
-                                                 "repair, 2 a supported lemma, 3 a lemma, 4 an idea, 5 as "
-                                                 "strong as the theorem, 6 false."),
-        "Predicted": st.column_config.NumberColumn(format="%.2f", help="Reward the selection model "
-                                                   "predicts for the next attempt (posterior mean). Each "
-                                                   "decision draws from the posterior, so the highest here "
-                                                   "usually, not always, goes next."),
-        "Next": st.column_config.NumberColumn(help="Position in the strategist's ranking.")})
+    with st.container(height=440 if len(rows) > 8 else "content", border=False, key="strategy_table"):
+        st.markdown(tex.table(rows))
+    st.caption("**Next**: position in the strategist's ranking. **Reward**: verifiers' outcome of each "
+               "attempt, 0 to 1 (1 = verified proof; otherwise the verified share of the plan, key steps "
+               "double, plus a little for a verified bank entry). **Gap level**: the judge's level for the "
+               "last attempt (1 a repair … 6 false). **Predicted**: reward the selection model predicts "
+               "for the next attempt; each decision draws from the posterior, so the highest usually, "
+               "not always, goes next.")
     summ = selection.summary(out_dir)
     with st.expander(f"Selection model: learned from {summ['n']} attempt(s) of this project"):
         st.caption("Weight of each feature in the predicted reward (mean ± uncertainty). The level groups "

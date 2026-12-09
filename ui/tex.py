@@ -71,3 +71,28 @@ def md(text: str | None) -> str:
         return text or ""
     parts = _CODE.split(text)
     return "".join(p if i % 2 else _convert(p) for i, p in enumerate(parts))
+
+
+def _cell(v, clip: int) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, float):
+        return f"{v:.2f}"
+    t = " ".join(md(str(v)).replace("$$", "$").split())
+    if clip and len(t) > clip:
+        cut = t[:clip]
+        if cut.count("$") % 2:          # never leave a formula open
+            cut = cut[: cut.rindex("$")]
+        t = cut.rstrip() + "…"
+    return t.replace("|", "\|")
+
+
+def table(rows: list[dict], clip: int = 140) -> str:
+    """A Markdown table whose cells keep their mathematics typeset (st.dataframe
+    shows LaTeX as source). Long cells are cut at ``clip`` characters."""
+    if not rows:
+        return ""
+    cols = list(rows[0])
+    out = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    out += ["| " + " | ".join(_cell(r.get(c), clip) for c in cols) + " |" for r in rows]
+    return "\n".join(out)

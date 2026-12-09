@@ -50,13 +50,15 @@ section[data-testid="stSidebar"] .qed-section { font-family: var(--mono); font-s
 .qed-row-meta { font-family: var(--mono); font-size: 0.7rem; color: #7d8596; margin: -0.85rem 0 0.25rem 0.62rem; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qed-row-meta.on { color: #a9b4c8; }
 /* The input bar: isolated, centred, with its chips underneath. */
-[data-testid="stBottomBlockContainer"] { max-width: 820px; margin: 0 auto; padding-bottom: 20px; }
+[data-testid="stBottomBlockContainer"] { max-width: 980px; margin: 0 auto; padding-bottom: 20px; }
 /* Sidebar footer (Settings) pinned to the bottom, level with the last row under the pills. */
 section[data-testid="stSidebar"] [data-testid="stSidebarContent"] { display: flex; flex-direction: column; }
 section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { flex: 1 0 auto; display: flex; flex-direction: column; padding-bottom: 20px !important; }
 section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > div { flex: 1 0 auto; display: flex; flex-direction: column; }
 section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] { flex: 1 0 auto; }
-section[data-testid="stSidebar"] [data-testid="stLayoutWrapper"]:has(> .st-key-sb_footer) { margin-top: auto; padding-top: 10px; border-top: 1px solid #2A2F3A; }
+section[data-testid="stSidebar"] [data-testid="stLayoutWrapper"]:has(> .st-key-sb_footer) { margin-top: auto; padding-top: 0; border-top: 1px solid #2A2F3A; }
+/* Its line sits level with the top edge of the chips, the button fills the chips' height. */
+section[data-testid="stSidebar"] .st-key-defaults_btn button { height: 39px; padding-top: 0; padding-bottom: 0; align-items: center; }
 [data-testid="stBottomBlockContainer"] [data-testid="stSelectbox"] label, [data-testid="stBottomBlockContainer"] .stButton { font-family: var(--mono); }
 [data-testid="stBottomBlockContainer"] [data-baseweb="select"] > div { min-height: 30px; font-family: var(--mono); font-size: 0.75rem; }
 [data-testid="stBottomBlockContainer"] .stButton button { min-height: 30px; padding: 0 0.8rem; font-size: 0.78rem; }
@@ -67,7 +69,30 @@ section[data-testid="stSidebar"] [data-testid="stLayoutWrapper"]:has(> .st-key-s
 [data-testid="stBottomBlockContainer"] [data-testid="stTextArea"] [data-baseweb="textarea"]:focus-within { border-color: #7AA2F7; }
 [data-testid="stBottomBlockContainer"] [data-testid="stTextArea"] textarea { padding: 0.55rem 0.9rem; font-size: 0.9rem; }
 [data-testid="stBottomBlockContainer"] [data-testid="stFormSubmitButton"] button { border-radius: 999px; min-height: 38px; width: 38px; padding: 0; }
-.qed-pill-ro { font-family: var(--mono); border: 1px solid #2A2F3A; border-radius: 16px; background: #15181E; color: #a9b0bd; padding: 0.5rem 0.9rem; font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Markdown tables (they keep LaTeX typeset): compact, header stays in view. */
+[data-testid="stMarkdownContainer"] table { font-size: 0.82rem; width: 100%; }
+[data-testid="stMarkdownContainer"] td { vertical-align: top; overflow-wrap: anywhere; }
+[data-testid="stMarkdownContainer"] thead th { position: sticky; top: 0; background: #1A1D24; z-index: 1; }
+/* Metric values: room for descenders at any zoom (Streamlit clips them). */
+[data-testid="stMetricValue"] > div { line-height: 1.3; overflow: visible; padding-bottom: 0.1em; }
+/* The theorem once the run started: whole, scrolling when long. */
+.qed-pill-ro { border: 1px solid #2A2F3A; border-radius: 16px; background: #15181E; color: #C9CED8; padding: 0.5rem 0.9rem; font-size: 0.88rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9.5em; overflow-y: auto; overscroll-behavior: contain; }
+.qed-attached { font-family: var(--mono); font-size: 0.7rem; color: #7d8596; margin-top: -0.6rem; }
+/* Chips: tiny mono caption over each select. */
+.st-key-chips_row [data-testid="stWidgetLabel"] p { font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase; color: #7d8596; }
+.st-key-chips_row [data-testid="stWidgetLabel"] { min-height: 0; margin-bottom: 2px; }
+/* Model + effort of one tier read as one control: joined edges. */
+[class*="st-key-tier_"] { gap: 0 !important; }
+[class*="st-key-tier_"] > :first-child [data-baseweb="select"] > div { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+[class*="st-key-tier_"] > :last-child [data-baseweb="select"] > div { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid #2A2F3A; color: #a9b0bd; }
+/* The run button matches the chips' height. */
+.st-key-chips_row .stButton button, .st-key-chips_row [data-testid="stPopover"] button { height: 40px; }
+/* Attachments: a slim drop row under the brief. */
+[data-testid="stBottomBlockContainer"] [data-testid="stFileUploader"] { margin-top: -0.5rem; }
+[data-testid="stBottomBlockContainer"] [data-testid="stFileUploaderDropzone"] { padding: 0.25rem 0.6rem; border-radius: 12px; background: transparent; border: 1px dashed #2A2F3A; min-height: 0; }
+[data-testid="stBottomBlockContainer"] [data-testid="stFileUploaderDropzone"] button { min-height: 26px; padding: 0 0.7rem; font-size: 0.75rem; }
+[data-testid="stBottomBlockContainer"] [data-testid="stFileUploaderDropzoneInstructions"] span { display: none; }
+[data-testid="stBottomBlockContainer"] [data-testid="stFileUploaderDropzoneInstructions"] > div::after { content: "Attach papers or notes for the strategist"; font-family: var(--mono); font-size: 0.7rem; color: #7d8596; }
 .qed-pill-cap { font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.12em; text-transform: uppercase; color: #7d8596; margin-bottom: 0.25rem; }
 /* @-mention menu (opens above the pill, from its caret). */
 .qed-mention { position: fixed; z-index: 1000; display: none; max-height: 300px; overflow-y: auto; min-width: 260px; max-width: 360px; background: #1A1D24; border: 1px solid #2A2F3A; border-radius: 10px; padding: 4px; box-shadow: 0 8px 28px rgba(0,0,0,.45); font-family: var(--mono); font-size: 0.78rem; transform-origin: bottom left; animation: qed-pop 140ms var(--ease-out); }
@@ -282,9 +307,97 @@ _PREVIEW_JS = """<script>
   const ro = () => ready.then(() => { if (!window.renderMathInElement) return;
     document.querySelectorAll(".qed-pill-ro:not([data-tex])").forEach(el => { el.dataset.tex = "1";
       window.renderMathInElement(el, {delimiters: DELIMS, throwOnError: false}); }); });
-  new window.MutationObserver(ro).observe(document.body, {childList: true, subtree: true}); ro();
+  // Graphviz labels: typeset the math of each SVG text in place (a foreignObject over it).
+  const NS = "http://www.w3.org/2000/svg";
+  const svgMath = () => ready.then(() => { if (!window.renderMathInElement) return;
+    document.querySelectorAll('[data-testid="stGraphVizChart"] svg text:not([data-tex])').forEach(t => {
+      const s = t.textContent;
+      if (!(s.split("$").length > 2 || s.indexOf("\\\\(") >= 0)) { t.dataset.tex = "0"; return; }
+      const b = t.getBBox(); if (!b.width) return;          // hidden (closed expander): retry later
+      t.dataset.tex = "1";
+      const anchor = t.getAttribute("text-anchor") || "start";
+      const w = Math.max(b.width + 16, 40), h = b.height + 8;
+      const x = anchor === "middle" ? b.x + b.width / 2 - w / 2 : anchor === "end" ? b.x + b.width - w : b.x;
+      const fo = document.createElementNS(NS, "foreignObject");
+      for (const [k, v] of [["x", x], ["y", b.y - 4], ["width", w], ["height", h], ["overflow", "visible"]]) fo.setAttribute(k, v);
+      const d = document.createElement("div"); d.textContent = s;
+      d.style.cssText = "white-space:nowrap;text-align:" + (anchor === "middle" ? "center" : anchor === "end" ? "right" : "left")
+        + ";font-family:" + (t.getAttribute("font-family") || "sans-serif") + ";font-size:" + (t.getAttribute("font-size") || 14)
+        + "px;color:" + (t.getAttribute("fill") || "#E4E6EB") + ";line-height:" + h + "px";
+      fo.appendChild(d); t.parentNode.insertBefore(fo, t); t.style.display = "none";
+      window.renderMathInElement(d, {delimiters: DELIMS, throwOnError: false});
+    }); });
+  new window.MutationObserver(() => { ro(); svgMath(); }).observe(document.body, {childList: true, subtree: true}); ro(); svgMath();
 })(window.parent, window.parent.document);
 </script>""" % json.dumps(KATEX)
+
+
+BRIEF_FILES = "## Attached files"
+
+
+def brief_text(raw: str) -> str:
+    """The brief as the user wrote it, without the list of attachments."""
+    return raw.split(BRIEF_FILES, 1)[0].rstrip()
+
+
+def attachments(out_dir) -> list[str]:
+    d = os.path.join(out_dir, "human_help", "brief_files") if out_dir else ""
+    return sorted(os.listdir(d)) if d and os.path.isdir(d) else []
+
+
+def save_brief(out_dir, text: str, files) -> bool:
+    """Write the brief and any new attachments; returns True if anything changed."""
+    d = os.path.join(out_dir, "human_help", "brief_files")
+    for f in files or []:
+        os.makedirs(d, exist_ok=True)
+        name = os.path.basename(f.name).replace("..", "_")
+        with open(os.path.join(d, name), "wb") as fh:
+            fh.write(f.getbuffer())
+    have = attachments(out_dir)
+    body = text.strip()
+    if have:
+        body += ("\n\n" if body else "") + BRIEF_FILES + "\n\nRead these files (in this project) before mapping the routes:\n\n" \
+            + "\n".join(f"- {os.path.join(d, h)}" for h in have)
+    path = os.path.join(out_dir, "human_help", "strategist_brief.md")
+    new = body + "\n" if body else ""
+    if new == read_file(path):
+        return False
+    write_file(path, new)
+    return True
+
+
+CHIP_HELP = {
+    **{t: d + " Left: model (any version, or type a model id). Right: thinking effort. Older models "
+              "take fewer effort levels (4.6: no xhigh; Haiku 4.5: none)." for t, d in projects.TIERS.items()},
+    "effort": "Thinking effort for this tier's agents. Older models take fewer levels "
+              "(4.6: no xhigh; Haiku 4.5: none).",
+    "branches": "How many strategies are attempted at the same time, each on its own proof line. "
+                "The first verified proof stops the others; cost grows with the number.",
+}
+
+
+def chips(load, save, key: str, disabled: bool = False) -> None:
+    """Quick settings under the pills: one model per tier, effort, strategies at once.
+    ``load()`` gives the current config, ``save(cfg)`` stores it."""
+    q = projects.quick(load())
+
+    def _chip(field):
+        save(projects.apply_quick(load(), **{field: st.session_state[f"chip_{field}_{key}"]}))
+
+    efforts_for = lambda v: list(projects.EFFORTS) + ([v] if v not in projects.EFFORTS else [])
+    for tier in projects.TIERS:
+        models = list(projects.MODELS) + ([q[tier]] if q[tier] not in projects.MODELS else [])
+        efforts = efforts_for(q[f"{tier}_effort"])
+        with st.container(horizontal=True, gap=None, width="content", vertical_alignment="bottom", key=f"tier_{tier}_{key}"):
+            st.selectbox(tier.capitalize(), models, index=models.index(q[tier]), key=f"chip_{tier}_{key}",
+                         on_change=_chip, args=(tier,), width=108, disabled=disabled, help=CHIP_HELP[tier],
+                         accept_new_options=True)
+            st.selectbox(f"{tier.capitalize()} effort", efforts, index=efforts.index(q[f"{tier}_effort"]),
+                         key=f"chip_{tier}_effort_{key}", on_change=_chip, args=(f"{tier}_effort",), width=74,
+                         disabled=disabled, label_visibility="collapsed")
+    st.selectbox("Strategies", [1, 2, 3, 4], index=min(q["branches"], 4) - 1, key=f"chip_branches_{key}",
+                 on_change=_chip, args=("branches",), width=128, disabled=disabled, help=CHIP_HELP["branches"],
+                 format_func=lambda b: "1 at a time" if b == 1 else f"{b} in parallel")
 
 
 def pills(out_dir):
@@ -313,12 +426,21 @@ def pills(out_dir):
                                     placeholder="Type @ to address one agent; otherwise every prover reads it…")
         else:
             second = left.text_area("Brief for the strategist (optional)",
-                                    value=read_file(brief_file) if out_dir else "", height=68,
+                                    value=brief_text(read_file(brief_file)) if out_dir else "", height=68,
                                     placeholder="How you see the problem, routes to try or avoid…",
                                     key=f"pill_brief_{out_dir}")
         sent = right.form_submit_button("", icon=":material/arrow_upward:", type="primary",
                                         help="Send (Ctrl+Enter)")
-    return sent, thm, second, has_map
+        files = []
+        if not has_map:
+            have = attachments(out_dir)
+            files = st.file_uploader("Attach files to the brief", accept_multiple_files=True,
+                                     key=f"pill_files_{out_dir}", label_visibility="collapsed",
+                                     help="Papers, notes or earlier attempts. They are saved in the project "
+                                          "and the strategist reads them before mapping routes.")
+            if have:
+                st.html('<div class="qed-attached">Attached: ' + ", ".join(html_lib.escape(h) for h in have) + "</div>")
+    return sent, thm, second, has_map, files
 
 
 # ---------------------------------------------------------------------------
@@ -335,17 +457,21 @@ if not out:
                     open_project(os.path.abspath(path))
                     st.rerun()
                 st.error("No problem.tex in that folder.")
+    if "new_cfg" not in st.session_state:
+        st.session_state.new_cfg = projects.defaults()
     with st.bottom:
-        sent, thm, brief, _ = pills(None)
+        sent, thm, brief, _, files = pills(None)
+        with st.container(horizontal=True, vertical_alignment="bottom", gap="xsmall", key="chips_row"):
+            chips(lambda: st.session_state.new_cfg, lambda c: st.session_state.update(new_cfg=c), "new")
     if sent:
         if not (thm or "").strip():
             st.toast("Write the theorem first.")
         else:
-            new = projects.create(thm)
-            if brief.strip():
-                write_file(os.path.join(new, "human_help", "strategist_brief.md"), brief.strip() + "\n")
+            new = projects.create(thm, cfg=st.session_state.pop("new_cfg"))
+            if brief.strip() or files:
+                save_brief(new, brief, files)
             open_project(new)
-            st.toast("Project created. Check the chips under the pills, then press Start.")
+            st.toast("Project created with these settings. Press Start when ready.")
             st.rerun()
     st.stop()
 
@@ -429,9 +555,11 @@ elif view == "Settings":
         st.code(read_file(os.path.join(out, "problem.tex")), language="latex")
     brief_path = os.path.join(out, "human_help", "strategist_brief.md")
     with st.expander("Brief and guidance", expanded=False):
-        brief = st.text_area("Brief for the strategist", value=read_file(brief_path), height=140,
+        brief = st.text_area("Brief for the strategist", value=brief_text(read_file(brief_path)), height=140,
                              disabled=map_exists or running, key=f"brief_{out}",
                              help="Read before the strategy map is written; locked once the map exists.")
+        if attachments(out):
+            st.caption("Attached: " + ", ".join(attachments(out)))
         g1, g2 = st.columns(2)
         prove = g1.text_area("Guidance for the decomposer, provers and regulator",
                              value=guidance.read(out, "prove"), height=140, key=f"gp_{out}")
@@ -439,7 +567,7 @@ elif view == "Settings":
                               key=f"gv_{out}")
         if st.button("Save brief and guidance", key="save_guidance"):
             if not map_exists:
-                write_file(brief_path, brief)
+                save_brief(out, brief, [])
             changed = [k for k, t in (("prove", prove), ("verify", verify)) if guidance.save(out, k, t)]
             st.toast("Saved." + (" Agents read it at their next call." if changed else ""))
     with st.expander("Resume from an earlier point", expanded=False):
@@ -465,24 +593,9 @@ elif view == "Settings":
 # ---------------------------------------------------------------------------
 
 with st.bottom:
-    sent, thm, second, has_map = pills(out)
-    cfg = projects.config(out)
-    q = projects.quick(cfg)
-
-    def _chip(field):
-        val = st.session_state[f"chip_{field}_{out}"]
-        projects.save_config(out, projects.apply_quick(projects.config(out), **{field: val}))
-
-    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-        models = list(projects.MODELS) + ([q["model"]] if q["model"] not in projects.MODELS else [])
-        st.selectbox("Model", models, index=models.index(q["model"]), key=f"chip_model_{out}", on_change=_chip,
-                     args=("model",), label_visibility="collapsed", width=130, disabled=running)
-        efforts = list(projects.EFFORTS) + ([q["effort"]] if q["effort"] not in projects.EFFORTS else [])
-        st.selectbox("Effort", efforts, index=efforts.index(q["effort"]), key=f"chip_effort_{out}", on_change=_chip,
-                     args=("effort",), label_visibility="collapsed", width=100, disabled=running)
-        st.selectbox("Branches", [1, 2, 3, 4], index=min(q["branches"], 4) - 1, key=f"chip_branches_{out}",
-                     on_change=_chip, args=("branches",), label_visibility="collapsed", width=110,
-                     format_func=lambda b: f"{b} branch" + ("es" if b > 1 else ""), disabled=running)
+    sent, thm, second, has_map, files = pills(out)
+    with st.container(horizontal=True, vertical_alignment="bottom", gap="xsmall", key="chips_row"):
+        chips(lambda: projects.config(out), lambda c: projects.save_config(out, c), out, disabled=running)
         st.space("stretch")
         if running:
             with st.popover("Stop", icon=":material/stop:"):
@@ -514,8 +627,6 @@ if sent:
             guidance.save(out, "prove", (old.rstrip() + "\n\n" if old.strip() else "") + text + "\n")
             notes.append("guidance for the provers (read at their next call)")
     else:
-        bp = os.path.join(out, "human_help", "strategist_brief.md")
-        if second.strip() != read_file(bp).strip():
-            write_file(bp, second.strip() + "\n" if second.strip() else "")
-            notes.append("brief")
+        if save_brief(out, second, files):
+            notes.append("brief" + (f" and {len(files)} file(s)" if files else ""))
     st.toast("Saved: " + ", ".join(notes) + "." if notes else "Nothing changed.")

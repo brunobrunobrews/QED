@@ -75,13 +75,12 @@ def render_board(out_dir: str) -> None:
         if not lemmas:
             st.caption("No lemmas yet. Provers add intermediate results of independent interest.")
         else:
-            st.dataframe(
-                [{"id": l["id"], "status": l["status"], "scope": l["scope"],
-                  "from": f"@{l['author']} {l['source']['tag']} {l['source']['step']}".strip(),
-                  "passing": len(l["used_in_passing"]), "failing": len(l["used_in_failing"]),
-                  "statement": l["statement"]} for l in lemmas],
-                hide_index=True, width="stretch",
-            )
+            with st.container(height=420 if len(lemmas) > 8 else "content", border=False):
+                st.markdown(tex.table(
+                    [{"id": l["id"], "status": l["status"], "scope": l["scope"],
+                      "from": f"@{l['author']} {l['source']['tag']} {l['source']['step']}".strip(),
+                      "passing": len(l["used_in_passing"]), "failing": len(l["used_in_failing"]),
+                      "statement": l["statement"]} for l in lemmas]))
             md = os.path.join(lemma_bank.bank_dir(out_dir), "LEMMAS.md")
             if os.path.exists(md):
                 with open(md, encoding="utf-8") as f:
