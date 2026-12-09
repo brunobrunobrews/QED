@@ -36,6 +36,7 @@ AGENT_NAMES = (
     "structural_verifier",
     "detailed_verifier",
     "verdict",
+    "librarian",
 )
 
 # Stage 0 and Stage 2 agents (config.yaml: pipeline.*)

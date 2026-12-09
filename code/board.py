@@ -185,12 +185,14 @@ def _cursors(output_dir: str) -> dict:
         return {}
 
 
-def unread_for(output_dir: str, handle: str, mark: bool = True) -> list[dict]:
-    """Messages addressed to ``handle`` since it last read the board."""
+def unread_for(output_dir: str, handle: str, mark: bool = True, cursor: str | None = None) -> list[dict]:
+    """Messages addressed to ``handle`` since it last read the board.
+    ``cursor``: separate read position for one instance of a role (a branch)."""
+    key = cursor or handle
     cursors = _cursors(output_dir)
-    msgs = messages_for(output_dir, handle, cursors.get(handle, 0))
+    msgs = messages_for(output_dir, handle, cursors.get(key, 0))
     if mark:
-        mark_read(output_dir, handle)
+        mark_read(output_dir, key)
     return msgs
 
 

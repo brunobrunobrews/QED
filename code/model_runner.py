@@ -180,6 +180,20 @@ def claude_result_text(data: object) -> str:
     return response
 
 
+def kill_process_tree(proc) -> None:
+    """Kill a CLI process and its children (the Claude CLI spawns node)."""
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           capture_output=True, check=False)
+        else:
+            proc.kill()
+    except OSError:
+        pass
+
+
 async def run_claude_agent(
     prompt: str,
     working_dir: str,
@@ -217,17 +231,15 @@ async def run_claude_agent(
     # "--" ends option parsing: --tools is variadic and would swallow the prompt.
     cmd += ["--", prompt]
 
+    running: list = []
+
     def _call():
-        return subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            cwd=working_dir,
-            env=env,
-        )
+        # Popen (not run) so a cancelled call can kill its process (parallel branches).
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                encoding="utf-8", errors="replace", cwd=working_dir, env=env)
+        running.append(proc)
+        out, err = proc.communicate()
+        return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
     # Usage summed over every attempt: failed attempts still consume tokens.
     total_usage = claude_usage(None)
@@ -249,6 +261,10 @@ async def run_claude_agent(
 
         try:
             result = await asyncio.get_event_loop().run_in_executor(None, _call)
+        except asyncio.CancelledError:
+            for proc in running:
+                kill_process_tree(proc)
+            raise
         except Exception as exc:
             elapsed = (datetime.now() - attempt_start).total_seconds()
             if logger:

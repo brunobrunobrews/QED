@@ -103,22 +103,15 @@ def _plan_state(out_dir: str, a: int, r: int) -> dict:
     return state
 
 
-def proof_graph_dot(out_dir: str, attempt: int | None = None, revision: int | None = None,
-                    show_bank: bool = True) -> str:
-    available = plans(out_dir)
-    if not available:
-        return ""
-    a, r = (attempt, revision) if (attempt, revision) in available else available[-1]
+def _plan_nodes(out_dir: str, a: int, r: int, prefix: str = "") -> tuple[list[str], list[str], dict]:
+    """DOT lines for one plan's steps (ids prefixed), the ids feeding the goal,
+    and the plan state."""
     st = _plan_state(out_dir, a, r)
     plan = st["plan"]
     steps = [s for s in plan.get("steps", []) if isinstance(s, dict) and s.get("id") is not None]
     keys = {str(k) for k in plan.get("key_steps") or []} | {
         str(s["id"]) for s in steps if s.get("is_key_step")}
-    out = ["digraph proof {", "rankdir=BT; bgcolor=transparent;",
-           'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, '
-           f'color="{C["edge"]}", fontcolor="#1d2330"];',
-           f'edge [color="{C["edge"]}", arrowsize=0.7];']
-    used_as_input = set()
+    lines, used_as_input = [], set()
     for s in steps:
         sid = str(s["id"])
         is_key = sid in keys
@@ -134,25 +127,40 @@ def proof_graph_dot(out_dir: str, attempt: int | None = None, revision: int | No
         if is_key and sid in st["key_proved"] and not status:
             status = "proved by architect"
         extra = f', penwidth=2.2, color="{C["orange"]}"' if is_key else ""
-        out.append(f"{_q(sid)} [label={_label(f'{sid} · {kind}', _wrap(s.get('statement', '')), status and f'[{status}]')}, "
-                   f'fillcolor="{fill}"{extra}];')
+        lines.append(f"{_q(prefix + sid)} [label={_label(f'{sid} · {kind}', _wrap(s.get('statement', '')), status and f'[{status}]')}, "
+                     f'fillcolor="{fill}"{extra}];')
         for inp in s.get("inputs") or []:
             used_as_input.add(str(inp))
-            out.append(f"{_q(str(inp))} -> {_q(sid)};")
+            lines.append(f"{_q(prefix + str(inp))} -> {_q(prefix + sid)};")
+    sinks = [prefix + str(s["id"]) for s in steps if str(s["id"]) not in used_as_input]
+    return lines, sinks, st
+
+
+def proof_graph_dot(out_dir: str, attempt: int | None = None, revision: int | None = None,
+                    show_bank: bool = True) -> str:
+    available = plans(out_dir)
+    if not available:
+        return ""
+    a, r = (attempt, revision) if (attempt, revision) in available else available[-1]
+    lines, sinks, st = _plan_nodes(out_dir, a, r)
+    plan = st["plan"]
+    ids = {str(s.get("id")) for s in plan.get("steps", []) if isinstance(s, dict)}
+    out = ["digraph proof {", "rankdir=BT; bgcolor=transparent;",
+           'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, '
+           f'color="{C["edge"]}", fontcolor="#1d2330"];',
+           f'edge [color="{C["edge"]}", arrowsize=0.7];'] + lines
     goal_fill = C["ok"] if st["accepted"] else C["plain"]
     out.append(f'"__GOAL" [label={_label("Theorem", _wrap(plan.get("GOAL", ""), 40))}, shape=box, '
                f'style="rounded,filled,bold", penwidth=2.5, fillcolor="{goal_fill}"];')
-    for s in steps:
-        if str(s["id"]) not in used_as_input:
-            out.append(f'{_q(str(s["id"]))} -> "__GOAL";')
+    out += [f'{_q(sid)} -> "__GOAL";' for sid in sinks]
     if show_bank:
-        ids = {str(s["id"]) for s in steps}
         for lem in lemma_bank.load(out_dir):
             src = lem["source"]
             here = src["attempt"] == a and src["revision"] == r
             if lem["status"] == "archived" and not here:
                 continue
-            title = f"{lem['id']} · bank · {lem['status']}"
+            kind = lemma_bank.KIND_LABEL.get(lem.get("kind", "lemma"), "lemma")
+            title = f"{lem['id']} · {kind} · {lem['status']}"
             fill = C.get(lem["status"], C["plain"])
             out.append(f'{_q(lem["id"])} [shape=note, fillcolor="{fill}", '
                        f'label={_label(title, _wrap(lem["statement"], 30, 2))}];')
@@ -160,6 +168,104 @@ def proof_graph_dot(out_dir: str, attempt: int | None = None, revision: int | No
                 out.append(f'{_q(lem["id"])} -> {_q(src["step"])} [style=dashed, arrowhead=none, label="from", fontsize=8];')
     out.append("}")
     return "\n".join(out)
+
+
+STRATEGY_FILL = {"untried": "#f4f6f9", "active": "#dbe8ff", "failed": "#f9d0d3", "blocked": "#ffe0b8",
+                 "exhausted": "#e9e2d8", "succeeded": "#d4f4dd"}
+
+
+def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, bank: bool = True,
+                      all_revisions: bool = False) -> str:
+    """Whole project: the theorem, every strategy (cluster), each strategy's
+    attempts (with branch) and their plans' steps, plus bank records."""
+    import branches
+    import strategies
+    smap = strategies.load_map(out_dir)
+    stat = strategies.statuses(out_dir)
+    avail = plans(out_dir)
+    by_attempt: dict[int, list[int]] = {}
+    for a, r in avail:
+        by_attempt.setdefault(a, []).append(r)
+    assigned = {a: strategies.assigned(out_dir, a) for a in by_attempt}
+    groups = [(s["id"], s) for s in smap.get("strategies", [])]
+    loose = [a for a in by_attempt if not assigned.get(a)]
+    if loose:
+        groups.append(("__none", {"name": "plans without a strategy"}))
+    problem = _read(os.path.join(out_dir, "problem.tex"))
+    out = ["digraph project {", "rankdir=BT; bgcolor=transparent; compound=true; newrank=true; "
+           "nodesep=0.25; ranksep=0.45;",
+           'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, '
+           f'color="{C["edge"]}", fontcolor="#1d2330"];',
+           f'edge [color="{C["edge"]}", arrowsize=0.7];',
+           f'"__PROBLEM" [label={_label("Theorem", _wrap(problem, 60, 3))}, shape=box, '
+           f'style="rounded,filled,bold", penwidth=2.5, fillcolor="#ffffff"];']
+    for sid, s in groups:
+        attempts = sorted(a for a in by_attempt if (assigned.get(a) == sid if sid != "__none" else a in loose))
+        status = stat.get(sid, {}).get("status", "untried") if sid != "__none" else "active"
+        if not attempts and not untried:
+            continue
+        fill = STRATEGY_FILL.get(status, C["plain"])
+        out.append(f'subgraph {_q("cluster_" + sid)} {{ style="rounded,filled"; fillcolor="{fill}"; labelloc="t"; '
+                   f'color="{C["edge"]}"; label={_label((sid if sid != "__none" else "") + " · " + s.get("name", ""), status)}; '
+                   'fontname="Helvetica"; fontsize=11;')
+        snode = f"S::{sid}"
+        js = stat.get(sid, {}).get("judgments", [])
+        sub = f"last: {js[-1]['verdict']}" if js else ""
+        out.append(f'{_q(snode)} [label={_label(_wrap(s.get("core_idea", s.get("name", "")), 36, 3), sub)}, '
+                   f'shape=box, style="rounded,filled{",dashed" if not attempts else ""}", fillcolor="#ffffff"];')
+        for a in attempts:
+            br = branches.branch_of(out_dir, a)
+            revs = by_attempt[a] if all_revisions else by_attempt[a][-1:]
+            for r in revs:
+                prefix = f"a{a}r{r}:"
+                lines, sinks, st = _plan_nodes(out_dir, a, r, prefix) if steps else ([], [], _plan_state(out_dir, a, r))
+                state = "accepted" if st["accepted"] else ("failing: " + ", ".join(sorted(st["failing"]))
+                                                           if st["failing"] else "")
+                anode = f"A::{a}:{r}"
+                out.append(f'{_q(anode)} [label={_label(f"Attempt {a}" + (f" · {br}" if br else "") + f" · rev {r}", _wrap(state, 30, 2))}, '
+                           f'shape=box, style="rounded,filled,bold", fillcolor="{C["ok"] if st["accepted"] else C["plain"]}"];')
+                out += lines
+                out += [f"{_q(x)} -> {_q(anode)};" for x in sinks]
+                out.append(f"{_q(anode)} -> {_q(snode)};")
+        out.append("}")
+        out.append(f'{_q(snode)} -> "__PROBLEM" [style={"solid" if attempts else "dotted"}];')
+    if bank:
+        for lem in lemma_bank.load(out_dir):
+            if lem.get("kind", "lemma") == "lemma" or lem["status"] == "archived":
+                continue
+            src = lem["source"]
+            target = f"A::{src['attempt']}:{src['revision']}"
+            if (src["attempt"], src["revision"]) not in avail:
+                continue
+            kind = lemma_bank.KIND_LABEL.get(lem["kind"], lem["kind"])
+            lem_id = lem["id"]
+            out.append(f'{_q(lem["id"])} [shape=note, fillcolor="{C.get(lem["status"], C["plain"])}", '
+                       f'label={_label(f"{lem_id} · {kind}", _wrap(lem["statement"], 30, 3))}];')
+            out.append(f'{_q(lem["id"])} -> {_q(target)} [style=dashed, arrowhead=none];')
+    out.append("}")
+    return "\n".join(out)
+
+
+def render_project_graph(out_dir: str) -> None:
+    import streamlit as st
+    if not out_dir or not os.path.isdir(out_dir) or not (plans(out_dir) or os.path.exists(
+            os.path.join(out_dir, "strategies", "strategies.yaml"))):
+        st.caption("The project graph appears once there is a strategy map or a plan.")
+        return
+    c = st.columns(5)
+    steps = c[0].toggle("Steps", value=True, key="pg_steps")
+    untried = c[1].toggle("Untried strategies", value=True, key="pg_untried")
+    allrev = c[2].toggle("All revisions", value=False, key="pg_allrev")
+    bank = c[3].toggle("Bank records", value=True, key="pg_bank")
+    single = c[4].toggle("One plan in detail", value=False, key="pg_single")
+    if single:
+        render_proof_graph(out_dir)
+        return
+    st.graphviz_chart(project_graph_dot(out_dir, steps, untried, bank, allrev), use_container_width=True)
+    st.caption("Clusters: strategies (blue active, green succeeded, red refuted, orange blocked, "
+               "brown out of attempts, grey untried). Bold boxes: attempts (with branch). "
+               "Notes: partial results, counterexamples and failed approaches from the bank. "
+               "Use the chart's fullscreen button to enlarge it.")
 
 
 # ---------------------------------------------------------------------------

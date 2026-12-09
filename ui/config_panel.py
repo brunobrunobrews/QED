@@ -436,6 +436,27 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
                 disabled=not st_on, help="Strategies to try before pausing (0 = no limit).")),
         })
 
+        st.markdown("**Parallel branches**")
+        pc = decomp_cfg.get("parallel", {}) or {}
+        c1, c2, c3 = st.columns(3)
+        cross = pc.get("cross_pollinate_after", 2)
+        cross_on = st.checkbox("Cross-pollinate verified results between strategies",
+                               value=cross not in (None, "", "off"), key="arch_par_cross_on")
+        out["parallel"] = {
+            **pc,
+            "branches": int(c1.number_input(
+                "Branches", 1, 16, int(pc.get("branches", 1)), key="arch_par_n",
+                help="Proof lines running at once, one strategy each (needs the strategy map). "
+                     "Cost grows with the number of branches.")),
+            "max_concurrent_agents": int(c2.number_input(
+                "Max concurrent calls", 1, 64, int(pc.get("max_concurrent_agents", 4)), key="arch_par_c")),
+            "cross_pollinate_after": int(c3.number_input(
+                "After rounds", 0, 50, int(cross) if cross_on and str(cross).isdigit() else 2,
+                key="arch_par_r", disabled=not cross_on,
+                help="Judged attempts before a verified result from one strategy is visible to others.")
+            ) if cross_on else "off",
+        }
+
         st.markdown("**Lemma bank**")
         lb = decomp_cfg.get("lemma_bank", {}) or {}
         lb_on = st.checkbox("Enabled", value=bool(lb.get("enabled", True)), key="arch_lb_enabled")
@@ -451,6 +472,18 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
             "archive_after_failures": int(st.number_input("Archive after N failed proofs", 1, 10,
                                                           int(lb.get("archive_after_failures", 2)),
                                                           key="arch_lb_archive", disabled=not lb_on)),
+        }
+        lib = lb.get("librarian", {}) or {}
+        c1, c2 = st.columns(2)
+        out["lemma_bank"]["librarian"] = {
+            **lib,
+            "enabled": c1.checkbox("Librarian answers bank queries", value=bool(lib.get("enabled", True)),
+                                   key="arch_lb_lib", disabled=not lb_on,
+                                   help="A cheap model (models.librarian, Haiku by default) picks the "
+                                        "entries relevant to an agent's question."),
+            "direct_max": int(c2.number_input("Keyword search up to N entries", 0, 200,
+                                              int(lib.get("direct_max", 12)), key="arch_lb_direct",
+                                              disabled=not lb_on)),
         }
 
         st.markdown("**Token economy** (no model calls)")

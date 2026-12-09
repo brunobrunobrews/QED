@@ -42,6 +42,10 @@ def _prove_hh_path(out_dir: str) -> str:
                         "additional_prove_human_help_global.md")
 
 
+def _brief_path(out_dir: str) -> str:
+    return os.path.join(out_dir, "human_help", "strategist_brief.md")
+
+
 def _verify_hh_path(out_dir: str) -> str:
     return os.path.join(out_dir, "human_help",
                         "additional_verify_rule_global.md")
@@ -66,6 +70,7 @@ _DEFAULTS = {
     "process": None,
     "output_dir": "",
     "problem_text": "",
+    "strategist_brief": "",
     "global_prove_hh": "",
     "global_verify_hh": "",
     "run_active": False,
@@ -137,6 +142,8 @@ if load_clicked:
         st.session_state.prove_hh_input = st.session_state.global_prove_hh
         st.session_state.global_verify_hh = read_file(_verify_hh_path(out))
         st.session_state.verify_hh_input = st.session_state.global_verify_hh
+        st.session_state.strategist_brief = read_file(_brief_path(out))
+        st.session_state.brief_input = st.session_state.strategist_brief
         st.rerun()
     else:
         st.warning(
@@ -160,6 +167,16 @@ problem_text = st.text_area(
     disabled=st.session_state.run_active,
 )
 st.session_state.problem_text = problem_text
+_brief_locked = st.session_state.run_active or bool(
+    st.session_state.output_dir and os.path.exists(
+        os.path.join(st.session_state.output_dir, "strategies", "strategies.yaml")))
+st.session_state.strategist_brief = st.text_area(
+    "Brief for the strategist (optional)",
+    value=st.session_state.strategist_brief, height=110, key="brief_input",
+    disabled=_brief_locked,
+    help="Read together with the problem statement before the strategy map is written: your view "
+         "of the problem, routes to include or exclude, attempts known to fail. Locked once the "
+         "map exists (use Guidance afterwards; the strategist reads it when expanding).")
 
 with st.expander("Guidance (live)", expanded=st.session_state.run_active):
     prove_hh = st.text_area(
@@ -287,6 +304,8 @@ if run_clicked:
 
     problem_file = os.path.join(out_dir, "problem.tex")
     write_file(problem_file, st.session_state.problem_text)
+    if not os.path.exists(os.path.join(out_dir, "strategies", "strategies.yaml")):
+        write_file(_brief_path(out_dir), st.session_state.strategist_brief)
     # Initial guidance: written quietly (the board starts with it in place).
     guidance.save(out_dir, "prove", st.session_state.global_prove_hh, notify=False)
     guidance.save(out_dir, "verify", st.session_state.global_verify_hh, notify=False)
@@ -383,7 +402,7 @@ if _pause and not st.session_state.run_active:
         st.rerun()
 
 tab_progress, tab_board, tab_strat, tab_proof, tab_pipeline, tab_agents = st.tabs(
-    ["Progress", "Agent Board", "Strategies", "Proof graph", "Pipeline", "Agent graph"])
+    ["Progress", "Agent Board", "Strategies", "Project graph", "Pipeline", "Agent graph"])
 with tab_progress:
     if out_dir:
         render_progress(out_dir, run_active=st.session_state.run_active)
@@ -392,7 +411,7 @@ with tab_board:
 with tab_strat:
     graphs.render_strategies(out_dir)
 with tab_proof:
-    graphs.render_proof_graph(out_dir)
+    graphs.render_project_graph(out_dir)
 with tab_pipeline:
     graphs.render_pipeline(out_dir, config)
 with tab_agents:

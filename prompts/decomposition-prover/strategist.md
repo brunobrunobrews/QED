@@ -38,6 +38,11 @@ Problem statement:
 {problem_file}
 ```
 
+The human's brief for you: their view of the problem, approaches they want covered or excluded, known failed attempts (read if non-empty; it outranks your defaults, but still list routes it does not mention):
+```
+{brief_file}
+```
+
 Literature survey (or its digest):
 ```
 {related_work_file}

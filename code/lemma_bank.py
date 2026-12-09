@@ -36,6 +36,10 @@ CITE = re.compile(r"\[\[bank:(L\d+)\]\]")
 JUDGMENT = re.compile(r"lemma[\s*`\[]*(?:bank:)?(L\d+)[\s*`\]]*:[\s*`]*(VERIFIED|REFUTED)", re.IGNORECASE)
 SCOPES = ("general", "strategy")
 HIDDEN = ("archived", "refuted")
+# What an entry records. Everything is cited the same way ([[bank:L3]]).
+KINDS = ("lemma", "partial", "counterexample", "failed_approach")
+KIND_LABEL = {"lemma": "lemma", "partial": "partial result", "counterexample": "counterexample",
+              "failed_approach": "failed approach"}
 
 
 def bank_dir(output_dir: str) -> str:
@@ -63,7 +67,37 @@ def _write_json(path: str, data) -> None:
 
 
 def load(output_dir: str) -> list[dict]:
-    return _read_json(_path(output_dir, "lemmas.json"), [])
+    lemmas = _read_json(_path(output_dir, "lemmas.json"), [])
+    for lem in lemmas:   # entries written before kinds / dependencies / rounds existed
+        lem.setdefault("kind", "lemma")
+        lem.setdefault("depends", [])
+        lem.setdefault("round", 0)
+    return lemmas
+
+
+# --- run-wide settings and rounds (written by the orchestrator) -------------
+
+def configure(output_dir: str, **settings) -> None:
+    cur = _read_json(_path(output_dir, "settings.json"), {})
+    cur.update(settings)
+    _write_json(_path(output_dir, "settings.json"), cur)
+
+
+def settings(output_dir: str) -> dict:
+    return _read_json(_path(output_dir, "settings.json"), {})
+
+
+def current_round(output_dir: str) -> int:
+    return _read_json(_path(output_dir, "stats.json"), {}).get("round", 0)
+
+
+def bump_round(output_dir: str) -> int:
+    """A round ends each time an attempt is judged; cross-pollination counts rounds."""
+    with _lock(output_dir):
+        stats = _read_json(_path(output_dir, "stats.json"), {"proofs": [], "citing": []})
+        stats["round"] = stats.get("round", 0) + 1
+        _write_json(_path(output_dir, "stats.json"), stats)
+    return stats["round"]
 
 
 def _lock(output_dir: str) -> _Lock:
@@ -90,8 +124,13 @@ def proof_tag(attempt: int, revision: int, proof: int) -> str:
 
 def add(output_dir: str, author: str, statement: str, attempt: int, revision: int,
         proof: int, step: str = "", scope: str = "strategy",
-        max_per_call: int | None = None) -> dict:
-    """Add a proposed lemma; returns the entry (the existing one if duplicate)."""
+        max_per_call: int | None = None, kind: str = "lemma", depends=None,
+        status: str = "proposed") -> dict:
+    """Add an entry (proposed unless told otherwise); returns it (the existing
+    one if duplicate). ``depends``: bank ids it relies on; if one of them is
+    refuted, this entry is demoted to proposed."""
+    kind = kind if kind in KINDS else "lemma"
+    depends = [d.strip().upper() for d in (depends or []) if d and d.strip()]
     statement = (statement or "").strip()
     if not statement:
         raise ValueError("empty statement")
@@ -102,7 +141,8 @@ def add(output_dir: str, author: str, statement: str, attempt: int, revision: in
         for lem in lemmas:
             if _norm(lem["statement"]) == _norm(statement):
                 return lem
-        mine = [l for l in lemmas if l["author"] == author and l["source"]["tag"] == tag]
+        mine = [l for l in lemmas if l["author"] == author and l["source"]["tag"] == tag
+                and l.get("kind") != "failed_approach"]
         if max_per_call is not None and len(mine) >= max_per_call:
             raise ValueError(f"limit reached: at most {max_per_call} lemmas per call "
                              f"(already added {', '.join(l['id'] for l in mine)})")
@@ -116,8 +156,11 @@ def add(output_dir: str, author: str, statement: str, attempt: int, revision: in
             "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "author": author,
             "statement": statement,
-            "status": "proposed",
+            "status": status,
             "scope": scope,
+            "kind": kind,
+            "depends": depends,
+            "round": stats.get("round", 0),
             "source": {"attempt": attempt, "revision": revision, "proof": proof,
                        "tag": tag, "step": step},
             "used_in_passing": [],
@@ -161,6 +204,17 @@ def set_status(output_dir: str, lemma_id: str, status: str, note: str = "") -> N
                 lem["status"] = status
                 if note:
                     lem["note"] = note
+        if status == "refuted":   # reopen what relied on it (transitively)
+            bad, changed = {lemma_id}, True
+            while changed:
+                changed = False
+                for lem in lemmas:
+                    if lem["id"] not in bad and set(lem.get("depends", [])) & bad:
+                        bad.add(lem["id"])
+                        changed = True
+                        if lem["status"] == "verified":
+                            lem["status"] = "proposed"
+                            lem["note"] = f"suspect: depends on refuted {lemma_id}"
         _save(output_dir, lemmas)
 
 
@@ -226,18 +280,33 @@ def record_outcome(output_dir: str, proof_text: str, tag: str, passed: bool,
 # Reading
 # ---------------------------------------------------------------------------
 
-def visible(lemmas: list[dict], attempt: int, hide_on_rewrite: bool = True) -> list[dict]:
-    """Lemmas an agent working in ``attempt`` may see."""
+def visible(lemmas: list[dict], attempt: int, hide_on_rewrite: bool = True,
+            round_now: int | None = None, cross_after: int | None = None) -> list[dict]:
+    """Entries an agent working in ``attempt`` may see.
+
+    Independence: another attempt's (or branch's) work stays hidden, except
+    verified general results and records of failed approaches. Cross-
+    pollination: once ``cross_after`` rounds have passed since an entry was
+    added, other attempts see it too if it is verified."""
     out = []
     for lem in lemmas:
         if lem["status"] in HIDDEN:
             continue
         same_strategy = lem["source"]["attempt"] == attempt
-        if hide_on_rewrite and not same_strategy and not (
-                lem["scope"] == "general" and lem["status"] == "verified"):
+        shared = (lem["status"] == "verified" and lem["scope"] == "general") or \
+            lem.get("kind") == "failed_approach"
+        matured = (cross_after is not None and round_now is not None and lem["status"] == "verified"
+                   and round_now - lem.get("round", 0) >= cross_after)
+        if hide_on_rewrite and not same_strategy and not shared and not matured:
             continue
         out.append(lem)
     return out
+
+
+def visible_for(output_dir: str, attempt: int, hide_on_rewrite: bool | None = None) -> list[dict]:
+    st = settings(output_dir)
+    hide = st.get("hide_on_rewrite", True) if hide_on_rewrite is None else hide_on_rewrite
+    return visible(load(output_dir), attempt, hide, current_round(output_dir), st.get("cross_after"))
 
 
 def get(output_dir: str, lemma_id: str) -> dict | None:
@@ -248,8 +317,8 @@ def search(output_dir: str, query: str, attempt: int, hide_on_rewrite: bool = Tr
            limit: int = 8) -> list[dict]:
     words = [w for w in re.findall(r"\w+", (query or "").lower()) if len(w) > 2]
     scored = []
-    for lem in visible(load(output_dir), attempt, hide_on_rewrite):
-        text = _norm(lem["statement"])
+    for lem in visible_for(output_dir, attempt, hide_on_rewrite):
+        text = _norm(lem["statement"] + " " + KIND_LABEL.get(lem.get("kind"), ""))
         score = sum(1 for w in words if w in text) if words else 1
         if score:
             scored.append((score, lem["status"] == "verified", lem))
@@ -264,7 +333,7 @@ def new_for(output_dir: str, handle: str, attempt: int, hide_on_rewrite: bool = 
     with _lock(output_dir):
         cursors = _read_json(_path(output_dir, "cursors.json"), {})
         seen = cursors.get(handle, 0)
-        new = [l for l in visible(lemmas, attempt, hide_on_rewrite) if int(l["id"][1:]) > seen]
+        new = [l for l in visible_for(output_dir, attempt, hide_on_rewrite) if int(l["id"][1:]) > seen]
         if mark and lemmas:
             cursors[handle] = max(int(l["id"][1:]) for l in lemmas)
             _write_json(_path(output_dir, "cursors.json"), cursors)
@@ -278,7 +347,67 @@ def source_file(output_dir: str, lem: dict) -> str:
 
 
 def _line(lem: dict) -> str:
-    return f"- **{lem['id']}** ({lem['status']}, {lem['scope']}): {lem['statement']}"
+    kind = KIND_LABEL.get(lem.get("kind", "lemma"), "lemma")
+    deps = f", uses {', '.join(lem['depends'])}" if lem.get("depends") else ""
+    return f"- **{lem['id']}** ({kind}, {lem['status']}, {lem['scope']}{deps}): {lem['statement']}"
+
+
+# ---------------------------------------------------------------------------
+# Librarian: a cheap model answers questions about the bank
+# ---------------------------------------------------------------------------
+
+LIBRARIAN_PROMPT = """You are the librarian of a bank of mathematical results kept during a proof search.
+Answer the question using ONLY the entries below. Return at most {k} entries, most relevant first,
+as lines "- Lk (kind, status): one sentence on why it is relevant". Say "nothing relevant" if none is.
+Never invent entries or ids. Status "proposed" means unverified; say so. Failed approaches and
+counterexamples are relevant when the question's idea resembles them.
+
+Question: {question}
+
+Entries:
+{entries}
+"""
+
+
+def ask(output_dir: str, question: str, attempt: int, k: int = 5) -> str:
+    """Relevant visible entries for a question. Small banks or a disabled
+    librarian: keyword search (free). Otherwise one cheap model call."""
+    entries = visible_for(output_dir, attempt)
+    if not entries:
+        return "(the bank has no entries visible to you)"
+    lib = settings(output_dir).get("librarian") or {}
+    if not lib.get("enabled") or len(entries) <= int(lib.get("direct_max", 12)):
+        hits = search(output_dir, question, attempt, limit=k) or entries[:k]
+        return "\n".join(_line(l) for l in hits)
+    import asyncio
+    from model_runner import run_model_for_agent
+    from decomposition_prover import get_claude_opts_for_role
+    role, config = lib["role"], lib["config"]
+    prompt = LIBRARIAN_PROMPT.format(k=k, question=question.strip(),
+                                     entries="\n".join(_line(l) for l in entries))
+    def _run(coro):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(coro)
+        import concurrent.futures   # called from inside an event loop: use a worker thread
+        with concurrent.futures.ThreadPoolExecutor(1) as ex:
+            return ex.submit(asyncio.run, coro).result()
+
+    try:
+        answer = _run(run_model_for_agent(
+            agent_role_cfg=role, prompt=prompt, working_dir=output_dir, config=config,
+            claude_opts=get_claude_opts_for_role(config, role) if role.get("provider") == "claude" else {},
+            call_name="librarian"))
+    except Exception as exc:  # never block the asking agent
+        hits = search(output_dir, question, attempt, limit=k)
+        return f"(librarian unavailable: {type(exc).__name__}; keyword matches below)\n" + \
+            "\n".join(_line(l) for l in hits)
+    with open(_path(output_dir, "librarian_log.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"ts": datetime.now().isoformat(timespec="seconds"), "attempt": attempt,
+                            "question": question[:300], "entries": len(entries),
+                            "answer_chars": len(answer or "")}) + "\n")
+    return (answer or "").strip() or "nothing relevant"
 
 
 # ---------------------------------------------------------------------------
@@ -296,7 +425,7 @@ def prover_section(output_dir: str, handle: str, attempt: int, revision: int, pr
                    hide_on_rewrite: bool = True) -> str:
     """Bank instructions for a planning/proving agent. Empty bank and no adding
     rights → empty string (zero tokens)."""
-    lemmas = visible(load(output_dir), attempt, hide_on_rewrite)
+    lemmas = visible_for(output_dir, attempt, hide_on_rewrite)
     new = new_for(output_dir, handle, attempt, hide_on_rewrite)
     if not lemmas and not can_add:
         return ""
@@ -310,9 +439,14 @@ def prover_section(output_dir: str, handle: str, attempt: int, revision: int, pr
             "do not need it; do not build your plan around it. Consult it only when a specific "
             "step needs a result it might hold:",
             "```bash",
+            f'{cli} ask --attempt {attempt} "<what you need, in a sentence>"',
             f'{cli} search --attempt {attempt} "<keywords>"',
             f"{cli} show L3",
             "```",
+            "`ask` answers a question about the bank (a librarian picks the relevant entries); "
+            "`search` is a plain keyword match. Entries are lemmas, partial results, "
+            "counterexamples to sublemmas, and records of failed approaches (check these before "
+            "betting on an idea).",
             "Cite a bank lemma as `[[bank:L3]]`. Only **verified** lemmas may be cited as "
             "established; a **proposed** lemma is an idea: if you use it, prove it in full.",
         ]
@@ -326,10 +460,14 @@ def prover_section(output_dir: str, handle: str, attempt: int, revision: int, pr
             f"proof must be in your output file; a verifier will judge it.",
             "```bash",
             f"{cli} add --from {handle} --attempt {attempt} --revision {revision} --proof {proof} "
-            f"--max {max_adds} --step STEP_ID --scope <general|strategy> <<'EOF'",
+            f"--max {max_adds} --step STEP_ID --scope <general|strategy> "
+            f"--kind <lemma|partial|counterexample> [--depends L2,L5] <<'EOF'",
             "<exact statement>",
             "EOF",
             "```",
+            "`partial`: a weaker or special-case version of what a step needs. `counterexample`: "
+            "an explicit object showing that a proposed sublemma (name it) is false. `--depends`: "
+            "bank entries your result relies on.",
             "`general`: true independently of this proof strategy (e.g. a standard fact about "
             "planar graphs). `strategy`: only useful within this approach.",
         ]
@@ -383,7 +521,8 @@ def _render(output_dir: str, lemmas: list[dict]) -> None:
              ""]
     for l in lemmas:
         s = l["source"]
-        lines += [f"## {l['id']} · {l['status']} · {l['scope']}",
+        lines += [f"## {l['id']} · {KIND_LABEL.get(l.get('kind', 'lemma'), 'lemma')} · {l['status']} · {l['scope']}"
+                  + (f" · uses {', '.join(l['depends'])}" if l.get("depends") else ""),
                   f"From @{l['author']}, {s['tag']} step {s['step'] or '?'}. "
                   f"Passing proofs: {len(l['used_in_passing'])}, failing: {len(l['used_in_failing'])}."
                   + (f" {l['note']}." if l["note"] else ""),
@@ -412,7 +551,12 @@ def _main(argv=None) -> int:
     a.add_argument("--step", default="")
     a.add_argument("--scope", default="strategy", choices=SCOPES)
     a.add_argument("--max", type=int)
+    a.add_argument("--kind", default="lemma", choices=[k for k in KINDS if k != "failed_approach"])
+    a.add_argument("--depends", default="")
     a.add_argument("statement", nargs="*")
+    q = sub.add_parser("ask")
+    q.add_argument("--attempt", type=int, required=True)
+    q.add_argument("question", nargs="*")
     s = sub.add_parser("search")
     s.add_argument("--attempt", type=int, required=True)
     s.add_argument("query", nargs="*")
@@ -425,11 +569,15 @@ def _main(argv=None) -> int:
         text = " ".join(args.statement) if args.statement else sys.stdin.read()
         try:
             lem = add(args.dir, args.author, text, args.attempt, args.revision, args.proof,
-                      args.step, args.scope, args.max)
+                      args.step, args.scope, args.max, kind=args.kind,
+                      depends=args.depends.split(","))
         except ValueError as exc:
             print(f"not added: {exc}", file=sys.stderr)
             return 2
         print(f"{lem['id']} ({lem['status']}): {lem['statement'][:80]}")
+        return 0
+    if args.cmd == "ask":
+        print(ask(args.dir, " ".join(args.question), args.attempt))
         return 0
     if args.cmd == "search":
         hits = search(args.dir, " ".join(args.query), args.attempt)

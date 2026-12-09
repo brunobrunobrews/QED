@@ -746,7 +746,7 @@ async def main():
 
     import strategies
     pause = strategies.paused(output_dir)
-    if not ok and pause:
+    if pause:   # proof.md may exist from failed attempts; the pause decides
         print(f"  PAUSED: strategy budget exhausted. Report: {pause['report']}")
         print("  Continue from the UI (Strategies tab) or write strategies/continue.json, then resume.")
         return

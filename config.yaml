@@ -208,11 +208,26 @@ decomposition:
     literature_digest: true    # agents read related_work_digest.md (full survey on demand)
     same_failure_cutoff: true  # same steps failing in two consecutive proofs -> REVISE_PLAN
 
+  # Parallel branches (CDC-style portfolio; needs the strategist). Each branch
+  # pursues its own strategy with its own attempts and plan history; the first
+  # verified proof stops the others. Cost grows with the number of branches.
+  parallel:
+    branches: 1                  # >1 runs that many proof lines at once
+    max_concurrent_agents: 4     # cap on simultaneous agent calls across branches
+    cross_pollinate_after: 2     # rounds (judged attempts) before a verified result from one
+                                 # strategy becomes visible to the others; "off" = never
+
   lemma_bank:
     enabled: true
     hide_on_rewrite: true        # after a REWRITE, show only verified "general" lemmas
     max_adds_per_call: 2         # per prover call
-    archive_after_failures: 2    # archive a proposed lemma cited only by this many failed proofs
+    archive_after_failures: 2
+    # Agents can "ask" the bank a question; a cheap model picks the relevant
+    # entries (models.librarian). Banks up to direct_max entries are answered
+    # by keyword search, with no model call.
+    librarian:
+      enabled: true
+      direct_max: 12    # archive a proposed lemma cited only by this many failed proofs
 
   # Per-agent model selection. Each entry is a dict like:
   #   decomposer:
@@ -225,6 +240,9 @@ decomposition:
       tier: "strategist"           # maps the possible proof strategies (if strategist.enabled)
     strategy_judge:
       tier: "strategist"           # judges whether a strategy is refuted, blocked or still viable
+    librarian:
+      provider: "claude"
+      model: "claude-haiku-5-5"    # answers "ask" queries about the lemma bank
     decomposer:
       tier: "architect"            # creates/revises proof decomposition plan
     key_prover:

@@ -198,3 +198,55 @@ phase 4: each branch will take one strategy.
   `strategies/continue.json` and resumes.
 - The UI's Strategies tab shows each strategy's judgments and its own proof
   graph.
+
+**Parallel branches** (`decomposition.parallel`; `code/branches.py`). With
+`branches > 1` and the strategist on, that many proof lines run concurrently,
+each pursuing its own strategy:
+- Attempt numbers stay global, so directories, bank rules, strategy
+  assignment, graphs and resume work unchanged; a branch is the ordered list
+  of attempts it owns (`decomposition/branches.json`).
+- Each branch keeps its own plan history and its own board cursors
+  (`@key_prover@b2`).
+- `max_concurrent_agents` caps simultaneous calls across branches.
+- The first verified proof stops the others. Their running CLI calls are
+  killed: `model_runner` now uses Popen and kills the process tree on
+  cancellation.
+- When every branch has run out of strategies, the run pauses once with the
+  exhaustion report. Continuing restarts the exhausted branches.
+
+**Independence and cross-pollination (CDC).**
+- A branch never sees another strategy's working results. It does see
+  verified general results and records of failed approaches.
+- A verified result from one strategy becomes visible to the others
+  `cross_pollinate_after` rounds after it was added. A round is one judged
+  attempt.
+
+**Bank: kinds, dependencies, librarian.**
+- Entries have a kind: lemma, partial result, counterexample (to a named
+  sublemma), or failed approach.
+- An entry may declare `--depends L2,L5`. Refuting an entry demotes the
+  verified entries that rely on it (transitively) to proposed.
+- The strategy judge adds a failed-approach record (REFUTED or BLOCKED; shared
+  with every branch) and the strongest partial result after each attempt.
+- `lemma_bank.py ask "<question>"`: a cheap librarian model
+  (`models.librarian`, Haiku by default) picks the relevant visible entries.
+  Banks up to `direct_max` entries use keyword search, with no model call. The
+  CLI reads `lemmas/settings.json`, which the orchestrator writes without
+  secrets.
+
+**Strategist brief.** The UI has a "Brief for the strategist" box next to the
+problem statement (`human_help/strategist_brief.md`). The strategist reads it
+together with the problem before writing the map. It is locked once the map
+exists; after that, use Guidance.
+
+**Project graph** (UI tab). One graph of the whole project:
+- the theorem;
+- every strategy as a cluster colored by status;
+- each strategy's attempts (with branch) and their plans' steps;
+- the bank's partial results, counterexamples and failed approaches.
+
+A toggle drills into one plan in detail (the former proof graph).
+
+Fixed in passing: the top-level `proof.md` is written for every proof
+attempt, so the pipeline now checks the pause flag before deciding whether
+to run stage 2.
