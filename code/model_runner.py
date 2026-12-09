@@ -78,6 +78,49 @@ class ModelRunnerError(Exception):
 
 CLAUDE_MODEL = "claude-fable-5-2"
 
+# Built-in tools a QED agent needs. Restricting the tool list (and skipping the
+# user's MCP servers, plugins, skills and settings) cuts the fixed context that
+# every agent turn re-reads from ~48k to ~10k tokens.
+DEFAULT_CLAUDE_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch"]
+
+
+def claude_cli_flags(options: dict) -> list[str]:
+    """Flags shared by every Claude CLI call: effort and context isolation."""
+    flags: list[str] = []
+    if options.get("reasoning_effort"):
+        flags += ["--effort", str(options["reasoning_effort"])]
+    if options.get("isolate", True):
+        flags += ["--strict-mcp-config", "--disable-slash-commands",
+                  "--setting-sources", "project"]
+        tools = options.get("tools", DEFAULT_CLAUDE_TOOLS)
+        if tools:
+            flags += ["--tools", ",".join(tools)]
+    return flags
+
+
+def claude_usage(data: object) -> dict:
+    """Full usage of one Claude CLI result, including cache traffic and cost.
+
+    Cache reads dominate long agentic calls (the whole context is re-read on
+    every tool turn), so input/output alone badly undercounts real usage.
+    """
+    usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0,
+             "cache_creation_tokens": 0, "thinking_tokens": 0,
+             "web_searches": 0, "cost_usd": 0.0, "num_turns": 0}
+    if not isinstance(data, dict):
+        return usage
+    for stats in (data.get("modelUsage") or {}).values():
+        if isinstance(stats, dict):
+            usage["input_tokens"] += stats.get("inputTokens", 0)
+            usage["output_tokens"] += stats.get("outputTokens", 0)
+            usage["cache_read_tokens"] += stats.get("cacheReadInputTokens", 0)
+            usage["cache_creation_tokens"] += stats.get("cacheCreationInputTokens", 0)
+            usage["thinking_tokens"] += stats.get("thinkingTokens", 0)
+            usage["web_searches"] += stats.get("webSearchRequests", 0)
+    usage["cost_usd"] = float(data.get("total_cost_usd") or 0.0)
+    usage["num_turns"] = int(data.get("num_turns") or 0)
+    return usage
+
 
 def make_claude_options(claude_cfg: dict, working_dir: str | None = None) -> dict:
     """Select a model and credentials for the configured Claude provider."""
@@ -99,6 +142,8 @@ def make_claude_options(claude_cfg: dict, working_dir: str | None = None) -> dic
         "permission_mode": claude_cfg.get("permission_mode", "bypassPermissions"),
         "reasoning_effort": claude_cfg.get("reasoning_effort"),
         "model": settings.get("model", default_model),
+        "isolate": claude_cfg.get("isolate", True),
+        "tools": claude_cfg.get("tools", DEFAULT_CLAUDE_TOOLS),
         "env": env,
     }
     if working_dir is not None:
@@ -165,10 +210,12 @@ async def run_claude_agent(
         "--output-format", "json",
         "--permission-mode", claude_opts.get("permission_mode", "bypassPermissions"),
         "--model", model,
+        *claude_cli_flags(claude_opts),
     ]
     if instructions:
         cmd += ["--append-system-prompt", instructions]
-    cmd.append(prompt)
+    # "--" ends option parsing: --tools is variadic and would swallow the prompt.
+    cmd += ["--", prompt]
 
     def _call():
         return subprocess.run(
@@ -176,9 +223,18 @@ async def run_claude_agent(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             cwd=working_dir,
             env=env,
         )
+
+    # Usage summed over every attempt: failed attempts still consume tokens.
+    total_usage = claude_usage(None)
+
+    def _add_usage(u: dict) -> None:
+        for k, v in u.items():
+            total_usage[k] += v
 
     MAX_RETRIES = 3
     RETRY_BACKOFF = [30, 60, 120]  # seconds between retries
@@ -210,9 +266,10 @@ async def run_claude_agent(
                 await asyncio.sleep(wait)
                 continue
             if tracker:
-                tracker.record(call_name or "claude", 0, 0,
+                tracker.record(call_name or "claude", total_usage["input_tokens"],
+                               total_usage["output_tokens"],
                                (datetime.now() - start).total_seconds(),
-                               provider="claude", model=model)
+                               provider="claude", model=model, extra=total_usage)
             raise last_error
 
         elapsed = (datetime.now() - attempt_start).total_seconds()
@@ -223,18 +280,11 @@ async def run_claude_agent(
 
         # --- Parse JSON output ---
         response = ""
-        input_tokens = 0
-        output_tokens = 0
         response_error = None
 
         try:
             data = json.loads(result.stdout)
-            usage = data.get("modelUsage") if isinstance(data, dict) else None
-            if isinstance(usage, dict):
-                for stats in usage.values():
-                    if isinstance(stats, dict):
-                        input_tokens += stats.get("inputTokens", 0)
-                        output_tokens += stats.get("outputTokens", 0)
+            _add_usage(claude_usage(data))
             response = claude_result_text(data)
         except ValueError as exc:
             response_error = str(exc)
@@ -263,9 +313,10 @@ async def run_claude_agent(
                 await asyncio.sleep(wait)
                 continue
             if tracker:
-                tracker.record(call_name or "claude", input_tokens, output_tokens,
+                tracker.record(call_name or "claude", total_usage["input_tokens"],
+                               total_usage["output_tokens"],
                                (datetime.now() - start).total_seconds(),
-                               provider="claude", model=model)
+                               provider="claude", model=model, extra=total_usage)
             raise last_error
 
         # Success — break out of retry loop
@@ -276,11 +327,14 @@ async def run_claude_agent(
     total_elapsed = (datetime.now() - start).total_seconds()
     if logger:
         logger.log(f"[Claude] Completed {call_name} in {total_elapsed:.0f}s "
-                    f"({input_tokens} in / {output_tokens} out)")
+                    f"({total_usage['input_tokens']} in / {total_usage['output_tokens']} out / "
+                    f"{total_usage['cache_read_tokens']} cache-read / "
+                    f"{total_usage['num_turns']} turns / ${total_usage['cost_usd']:.2f} est.)")
 
     if tracker:
-        tracker.record(call_name or "claude", input_tokens, output_tokens,
-                       total_elapsed, provider="claude", model=model)
+        tracker.record(call_name or "claude", total_usage["input_tokens"],
+                       total_usage["output_tokens"], total_elapsed,
+                       provider="claude", model=model, extra=total_usage)
 
     return response
 
@@ -688,7 +742,7 @@ async def run_model_for_agent(
         auth_mode = merged_provider_cfg.get("provider", "subscription")
         if auth_mode in agent_role_cfg:
             effective_claude_opts.update(make_claude_options(merged_provider_cfg))
-        for key in ("cli_path", "model", "permission_mode", "reasoning_effort"):
+        for key in ("cli_path", "model", "permission_mode", "reasoning_effort", "isolate", "tools"):
             if key in agent_role_cfg:
                 effective_claude_opts[key] = agent_role_cfg[key]
     else:

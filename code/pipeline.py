@@ -18,6 +18,7 @@ import asyncio
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -239,10 +240,14 @@ class TokenTracker:
     """Accumulates token usage across all agent calls and persists to disk
     after every update so the user can check TOKEN_USAGE.md at any time.
 
-    Supports multi-provider tracking: each call can specify a provider
-    (claude/codex/gemini) and model name. Per-provider subtotals are shown
-    in TOKEN_USAGE.md when more than one provider is used.
+    Besides input/output tokens it records cache reads/creation, thinking
+    tokens, tool turns and the CLI's estimated cost when the provider reports
+    them (Claude does). Cache reads dominate long agentic calls, so they are
+    essential for judging real usage.
     """
+
+    EXTRA_KEYS = ("cache_read_tokens", "cache_creation_tokens", "thinking_tokens",
+                  "web_searches", "num_turns", "cost_usd")
 
     def __init__(self, output_dir: str, model: str):
         self.output_dir = output_dir
@@ -251,18 +256,50 @@ class TokenTracker:
         self.total_input = 0
         self.total_output = 0
         self.total_elapsed = 0.0
-        self.per_provider: dict[str, dict] = {}  # provider → {input, output, calls, model}
+        self.totals = {k: 0 for k in self.EXTRA_KEYS}
+        self.totals["cost_usd"] = 0.0
+        self.per_provider: dict[str, dict] = {}  # provider -> {input, output, calls, model}
+        self.per_agent: dict[str, dict] = {}     # agent role -> aggregated usage
         self.md_path = os.path.join(output_dir, "TOKEN_USAGE.md")
         self.json_path = os.path.join(output_dir, "token_usage.json")
         self.start_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self._load_previous()
+
+    def _load_previous(self):
+        """On resume, keep the usage already recorded instead of overwriting it."""
+        try:
+            with open(self.json_path, encoding="utf-8") as f:
+                previous = json.load(f)
+        except (OSError, ValueError):
+            return
+        self.start_time = previous.get("started", self.start_time)
+        for c in previous.get("calls", []):
+            self._aggregate(c.get("name", "agent"), c.get("input_tokens", 0),
+                            c.get("output_tokens", 0), c.get("elapsed_s", 0.0),
+                            c.get("provider", "claude"), c.get("model", ""), c)
+
+    @staticmethod
+    def agent_role(call_name: str) -> str:
+        """Group calls like 'single_prover_a1_r2_p3' under 'single_prover'."""
+        name = re.sub(r"_a\d+.*$", "", call_name or "agent")
+        m = re.match(r"^(decomposer|regulator|verdict)_", name)
+        return m.group(1) if m else name
 
     def record(self, call_name: str, input_tokens: int, output_tokens: int,
-               elapsed: float, provider: str = "claude", model: str = ""):
+               elapsed: float, provider: str = "claude", model: str = "",
+               extra: dict | None = None):
+        self._aggregate(call_name, input_tokens, output_tokens, elapsed,
+                        provider, model, extra or {})
+        self._save()
+
+    def _aggregate(self, call_name, input_tokens, output_tokens, elapsed,
+                   provider, model, extra):
         self.total_input += input_tokens
         self.total_output += output_tokens
         self.total_elapsed += elapsed
+        for k in self.EXTRA_KEYS:
+            self.totals[k] += extra.get(k, 0)
 
-        # Per-provider tracking
         if provider not in self.per_provider:
             self.per_provider[provider] = {
                 "input": 0, "output": 0, "calls": 0,
@@ -272,23 +309,35 @@ class TokenTracker:
         self.per_provider[provider]["output"] += output_tokens
         self.per_provider[provider]["calls"] += 1
 
+        role = self.agent_role(call_name)
+        agg = self.per_agent.setdefault(role, {"calls": 0, "input": 0, "output": 0,
+                                               "elapsed_s": 0.0,
+                                               **{k: 0 for k in self.EXTRA_KEYS}})
+        agg["calls"] += 1
+        agg["input"] += input_tokens
+        agg["output"] += output_tokens
+        agg["elapsed_s"] += elapsed
+        for k in self.EXTRA_KEYS:
+            agg[k] += extra.get(k, 0)
+
         self.calls.append({
             "call": len(self.calls) + 1,
             "name": call_name,
+            "role": role,
             "provider": provider,
             "model": model or self.model,
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
+            **{k: extra.get(k, 0) for k in self.EXTRA_KEYS},
             "elapsed_s": round(elapsed, 1),
             "cumul_input": self.total_input,
             "cumul_output": self.total_output,
-            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "timestamp": extra.get("timestamp") or datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         })
-        self._save()
 
     def _save(self):
         """Write both TOKEN_USAGE.md and token_usage.json."""
-        # --- Markdown ---
+        t = self.totals
         lines = [
             "# Token Usage\n",
             f"**Primary Model:** `{self.model}`  ",
@@ -297,14 +346,28 @@ class TokenTracker:
             "## Summary\n",
             "| Metric | Value |",
             "|--------|-------|",
-            f"| Total input tokens | {self.total_input:,} |",
-            f"| Total output tokens | {self.total_output:,} |",
-            f"| Total tokens | {self.total_input + self.total_output:,} |",
+            f"| Input tokens (uncached) | {self.total_input:,} |",
+            f"| Output tokens | {self.total_output:,} |",
+            f"| Thinking tokens (part of output) | {t['thinking_tokens']:,} |",
+            f"| Cache read tokens | {t['cache_read_tokens']:,} |",
+            f"| Cache creation tokens | {t['cache_creation_tokens']:,} |",
+            f"| Tool turns | {t['num_turns']:,} |",
+            f"| Web searches | {t['web_searches']:,} |",
+            f"| Estimated cost (API list price) | ${t['cost_usd']:.2f} |",
             f"| Total elapsed | {self.total_elapsed:.0f}s |",
             f"| Agent calls | {len(self.calls)} |\n",
+            "## Per-Agent Summary\n",
+            "| Agent | Calls | Input | Output | Cache read | Cache write | Turns | Est. cost | Time |",
+            "|-------|------:|------:|-------:|-----------:|------------:|------:|----------:|-----:|",
         ]
+        for role, a in sorted(self.per_agent.items(), key=lambda kv: -kv[1]["cost_usd"]):
+            lines.append(
+                f"| {role} | {a['calls']} | {a['input']:,} | {a['output']:,} "
+                f"| {a['cache_read_tokens']:,} | {a['cache_creation_tokens']:,} "
+                f"| {a['num_turns']} | ${a['cost_usd']:.2f} | {a['elapsed_s']:.0f}s |"
+            )
+        lines.append("")
 
-        # Per-provider summary (only shown when multiple providers used)
         if len(self.per_provider) > 1:
             lines.append("## Per-Provider Summary\n")
             lines.append("| Provider | Model | Input | Output | Total | Calls |")
@@ -319,34 +382,20 @@ class TokenTracker:
             lines.append("")
 
         lines.append("## Per-Call Breakdown\n")
-        if len(self.per_provider) > 1:
-            lines.append("| # | Agent | Provider | Input | Output | Time | Cumul In | Cumul Out |")
-            lines.append("|---|-------|----------|------:|-------:|-----:|---------:|----------:|")
-        else:
-            lines.append("| # | Agent | Input | Output | Time | Cumul In | Cumul Out |")
-            lines.append("|---|-------|------:|-------:|-----:|---------:|----------:|")
-
+        lines.append("| # | Agent | Provider | Input | Output | Cache read | Turns | Est. cost | Time |")
+        lines.append("|---|-------|----------|------:|-------:|-----------:|------:|----------:|-----:|")
         for c in self.calls:
-            if len(self.per_provider) > 1:
-                lines.append(
-                    f"| {c['call']} | {c['name']} | {c.get('provider', 'claude')} "
-                    f"| {c['input_tokens']:,} | {c['output_tokens']:,} "
-                    f"| {c['elapsed_s']}s "
-                    f"| {c['cumul_input']:,} | {c['cumul_output']:,} |"
-                )
-            else:
-                lines.append(
-                    f"| {c['call']} | {c['name']} "
-                    f"| {c['input_tokens']:,} | {c['output_tokens']:,} "
-                    f"| {c['elapsed_s']}s "
-                    f"| {c['cumul_input']:,} | {c['cumul_output']:,} |"
-                )
+            lines.append(
+                f"| {c['call']} | {c['name']} | {c.get('provider', 'claude')} "
+                f"| {c['input_tokens']:,} | {c['output_tokens']:,} "
+                f"| {c.get('cache_read_tokens', 0):,} | {c.get('num_turns', 0)} "
+                f"| ${c.get('cost_usd', 0):.2f} | {c['elapsed_s']}s |"
+            )
         lines.append("")
 
-        with open(self.md_path, "w") as f:
+        with open(self.md_path, "w", encoding="utf-8") as f:
             f.write("\n".join(lines))
 
-        # --- JSON ---
         data = {
             "model": self.model,
             "started": self.start_time,
@@ -354,118 +403,19 @@ class TokenTracker:
             "total_input_tokens": self.total_input,
             "total_output_tokens": self.total_output,
             "total_tokens": self.total_input + self.total_output,
+            **{f"total_{k}": v for k, v in self.totals.items()},
             "total_elapsed_s": round(self.total_elapsed, 1),
             "per_provider": self.per_provider,
+            "per_agent": self.per_agent,
             "calls": self.calls,
         }
-        with open(self.json_path, "w") as f:
+        with open(self.json_path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
 
 
 # ---------------------------------------------------------------------------
 # Agent runners
 # ---------------------------------------------------------------------------
-
-async def run_agent(
-    claude_opts: dict,
-    prompt: str,
-    logger: PipelineLogger | None = None,
-    tools: list | None = None,
-    instructions: str | None = None,
-    tracker: TokenTracker | None = None,
-    call_name: str = "",
-) -> str:
-    """Run a Claude CLI call via subprocess and return the response text.
-
-    Uses ``claude -p --output-format json`` to get structured output with
-    token usage. The agent runs in the working directory specified by
-    ``claude_opts["cwd"]`` and has full tool access (file read/write, bash).
-    """
-    cli_path = claude_opts.get("cli_path", "claude")
-    model = claude_opts.get("model", CLAUDE_MODEL)
-    cwd = claude_opts.get("cwd", ".")
-
-    cmd = [
-        cli_path,
-        "-p",
-        "--output-format", "json",
-        "--permission-mode", claude_opts.get("permission_mode", "bypassPermissions"),
-        "--model", model,
-    ]
-    if instructions:
-        cmd += ["--append-system-prompt", instructions]
-    cmd.append(prompt)
-
-    start_time = datetime.now()
-    if logger:
-        logger.log(f"[Claude] Starting {call_name} (model={model})")
-
-    env = claude_environment(claude_opts)
-
-    def _call():
-        return subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            cwd=cwd,
-            env=env,
-        )
-
-    try:
-        result = await asyncio.get_event_loop().run_in_executor(None, _call)
-    except Exception as exc:
-        elapsed = (datetime.now() - start_time).total_seconds()
-        if logger:
-            logger.log(f"[Claude] EXCEPTION: {type(exc).__name__}: {exc}")
-        if tracker:
-            tracker.record(call_name or "agent", 0, 0, elapsed)
-        return ""
-
-    elapsed = (datetime.now() - start_time).total_seconds()
-
-    # Log stderr if present (contains error messages from CLI)
-    if result.stderr and result.stderr.strip() and logger:
-        logger.log(f"[Claude] stderr:\n{result.stderr.strip()}")
-
-    # Parse JSON output
-    response = ""
-    input_tokens = 0
-    output_tokens = 0
-
-    try:
-        data = json.loads(result.stdout)
-        response = claude_result_text(data)
-
-        for _, model_stats in data.get("modelUsage", {}).items():
-            input_tokens += model_stats.get("inputTokens", 0)
-            output_tokens += model_stats.get("outputTokens", 0)
-    except (json.JSONDecodeError, ValueError) as exc:
-        if logger:
-            logger.log(f"[Claude] Invalid result: {exc}")
-            if result.stdout.strip():
-                logger.log(f"[Claude] Raw stdout (first 1000 chars): {result.stdout.strip()[:1000]}")
-    if result.returncode != 0:
-        response = ""
-        if logger:
-            logger.log(f"[Claude] Non-zero exit code: {result.returncode}")
-
-    # Log the response (truncated for readability)
-    if logger and response:
-        preview = response[:500] + ("..." if len(response) > 500 else "")
-        for line in preview.splitlines():
-            if line.strip():
-                logger.log(line)
-
-    if tracker:
-        tracker.record(call_name or "agent", input_tokens, output_tokens, elapsed)
-
-    if logger:
-        logger.log(f"[Claude] Completed {call_name} in {elapsed:.0f}s "
-                   f"({input_tokens} in / {output_tokens} out)")
-
-    return response
-
 
 async def run_auxiliary_agent(
     agent_role_cfg: dict,

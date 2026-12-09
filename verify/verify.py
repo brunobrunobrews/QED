@@ -36,7 +36,7 @@ REPO_ROOT = os.path.dirname(SCRIPT_DIR)
 DEFAULT_CONFIG = os.path.join(REPO_ROOT, "config.yaml")
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "code"))
-from model_runner import (CLAUDE_MODEL, claude_environment, claude_result_text,
+from model_runner import (CLAUDE_MODEL, claude_cli_flags, claude_environment, claude_result_text,
                           make_claude_options, parse_codex_result, parse_gemini_result,
                           resolve_agent_provider_config, run_codex_cli, run_gemini_cli)
 
@@ -118,13 +118,14 @@ def run_claude(prompt: str, claude_opts: dict, model_override: str | None = None
         "--output-format", "json",
         "--permission-mode", claude_opts.get("permission_mode", "bypassPermissions"),
         "--model", model,
-        prompt,
+        *claude_cli_flags(claude_opts),
+        "--", prompt,
     ]
 
     env = claude_environment(claude_opts)
 
     result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, env=env)
+                            text=True, encoding="utf-8", errors="replace", env=env)
 
     if result.returncode != 0:
         raise RuntimeError(f"Claude CLI exited with code {result.returncode}. {result.stderr.strip()[:500]}")

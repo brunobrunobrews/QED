@@ -18,7 +18,7 @@ import yaml
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from pipeline import load_prompt
-from model_runner import (DEFAULT_CODEX_MODEL, claude_environment, claude_result_text,
+from model_runner import (DEFAULT_CODEX_MODEL, claude_cli_flags, claude_environment, claude_result_text,
                           codex_reasoning_effort, gemini_model, is_antigravity_cli,
                           make_claude_options, parse_codex_result, parse_gemini_result,
                           resolve_agent_provider_config, run_codex_cli, run_gemini_cli)
@@ -366,7 +366,8 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
                 if provider == "claude":
                     check_claude_settings(section.get("provider", "subscription"))
                     result = subprocess.run(
-                        [cli, "-p", "--output-format", "json", "--model", model, prompt],
+                        [cli, "-p", "--output-format", "json", "--model", model,
+                         *claude_cli_flags(make_claude_options(section)), "--", prompt],
                         capture_output=True, text=True, cwd=work_dir, env=env,
                         timeout=60,
                     )

@@ -19,6 +19,7 @@ This is the Stage 1 prover orchestrated by pipeline.py.
 import asyncio
 import json
 import os
+import re
 import yaml
 from datetime import datetime
 from pathlib import Path
@@ -65,6 +66,43 @@ def load_prompt(prompts_dir: str, name: str, **kwargs) -> str:
     with open(path) as f:
         template = f.read()
     return template.format(**kwargs)
+
+
+_VERDICT_WORD = re.compile(r"\b(PASS|FAIL|UNCERTAIN|UNABLE_TO_VERIFY)\b")
+
+
+def parse_report_verdict(report: str) -> str | None:
+    """Read a verifier report's verdict without calling a model.
+
+    Returns "PASS" only when the last ``Overall Verdict`` line says PASS and
+    every row of the report's Summary table says PASS ("PASS (no rules)"
+    counts). Returns "FAIL" when the report is empty, the overall verdict is
+    anything but PASS, or a summary row contradicts a PASS. Returns None when
+    no overall verdict can be found, so the caller can fall back to a model.
+    """
+    if not report or not report.strip():
+        return "FAIL"
+    overall = None
+    for line in report.splitlines():
+        if re.search(r"overall\s+verdict", line, re.IGNORECASE):
+            tail = re.split(r"overall\s+verdict", line, flags=re.IGNORECASE)[-1]
+            words = _VERDICT_WORD.findall(tail.upper())
+            # Skip unfilled template lines such as "[PASS/FAIL]".
+            if len(set(words)) == 1:
+                overall = words[0]
+    if overall is None:
+        return None
+    if overall != "PASS":
+        return "FAIL"
+    summary = re.split(r"^#+\s*Summary\s*$", report, flags=re.IGNORECASE | re.MULTILINE)
+    if len(summary) > 1:
+        for line in summary[-1].splitlines():
+            if line.startswith("|") and re.search(r"phase", line, re.IGNORECASE):
+                status = line.rstrip(" |").split("|")[-1].upper()
+                words = set(_VERDICT_WORD.findall(status))
+                if words and words != {"PASS"}:
+                    return "FAIL"
+    return "PASS"
 
 
 def read_file(path: str) -> str:
@@ -1244,6 +1282,24 @@ async def run_verdict(
 
     Returns "DONE" if verification passes, "CONTINUE" otherwise.
     """
+    # Deterministic verdict: the reports already end in "Overall Verdict:
+    # PASS/FAIL", so reading them costs no tokens. The model is only a fallback
+    # for reports whose verdict line cannot be parsed.
+    decomp_config = config.get("decomposition", {})
+    if decomp_config.get("verdict_mode", "deterministic") == "deterministic":
+        reports = [structural_report_file]
+        if mode == "FINAL":
+            reports.append(detailed_report_file)
+        parsed = [parse_report_verdict(read_file(p)) if p else "FAIL" for p in reports]
+        if None not in parsed:
+            verdict = "DONE" if all(v == "PASS" for v in parsed) else "CONTINUE"
+            if decomp_logger:
+                decomp_logger.log(f"Deterministic {mode} verdict: {verdict} (reports: {parsed})")
+                decomp_logger.log_agent_result("verdict", f"{mode} verdict: {verdict}")
+            return verdict
+        if decomp_logger:
+            decomp_logger.log("Could not parse a report verdict; falling back to the verdict agent")
+
     role_cfg = get_agent_role_cfg(config, "verdict")
     model_provider = role_cfg["provider"]
 
