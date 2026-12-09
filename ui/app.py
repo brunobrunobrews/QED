@@ -23,6 +23,7 @@ from progress_monitor import render_progress, scan_progress
 from board_panel import render_board
 import guidance
 import graphs
+import strategies
 from process_manager import (
     start_pipeline,
     kill_pipeline,
@@ -358,6 +359,29 @@ if st.session_state.show_resume and not st.session_state.run_active:
 st.divider()
 
 out_dir = st.session_state.output_dir
+
+# Paused run: the strategy budget is exhausted and the pipeline waits for the user.
+_pause = strategies.paused(out_dir) if out_dir and os.path.isdir(out_dir) else None
+if _pause and not st.session_state.run_active:
+    st.warning(f"**Paused: strategy budget exhausted** ({_pause.get('reason', '')}). "
+               "No strategy produced a verified proof yet.")
+    with st.expander("Exhaustion report", expanded=True):
+        st.markdown(read_file(_pause.get("report", "")) or "(report missing)")
+    c1, c2, c3 = st.columns([1, 1, 2])
+    extra = c1.number_input("More strategies", 0, 50, 3, key="pause_extra")
+    expand = c2.checkbox("New EXPAND round", value=True, key="pause_expand",
+                         help="The strategist proposes new routes and may reopen blocked ones.")
+    c3.caption("Add guidance first in the Guidance panel if you want the strategist to read it.")
+    b1, b2 = st.columns([1, 3])
+    if b1.button("Continue", type="primary", key="pause_continue"):
+        strategies.request_continue(out_dir, extra, expand)
+        st.session_state.process = start_pipeline(os.path.join(out_dir, "problem.tex"), out_dir, config)
+        st.session_state.run_active = True
+        st.rerun()
+    if b2.button("Stop here", key="pause_stop"):
+        os.remove(strategies.pause_file(out_dir))
+        st.rerun()
+
 tab_progress, tab_board, tab_strat, tab_proof, tab_pipeline, tab_agents = st.tabs(
     ["Progress", "Agent Board", "Strategies", "Proof graph", "Pipeline", "Agent graph"])
 with tab_progress:

@@ -165,3 +165,36 @@ nothing special. The UI has a Strategies tab and shows the strategist in the
 pipeline graph. `max_decompositions` bounds how many strategies are tried.
 `strategies.assign` is also the entry point for the parallel branches of
 phase 4: each branch will take one strategy.
+
+**Strategy judge, strategist tier, budget and pause.**
+- A `strategist` tier sits above architect; the strategist and the strategy
+  judge use it. Give it your strongest model.
+- *Strategy judge* (`strategy_judge.md`). When an attempt ends without a
+  proof, the judge reads the evidence (plans, verification reports,
+  regulator decisions, kill criteria) and rules on the strategy, not the
+  attempt:
+  - REFUTED: a needed claim is false, or the argument is circular;
+  - BLOCKED: stuck at a theorem-strength lemma; reopenable only with a
+    materially new mechanism;
+  - VIABLE: an execution or plan failure.
+
+  VIABLE (or an unreadable judgment: uncertain is not failure) keeps the
+  strategy for another attempt, with the judge's advice, up to
+  `attempts_per_strategy`. The judge also records the strongest established
+  result and the exact gap.
+- *Adversarial pitfalls.* The strategist's map and every judgment add
+  problem-specific traps to `strategies/pitfalls.md`, which every verifier
+  call receives as a checklist.
+- *EXPAND* must justify each new strategy against the closest existing one
+  (`differs_from`) and may reopen blocked strategies with a new mechanism
+  (`reopen`).
+- *Budget counted apart from attempts.* With a strategy map, attempts are
+  bounded by `max_strategies_tried` and `max_expansions`, not by
+  `max_decompositions`. When the budget runs out the run pauses instead of
+  failing: it writes `strategies/EXHAUSTION_REPORT.md` (strongest result and
+  exact gap per strategy), status AWAITING_USER, and a board question to
+  @human. Stage 2 is skipped. The UI shows the report with Continue (more
+  strategies, another EXPAND) or Stop; continuing writes
+  `strategies/continue.json` and resumes.
+- The UI's Strategies tab shows each strategy's judgments and its own proof
+  graph.

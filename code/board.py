@@ -37,7 +37,7 @@ from datetime import datetime
 
 ROLES = (
     "orchestrator", "human",
-    "literature_survey", "strategist", "decomposer", "key_prover", "detail_prover",
+    "literature_survey", "strategist", "strategy_judge", "decomposer", "key_prover", "detail_prover",
     "single_prover", "regulator", "structural_verifier", "detailed_verifier",
     "proof_summary",
 )

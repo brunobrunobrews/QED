@@ -27,6 +27,7 @@ DECOMP_DIR_NAME = "decomposition"
 # Six decomposition-stage agents (config.yaml: decomposition.models.*)
 AGENT_NAMES = (
     "strategist",
+    "strategy_judge",
     "decomposer",
     "key_prover",
     "detail_prover",

@@ -27,7 +27,10 @@ import yaml
 
 from board import _Lock  # same lock-file helper as the board
 
-STATUSES = ("untried", "active", "failed", "succeeded")
+# failed = refuted by the judge; blocked = theorem-strength gap (reopenable);
+# exhausted = still judged viable but out of attempts.
+STATUSES = ("untried", "active", "failed", "blocked", "exhausted", "succeeded")
+VERDICTS = ("REFUTED", "BLOCKED", "VIABLE")
 NEXT_RE = re.compile(r"next\s+strategy\s*:\s*\**\s*(ST\d+)", re.I)
 
 
@@ -157,18 +160,20 @@ def assigned(out: str, attempt: int) -> str | None:
     return _load_status(out)["assignments"].get(str(attempt))
 
 
-def assign(out: str, attempt: int, preferred: str | None = None) -> dict | None:
-    """Strategy for ``attempt`` (idempotent). Takes ``preferred`` if it is
-    untried, else the best-ranked untried one. None if none is left."""
+def assign(out: str, attempt: int, preferred: str | None = None, keep: str | None = None) -> dict | None:
+    """Strategy for ``attempt`` (idempotent). ``keep``: continue an active
+    strategy. Otherwise ``preferred`` if untried, else the best-ranked
+    untried one. None if none is left."""
     with _Lock(os.path.join(_dir(out), ".lock")):
         st = _load_status(out)
         sid = st["assignments"].get(str(attempt))
         if sid:
             return get(out, sid)
         untried = ordered_untried(out)
-        if not untried:
+        kept = get(out, keep) if keep and st["strategies"].get(keep, {}).get("status") == "active" else None
+        if not untried and not kept:
             return None
-        pick = next((s for s in untried if s["id"] == preferred), untried[0])
+        pick = kept or next((s for s in untried if s["id"] == preferred), untried[0])
         entry = st["strategies"].setdefault(pick["id"], {"status": "untried", "attempts": [], "note": ""})
         entry["status"] = "active"
         entry["attempts"] = sorted(set(entry.get("attempts", [])) | {attempt})
@@ -188,6 +193,190 @@ def mark(out: str, sid: str, status: str, note: str = "") -> None:
             entry["note"] = note
         _save_status(out, st)
     render(out)
+
+
+def _update(out: str, fn) -> None:
+    with _Lock(os.path.join(_dir(out), ".lock")):
+        st = _load_status(out)
+        fn(st)
+        _save_status(out, st)
+
+
+# --- judgments -------------------------------------------------------------
+
+def judgment_file(out: str, attempt: int, sid: str) -> str:
+    d = os.path.join(_dir(out), "judgments")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, f"attempt_{attempt}_{sid}.md")
+
+
+def _field(text: str, name: str) -> str:
+    m = re.search(rf"\*\*{name}:?\*\*:?\s*(.+?)(?=\n\s*\*\*[A-Z][\w -]+:?\*\*|\Z)", text, re.S)
+    return m.group(1).strip() if m else ""
+
+
+def parse_judgment(text: str) -> dict:
+    """Verdict UNKNOWN when unparseable (uncertain is not failed)."""
+    m = re.search(r"VERDICT\s*:\s*\**\s*(REFUTED|BLOCKED|VIABLE)", text or "", re.I)
+    pitfalls = [ln.strip()[2:].strip() for ln in _field(text or "", "Pitfalls").splitlines()
+                if ln.strip().startswith(("- ", "* "))]
+    return {"verdict": m.group(1).upper() if m else "UNKNOWN",
+            "strongest": _field(text or "", "Strongest result"), "gap": _field(text or "", "Exact gap"),
+            "next": _field(text or "", "Next attempt"), "reopen_if": _field(text or "", "Reopen if"),
+            "pitfalls": pitfalls}
+
+
+def record_judgment(out: str, sid: str, attempt: int, j: dict) -> None:
+    def fn(st):
+        e = st["strategies"].setdefault(sid, {"status": "untried", "attempts": [], "note": ""})
+        e.setdefault("judgments", [])
+        if not any(x["attempt"] == attempt for x in e["judgments"]):
+            e["judgments"].append({"attempt": attempt, "verdict": j["verdict"], "gap": j["gap"][:400],
+                                   "strongest": j["strongest"][:400], "next": j["next"][:400],
+                                   "reopen_if": j["reopen_if"][:300]})
+    _update(out, fn)
+
+
+def judged(out: str, sid: str, attempt: int) -> dict | None:
+    e = _load_status(out)["strategies"].get(sid, {})
+    return next((x for x in e.get("judgments", []) if x["attempt"] == attempt), None)
+
+
+def last_judgment(out: str, sid: str) -> dict | None:
+    js = _load_status(out)["strategies"].get(sid, {}).get("judgments", [])
+    return js[-1] if js else None
+
+
+def reopen(out: str, sid: str, mechanism: str) -> None:
+    def fn(st):
+        e = st["strategies"].get(sid)
+        if e and e["status"] in ("blocked", "exhausted"):
+            e["status"] = "untried"
+            e["note"] = f"reopened: {mechanism}"[:200]
+            e["reopened"] = e.get("reopened", 0) + 1
+    _update(out, fn)
+    render(out)
+
+
+# --- pitfalls (problem-specific adversarial checklist for verifiers) --------
+
+def pitfalls_file(out: str) -> str:
+    return os.path.join(_dir(out), "pitfalls.md")
+
+
+def add_pitfalls(out: str, items: list[str], source: str) -> int:
+    path = pitfalls_file(out)
+    have = open(path, encoding="utf-8").read() if os.path.exists(path) else \
+        "# Problem-specific pitfalls\n\nCheck every candidate proof against these.\n\n"
+    norm = {re.sub(r"\W+", " ", ln).strip().lower() for ln in have.splitlines()}
+    new = [i.strip() for i in items if i and i.strip()
+           and re.sub(r"\W+", " ", "- " + i.strip()).strip().lower() not in norm]
+    if new:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(have + "".join(f"- {i} *({source})*\n" for i in new))
+    return len(new)
+
+
+def pitfalls_section(out: str) -> str:
+    path = pitfalls_file(out)
+    if not os.path.exists(path):
+        return ""
+    body = open(path, encoding="utf-8").read().split("\n\n", 2)[-1].strip()
+    if not body:
+        return ""
+    return ("## Problem-specific pitfalls (adversarial checklist)\n\n"
+            "Besides your usual checks, test the proof against each trap below and report any "
+            "that applies as a definite defect.\n\n" + body)
+
+
+# --- budget, pause and continue --------------------------------------------
+
+def tried(out: str) -> list[str]:
+    return [sid for sid, v in statuses(out).items() if v["attempts"]]
+
+
+def budget(out: str) -> dict:
+    return _load_status(out).get("budget", {"extra_strategies": 0, "extra_expansions": 0})
+
+
+def pause_file(out: str) -> str:
+    return os.path.join(_dir(out), "pause.json")
+
+
+def continue_file(out: str) -> str:
+    return os.path.join(_dir(out), "continue.json")
+
+
+def paused(out: str) -> dict | None:
+    try:
+        with open(pause_file(out), encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
+def pause(out: str, attempt: int, reason: str) -> str:
+    report = exhaustion_report(out, reason)
+    path = os.path.join(_dir(out), "EXHAUSTION_REPORT.md")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(report)
+    with open(pause_file(out), "w", encoding="utf-8") as f:
+        json.dump({"reason": reason, "attempt": attempt, "report": path}, f)
+    return path
+
+
+def request_continue(out: str, extra_strategies: int = 3, expand: bool = True) -> None:
+    """Written by the UI (or by hand) before resuming a paused run."""
+    with open(continue_file(out), "w", encoding="utf-8") as f:
+        json.dump({"extra_strategies": int(extra_strategies), "expand": bool(expand)}, f)
+    if os.path.exists(pause_file(out)):
+        os.remove(pause_file(out))
+
+
+def consume_continue(out: str) -> dict | None:
+    try:
+        with open(continue_file(out), encoding="utf-8") as f:
+            grant = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+    def fn(st):
+        b = st.setdefault("budget", {"extra_strategies": 0, "extra_expansions": 0})
+        b["extra_strategies"] += int(grant.get("extra_strategies", 0))
+        b["extra_expansions"] += 1 if grant.get("expand") else 0
+        st.setdefault("grants", []).append(grant)
+    _update(out, fn)
+    os.remove(continue_file(out))
+    if os.path.exists(pause_file(out)):
+        os.remove(pause_file(out))
+    return grant
+
+
+def exhaustion_report(out: str, reason: str) -> str:
+    m, stat = load_map(out), statuses(out)
+    lines = ["# Strategy budget exhausted", "", f"Reason: {reason}", "",
+             "No strategy produced a verified proof. For each strategy tried: the strongest "
+             "rigorously established result and the exact remaining gap, per the strategy judge.", ""]
+    for s in m.get("strategies", []):
+        v = stat[s["id"]]
+        if not v["attempts"]:
+            continue
+        lines.append(f"## {s['id']} {s.get('name', '')} — {v['status']}")
+        for j in v.get("judgments", []):
+            lines += [f"- Attempt {j['attempt']}: **{j['verdict']}**",
+                      f"  - Strongest result: {j['strongest'] or 'none'}",
+                      f"  - Exact gap: {j['gap'] or 'not stated'}"]
+            if j.get("reopen_if"):
+                lines.append(f"  - Reopen if: {j['reopen_if']}")
+        lines.append("")
+    untried = [s["id"] for s in ordered_untried(out)]
+    lines += ["## Options", "",
+              f"- Untried strategies in the map: {', '.join(untried) or 'none'}.",
+              "- Continue: grant more strategies and/or another EXPAND round "
+              "(the strategist proposes new routes and may reopen blocked ones).",
+              "- Add guidance first (Guidance panel): the strategist and the decomposer read it.",
+              "- Stop: the run ends here; this report and every attempt stay on disk."]
+    return "\n".join(lines) + "\n"
 
 
 def preferred_from(text: str) -> str | None:
@@ -215,7 +404,9 @@ def decomposer_section(out: str, attempt: int) -> str:
     if not s:
         return ""
     stat = statuses(out)
-    failed = [x for x in load_map(out).get("strategies", []) if stat[x["id"]]["status"] == "failed"]
+    failed = [x for x in load_map(out).get("strategies", [])
+              if stat[x["id"]]["status"] in ("failed", "blocked", "exhausted")]
+    prior = [j for j in stat[sid].get("judgments", []) if j.get("next")]
     lines = [
         f"## Assigned strategy: {s['id']} — {s.get('name', '')}",
         "",
@@ -231,9 +422,16 @@ def decomposer_section(out: str, attempt: int) -> str:
                        ("novelty", "Novelty"), ("kill_criteria", "Kill criteria")):
         if s.get(key):
             lines.append(f"- **{label}:** {s[key]}")
+    if prior:
+        lines += ["", f"This strategy was attempted before. The strategy judge's advice for this attempt: "
+                  f"{prior[-1]['next']}", f"Gap last time: {prior[-1]['gap']}"]
     if failed:
-        lines += ["", "Strategies already tried and failed in this run (do not reuse their core idea):"]
-        lines += [f"- {x['id']} {x.get('name', '')}: {stat[x['id']]['note'] or 'failed'}" for x in failed]
+        lines += ["", "Strategies already tried in this run without success (do not reuse their core "
+                  "idea unless you supply a materially new mechanism):"]
+        for x in failed:
+            j = (stat[x["id"]].get("judgments") or [{}])[-1]
+            lines.append(f"- {x['id']} {x.get('name', '')} ({stat[x['id']]['status']}): "
+                         f"{j.get('gap') or stat[x['id']]['note'] or 'failed'}")
     lines += ["", f"Full map: `{map_file(out)}`."]
     return "\n".join(lines)
 
@@ -254,14 +452,15 @@ def render(out: str) -> None:
     if not m:
         return
     lines = ["# Strategy map", "", m.get("coverage_note", "") or "", "",
-             "| Id | Name | Family | Promise | Cost | Status | Attempts | Note |",
-             "|---|---|---|---|---|---|---|---|"]
+             "| Id | Name | Family | Promise | Cost | Status | Attempts | Last verdict | Gap / note |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for s in m.get("strategies", []):
         v = stat[s["id"]]
         name = str(s.get("name", "")).replace("|", "/") + (" *(known failed)*" if s.get("known_failed") else "")
         lines.append(f"| {s['id']} | {name} | {s.get('family', '')} | {s.get('promise', '')} | "
                      f"{s.get('cost', '')} | {v['status']} | {', '.join(map(str, v['attempts']))} | "
-                     f"{str(v['note']).replace('|', '/')[:120]} |")
+                     f"{(v.get('judgments') or [{}])[-1].get('verdict', '')} | "
+                     f"{str((v.get('judgments') or [{}])[-1].get('gap') or v['note']).replace('|', '/')[:160]} |")
     fams = [f for f in m.get("families") or [] if isinstance(f, dict)]
     if fams:
         lines += ["", "## Families", ""]

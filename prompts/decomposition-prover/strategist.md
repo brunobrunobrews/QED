@@ -7,7 +7,9 @@
 ## Mode: {mode}
 
 - **MAP**: build the strategy map from scratch.
-- **EXPAND**: every strategy in the current map has been tried or ruled out. Read the map and what happened to each strategy, then add new strategies, including variants of failed ones that directly address why they failed. Keep the existing entries and ids unchanged; give new entries new ids that continue the numbering. Re-rank only the untried ones.
+- **EXPAND**: every strategy in the current map has been tried or ruled out. Read the map and the strategy judge's verdict on each strategy (status file below: REFUTED, BLOCKED at a theorem-strength gap, or out of attempts while still viable), then add new strategies, including variants that directly address why earlier ones failed. Keep the existing entries and ids unchanged; give new entries new ids that continue the numbering. Re-rank only the untried ones.
+  - A BLOCKED strategy may be reopened only if you supply a **materially new mechanism, invariant or construction** for its gap; list it under `reopen`. A rephrasing of the same idea is not new.
+  - Before adding a strategy, compare it with every existing one (including failed ones). Give each new entry a `differs_from` field naming the closest existing strategy and the mathematical difference. Drop candidates that differ only in wording.
 
 ## Your role in the team
 
@@ -22,6 +24,10 @@ You do not plan proofs; the decomposer does. You decide **which fundamentally di
 3. Include **unconventional** routes, not only the textbook one. A route with low probability but high novelty is worth listing.
 4. Include strategies **known to fail as stated** (from the literature survey or the human's notes on failed attempts), marked `known_failed: true` with the reason. List them so no attempt rediscovers them unknowingly; rank them last unless you have a specific idea that fixes the known failure (then that idea is a separate, new strategy).
 5. Aim for {min_strategies} to {max_strategies} strategies in total. Fewer is fine if the problem really admits fewer distinct routes; say so in `coverage_note`.
+
+A route that reduces the theorem to a lemma as strong as the theorem itself (or to an equivalent form, or to a known open problem) is not close to completion: rate its promise accordingly unless it brings a genuinely new idea for that lemma.
+
+`pitfalls` is the adversarial checklist the verifiers will apply to every proof: list 4-10 concrete ways a proof of *this* statement typically goes wrong (degenerate cases, hidden assumptions, circular use of an equivalent statement, objects that only masquerade as the required ones).
 
 Be honest about obstacles: for every strategy, name the step you expect to be hardest and why it might be impossible. An inflated `promise` wastes whole attempts.
 
@@ -77,9 +83,15 @@ strategies:
     novelty: "<what would be new compared with prior attempts>"
     known_failed: false
     kill_criteria: "<early signals that this strategy is failing, so an attempt can stop early>"
+    differs_from: "<EXPAND only: closest existing strategy and the mathematical difference>"
     promise: 3        # 1-5: chance this route leads to a complete proof
     cost: 3           # 1-5: expected effort
 ranking: [ST1, ST2]   # order in which to try the untried strategies (best first)
+pitfalls:             # problem-specific traps every candidate proof must be checked against
+  - "<e.g. a reduction that silently assumes connectivity or introduces a bridge>"
+reopen:               # EXPAND only: blocked strategies with a materially new mechanism
+  - id: ST2
+    mechanism: "<the new mechanism and why it addresses the recorded gap>"
 coverage_note: "<which families or ideas you could not cover, and why>"
 ```
 

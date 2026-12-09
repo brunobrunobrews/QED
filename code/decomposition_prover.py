@@ -58,6 +58,7 @@ DEFAULT_MODELS = {
     "detail_prover": {"provider": "codex"},
     # Strategy map (decomposition.strategist.enabled)
     "strategist": {"provider": "codex"},
+    "strategy_judge": {"provider": "codex"},
 }
 
 
@@ -142,7 +143,14 @@ def strategist_settings(config: dict) -> dict:
     return {"enabled": bool(cfg.get("enabled", False)),
             "min_strategies": int(cfg.get("min_strategies", 6)),
             "max_strategies": int(cfg.get("max_strategies", 15)),
-            "expand_when_exhausted": bool(cfg.get("expand_when_exhausted", True))}
+            "expand_when_exhausted": bool(cfg.get("expand_when_exhausted", True)),
+            "max_expansions": int(cfg.get("max_expansions", 1)),
+            "attempts_per_strategy": max(1, int(cfg.get("attempts_per_strategy", 2))),
+            "max_strategies_tried": int(cfg.get("max_strategies_tried", 0))}
+
+
+class StrategiesExhausted(Exception):
+    """The strategy budget ran out: pause and ask the user."""
 
 
 async def run_strategist(state, mode: str, problem_file: str, related_work_file: str,
@@ -183,6 +191,14 @@ async def run_strategist(state, mode: str, problem_file: str, related_work_file:
         write_file(strategies.map_file(out), response)   # fall back to the reply text
     new = strategies.merge_back(out) if mode == "EXPAND" else \
         [s["id"] for s in strategies.load_map(out).get("strategies", [])]
+    smap = strategies.load_map(out)
+    strategies.add_pitfalls(out, [str(x) for x in smap.get("pitfalls") or []], f"strategist {mode.lower()}")
+    reopened = []
+    for r in smap.get("reopen") or [] if mode == "EXPAND" else []:
+        if isinstance(r, dict) and r.get("id") and r.get("mechanism"):
+            strategies.reopen(out, str(r["id"]), str(r["mechanism"]))
+            reopened.append(str(r["id"]))
+    new += reopened
     strategies.render(out)
     ok = bool(strategies.load_map(out).get("strategies"))
     strategies.note_run(out, mode, state.attempt, len(new) if ok else 0)
@@ -194,16 +210,62 @@ async def run_strategist(state, mode: str, problem_file: str, related_work_file:
     return ok
 
 
+async def run_strategy_judge(state, sid: str, attempt: int, problem_file: str, prompts_dir: str,
+                             config: dict, claude_opts: dict, decomp_logger=None, tracker=None) -> dict:
+    """Judge what an ended attempt means for its strategy: REFUTED, BLOCKED or
+    VIABLE (UNKNOWN if the judgment cannot be read)."""
+    out = state.output_dir
+    out_file = strategies.judgment_file(out, attempt, sid)
+    if not read_file(out_file).strip():
+        att_dir = os.path.join(out, "decomposition", f"attempt_{attempt}")
+        decisions = sorted(glob.glob(os.path.join(att_dir, "revision_*", "proof_*", "regulator_decision.md")),
+                           key=os.path.getmtime)
+        earlier = [strategies.judgment_file(out, a, sid) for a in strategies.statuses(out)[sid]["attempts"]
+                   if a < attempt]
+        role_cfg = get_agent_role_cfg(config, "strategy_judge")
+        prompt = load_prompt(
+            prompts_dir, "decomposition-prover/strategy_judge.md",
+            strategy_id=sid, problem_file=problem_file, strategies_file=strategies.map_file(out),
+            plan_history_file=state.get_plan_history_file(), attempt_dir=att_dir,
+            regulator_file=decisions[-1] if decisions else "",
+            previous_judgments=", ".join(earlier), output_file=out_file)
+        if decomp_logger:
+            decomp_logger.log_agent_call("strategy_judge", f"judge {sid} (attempt {attempt})",
+                                         role_cfg["provider"], {"attempt": attempt})
+        response = await run_model_for_agent(
+            agent_role_cfg=role_cfg, prompt=prompt, working_dir=out, config=config,
+            claude_opts=get_claude_opts_for_role(config, role_cfg) if role_cfg["provider"] == "claude" else claude_opts,
+            tracker=tracker, call_name=f"strategy_judge_a{attempt}_{sid}",
+            instructions=agent_instructions(out, "strategy_judge", read_file(MATH_SKILL_PATH)))
+        if not read_file(out_file).strip() and response:
+            write_file(out_file, response)
+    j = strategies.parse_judgment(read_file(out_file))
+    strategies.record_judgment(out, sid, attempt, j)
+    strategies.add_pitfalls(out, j["pitfalls"], f"judge, attempt {attempt}")
+    if decomp_logger:
+        decomp_logger.log_agent_result("strategy_judge", f"{sid}: {j['verdict']}")
+        decomp_logger.board_event(f"Strategy {sid} after attempt {attempt}: {j['verdict']}"
+                                  + (f". Gap: {j['gap'][:160]}" if j["gap"] else ""), type="info")
+    return j
+
+
 async def strategy_for_attempt(state, problem_file: str, related_work_file: str, prompts_dir: str,
                                config: dict, claude_opts: dict, decomp_logger=None, tracker=None) -> str:
     """Strategy section for this attempt's decomposer (idempotent, resume-safe).
 
-    Maps strategies on first use; on a new attempt marks the previous
-    attempt's strategy failed and assigns the next one (the regulator's
-    ``Next strategy: STn`` if given); expands the map when all are used."""
-    if not strategist_settings(config)["enabled"]:
+    Maps strategies on first use. On a new attempt, the strategy judge rules
+    on the previous attempt's strategy: VIABLE (or unreadable) keeps it while
+    it has attempts left; REFUTED / BLOCKED / out of attempts moves on to the
+    regulator's ``Next strategy: STn`` or the best-ranked untried one. When
+    the strategy budget (counted apart from attempts) runs out, expands the
+    map within ``max_expansions``, then raises StrategiesExhausted."""
+    settings = strategist_settings(config)
+    if not settings["enabled"]:
         return ""
     out = state.output_dir
+    grant = strategies.consume_continue(out)
+    if grant and decomp_logger:
+        decomp_logger.log(f"User granted more strategy budget: {grant}")
     if not strategies.load_map(out).get("strategies"):
         if any(r["mode"] == "MAP" for r in strategies.runs(out)):
             return ""   # the map was attempted and is unusable; do not pay for it again
@@ -213,33 +275,42 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
                 decomp_logger.log("Warning: no usable strategy map; decomposer chooses freely")
             return ""
     if strategies.assigned(out, state.attempt) is None:
-        preferred = None
+        preferred = keep = None
         prev = strategies.assigned(out, state.attempt - 1) if state.attempt > 1 else None
-        if prev:
-            prev_dir = os.path.join(out, "decomposition", f"attempt_{state.attempt - 1}")
-            decisions = sorted(glob.glob(os.path.join(prev_dir, "revision_*", "proof_*", "regulator_decision.md")),
-                               key=os.path.getmtime)
-            text = read_file(decisions[-1]) if decisions else ""
-            preferred = strategies.preferred_from(text)
-            m = re.search(r"Strategy in one sentence:\**\s*(.+)", text)
-            if strategies.statuses(out).get(prev, {}).get("status") == "active":
-                strategies.mark(out, prev, "failed",
-                                f"attempt {state.attempt - 1}" + (f": {m.group(1).strip()[:150]}" if m else ""))
-        pick = strategies.assign(out, state.attempt, preferred)
-        last = strategies.runs(out)[-1] if strategies.runs(out) else {}
-        fruitless = last.get("mode") == "EXPAND" and not last.get("new")
-        if pick is None and strategist_settings(config)["expand_when_exhausted"] and not fruitless:
+        if prev and strategies.statuses(out).get(prev, {}).get("status") == "active":
+            j = strategies.judged(out, prev, state.attempt - 1) or await run_strategy_judge(
+                state, prev, state.attempt - 1, problem_file, prompts_dir, config, claude_opts,
+                decomp_logger, tracker)
+            used = len(strategies.statuses(out)[prev]["attempts"])
+            if j["verdict"] in ("VIABLE", "UNKNOWN") and used < settings["attempts_per_strategy"]:
+                keep = prev
+            else:
+                status = {"REFUTED": "failed", "BLOCKED": "blocked"}.get(j["verdict"], "exhausted")
+                strategies.mark(out, prev, status, f"attempt {state.attempt - 1}: {j['verdict']}")
+                decisions = sorted(glob.glob(os.path.join(
+                    out, "decomposition", f"attempt_{state.attempt - 1}", "revision_*", "proof_*",
+                    "regulator_decision.md")), key=os.path.getmtime)
+                preferred = strategies.preferred_from(read_file(decisions[-1]) if decisions else "")
+        if keep is None and settings["max_strategies_tried"] > 0:
+            limit = settings["max_strategies_tried"] + strategies.budget(out)["extra_strategies"]
+            if len(strategies.tried(out)) >= limit:
+                raise StrategiesExhausted(f"{len(strategies.tried(out))} strategies tried "
+                                          f"(budget {limit})")
+        pick = strategies.assign(out, state.attempt, preferred, keep)
+        expansions = sum(1 for r in strategies.runs(out) if r["mode"] == "EXPAND")
+        allowed = settings["max_expansions"] + strategies.budget(out)["extra_expansions"]
+        if pick is None and settings["expand_when_exhausted"] and expansions < allowed:
             if await run_strategist(state, "EXPAND", problem_file, related_work_file, prompts_dir,
                                     config, claude_opts, decomp_logger, tracker):
                 pick = strategies.assign(out, state.attempt, preferred)
         if pick is None:
-            if decomp_logger:
-                decomp_logger.log("All strategies used; decomposer chooses freely")
-            return ""
+            raise StrategiesExhausted("every strategy in the map has been tried"
+                                      + (f" ({expansions} expansion round(s) used)" if expansions else ""))
         if decomp_logger:
-            decomp_logger.log(f"Attempt {state.attempt} pursues strategy {pick['id']}: {pick.get('name', '')}")
+            again = " (again, judged viable)" if keep else ""
+            decomp_logger.log(f"Attempt {state.attempt} pursues strategy {pick['id']}{again}: {pick.get('name', '')}")
             decomp_logger.board_event(f"Attempt {state.attempt} pursues {pick['id']} "
-                                      f"({pick.get('name', '')}).", type="info")
+                                      f"({pick.get('name', '')}){again}.", type="info")
     return strategies.decomposer_section(out, state.attempt)
 
 
@@ -1126,8 +1197,11 @@ async def run_decomposer(
         regulator_guidance: Regulator's suggestions for the decomposer (for REVISE/REWRITE).
     """
 
-    strategy_section = await strategy_for_attempt(
-        state, problem_file, related_work_file, prompts_dir, config, claude_opts, decomp_logger, tracker)
+    try:
+        strategy_section = await strategy_for_attempt(
+            state, problem_file, related_work_file, prompts_dir, config, claude_opts, decomp_logger, tracker)
+    except StrategiesExhausted:
+        strategy_section = ""   # the main loop pauses before reaching here
     role_cfg = get_agent_role_cfg(config, "decomposer")
     model_provider = role_cfg["provider"]
 
@@ -2069,8 +2143,10 @@ async def run_verification_cascade(
     tag = lemma_bank.proof_tag(state.attempt, state.revision, state.proof)
     cited = lemma_bank.cited_section(state.output_dir, read_file(proof_file), "verifier") if bank_on else ""
 
+    pitfalls = strategies.pitfalls_section(state.output_dir)
+
     def _with_cited(kw: dict) -> dict:
-        return {**kw, "instructions": _join(cited, kw.get("instructions")) or None}
+        return {**kw, "instructions": _join(cited, pitfalls, kw.get("instructions")) or None}
 
     async def structural(name: str, **kw) -> str:
         path = os.path.join(proof_dir, name)
@@ -2380,8 +2456,28 @@ async def run_decomposition_prover(
             resume_point = "decompose"
 
     # --- Main loop ---
-    while state.attempt <= max_decompositions:
+    def attempt_limit() -> int:
+        # With a strategy map, attempts are bounded by the strategy budget instead.
+        if strategist_settings(config)["enabled"] and strategies.load_map(state.output_dir).get("strategies"):
+            return 10 ** 9
+        return max_decompositions
+
+    while state.attempt <= attempt_limit():
         # === Step 1: Create/Revise/Rewrite decomposition ===
+        if resume_point in ("fresh", "decompose") and strategist_settings(config)["enabled"]:
+            try:
+                await strategy_for_attempt(state, problem_file, related_work_file, prompts_dir,
+                                           config, claude_opts, decomp_logger, tracker)
+            except StrategiesExhausted as exc:
+                os.makedirs(state.get_attempt_dir(), exist_ok=True)   # resume returns here
+                report = strategies.pause(state.output_dir, state.attempt, str(exc))
+                decomp_logger.log(f"Strategy budget exhausted ({exc}); pausing for the user. Report: {report}")
+                decomp_logger.board_event(
+                    f"Strategy budget exhausted: {exc}. Report: {report}. Continue with more "
+                    "strategies, add guidance, or stop (Strategies tab).", to=["human"], type="question")
+                decomp_logger.update_status(state="AWAITING_USER",
+                                            recent_activity="Strategy budget exhausted - see EXHAUSTION_REPORT.md")
+                return ""
         if resume_point in ("fresh", "decompose"):
             mode = "CREATE" if state.attempt == 1 and not resume_info["has_progress"] else "REWRITE"
             decomp_logger.log(f"Running decomposer in {mode} mode (attempt {state.attempt})")
@@ -2653,7 +2749,7 @@ async def run_decomposition_prover(
                 continue  # Continue with same attempt, revised plan
 
         # Otherwise (REWRITE or exhausted), check if we have more attempts
-        if state.attempt > max_decompositions:
+        if state.attempt > attempt_limit():
             break
 
     decomp_logger.log("All decomposition attempts exhausted - running final failure analysis")

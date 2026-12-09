@@ -744,6 +744,13 @@ async def main():
     proof_file = os.path.join(output_dir, "proof.md")
     ok = os.path.exists(proof_file) and os.path.getsize(proof_file) > 0
 
+    import strategies
+    pause = strategies.paused(output_dir)
+    if not ok and pause:
+        print(f"  PAUSED: strategy budget exhausted. Report: {pause['report']}")
+        print("  Continue from the UI (Strategies tab) or write strategies/continue.json, then resume.")
+        return
+
     if ok:
         print("  Decomposition prover completed successfully")
     else:

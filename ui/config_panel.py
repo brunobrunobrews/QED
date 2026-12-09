@@ -334,10 +334,13 @@ _EFFORTS = ("low", "medium", "high", "xhigh", "max")
 def _render_tiers(tiers_cfg: dict) -> dict:
     """Model tiers that roles can reference (tier: architect / worker)."""
     out = {}
-    with st.sidebar.expander("Model tiers (architect / worker)", expanded=False):
+    with st.sidebar.expander("Model tiers (strategist / architect / worker)", expanded=False):
         st.caption("Roles with a tier take its model and effort; settings on the role win. "
-                   "Put your strongest model in architect (it may use paid credits).")
-        for name in (list(tiers_cfg) or ["architect", "worker"]):
+                   "Strongest model in strategist, then architect, then worker "
+                   "(stronger models may use paid credits).")
+        names = list(tiers_cfg) or ["strategist", "architect", "worker"]
+        order = ("strategist", "architect", "worker")
+        for name in [n for n in order if n in names] + [n for n in names if n not in order]:
             cfg = tiers_cfg.get(name, {}) or {}
             st.markdown(f"**{name}**")
             prov = cfg.get("provider", "claude")
@@ -356,6 +359,11 @@ def _render_tiers(tiers_cfg: dict) -> dict:
             if model.strip():
                 entry["model"] = model.strip()
             out[name] = entry
+        rank = {e: i for i, e in enumerate(_EFFORTS)}
+        s_, a_ = out.get("strategist"), out.get("architect")
+        weaker = rank.get(s_ and s_["reasoning_effort"], 0) < rank.get(a_ and a_["reasoning_effort"], 0)
+        if s_ and a_ and s_.get("model") == a_.get("model") and weaker:
+            st.warning("The strategist tier is weaker than architect.")
     return out
 
 
@@ -415,6 +423,18 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
                 "Ask for new strategies when all were tried",
                 value=bool(stc.get("expand_when_exhausted", True)), key="arch_st_exp", disabled=not st_on),
         }
+        c1, c2, c3 = st.columns(3)
+        out["strategist"].update({
+            "max_expansions": int(c1.number_input(
+                "Expansions", 0, 20, int(stc.get("max_expansions", 1)), key="arch_st_mexp",
+                disabled=not st_on, help="EXPAND rounds before pausing for you.")),
+            "attempts_per_strategy": int(c2.number_input(
+                "Attempts / strategy", 1, 10, int(stc.get("attempts_per_strategy", 2)), key="arch_st_aps",
+                disabled=not st_on, help="Plan attempts while the strategy judge says VIABLE.")),
+            "max_strategies_tried": int(c3.number_input(
+                "Strategy budget", 0, 100, int(stc.get("max_strategies_tried", 0)), key="arch_st_budget",
+                disabled=not st_on, help="Strategies to try before pausing (0 = no limit).")),
+        })
 
         st.markdown("**Lemma bank**")
         lb = decomp_cfg.get("lemma_bank", {}) or {}

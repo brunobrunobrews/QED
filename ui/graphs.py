@@ -304,9 +304,11 @@ def comm_dot(out_dir: str, include_events: bool = False) -> str:
 # Streamlit panels
 # ---------------------------------------------------------------------------
 
-def render_proof_graph(out_dir: str) -> None:
+def render_proof_graph(out_dir: str, attempts=None, key: str = "proof_graph") -> None:
     import streamlit as st
     available = plans(out_dir) if out_dir and os.path.isdir(out_dir) else []
+    if attempts is not None:
+        available = [ar for ar in available if ar[0] in set(attempts)]
     if not available:
         st.caption("The proof graph appears once the decomposer has written a plan.")
         return
@@ -314,9 +316,9 @@ def render_proof_graph(out_dir: str) -> None:
     with c1:
         choice = st.selectbox("Plan", available, index=len(available) - 1,
                               format_func=lambda ar: f"Attempt {ar[0]} · revision {ar[1]}",
-                              key="proof_graph_plan")
+                              key=f"{key}_plan")
     with c2:
-        show_bank = st.toggle("Show lemma bank", value=True, key="proof_graph_bank")
+        show_bank = st.toggle("Show lemma bank", value=True, key=f"{key}_bank")
     st.graphviz_chart(proof_graph_dot(out_dir, *choice, show_bank=show_bank), use_container_width=False)
     st.caption("Yellow border: key step (architect). Red: failing per the regulator. "
                "Orange: blocked by an escalation. Green: verified. Notes: lemma bank.")
@@ -348,8 +350,8 @@ def render_comm(out_dir: str) -> None:
 # Strategy map
 # ---------------------------------------------------------------------------
 
-STATUS_ICON = {"untried": "⚪ untried", "active": "🔵 active", "failed": "🔴 failed",
-               "succeeded": "🟢 succeeded"}
+STATUS_ICON = {"untried": "⚪ untried", "active": "🔵 active", "failed": "🔴 refuted",
+               "blocked": "🟠 blocked", "exhausted": "🟤 out of attempts", "succeeded": "🟢 succeeded"}
 
 
 def render_strategies(out_dir: str) -> None:
@@ -372,7 +374,9 @@ def render_strategies(out_dir: str) -> None:
                      "Next": (order[s["id"]] + 1) if s["id"] in order else None,
                      "Name": s.get("name", "") + (" (known failed)" if s.get("known_failed") else ""),
                      "Family": s.get("family", ""), "Promise": s.get("promise"), "Cost": s.get("cost"),
-                     "Attempts": ", ".join(map(str, v["attempts"])), "Note": v["note"]})
+                     "Attempts": ", ".join(map(str, v["attempts"])),
+                     "Verdict": (v.get("judgments") or [{}])[-1].get("verdict", ""),
+                     "Gap / note": (v.get("judgments") or [{}])[-1].get("gap") or v["note"]})
     counts = {k: sum(1 for v in stat.values() if v["status"] == k) for k in strategies.STATUSES}
     st.caption(" · ".join(f"{STATUS_ICON[k]}: {n}" for k, n in counts.items()))
     st.dataframe(rows, hide_index=True, use_container_width=True)
@@ -385,6 +389,21 @@ def render_strategies(out_dir: str) -> None:
             st.markdown(f"**{label}.** {s[key]}")
     if s.get("outline"):
         st.markdown("**Outline.** " + " → ".join(map(str, s["outline"])))
+    v = stat.get(pick, {})
+    for j in v.get("judgments", []):
+        st.markdown(f"**Judge, attempt {j['attempt']}: {j['verdict']}.** "
+                    f"Strongest result: {j['strongest'] or 'none'}. Gap: {j['gap'] or 'not stated'}."
+                    + (f" Next: {j['next']}" if j.get("next") else "")
+                    + (f" Reopen if: {j['reopen_if']}" if j.get("reopen_if") else ""))
+    if v.get("attempts"):
+        st.markdown(f"**Proof graph of {pick}** (attempts {', '.join(map(str, v['attempts']))})")
+        render_proof_graph(out_dir, attempts=v["attempts"], key=f"strat_graph_{pick}")
+    else:
+        st.caption(f"{pick} has not been attempted yet, so it has no proof graph.")
+    pit = strategies.pitfalls_file(out_dir)
+    if os.path.exists(pit):
+        with st.expander("Pitfalls checklist given to the verifiers"):
+            st.markdown(open(pit, encoding="utf-8").read())
     fams = [f for f in m.get("families") or [] if isinstance(f, dict)]
     if fams:
         with st.expander(f"Families considered ({len(fams)})"):
