@@ -27,6 +27,20 @@ from utils import (
 # Launch / kill (pipeline-agnostic, reused from archived)
 # ---------------------------------------------------------------------------
 
+def _git_bash() -> str:
+    """Locate Git Bash on Windows (not the WSL bash.exe in WindowsApps)."""
+    candidates = [os.environ.get("QED_BASH", "")]
+    git = shutil.which("git")
+    if git:
+        root = os.path.dirname(os.path.dirname(git))
+        candidates.append(os.path.join(root, "bin", "bash.exe"))
+    candidates += [r"C:\Program Files\Git\bin\bash.exe",
+                   r"C:\Program Files (x86)\Git\bin\bash.exe"]
+    for c in candidates:
+        if c and os.path.isfile(c):
+            return c
+    return "bash"
+
 def start_pipeline(
     problem_file: str,
     output_dir: str,
@@ -44,6 +58,23 @@ def start_pipeline(
     env = os.environ.copy()
     env.setdefault("QED_PYTHON", sys.executable)
 
+    if os.name == "nt":
+        # Windows: Python can't read bash's /dev/fd streams, and plain "bash"
+        # may resolve to WSL. Write the run config to a file and use Git Bash.
+        env["QED_PYTHON"] = env["QED_PYTHON"].replace("\\", "/")
+        env.setdefault("PYTHONUTF8", "1")
+        config_path = os.path.join(output_abs, "ui_run_config.yaml")
+        with open(config_path, "w", encoding="utf-8") as f:
+            yaml.safe_dump(config, f, sort_keys=False)
+        fwd = lambda p: p.replace("\\", "/")
+        with open(log_path, "a") as log:
+            return subprocess.Popen(
+                [_git_bash(), fwd(RUN_SH), fwd(problem_abs), fwd(output_abs), fwd(config_path)],
+                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+                cwd=PROJECT_ROOT, env=env,
+            )
+
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as run_config, open(log_path, "a") as log:
         yaml.safe_dump(config, run_config, sort_keys=False)
         run_config.seek(0)
@@ -57,6 +88,14 @@ def start_pipeline(
 def kill_pipeline(proc: subprocess.Popen | None) -> None:
     """Kill the pipeline and its entire process tree."""
     if proc is None or proc.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                       capture_output=True)
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
         return
     try:
         pgid = os.getpgid(proc.pid)
