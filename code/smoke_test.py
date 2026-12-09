@@ -297,6 +297,10 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
                 name, section = resolve_agent_provider_config(config, role_cfg)
                 if name == "codex":
                     section["reasoning_effort"] = codex_reasoning_effort(section)
+                elif name == "claude":
+                    # Effort does not change auth or model access, so one cheap
+                    # call per Claude model is enough (not one per effort level).
+                    section = {**section, "reasoning_effort": "low"}
                 effective = (name, section)
             except (AttributeError, TypeError, ValueError) as exc:
                 check(f"{label} model settings", False, str(exc))
@@ -337,6 +341,9 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     # Test 7: Connectivity for each effective pipeline configuration
     # -------------------------------------------------------
     print("\n=== Test 7: Pipeline model connectivity ===")
+    if os.environ.get("QED_SKIP_LIVE_SMOKE") == "1":
+        print("  SKIP: QED_SKIP_LIVE_SMOKE=1 (no live model calls)")
+        active_configs.clear()
     prompt = "Reply with exactly: SMOKE_TEST_OK"
     for provider, section in active_configs:
         cli = section.get("cli_path", provider)

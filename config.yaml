@@ -128,6 +128,16 @@ decomposition:
   # "llm": always ask the verdict agent (original behaviour).
   verdict_mode: "deterministic"
 
+  # Verification cascade: cheap screening passes run first and can only REJECT,
+  # and only for a definite, located defect. A proof that survives both screens
+  # is verified again at the verifiers' full effort (below), and only that
+  # confirmation can accept it. Since most candidate proofs fail (QED paper:
+  # 17 of 214 accepted), the expensive verifiers run rarely.
+  verification_cascade:
+    enabled: true
+    screen_effort: "medium"   # effort for the screening passes
+    screen_model: ""          # optional, e.g. "claude-sonnet-5-5"; empty = same model
+
   # Per-agent model selection. Each entry is a dict like:
   #   decomposer:
   #     provider: "codex"
@@ -146,10 +156,10 @@ decomposition:
       reasoning_effort: "high"     # judgement over existing reports
     structural_verifier:
       provider: "claude"           # structural verification of proof (Phases 1-5)
-      reasoning_effort: "max"      # acceptance gate: keep max until the verification cascade lands
+      reasoning_effort: "max"      # acceptance gate (confirmation pass of the cascade)
     detailed_verifier:
       provider: "claude"           # detailed verification of proof (Phase 6)
-      reasoning_effort: "max"      # acceptance gate: keep max until the verification cascade lands
+      reasoning_effort: "max"      # acceptance gate (confirmation pass of the cascade)
     verdict:
       provider: "claude"           # fallback only (verdict_mode: deterministic)
       reasoning_effort: "low"      # one-word answer from two reports

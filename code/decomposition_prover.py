@@ -685,7 +685,7 @@ def detect_decomposition_resume(output_dir: str) -> dict:
     # Check if detailed verification exists and passed
     if _file_nonempty(detailed_path):
         content = read_file(detailed_path)
-        if "OVERALL VERDICT: PASS" in content.upper():
+        if parse_report_verdict(content) == "PASS":
             result["resume_point"] = "done"
             return result
         # Detailed failed - check if regulator was called
@@ -701,7 +701,7 @@ def detect_decomposition_resume(output_dir: str) -> dict:
     # Check if structural verification exists
     if _file_nonempty(structural_path):
         content = read_file(structural_path)
-        if "OVERALL VERDICT: PASS" in content.upper():
+        if parse_report_verdict(content) == "PASS":
             # Structural passed, need detailed
             result["resume_point"] = "verify_detailed"
             return result
@@ -1126,21 +1126,27 @@ async def run_structural_verification(
     claude_opts: dict,
     decomp_logger: DecompositionLogger = None,
     tracker=None,
+    output_name: str = "structural_verification.md",
+    role_override: dict | None = None,
+    instructions: str | None = None,
+    call_suffix: str = "",
 ) -> str:
     """Run structural verification on the proof.
 
     Returns the path to the verification report file.
     The verdict is determined separately by run_verdict().
+    ``output_name``/``role_override``/``instructions`` let the verification
+    cascade run a cheaper screening pass into a separate report.
     """
-    role_cfg = get_agent_role_cfg(config, "structural_verifier")
+    role_cfg = {**get_agent_role_cfg(config, "structural_verifier"), **(role_override or {})}
     model_provider = role_cfg["provider"]
 
     # Use proof directory for verification outputs
     proof_dir = state.get_proof_dir()
     os.makedirs(proof_dir, exist_ok=True)
 
-    output_file = os.path.join(proof_dir, "structural_verification.md")
-    error_file = os.path.join(proof_dir, "error_structural_verification.md")
+    output_file = os.path.join(proof_dir, output_name)
+    error_file = os.path.join(proof_dir, "error_" + output_name)
     decomposition_file = os.path.join(state.get_revision_dir(), "decomposition.yaml")
 
     # Global verification rules from output_dir (run.sh copies the global files
@@ -1179,7 +1185,8 @@ async def run_structural_verification(
         config=config,
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
-        call_name="proof_verify_structural",
+        call_name="proof_verify_structural" + call_suffix,
+        instructions=instructions,
     )
 
     # Fall back to the agent's returned message if it did not write the file via tool call.
@@ -1202,21 +1209,26 @@ async def run_detailed_verification(
     claude_opts: dict,
     decomp_logger: DecompositionLogger = None,
     tracker=None,
+    output_name: str = "detailed_verification.md",
+    role_override: dict | None = None,
+    instructions: str | None = None,
+    call_suffix: str = "",
 ) -> str:
     """Run detailed verification on the proof.
 
     Returns the path to the verification report file.
     The verdict is determined separately by run_verdict().
+    See :func:`run_structural_verification` for the cascade parameters.
     """
-    role_cfg = get_agent_role_cfg(config, "detailed_verifier")
+    role_cfg = {**get_agent_role_cfg(config, "detailed_verifier"), **(role_override or {})}
     model_provider = role_cfg["provider"]
 
     # Use proof directory for verification outputs
     proof_dir = state.get_proof_dir()
     os.makedirs(proof_dir, exist_ok=True)
 
-    output_file = os.path.join(proof_dir, "detailed_verification.md")
-    error_file = os.path.join(proof_dir, "error_detailed_verification.md")
+    output_file = os.path.join(proof_dir, output_name)
+    error_file = os.path.join(proof_dir, "error_" + output_name)
     decomposition_file = os.path.join(state.get_revision_dir(), "decomposition.yaml")
 
     prompt = load_prompt(
@@ -1249,7 +1261,8 @@ async def run_detailed_verification(
         config=config,
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
-        call_name="proof_verify_detailed",
+        call_name="proof_verify_detailed" + call_suffix,
+        instructions=instructions,
     )
 
     # Fall back to the agent's returned message if it did not write the file via tool call.
@@ -1356,7 +1369,39 @@ async def run_verdict(
     return verdict
 
 
-async def run_proof_verification(
+# ---------------------------------------------------------------------------
+# Verification cascade
+# ---------------------------------------------------------------------------
+
+SCREEN_INSTRUCTIONS = """\
+You are the SCREENING pass of a two-stage verification cascade. A separate,
+independent full-effort verifier decides acceptance; your job is to reject,
+cheaply, proofs that contain a definite defect.
+
+- Set the Overall Verdict to FAIL only if you found at least one definite
+  defect. For each, quote its exact location and explain concretely why it is
+  wrong (a false claim, a missing case, a misquoted or unverifiable citation,
+  a changed problem statement, a gap the proof itself acknowledges).
+- Doubt alone is not a defect. If a step is merely unverified or uncertain,
+  do not fail the proof for it: list it under a heading
+  "Items for the confirmation pass". In the Summary table, a phase whose only
+  issues are uncertain items is PASS in this screening pass.
+- Follow the report template, but be brief on phases that clearly pass.
+"""
+
+
+def _report_nonempty(path: str) -> bool:
+    return bool(read_file(path).strip())
+
+
+def _combined_feedback(structural_file: str, detailed_file: str) -> str:
+    structural = read_file(structural_file)
+    detailed = read_file(detailed_file)
+    return (f"# Structural Verification\n\n{structural}\n\n---\n\n"
+            f"# Detailed Verification\n\n{detailed}")
+
+
+async def run_verification_cascade(
     state: DecompositionState,
     problem_file: str,
     proof_file: str,
@@ -1365,80 +1410,106 @@ async def run_proof_verification(
     claude_opts: dict,
     decomp_logger: DecompositionLogger = None,
     tracker=None,
-) -> tuple[str, str]:
-    """Run full verification (structural + detailed) on the aggregated proof.
+) -> dict:
+    """Verify the current proof; return the verdict and what the regulator needs.
 
-    NOTE: This function is currently unused. The main orchestration loop calls
-    run_structural_verification(), run_verdict(), run_detailed_verification(),
-    and run_verdict() directly for finer control over the flow. Kept as a
-    convenience wrapper for potential future use or testing.
+    With ``decomposition.verification_cascade.enabled``, cheap screening passes
+    run first (structural, then detailed, at ``screen_effort``). A screen can
+    only reject, and only for a definite defect; a proof that survives both
+    screens is verified again at full effort, and only that confirmation can
+    accept it. The confirmation never reads the screening reports, so it stays
+    independent. A rejected screen report is copied to the canonical report
+    name, so the regulator, prover, resume logic and UI work unchanged.
 
-    Returns (final_verdict, combined_feedback) where final_verdict is "DONE" or "CONTINUE"
-    and combined_feedback is the content of the verification reports for use by the
-    decomposer on the next round.
+    Every step is skipped when its report already exists, which makes the
+    function safe to call again on resume.
+
+    Returns ``{"verdict": "DONE"|"CONTINUE", "phase": "structural"|"detailed",
+    "feedback": str}``.
     """
-    # Step 1: Structural verification
-    structural_report_file = await run_structural_verification(
-        state=state,
-        problem_file=problem_file,
-        proof_file=proof_file,
-        prompts_dir=prompts_dir,
-        config=config,
-        claude_opts=claude_opts,
-        decomp_logger=decomp_logger,
-        tracker=tracker,
-    )
+    proof_dir = state.get_proof_dir()
+    s_file = os.path.join(proof_dir, "structural_verification.md")
+    d_file = os.path.join(proof_dir, "detailed_verification.md")
+    common = dict(state=state, problem_file=problem_file, proof_file=proof_file,
+                  prompts_dir=prompts_dir, config=config, claude_opts=claude_opts,
+                  decomp_logger=decomp_logger, tracker=tracker)
 
-    # Step 2: Structural verdict
-    structural_verdict = await run_verdict(
-        state=state,
-        structural_report_file=structural_report_file,
-        prompts_dir=prompts_dir,
-        config=config,
-        claude_opts=claude_opts,
-        mode="STRUCTURAL",
-        decomp_logger=decomp_logger,
-        tracker=tracker,
-    )
-
-    if structural_verdict == "CONTINUE":
-        feedback = read_file(structural_report_file)
+    def log(msg: str) -> None:
         if decomp_logger:
-            decomp_logger.log("Structural verdict: CONTINUE — skipping detailed verification")
-        return "CONTINUE", feedback
+            decomp_logger.log(msg)
 
-    # Step 3: Detailed verification (only if structural passed)
-    detailed_report_file = await run_detailed_verification(
-        state=state,
-        problem_file=problem_file,
-        proof_file=proof_file,
-        structural_report_file=structural_report_file,
-        prompts_dir=prompts_dir,
-        config=config,
-        claude_opts=claude_opts,
-        decomp_logger=decomp_logger,
-        tracker=tracker,
-    )
+    async def structural(name: str, **kw) -> str:
+        path = os.path.join(proof_dir, name)
+        if _report_nonempty(path):
+            log(f"Reusing existing {name}")
+            return path
+        if decomp_logger:
+            decomp_logger.update_status(state="VERIFYING_STRUCTURAL",
+                                        recent_activity=f"Structural verification ({name})")
+        return await run_structural_verification(**common, output_name=name, **kw)
 
-    # Step 4: Final verdict
-    final_verdict = await run_verdict(
-        state=state,
-        structural_report_file=structural_report_file,
-        prompts_dir=prompts_dir,
-        config=config,
-        claude_opts=claude_opts,
-        mode="FINAL",
-        detailed_report_file=detailed_report_file,
-        decomp_logger=decomp_logger,
-        tracker=tracker,
-    )
+    async def detailed(name: str, structural_report: str, **kw) -> str:
+        path = os.path.join(proof_dir, name)
+        if _report_nonempty(path):
+            log(f"Reusing existing {name}")
+            return path
+        if decomp_logger:
+            decomp_logger.update_status(state="VERIFYING_DETAILED",
+                                        recent_activity=f"Detailed verification ({name})")
+        return await run_detailed_verification(**common, structural_report_file=structural_report,
+                                               output_name=name, **kw)
 
-    # Combine feedback from both reports
-    structural_report = read_file(structural_report_file)
-    detailed_report = read_file(detailed_report_file)
-    combined_feedback = f"# Structural Verification\n\n{structural_report}\n\n---\n\n# Detailed Verification\n\n{detailed_report}"
+    cascade = (config.get("decomposition", {}) or {}).get("verification_cascade", {}) or {}
+    if cascade.get("enabled", False):
+        screen_effort = cascade.get("screen_effort", "medium")
+        override = {"reasoning_effort": screen_effort}
+        if cascade.get("screen_model"):
+            override["model"] = cascade["screen_model"]
+        screen = dict(role_override=override, instructions=SCREEN_INSTRUCTIONS,
+                      call_suffix="_screen")
+        note = (f"> **Screening pass** (effort: {screen_effort}) rejected this proof for a "
+                f"definite defect. The full-effort confirmation was not run.\n\n")
 
-    return final_verdict, combined_feedback
+        ss = await structural("screen_structural_verification.md", **screen)
+        # An unparseable screen report escalates to the confirmation pass
+        # instead of rejecting: the screen may only reject for a clear reason.
+        if parse_report_verdict(read_file(ss)) == "FAIL":
+            log("Screening structural pass: FAIL (confirmation skipped)")
+            write_file(s_file, note + read_file(ss))
+            return {"verdict": "CONTINUE", "phase": "structural",
+                    "feedback": read_file(s_file)}
+
+        sd = await detailed("screen_detailed_verification.md", ss, **screen)
+        if parse_report_verdict(read_file(sd)) == "FAIL":
+            log("Screening detailed pass: FAIL (confirmation skipped)")
+            # Detailed first: resume logic checks the detailed report first.
+            write_file(d_file, note + read_file(sd))
+            if not _report_nonempty(s_file):
+                write_file(s_file, (f"> Screening structural pass only (effort: {screen_effort}); "
+                                    f"the full-effort structural pass was not run.\n\n")
+                           + read_file(ss))
+            return {"verdict": "CONTINUE", "phase": "detailed",
+                    "feedback": _combined_feedback(s_file, d_file)}
+
+        log("Both screening passes found no definite defect. Running full-effort confirmation...")
+
+    # Full-effort verification: the only path that can accept a proof.
+    s_path = await structural("structural_verification.md")
+    verdict = await run_verdict(state=state, structural_report_file=s_path,
+                                prompts_dir=prompts_dir, config=config,
+                                claude_opts=claude_opts, mode="STRUCTURAL",
+                                decomp_logger=decomp_logger, tracker=tracker)
+    if verdict == "CONTINUE":
+        return {"verdict": "CONTINUE", "phase": "structural", "feedback": read_file(s_path)}
+
+    d_path = await detailed("detailed_verification.md", s_path)
+    verdict = await run_verdict(state=state, structural_report_file=s_path,
+                                prompts_dir=prompts_dir, config=config,
+                                claude_opts=claude_opts, mode="FINAL",
+                                detailed_report_file=d_path,
+                                decomp_logger=decomp_logger, tracker=tracker)
+    return {"verdict": verdict, "phase": "detailed",
+            "feedback": _combined_feedback(s_path, d_path)}
 
 
 # ---------------------------------------------------------------------------
@@ -1544,12 +1615,13 @@ async def run_decomposition_prover(
             regulator_guidance = read_file(os.path.join(prev_proof_dir, "regulator_decision.md"))
             decomp_logger.log(f"RESUMING: Restored context from revision {state.revision - 1}")
 
-    if resume_point == "verify_structural":
-        # Have proof, need to run structural verification
+    if resume_point in ("verify_structural", "verify_detailed"):
+        # Have a proof whose verification did not finish. The cascade reuses
+        # every report already on disk and runs only the missing steps.
         proof_file = os.path.join(state.get_proof_dir(), "proof.md")
-        decomp_logger.log("RESUMING: Running structural verification")
+        decomp_logger.log("RESUMING: Running verification")
 
-        structural_report_file = await run_structural_verification(
+        result = await run_verification_cascade(
             state=state,
             problem_file=problem_file,
             proof_file=proof_file,
@@ -1560,57 +1632,7 @@ async def run_decomposition_prover(
             tracker=tracker,
         )
 
-        # Get verdict from the structural report
-        structural_verdict = await run_verdict(
-            state=state,
-            structural_report_file=structural_report_file,
-            prompts_dir=prompts_dir,
-            config=config,
-            claude_opts=claude_opts,
-            mode="STRUCTURAL",
-            decomp_logger=decomp_logger,
-            tracker=tracker,
-        )
-
-        if structural_verdict == "DONE":
-            resume_point = "verify_detailed"
-        else:
-            # Need regulator decision
-            resume_point = "regulator"
-            verification_feedback = read_file(structural_report_file)
-
-    if resume_point == "verify_detailed":
-        # Structural passed, need detailed verification
-        proof_file = os.path.join(state.get_proof_dir(), "proof.md")
-        structural_report_file = os.path.join(state.get_proof_dir(), "structural_verification.md")
-        decomp_logger.log("RESUMING: Running detailed verification")
-
-        detailed_report_file = await run_detailed_verification(
-            state=state,
-            problem_file=problem_file,
-            proof_file=proof_file,
-            structural_report_file=structural_report_file,
-            prompts_dir=prompts_dir,
-            config=config,
-            claude_opts=claude_opts,
-            decomp_logger=decomp_logger,
-            tracker=tracker,
-        )
-
-        # Get final verdict from both reports
-        final_verdict = await run_verdict(
-            state=state,
-            structural_report_file=structural_report_file,
-            prompts_dir=prompts_dir,
-            config=config,
-            claude_opts=claude_opts,
-            mode="FINAL",
-            detailed_report_file=detailed_report_file,
-            decomp_logger=decomp_logger,
-            tracker=tracker,
-        )
-
-        if final_verdict == "DONE":
+        if result["verdict"] == "DONE":
             decomp_logger.log("Proof verification PASSED on resume. Done!")
             decomp_logger.update_status(
                 state="COMPLETED",
@@ -1620,9 +1642,7 @@ async def run_decomposition_prover(
 
         # Need regulator decision
         resume_point = "regulator"
-        structural_report = read_file(structural_report_file)
-        detailed_report = read_file(detailed_report_file)
-        verification_feedback = f"# Structural Verification\n\n{structural_report}\n\n---\n\n# Detailed Verification\n\n{detailed_report}"
+        verification_feedback = result["feedback"]
 
     if resume_point == "regulator":
         # Need to call regulator
@@ -1764,14 +1784,8 @@ async def run_decomposition_prover(
 
             resume_point = "verify_structural"  # Normal flow continues to verification
 
-            # === Step 3: Structural verification ===
-            decomp_logger.log("Running structural verification")
-            decomp_logger.update_status(
-                state="VERIFYING_STRUCTURAL",
-                recent_activity="Running structural verification (Phases 1-5)"
-            )
-
-            structural_report_file = await run_structural_verification(
+            # === Steps 3-5: verification (screening cascade + full-effort confirmation) ===
+            result = await run_verification_cascade(
                 state=state,
                 problem_file=problem_file,
                 proof_file=proof_file,
@@ -1782,91 +1796,7 @@ async def run_decomposition_prover(
                 tracker=tracker,
             )
 
-            # === Step 3b: Structural verdict ===
-            decomp_logger.log("Running structural verdict check...")
-            structural_verdict = await run_verdict(
-                state=state,
-                structural_report_file=structural_report_file,
-                prompts_dir=prompts_dir,
-                config=config,
-                claude_opts=claude_opts,
-                mode="STRUCTURAL",
-                decomp_logger=decomp_logger,
-                tracker=tracker,
-            )
-
-            if structural_verdict == "CONTINUE":
-                # Get feedback and consult regulator
-                verification_feedback = read_file(structural_report_file)
-                decomp_logger.log("Structural verification FAILED. Consulting regulator...")
-
-                decision = await run_regulator(
-                    state=state,
-                    verification_report=verification_feedback,
-                    proof_file=proof_file,
-                    config=config,
-                    prompts_dir=prompts_dir,
-                    claude_opts=claude_opts,
-                    decomp_logger=decomp_logger,
-                    tracker=tracker,
-                    verification_phase="structural",
-                )
-
-                regulator_decision_file = os.path.join(proof_dir, "regulator_decision.md")
-                regulator_guidance = read_file(regulator_decision_file)
-
-                if decision == "REVISE_PROOF":
-                    decomp_logger.log("Regulator: REVISE_PROOF - trying new proof with same plan")
-                    state.new_proof()
-                    resume_point = "prove"
-                    continue  # Continue proof attempts loop
-
-                elif decision == "REVISE_PLAN":
-                    decomp_logger.log("Regulator: REVISE_PLAN - revising decomposition")
-                    state.new_revision()
-                    resume_point = "decompose_revise"
-                    break  # Break to outer loop for decomposition revision
-
-                else:  # REWRITE
-                    decomp_logger.log("Regulator: REWRITE - starting new decomposition attempt")
-                    state.new_attempt()
-                    resume_point = "decompose"
-                    break  # Break to outer loop for new attempt
-
-            # === Step 4: Detailed verification ===
-            decomp_logger.log("Structural verdict DONE. Running detailed verification...")
-            decomp_logger.update_status(
-                state="VERIFYING_DETAILED",
-                recent_activity="Running detailed verification (Phase 6)"
-            )
-
-            detailed_report_file = await run_detailed_verification(
-                state=state,
-                problem_file=problem_file,
-                proof_file=proof_file,
-                structural_report_file=structural_report_file,
-                prompts_dir=prompts_dir,
-                config=config,
-                claude_opts=claude_opts,
-                decomp_logger=decomp_logger,
-                tracker=tracker,
-            )
-
-            # === Step 5: Final verdict ===
-            decomp_logger.log("Running final verdict check...")
-            final_verdict = await run_verdict(
-                state=state,
-                structural_report_file=structural_report_file,
-                prompts_dir=prompts_dir,
-                config=config,
-                claude_opts=claude_opts,
-                mode="FINAL",
-                detailed_report_file=detailed_report_file,
-                decomp_logger=decomp_logger,
-                tracker=tracker,
-            )
-
-            if final_verdict == "DONE":
+            if result["verdict"] == "DONE":
                 # === Success! ===
                 decomp_logger.log("Final verdict: DONE. Proof completed successfully!")
                 decomp_logger.update_status(
@@ -1876,11 +1806,8 @@ async def run_decomposition_prover(
                 return read_file(proof_file)
 
             # === Step 6: Verification failed - consult regulator ===
-            structural_report = read_file(structural_report_file)
-            detailed_report = read_file(detailed_report_file)
-            verification_feedback = f"# Structural Verification\n\n{structural_report}\n\n---\n\n# Detailed Verification\n\n{detailed_report}"
-
-            decomp_logger.log("Final verdict: CONTINUE. Consulting regulator...")
+            verification_feedback = result["feedback"]
+            decomp_logger.log(f"Verification FAILED ({result['phase']}). Consulting regulator...")
 
             decision = await run_regulator(
                 state=state,
@@ -1891,7 +1818,7 @@ async def run_decomposition_prover(
                 claude_opts=claude_opts,
                 decomp_logger=decomp_logger,
                 tracker=tracker,
-                verification_phase="detailed",
+                verification_phase=result["phase"],
             )
 
             regulator_decision_file = os.path.join(proof_dir, "regulator_decision.md")
