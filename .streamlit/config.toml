@@ -10,7 +10,7 @@ showWidgetBorder = true
 baseRadius = "0.55rem"
 font = "sans-serif"
 codeFont = "monospace"
-headingFont = "serif"
+headingFont = "monospace"
 showSidebarBorder = true
 
 [theme.sidebar]

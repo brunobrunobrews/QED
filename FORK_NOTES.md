@@ -360,3 +360,29 @@ unpromising.
 - **UI.** The Strategies tab shows each strategy's gap level, the predicted
   reward and the learned weights. `selection: ranked` keeps the
   strategist's order.
+
+**UI as a harness** (`ui/app.py`, `ui/projects.py`, `ui/constellation.py`).
+The UI now follows the usual harness layout:
+
+- **Sidebar: projects.** Search, a filter (running, open, proved) and the
+  project list, each row showing its status and last activity. "New project"
+  opens an empty screen whose input bar takes the theorem. Settings at the
+  bottom hold the defaults for new projects (`proof_runs/defaults.yaml`,
+  falling back to `config.yaml`).
+- **Views bar at the top**: Graph, Progress, Board, Strategies, Provenance,
+  Pipeline, Agents and the project's settings. The chosen view unfolds
+  between the bar and the input bar.
+- **Project settings.** Each project has its own settings: name, folder (the
+  run folder is shown only here), brief and guidance, resume points, and run
+  settings in `project_config.yaml`.
+- **Input bar** at the bottom, isolated. Before the strategy map exists, a
+  message goes to the strategist's brief; after that, to the agents'
+  guidance, read at their next call. Under it, chips set model, effort and
+  branches for the project, plus Start, Continue or Stop.
+- **Graph.** A force-directed network of the project: the theorem, one hub
+  per strategy, plan steps, and bank records as squares. One colour per
+  strategy; rings mark verified (green) and failing or refuted (red). It has
+  a legend with counts, node search, pan, zoom and fit. It is drawn on a
+  canvas with no external scripts.
+- **Runs survive a page reload.** The run's pid is kept in the project folder
+  (`.ui_pid`).

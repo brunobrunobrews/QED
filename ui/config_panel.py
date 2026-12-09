@@ -38,8 +38,15 @@ def _select_effort(config: dict, levels: tuple, default_label: str, key: str) ->
 # Config loading
 # ---------------------------------------------------------------------------
 
+# Where the panel draws (the sidebar by default; the settings page passes a container).
+_SB = st.sidebar
+_BASE: dict | None = None
+
+
 def _init_config() -> dict:
-    """Load config.yaml once and cache in session state."""
+    """The config the widgets start from: the one passed in, else config.yaml (cached)."""
+    if _BASE is not None:
+        return _BASE
     if "config_disk" not in st.session_state:
         try:
             st.session_state.config_disk = load_config(ORIGINAL_CONFIG_PATH)
@@ -53,7 +60,7 @@ def _init_config() -> dict:
 # ---------------------------------------------------------------------------
 
 def _render_claude_block(claude_cfg: dict) -> dict:
-    st.sidebar.subheader("Claude (Anthropic)")
+    _SB.subheader("Claude (Anthropic)")
     sub_cfg = claude_cfg.get("subscription", {})
     bed_cfg = claude_cfg.get("bedrock", {})
     api_cfg = claude_cfg.get("api_key", {})
@@ -62,7 +69,7 @@ def _render_claude_block(claude_cfg: dict) -> dict:
     current_provider = claude_cfg.get("provider", "api_key")
     if current_provider not in provider_options:
         current_provider = "api_key"
-    claude_provider = st.sidebar.selectbox(
+    claude_provider = _SB.selectbox(
         "Authentication",
         provider_options,
         index=provider_options.index(current_provider),
@@ -76,25 +83,25 @@ def _render_claude_block(claude_cfg: dict) -> dict:
     api_key_val = api_cfg.get("key", "")
 
     if claude_provider == "subscription":
-        sub_model = st.sidebar.text_input(
+        sub_model = _SB.text_input(
             "Model", value=sub_model, key="claude_sub_model",
         )
     elif claude_provider == "bedrock":
-        bed_model = st.sidebar.text_input(
+        bed_model = _SB.text_input(
             "Bedrock model ID", value=bed_model, key="claude_bed_model",
         )
-        bed_profile = st.sidebar.text_input(
+        bed_profile = _SB.text_input(
             "AWS profile", value=bed_profile, key="claude_bed_profile",
         )
     else:
-        api_model = st.sidebar.text_input(
+        api_model = _SB.text_input(
             "API model", value=api_model, key="claude_api_model",
         )
-        api_key_val = st.sidebar.text_input(
+        api_key_val = _SB.text_input(
             "Anthropic API key", value=api_key_val, type="password",
             key="claude_api_key",
         )
-        st.sidebar.caption(
+        _SB.caption(
             "Enter your Anthropic API key here to use it for this run. "
             "If you leave this field empty, QED reads `ANTHROPIC_API_KEY` "
             "from the environment where you started the app. "
@@ -102,11 +109,11 @@ def _render_claude_block(claude_cfg: dict) -> dict:
             "Claude needs a key from either source in API key mode."
         )
 
-    with st.sidebar:
+    with _SB:
         effort = _select_effort(
             claude_cfg, _CLAUDE_EFFORT_LEVELS, "Use Claude CLI settings", "claude_effort",
         )
-    with st.sidebar.expander("Claude Advanced"):
+    with _SB.expander("Claude Advanced"):
         cli_path = st.text_input(
             "CLI path", value=claude_cfg.get("cli_path", "claude"),
             key="claude_cli",
@@ -148,17 +155,17 @@ def _render_claude_block(claude_cfg: dict) -> dict:
 
 
 def _render_codex_block(codex_cfg: dict) -> dict:
-    st.sidebar.subheader("Codex (OpenAI)")
-    codex_model = st.sidebar.text_input(
+    _SB.subheader("Codex (OpenAI)")
+    codex_model = _SB.text_input(
         "Model", value=codex_cfg.get("model", DEFAULT_CODEX_MODEL),
         key="codex_model",
     )
     default_effort = codex_reasoning_effort({"model": codex_model})
-    with st.sidebar:
+    with _SB:
         codex_effort = _select_effort(
             codex_cfg, CODEX_REASONING_LEVELS, f"QED default ({default_effort})", "codex_effort",
         )
-    with st.sidebar.expander("Codex Advanced"):
+    with _SB.expander("Codex Advanced"):
         codex_cli = st.text_input(
             "CLI path", value=codex_cfg.get("cli_path", "codex"),
             key="codex_cli",
@@ -185,8 +192,8 @@ def _gemini_levels(cli_path: str, model: str) -> tuple:
 
 
 def _render_gemini_block(gemini_cfg: dict) -> dict:
-    st.sidebar.subheader("Gemini (Google)")
-    with st.sidebar.expander("Gemini Advanced"):
+    _SB.subheader("Gemini (Google)")
+    with _SB.expander("Gemini Advanced"):
         gemini_cli = st.text_input(
             "CLI path", value=gemini_cfg.get("cli_path", "gemini"),
             key="gemini_cli",
@@ -196,7 +203,7 @@ def _render_gemini_block(gemini_cfg: dict) -> dict:
             value=gemini_cfg.get("approval_mode", "yolo"),
             key="gemini_approval",
         )
-    gemini_model = st.sidebar.text_input(
+    gemini_model = _SB.text_input(
         "Model", value=resolve_gemini_model({**gemini_cfg, "cli_path": gemini_cli}),
         key="gemini_model",
     )
@@ -206,13 +213,13 @@ def _render_gemini_block(gemini_cfg: dict) -> dict:
     ) or ""
     if cur_think.upper() not in thinking_options:
         thinking_options += (cur_think.upper(),)
-    gemini_think = st.sidebar.selectbox(
+    gemini_think = _SB.selectbox(
         "Thinking level", list(thinking_options),
         index=thinking_options.index(cur_think.upper()),
         format_func=lambda level: level or "(model default)",
         key="gemini_think",
     )
-    gemini_api = st.sidebar.text_input(
+    gemini_api = _SB.text_input(
         "Gemini API key", value=gemini_cfg.get("api_key", ""),
         type="password", key="gemini_api",
     )
@@ -334,7 +341,7 @@ _EFFORTS = ("low", "medium", "high", "xhigh", "max")
 def _render_tiers(tiers_cfg: dict) -> dict:
     """Model tiers that roles can reference (tier: architect / worker)."""
     out = {}
-    with st.sidebar.expander("Model tiers (strategist / architect / worker)", expanded=False):
+    with _SB.expander("Model tiers (strategist / architect / worker)", expanded=False):
         st.caption("Roles with a tier take its model and effort; settings on the role win. "
                    "Strongest model in strategist, then architect, then worker "
                    "(stronger models may use paid credits).")
@@ -370,7 +377,7 @@ def _render_tiers(tiers_cfg: dict) -> dict:
 def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
     """Prover mode, patches, verdict, verification cascade and lemma bank."""
     out = {}
-    with st.sidebar.expander("Architecture", expanded=False):
+    with _SB.expander("Architecture", expanded=False):
         out["prover_mode"] = st.radio(
             "Prover mode", ["split", "single"], horizontal=True,
             index=0 if decomp_cfg.get("prover_mode", "single") == "split" else 1,
@@ -533,11 +540,14 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
     return out
 
 
-def render_config_panel() -> dict:
-    """Render the sidebar and return the full assembled config dict."""
+def render_config_panel(box=None, base: dict | None = None) -> dict:
+    """Render the settings into ``box`` (default: the sidebar), starting from
+    ``base`` (default: config.yaml), and return the full assembled config."""
+    global _SB, _BASE
+    _SB, _BASE = (box if box is not None else st.sidebar), base
     cfg = _init_config()
 
-    st.sidebar.header("Global Provider Defaults")
+    _SB.subheader("Providers")
     claude_block = _render_claude_block(cfg.get("claude", {}))
     codex_block = _render_codex_block(cfg.get("codex", {}))
     gemini_block = _render_gemini_block(cfg.get("gemini", {}))
@@ -548,7 +558,7 @@ def render_config_panel() -> dict:
     tiers = _render_tiers(cfg.get("tiers", {}) or {})
     arch = _render_architecture(decomp_cfg, tiers)
 
-    with st.sidebar.expander("Decomposition Agents", expanded=False):
+    with _SB.expander("Decomposition Agents", expanded=False):
         max_proof_attempts = st.number_input(
             "max_proof_attempts (REVISE_PROOF)",
             min_value=1, max_value=20,
@@ -574,7 +584,7 @@ def render_config_panel() -> dict:
 
     # --- Pipeline (Stage 0 + Stage 2) agents ---
     pipeline_cfg = cfg.get("pipeline", {})
-    with st.sidebar.expander("Pipeline Agents (Stage 0 & 2)", expanded=False):
+    with _SB.expander("Pipeline Agents (Stage 0 & 2)", expanded=False):
         pipeline_agents = {
             name: _agent_block(name, pipeline_cfg.get(name, {}), gemini_block)
             for name in PIPELINE_AGENT_NAMES
@@ -582,7 +592,7 @@ def render_config_panel() -> dict:
 
     # --- Standalone verifier (verify/verify.py) ---
     sv_cfg = cfg.get("standalone_verifier", {}) or {}
-    with st.sidebar.expander("Standalone verifier (verify.py)", expanded=False):
+    with _SB.expander("Standalone verifier (verify.py)", expanded=False):
         standalone = {name: _agent_block(f"sv_{name}", sv_cfg.get(name, {}), gemini_block)
                       for name in sv_cfg}
 

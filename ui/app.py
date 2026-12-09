@@ -1,9 +1,9 @@
-"""QED Decomposition-mode Pipeline UI.
+"""QED UI: projects in the sidebar, the project's constellation in the middle,
+one input bar at the bottom.
 
-Launch with:  streamlit run ui/app.py
+Launch with:  streamlit run ui/app.py   (or double-click start_ui.cmd)
 """
 
-import datetime
 import os
 import sys
 
@@ -13,337 +13,178 @@ sys.path[:0] = [ui_dir, os.path.join(os.path.dirname(ui_dir), "code")]
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
 
-from utils import (
-    DEFAULT_OUTPUT_ROOT,
-    read_file,
-    write_file,
-)
+from utils import read_file, write_file
 from config_panel import render_config_panel
-from progress_monitor import render_progress, scan_progress
+from progress_monitor import render_progress
 from board_panel import render_board
+import constellation
 import guidance
 import graphs
 import ledger
 import lemma_bank
+import projects
 import strategies
 from ledger_panel import render_ledger
-from process_manager import (
-    start_pipeline,
-    kill_pipeline,
-    is_alive,
-    get_resume_options,
-    prepare_resume,
-)
+from process_manager import start_pipeline, get_resume_options, prepare_resume
+
+st.set_page_config(page_title="QED", page_icon="Q", layout="wide", initial_sidebar_state="expanded")
+
+st.html("""<style>
+:root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.block-container { padding-top: 1.2rem; padding-bottom: 1rem; }
+/* Pressables answer the press. */
+.stButton button, [data-testid="stPopover"] button { transition: transform 160ms var(--ease-out), background-color 160ms ease, border-color 160ms ease; }
+.stButton button:active, [data-testid="stPopover"] button:active { transform: scale(0.97); }
+/* Sidebar: a quiet list of projects. */
+section[data-testid="stSidebar"] .stButton button { justify-content: flex-start; text-align: left; width: 100%; min-height: 0; padding: 0.42rem 0.6rem; }
+section[data-testid="stSidebar"] .stButton button p { text-align: left; }
+section[data-testid="stSidebar"] [data-testid="stButtonGroup"] button { padding: 0.15rem 0.5rem; min-height: 0; font-size: 0.75rem; }
+section[data-testid="stSidebar"] [data-testid="stButtonGroup"] > div { flex-wrap: nowrap; }
+section[data-testid="stSidebar"] .qed-brand { font-family: var(--mono); font-size: 1.05rem; letter-spacing: 0.04em; color: #E4E6EB; }
+section[data-testid="stSidebar"] .qed-section { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase; color: #7d8596; margin: 0.6rem 0 -0.4rem; }
+.qed-row-meta { font-family: var(--mono); font-size: 0.7rem; color: #7d8596; margin: -0.85rem 0 0.25rem 0.62rem; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qed-row-meta.on { color: #a9b4c8; }
+/* The input bar: isolated, centred, with its chips underneath. */
+[data-testid="stBottomBlockContainer"] { max-width: 820px; margin: 0 auto; padding-bottom: 0.9rem; }
+[data-testid="stBottomBlockContainer"] [data-testid="stSelectbox"] label, [data-testid="stBottomBlockContainer"] .stButton { font-family: var(--mono); }
+[data-testid="stBottomBlockContainer"] [data-baseweb="select"] > div { min-height: 30px; font-family: var(--mono); font-size: 0.75rem; }
+[data-testid="stBottomBlockContainer"] .stButton button { min-height: 30px; padding: 0 0.8rem; font-size: 0.78rem; }
+.qed-hero { text-align: center; margin-top: 22vh; }
+.qed-hero h1 { font-family: var(--mono); font-weight: 500; font-size: 2.6rem; letter-spacing: 0.06em; margin: 0; }
+.qed-hero p { font-family: var(--mono); color: #8b93a3; font-size: 0.9rem; }
+.qed-title { font-family: var(--mono); font-size: 1rem; color: #E4E6EB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qed-sub { font-family: var(--mono); font-size: 0.72rem; color: #7d8596; }
+@media (prefers-reduced-motion: reduce) { .stButton button:active, [data-testid="stPopover"] button:active { transform: none; } }
+</style>""")
+
+for key, default in {"project": None, "view": "Graph"}.items():
+    st.session_state.setdefault(key, default)
+
+out = st.session_state.project
+if out and not os.path.isdir(out):
+    out = st.session_state.project = None
+
+STATUS_COLOR = {"Running": "blue", "Paused": "orange", "Stopped": "gray", "Not started": "gray",
+                "Failed": "red", "Proof verified": "green", "Complete": "green"}
+STATUS_ICON = {"Running": ":material/autorenew:", "Paused": ":material/pause:", "Failed": ":material/error:",
+               "Proof verified": ":material/check_circle:", "Complete": ":material/check_circle:"}
+VIEWS = ["Graph", "Progress", "Board", "Strategies", "Provenance", "Pipeline", "Agents"]
+
+
+def open_project(path):
+    st.session_state.project = path
+    st.session_state.view = "Graph"
 
 
 # ---------------------------------------------------------------------------
-# Path helpers for human-help files (inside the output dir)
+# Sidebar: projects
 # ---------------------------------------------------------------------------
 
-def _prove_hh_path(out_dir: str) -> str:
-    return os.path.join(out_dir, "human_help",
-                        "additional_prove_human_help_global.md")
+with st.sidebar:
+    st.html('<div class="qed-brand">QED</div>')
+    if st.button("New project", icon=":material/add:", type="tertiary", key="new_project"):
+        open_project(None)
+        st.rerun()
+    query = st.text_input("Search projects", placeholder="Search…", label_visibility="collapsed",
+                          icon=":material/search:", key="project_query")
+    group = st.segmented_control("Show", ["All", "Running", "Open", "Proved"], default="All",
+                                 label_visibility="collapsed", key="project_filter") or "All"
+    st.html('<div class="qed-section">Projects</div>')
+    rows = []
+    for d in projects.all_dirs():
+        nm, stt = projects.name(d), projects.status(d)
+        if query and query.lower() not in (nm + " " + projects.statement(d)).lower():
+            continue
+        if group != "All" and projects.STATUS_GROUP.get(stt) != group.lower():
+            continue
+        rows.append((projects.last_change(d), d, nm, stt))
+    rows.sort(reverse=True)
+    if not rows:
+        st.caption("No projects match." if (query or group != "All") else "No projects yet.")
+    for ts, d, nm, stt in rows:
+        current = out and os.path.abspath(d) == os.path.abspath(out)
+        if st.button(nm, key=f"proj_{d}", type="secondary" if current else "tertiary", help=nm if len(nm) > 34 else None):
+            open_project(d)
+            st.rerun()
+        st.html(f'<div class="qed-row-meta{" on" if current else ""}">{stt} · {projects.ago(ts)}</div>')
+    st.divider()
+    if st.button("Settings", icon=":material/settings:", type="tertiary", key="defaults_btn",
+                 help="Default settings for new projects"):
+        st.session_state.project, st.session_state.view = None, "Defaults"
+        st.rerun()
 
-
-def _brief_path(out_dir: str) -> str:
-    return os.path.join(out_dir, "human_help", "strategist_brief.md")
-
-
-def _verify_hh_path(out_dir: str) -> str:
-    return os.path.join(out_dir, "human_help",
-                        "additional_verify_rule_global.md")
-
-
-# ---------------------------------------------------------------------------
-# Page config
-# ---------------------------------------------------------------------------
-
-st.set_page_config(
-    page_title="QED",
-    page_icon="Q",
-    layout="wide",
-)
-
-
-# ---------------------------------------------------------------------------
-# Session state defaults
-# ---------------------------------------------------------------------------
-
-_DEFAULTS = {
-    "process": None,
-    "output_dir": "",
-    "problem_text": "",
-    "strategist_brief": "",
-    "global_prove_hh": "",
-    "global_verify_hh": "",
-    "run_active": False,
-    "show_resume": False,
-}
-for key, default in _DEFAULTS.items():
-    if key not in st.session_state:
-        st.session_state[key] = default
-
-
-# ---------------------------------------------------------------------------
-# Auto-refresh while pipeline is running
-# ---------------------------------------------------------------------------
-
-if st.session_state.run_active:
+running = bool(out) and projects.running(out)
+if running:
     st_autorefresh(interval=4000, key="auto_refresh")
-    if not is_alive(st.session_state.process):
-        st.session_state.run_active = False
-        st.session_state.process = None
+
+
+def start_run(path: str) -> None:
+    cfg = projects.config(path)
+    proc = start_pipeline(os.path.join(path, "problem.tex"), path, cfg)
+    projects.save_pid(path, proc.pid)
 
 
 # ---------------------------------------------------------------------------
-# Sidebar: configuration
+# Default settings page
 # ---------------------------------------------------------------------------
 
-config = render_config_panel()
+def settings_page(title: str, base: dict, on_save, note: str) -> None:
+    st.markdown(f"### {title}")
+    st.caption(note)
+    box = st.container()
+    cfg = render_config_panel(box, base)
+    if st.button("Save settings", type="primary", icon=":material/save:", key="save_settings"):
+        on_save(cfg)
+        st.toast("Settings saved.")
 
 
-# ---------------------------------------------------------------------------
-# Status: one word for the run, with the numbers that matter
-# ---------------------------------------------------------------------------
-
-def _run_status(out: str) -> tuple[str, str, str]:
-    """(label, color, detail) of the run in ``out``."""
-    if st.session_state.run_active:
-        scan = scan_progress(out)
-        return "Running", "blue", _status_summary(scan)
-    if not out or not os.path.isdir(out) or not os.path.exists(os.path.join(out, "problem.tex")):
-        return "Not started", "gray", ""
-    if strategies.paused(out):
-        return "Paused", "orange", "waiting for you: strategy budget exhausted"
-    scan = scan_progress(out)
-    if scan["pipeline_complete"]:
-        return "Complete", "green", "proof verified and summarized"
-    if scan["proof_succeeded"]:
-        return "Proof verified", "green", "summary stage pending"
-    if scan["decomp_failed"]:
-        return "Failed", "red", "retry limits exhausted"
-    return "Stopped", "orange", _status_summary(scan)
-
-
-def _status_summary(scan: dict) -> str:
-    state = scan.get("decomposition_state", {})
-    coord = " · ".join(f"{name} {val}" for name, val in (
-        ("attempt", state.get("current_attempt")), ("revision", state.get("current_revision")),
-        ("proof", state.get("current_proof"))) if val is not None)
-    return " — ".join(p for p in (state.get("state_label", ""), coord) if p)
-
-
-def _metrics(out: str) -> list[tuple[str, str, str]]:
-    """(label, value, help) for the header strip; empty before a run."""
-    if not out or not os.path.isdir(out):
-        return []
-    m = []
-    smap = strategies.load_map(out) if os.path.exists(strategies.map_file(out)) else {}
-    if smap.get("strategies"):
-        stat = strategies.statuses(out)
-        tried = sum(1 for v in stat.values() if v["attempts"])
-        live = sum(1 for v in stat.values() if v["status"] in ("active", "viable"))
-        m.append(("Strategies", f"{tried} / {len(stat)}", f"tried / in the map; {live} still alive"))
-    dec = os.path.join(out, "decomposition")
-    n_att = len([d for d in os.listdir(dec) if d.startswith("attempt_")]) if os.path.isdir(dec) else 0
-    if n_att:
-        m.append(("Attempts", str(n_att), "proof attempts so far, all branches (each pursues one strategy)"))
-    try:
-        bank = lemma_bank.load(out)
-    except Exception:
-        bank = []
-    if bank:
-        ver = sum(1 for l in bank if l.get("status") == "verified")
-        m.append(("Bank", f"{ver} / {len(bank)}", "verified entries / all entries (lemmas, partial results, "
-                                                   "counterexamples, failed approaches)"))
-    calls = ledger.entries(out)
-    if calls:
-        m.append(("Agent calls", str(len(calls)), "finished agent calls (see the Provenance tab)"))
-    return m
-
-
-# The folder field is rendered further down; read its latest value now so the
-# header and the tabs describe the folder the user just typed.
-if st.session_state.get("output_dir_input"):
-    st.session_state.output_dir = st.session_state.output_dir_input
-out_dir = st.session_state.output_dir
-label, color, detail = _run_status(out_dir)
-
-head_l, head_r = st.columns([3, 2], vertical_alignment="bottom")
-with head_l:
-    st.title("QED")
-    st.caption("Natural-language proof harness — strategist, provers, verifiers, and a shared bank.")
-with head_r:
-    with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
-        st.badge(label, color=color, icon={"Running": ":material/autorenew:",
-                                           "Paused": ":material/pause:",
-                                           "Complete": ":material/check_circle:",
-                                           "Proof verified": ":material/check_circle:",
-                                           "Failed": ":material/error:"}.get(label))
-        if detail:
-            st.caption(detail)
-
-metrics = _metrics(out_dir)
-if metrics:
-    for col, (name, value, hlp) in zip(st.columns(len(metrics)), metrics):
-        col.metric(name, value, help=hlp, border=True)
+if not out and st.session_state.view == "Defaults":
+    settings_page("Default settings", projects.defaults(), projects.save_defaults,
+                  "New projects start from these. Each project keeps its own copy, changed in its own settings.")
+    st.stop()
 
 
 # ---------------------------------------------------------------------------
-# Setup: output directory, problem, brief, guidance
+# No project: start one from the input bar
 # ---------------------------------------------------------------------------
 
-started = bool(out_dir and os.path.exists(os.path.join(out_dir, "problem.tex")))
-setup = st.expander("Problem, brief & guidance", expanded=not started) if started else st.container(border=True)
-
-with setup:
-    if not started:
-        st.markdown("#### Set up a run")
-        st.caption("Write the problem, optionally tell the strategist how you see it, then start the run. "
-                   "Model and architecture settings are in the sidebar.")
-    default_out = os.path.join(DEFAULT_OUTPUT_ROOT, datetime.datetime.now().strftime("run_%Y%m%d_%H%M%S"))
-    dir_col, load_col = st.columns([4, 1], vertical_alignment="bottom")
-    with dir_col:
-        output_dir = st.text_input(
-            "Run folder", value=st.session_state.output_dir or default_out, key="output_dir_input",
-            disabled=st.session_state.run_active, autocomplete="off",
-            help="Every file of the run lives here. Open an existing folder to watch or resume that run.")
-    with load_col:
-        load_clicked = st.button("Open Run", disabled=st.session_state.run_active, width="stretch")
-    st.session_state.output_dir = output_dir
-
-    if load_clicked:
-        out = st.session_state.output_dir
-        if out and os.path.isdir(out):
-            existing_problem = os.path.join(out, "problem.tex")
-            if os.path.exists(existing_problem):
-                loaded = read_file(existing_problem)
-                if loaded.strip():
-                    st.session_state.problem_text = loaded
-                    st.session_state.problem_input = loaded
-            st.session_state.global_prove_hh = read_file(_prove_hh_path(out))
-            st.session_state.prove_hh_input = st.session_state.global_prove_hh
-            st.session_state.global_verify_hh = read_file(_verify_hh_path(out))
-            st.session_state.verify_hh_input = st.session_state.global_verify_hh
-            st.session_state.strategist_brief = read_file(_brief_path(out))
-            st.session_state.brief_input = st.session_state.strategist_brief
-            st.rerun()
-        else:
-            st.warning("That folder does not exist. Check the path, or press Start Run to create it.")
-
-    p_col, b_col = st.columns([3, 2])
-    with p_col:
-        problem_text = st.text_area(
-            "1 · Problem statement (LaTeX)", value=st.session_state.problem_text, height=220,
-            key="problem_input", disabled=st.session_state.run_active or started,
-            placeholder="\\begin{theorem} Every planar graph is 4-colorable. \\end{theorem}…",
-            help="Locked once the run starts. To change it, use a new run folder.")
-        st.session_state.problem_text = problem_text
-    _brief_locked = st.session_state.run_active or bool(
-        st.session_state.output_dir and os.path.exists(
-            os.path.join(st.session_state.output_dir, "strategies", "strategies.yaml")))
-    with b_col:
-        st.session_state.strategist_brief = st.text_area(
-            "2 · Brief for the strategist (optional)", value=st.session_state.strategist_brief,
-            height=220, key="brief_input", disabled=_brief_locked,
-            placeholder="Your view of the problem, routes to include or avoid, attempts known to fail…",
-            help="Read with the problem before the strategy map is written. Locked once the map exists; "
-                 "after that, use Guidance (the strategist reads it when expanding).")
-
-    with st.expander("3 · Guidance (optional, editable during the run)", expanded=False):
-        st.caption("A saved change applies from each agent's next call and is announced on the board.")
-        g_prove, g_verify = st.columns(2)
-        prove_hh = g_prove.text_area(
-            "For the decomposer, provers and regulator", value=st.session_state.global_prove_hh,
-            height=150, key="prove_hh_input")
-        st.session_state.global_prove_hh = prove_hh
-        verify_hh = g_verify.text_area(
-            "Rules for the verifiers", value=st.session_state.global_verify_hh, height=150,
-            key="verify_hh_input")
-        st.session_state.global_verify_hh = verify_hh
-        _out = st.session_state.output_dir
-        if _out and os.path.isdir(_out):
-            g1, g2 = st.columns([1, 3], vertical_alignment="center")
-            if g1.button("Save Guidance", width="stretch",
-                         help="Writes both texts; agents read them at their next call."):
-                changed = [k for k, txt in (("prove", prove_hh), ("verify", verify_hh))
-                           if guidance.save(_out, k, txt)]
-                st.toast("Saved: " + ", ".join(guidance.LABELS[k] for k in changed)
-                         if changed else "Nothing changed since the last save.")
-            versions = guidance.history(_out, "prove") + guidance.history(_out, "verify")
-            if versions:
-                g2.caption(f"{len(versions)} earlier version(s) kept in human_help/history/.")
+if not out:
+    st.html('<div class="qed-hero"><h1>QED</h1><p>State a theorem to start a project.</p></div>')
+    with st.columns([1, 2, 1])[1]:
+        with st.popover("Open a folder from another place", icon=":material/folder_open:", width="stretch"):
+            path = st.text_input("Run folder", placeholder="D:/…/my_run", key="external_path")
+            if st.button("Add to projects", key="external_add"):
+                if projects.add_external(path):
+                    open_project(os.path.abspath(path))
+                    st.rerun()
+                st.error("No problem.tex in that folder.")
+    text = st.chat_input("State a theorem — plain text or LaTeX…", key="new_problem")
+    if text and text.strip():
+        open_project(projects.create(text))
+        st.toast("Project created. Add a brief or guidance in the input bar, then press Start.")
+        st.rerun()
+    st.stop()
 
 
 # ---------------------------------------------------------------------------
-# Actions
+# A project
 # ---------------------------------------------------------------------------
 
-c_run, c_stop, c_resume, _sp = st.columns([1.2, 1, 1, 2.8])
-run_clicked = c_run.button("Continue Run" if started else "Start Run", type="primary",
-                           icon=":material/play_arrow:", disabled=st.session_state.run_active,
-                           width="stretch",
-                           help="Picks up where this run stopped (finished work is kept)." if started
-                           else "Starts a new run in the run folder.")
-stop_clicked = False
-with c_stop.popover("Stop Run", icon=":material/stop:", disabled=not st.session_state.run_active,
-                    width="stretch"):
-    st.markdown("Stop the run? Agent calls in flight are cancelled. Everything finished so far is kept "
-                "and you can resume later.")
-    stop_clicked = st.button("Stop Run Now", type="primary", key="stop_confirm")
-with c_resume.popover("Resume…", icon=":material/replay:",
-                      disabled=st.session_state.run_active or not started, width="stretch"):
-    options = get_resume_options(out_dir) if started else []
-    if options:
-        labels = [o["label"] for o in options]
-        choice = st.selectbox("Resume from", labels, key="resume_choice")
-        selected = options[labels.index(choice)]
-        st.caption("Later work after this point is discarded.")
-        if st.button("Resume Run", type="primary", key="resume_go"):
-            prepare_resume(out_dir, selected)
-            problem_file = os.path.join(out_dir, "problem.tex")
-            if not os.path.exists(problem_file):
-                write_file(problem_file, st.session_state.problem_text)
-            write_file(_prove_hh_path(out_dir), st.session_state.global_prove_hh)
-            write_file(_verify_hh_path(out_dir), st.session_state.global_verify_hh)
-            st.session_state.process = start_pipeline(problem_file, out_dir, config)
-            st.session_state.run_active = True
-            st.rerun()
-    else:
-        st.caption("No resume points in this run folder yet.")
+status = projects.status(out)
+# Top: the views bar. Whatever view is picked unfolds below it, above the input bar.
+with st.container(horizontal=True, vertical_alignment="center"):
+    view = st.segmented_control("View", VIEWS + ["Settings"], key="view", label_visibility="collapsed",
+                                format_func=lambda v: ":material/settings:" if v == "Settings" else v)
+    st.space("stretch")
+    st.badge(status, color=STATUS_COLOR.get(status, "gray"), icon=STATUS_ICON.get(status))
+st.html(f'<div class="qed-title">{projects.name(out)}</div>')
+view = view or "Graph"
 
-if run_clicked:
-    if not st.session_state.problem_text.strip():
-        st.error("Write the problem statement first (step 1), then press Start Run.")
-        st.stop()
-    out_dir = st.session_state.output_dir
-    os.makedirs(out_dir, exist_ok=True)
-    problem_file = os.path.join(out_dir, "problem.tex")
-    write_file(problem_file, st.session_state.problem_text)
-    if not os.path.exists(os.path.join(out_dir, "strategies", "strategies.yaml")):
-        write_file(_brief_path(out_dir), st.session_state.strategist_brief)
-    # Initial guidance: written quietly (the board starts with it in place).
-    guidance.save(out_dir, "prove", st.session_state.global_prove_hh, notify=False)
-    guidance.save(out_dir, "verify", st.session_state.global_verify_hh, notify=False)
-    st.session_state.process = start_pipeline(problem_file, out_dir, config)
-    st.session_state.run_active = True
-    st.rerun()
-
-if stop_clicked:
-    kill_pipeline(st.session_state.process)
-    st.session_state.run_active = False
-    st.session_state.process = None
-    st.rerun()
-
-
-# ---------------------------------------------------------------------------
-# Paused run: the strategy budget is exhausted and the pipeline waits for you
-# ---------------------------------------------------------------------------
-
-_pause = strategies.paused(out_dir) if out_dir and os.path.isdir(out_dir) else None
-if _pause and not st.session_state.run_active:
+# Paused: the strategy budget is exhausted and the pipeline waits for you.
+_pause = strategies.paused(out)
+if _pause and not running:
     with st.container(border=True):
-        st.markdown(f"#### :orange[Paused — strategy budget exhausted]")
+        st.markdown("#### :orange[Paused — strategy budget exhausted]")
         st.markdown(f"{_pause.get('reason', '')}. No strategy has produced a verified proof yet. "
                     "Read the report, add guidance if you like, then continue or stop.")
         with st.expander("Exhaustion report", expanded=False):
@@ -354,38 +195,130 @@ if _pause and not st.session_state.run_active:
                              help="The strategist proposes new routes and may reopen blocked ones.")
         b1, b2 = c3.columns(2)
         if b1.button("Continue Run", type="primary", key="pause_continue", width="stretch"):
-            strategies.request_continue(out_dir, extra, expand)
-            st.session_state.process = start_pipeline(os.path.join(out_dir, "problem.tex"), out_dir, config)
-            st.session_state.run_active = True
+            strategies.request_continue(out, extra, expand)
+            start_run(out)
             st.rerun()
         if b2.button("Stop Here", key="pause_stop", width="stretch"):
-            os.remove(strategies.pause_file(out_dir))
+            os.remove(strategies.pause_file(out))
             st.rerun()
 
+started = os.path.isdir(os.path.join(out, "decomposition")) or os.path.isdir(os.path.join(out, "related_info"))
+map_exists = os.path.exists(os.path.join(out, "strategies", "strategies.yaml"))
+
+if view == "Graph":
+    constellation.render(out, height=620)
+    calls, bank = ledger.entries(out), []
+    try:
+        bank = lemma_bank.load(out)
+    except Exception:
+        pass
+    stat = strategies.statuses(out) if map_exists else {}
+    bits = [f"{sum(1 for v in stat.values() if v['attempts'])}/{len(stat)} strategies tried" if stat else "",
+            f"{sum(1 for l in bank if l.get('status') == 'verified')}/{len(bank)} bank entries verified" if bank else "",
+            f"{len(calls)} agent calls" if calls else ""]
+    st.html(f'<div class="qed-sub">{" · ".join(b for b in bits if b) or "Not started yet"}</div>')
+elif view == "Progress":
+    render_progress(out, run_active=running)
+elif view == "Board":
+    render_board(out)
+elif view == "Strategies":
+    graphs.render_strategies(out)
+elif view == "Provenance":
+    render_ledger(out)
+elif view == "Pipeline":
+    graphs.render_pipeline(out, projects.config(out))
+elif view == "Agents":
+    graphs.render_comm(out)
+elif view == "Settings":
+    st.markdown("### Project settings")
+    name_col, save_col = st.columns([4, 1], vertical_alignment="bottom")
+    new_name = name_col.text_input("Name", value=projects.name(out), key=f"name_{out}")
+    if save_col.button("Rename", width="stretch", key="rename"):
+        projects.rename(out, new_name)
+        st.rerun()
+    st.text_input("Folder", value=os.path.abspath(out), disabled=True, key=f"folder_{out}",
+                  help="Every file of the project lives here.")
+    if os.name == "nt" and st.button("Show in Explorer", icon=":material/folder_open:", key="reveal"):
+        os.startfile(os.path.abspath(out))
+    with st.expander("Problem statement", expanded=False):
+        st.code(read_file(os.path.join(out, "problem.tex")), language="latex")
+    brief_path = os.path.join(out, "human_help", "strategist_brief.md")
+    with st.expander("Brief and guidance", expanded=False):
+        brief = st.text_area("Brief for the strategist", value=read_file(brief_path), height=140,
+                             disabled=map_exists or running, key=f"brief_{out}",
+                             help="Read before the strategy map is written; locked once the map exists.")
+        g1, g2 = st.columns(2)
+        prove = g1.text_area("Guidance for the decomposer, provers and regulator",
+                             value=guidance.read(out, "prove"), height=140, key=f"gp_{out}")
+        verify = g2.text_area("Rules for the verifiers", value=guidance.read(out, "verify"), height=140,
+                              key=f"gv_{out}")
+        if st.button("Save brief and guidance", key="save_guidance"):
+            if not map_exists:
+                write_file(brief_path, brief)
+            changed = [k for k, t in (("prove", prove), ("verify", verify)) if guidance.save(out, k, t)]
+            st.toast("Saved." + (" Agents read it at their next call." if changed else ""))
+    with st.expander("Resume from an earlier point", expanded=False):
+        options = get_resume_options(out) if started else []
+        if options and not running:
+            labels = [o["label"] for o in options]
+            choice = st.selectbox("Resume from", labels, key="resume_choice")
+            st.caption("Later work after this point is discarded.")
+            if st.button("Resume Run", type="primary", key="resume_go"):
+                prepare_resume(out, options[labels.index(choice)])
+                start_run(out)
+                st.rerun()
+        else:
+            st.caption("Stop the run first." if running else "No resume points yet.")
+    st.divider()
+    settings_page("Run settings", projects.config(out), lambda c: projects.save_config(out, c),
+                  "Models, tiers and architecture for this project only. Saved settings apply at the next "
+                  "start or continue. The chips under the input bar change the main ones quickly.")
+
 
 # ---------------------------------------------------------------------------
-# Monitoring
+# The input bar and its chips
 # ---------------------------------------------------------------------------
 
-tabs = st.tabs(["Progress", "Board", "Strategies", "Project Graph", "Provenance", "Pipeline", "Agents"])
-if not started:
-    for t in tabs:
-        with t:
-            st.info("Nothing to show yet. Set up the run above and press Start Run, or open an existing "
-                    "run folder.")
-else:
-    tab_progress, tab_board, tab_strat, tab_proof, tab_ledger, tab_pipeline, tab_agents = tabs
-    with tab_progress:
-        render_progress(out_dir, run_active=st.session_state.run_active)
-    with tab_board:
-        render_board(out_dir)
-    with tab_strat:
-        graphs.render_strategies(out_dir)
-    with tab_proof:
-        graphs.render_project_graph(out_dir)
-    with tab_ledger:
-        render_ledger(out_dir)
-    with tab_pipeline:
-        graphs.render_pipeline(out_dir, config)
-    with tab_agents:
-        graphs.render_comm(out_dir)
+with st.bottom:
+    msg = st.chat_input("Guide the agents — read at their next call…" if started
+                        else "Brief for the strategist (optional), then press Start…", key=f"bar_{out}")
+    cfg = projects.config(out)
+    q = projects.quick(cfg)
+
+    def _chip(field):
+        val = st.session_state[f"chip_{field}_{out}"]
+        projects.save_config(out, projects.apply_quick(projects.config(out), **{field: val}))
+
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        models = list(projects.MODELS) + ([q["model"]] if q["model"] not in projects.MODELS else [])
+        st.selectbox("Model", models, index=models.index(q["model"]), key=f"chip_model_{out}", on_change=_chip,
+                     args=("model",), label_visibility="collapsed", width=130, disabled=running)
+        efforts = list(projects.EFFORTS) + ([q["effort"]] if q["effort"] not in projects.EFFORTS else [])
+        st.selectbox("Effort", efforts, index=efforts.index(q["effort"]), key=f"chip_effort_{out}", on_change=_chip,
+                     args=("effort",), label_visibility="collapsed", width=100, disabled=running)
+        st.selectbox("Branches", [1, 2, 3, 4], index=min(q["branches"], 4) - 1, key=f"chip_branches_{out}",
+                     on_change=_chip, args=("branches",), label_visibility="collapsed", width=110,
+                     format_func=lambda b: f"{b} branch" + ("es" if b > 1 else ""), disabled=running)
+        st.space("stretch")
+        if running:
+            with st.popover("Stop", icon=":material/stop:"):
+                st.markdown("Stop the run? Agent calls in flight are cancelled; finished work is kept and "
+                            "you can continue later.")
+                if st.button("Stop now", type="primary", key="stop_confirm"):
+                    projects.kill(out)
+                    st.rerun()
+        else:
+            if st.button("Continue" if started else "Start", type="primary", icon=":material/play_arrow:",
+                         key="run_btn", help="Picks up where the run stopped (finished work is kept)."
+                         if started else "Starts the run with this project's settings."):
+                start_run(out)
+                st.rerun()
+
+if msg and msg.strip():
+    if not map_exists:
+        bp = os.path.join(out, "human_help", "strategist_brief.md")
+        write_file(bp, (read_file(bp).rstrip() + "\n\n" if read_file(bp).strip() else "") + msg.strip() + "\n")
+    if started:
+        old = guidance.read(out, "prove")
+        guidance.save(out, "prove", (old.rstrip() + "\n\n" if old.strip() else "") + msg.strip() + "\n")
+    st.toast("Added to the strategist's brief." if not started else "Sent — agents read it at their next call.")
