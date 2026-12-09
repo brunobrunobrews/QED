@@ -44,6 +44,6 @@ def render_ledger(out_dir: str) -> None:
         "Produced": ", ".join(a["address"] for a in e["artifacts"]) or "–",
     } for e in reversed(entries) if not pick or e["author"].split("@")[0] in pick]
     st.caption(f"{len(rows)} of {len(entries)} calls, newest first.")
-    st.dataframe(rows, use_container_width=True, hide_index=True,
+    st.dataframe(rows, width="stretch", hide_index=True,
                  column_config={"Seconds": st.column_config.NumberColumn(format="%.1f"),
                                 "Produced": st.column_config.TextColumn(width="large")})

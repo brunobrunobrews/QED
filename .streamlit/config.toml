@@ -19,3 +19,7 @@ secondaryBackgroundColor = "#1E222A"
 
 [client]
 toolbarMode = "minimal"
+
+[server]
+# Only this computer can open the UI (it starts runs on your subscription).
+address = "localhost"

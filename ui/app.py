@@ -209,7 +209,7 @@ with setup:
             disabled=st.session_state.run_active, autocomplete="off",
             help="Every file of the run lives here. Open an existing folder to watch or resume that run.")
     with load_col:
-        load_clicked = st.button("Open Run", disabled=st.session_state.run_active, use_container_width=True)
+        load_clicked = st.button("Open Run", disabled=st.session_state.run_active, width="stretch")
     st.session_state.output_dir = output_dir
 
     if load_clicked:
@@ -264,7 +264,7 @@ with setup:
         _out = st.session_state.output_dir
         if _out and os.path.isdir(_out):
             g1, g2 = st.columns([1, 3], vertical_alignment="center")
-            if g1.button("Save Guidance", use_container_width=True,
+            if g1.button("Save Guidance", width="stretch",
                          help="Writes both texts; agents read them at their next call."):
                 changed = [k for k, txt in (("prove", prove_hh), ("verify", verify_hh))
                            if guidance.save(_out, k, txt)]
@@ -282,17 +282,17 @@ with setup:
 c_run, c_stop, c_resume, _sp = st.columns([1.2, 1, 1, 2.8])
 run_clicked = c_run.button("Continue Run" if started else "Start Run", type="primary",
                            icon=":material/play_arrow:", disabled=st.session_state.run_active,
-                           use_container_width=True,
+                           width="stretch",
                            help="Picks up where this run stopped (finished work is kept)." if started
                            else "Starts a new run in the run folder.")
 stop_clicked = False
 with c_stop.popover("Stop Run", icon=":material/stop:", disabled=not st.session_state.run_active,
-                    use_container_width=True):
+                    width="stretch"):
     st.markdown("Stop the run? Agent calls in flight are cancelled. Everything finished so far is kept "
                 "and you can resume later.")
     stop_clicked = st.button("Stop Run Now", type="primary", key="stop_confirm")
 with c_resume.popover("Resume…", icon=":material/replay:",
-                      disabled=st.session_state.run_active or not started, use_container_width=True):
+                      disabled=st.session_state.run_active or not started, width="stretch"):
     options = get_resume_options(out_dir) if started else []
     if options:
         labels = [o["label"] for o in options]
@@ -353,12 +353,12 @@ if _pause and not st.session_state.run_active:
         expand = c2.checkbox("New EXPAND round", value=True, key="pause_expand",
                              help="The strategist proposes new routes and may reopen blocked ones.")
         b1, b2 = c3.columns(2)
-        if b1.button("Continue Run", type="primary", key="pause_continue", use_container_width=True):
+        if b1.button("Continue Run", type="primary", key="pause_continue", width="stretch"):
             strategies.request_continue(out_dir, extra, expand)
             st.session_state.process = start_pipeline(os.path.join(out_dir, "problem.tex"), out_dir, config)
             st.session_state.run_active = True
             st.rerun()
-        if b2.button("Stop Here", key="pause_stop", use_container_width=True):
+        if b2.button("Stop Here", key="pause_stop", width="stretch"):
             os.remove(strategies.pause_file(out_dir))
             st.rerun()
 

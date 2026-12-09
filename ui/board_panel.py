@@ -79,7 +79,7 @@ def render_board(out_dir: str) -> None:
                   "from": f"@{l['author']} {l['source']['tag']} {l['source']['step']}".strip(),
                   "passing": len(l["used_in_passing"]), "failing": len(l["used_in_failing"]),
                   "statement": l["statement"]} for l in lemmas],
-                hide_index=True, use_container_width=True,
+                hide_index=True, width="stretch",
             )
             md = os.path.join(lemma_bank.bank_dir(out_dir), "LEMMAS.md")
             if os.path.exists(md):

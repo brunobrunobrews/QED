@@ -268,7 +268,7 @@ def render_project_graph(out_dir: str) -> None:
     if single:
         render_proof_graph(out_dir)
         return
-    st.graphviz_chart(project_graph_dot(out_dir, steps, untried, bank, allrev), use_container_width=True)
+    st.graphviz_chart(project_graph_dot(out_dir, steps, untried, bank, allrev), width="stretch")
     st.caption("Clusters: strategies (blue active, green succeeded, red refuted, orange blocked, "
                "brown out of attempts, grey untried). Bold boxes: attempts (with branch). "
                "Notes: partial results, counterexamples and failed approaches from the bank. "
@@ -432,14 +432,14 @@ def render_proof_graph(out_dir: str, attempts=None, key: str = "proof_graph") ->
                               key=f"{key}_plan")
     with c2:
         show_bank = st.toggle("Show lemma bank", value=True, key=f"{key}_bank")
-    st.graphviz_chart(proof_graph_dot(out_dir, *choice, show_bank=show_bank), use_container_width=False)
+    st.graphviz_chart(proof_graph_dot(out_dir, *choice, show_bank=show_bank), width="content")
     st.caption("Yellow border: key step (architect). Red: failing per the regulator. "
                "Orange: blocked by an escalation. Green: verified. Notes: lemma bank.")
 
 
 def render_pipeline(out_dir: str, config: dict) -> None:
     import streamlit as st
-    st.graphviz_chart(pipeline_dot(out_dir, config), use_container_width=False)
+    st.graphviz_chart(pipeline_dot(out_dir, config), width="content")
     st.caption("Yellow: running now. Green: has run (×calls). Red dashed: rejection; "
                "orange: escalation; blue: the regulator's decisions.")
 
@@ -454,7 +454,7 @@ def render_comm(out_dir: str) -> None:
     if not dot:
         st.caption("No messages between agents yet.")
         return
-    st.graphviz_chart(dot, use_container_width=False)
+    st.graphviz_chart(dot, width="content")
     st.caption("Arrows: messages (count; thicker = more). Red: escalations; orange: "
                "cannot follow; blue: questions.")
 
@@ -496,7 +496,7 @@ def render_strategies(out_dir: str) -> None:
                      "Gap / note": (v.get("judgments") or [{}])[-1].get("gap") or v["note"]})
     counts = {k: sum(1 for v in stat.values() if v["status"] == k) for k in strategies.STATUSES}
     st.caption(" · ".join(f"{STATUS_ICON.get(k, k)}: {n}" for k, n in counts.items() if n))
-    st.dataframe(rows, hide_index=True, use_container_width=True, column_config={
+    st.dataframe(rows, hide_index=True, width="stretch", column_config={
         "Progress": st.column_config.TextColumn(help="Observed progress of each attempt, 0 to 1 "
                                                 "(share of plan steps that passed; 1 = verified)."),
         "Score": st.column_config.NumberColumn(format="%.2f", help="Selection score (UCB): mean "
