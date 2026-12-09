@@ -216,7 +216,7 @@ The default limits follow the paper: 3 proofs per plan, 2 plans per attempt, 3 a
 (with a strategy map, the strategy budget bounds the attempts).</p>
 
 <div class="fig">
-<svg viewBox="0 0 980 520" width="980">
+<svg viewBox="0 0 980 660" width="980">
   <defs>
     <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
     <marker id="a3g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3ddc84"/></marker>
@@ -224,6 +224,21 @@ The default limits follow the paper: 3 proofs per plan, 2 plans per attempt, 3 a
     <marker id="a3y" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b33d"/></marker>
     <marker id="a3v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b48cff"/></marker>
   </defs>
+  <!-- entry: problem, literature survey, easy path -->
+  <rect class="box" x="20" y="24" width="150" height="50" rx="12"/>
+  <text class="lbl" x="36" y="47">problem.tex</text><text class="sm" x="36" y="64">the theorem</text>
+  <rect class="box" x="250" y="24" width="250" height="50" rx="12" style="stroke:#4fd1c5"/>
+  <text class="zt" x="266" y="44">STAGE 0</text>
+  <text class="lbl" x="330" y="45">Literature survey</text><text class="sm" x="266" y="64">difficulty, related work, a short digest</text>
+  <path class="ar" d="M170 49 L248 49" marker-end="url(#a3)"/>
+  <rect x="610" y="29" width="350" height="40" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
+  <text class="sm" x="628" y="54" style="fill:#3ddc84">easy: the survey writes proof.md and the run ends</text>
+  <path class="ar ar-ok" d="M500 49 L608 49" marker-end="url(#a3g)"/>
+  <text class="sm" x="530" y="42" style="fill:#3ddc84">easy</text>
+  <path class="ar" d="M290 74 C 290 104, 115 96, 115 128" marker-end="url(#a3)"/>
+  <text class="sm" x="300" y="96">medium / hard</text>
+  <text class="zt" x="250" y="124">STAGE 1</text>
+  <g transform="translate(0,100)">
   <!-- strategist -->
   <rect class="box" x="20" y="30" width="190" height="64" rx="12" style="stroke:#b48cff"/>
   <text class="lbl" x="36" y="56">Strategist</text><text class="sm" x="36" y="76">map of routes (MAP)</text>
@@ -287,6 +302,8 @@ The default limits follow the paper: 3 proofs per plan, 2 plans per attempt, 3 a
   <text class="sm" x="210" y="452" style="fill:#f2b33d">REWRITE → new attempt</text>
   <text class="sm" x="210" y="466">first: strategy judge</text>
   <text class="sm" x="210" y="480">and selection (section 5)</text>
+</g>
+  <text class="sm" x="960" y="636" text-anchor="end">then Stage 2: proof_effort_summary.md</text>
 </svg>
 <div class="cap">Three retry levels. REVISE_PROOF patches only the named steps (patch mode): key steps go back to the architect, routine ones to the worker.</div>
 </div>

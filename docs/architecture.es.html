@@ -216,7 +216,7 @@ Los límites por defecto siguen el paper: 3 pruebas por plan, 2 planes por inten
 (con mapa de estrategias, los intentos los acota el presupuesto de estrategias).</p>
 
 <div class="fig">
-<svg viewBox="0 0 980 520" width="980">
+<svg viewBox="0 0 980 660" width="980">
   <defs>
     <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
     <marker id="a3g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3ddc84"/></marker>
@@ -224,6 +224,21 @@ Los límites por defecto siguen el paper: 3 pruebas por plan, 2 planes por inten
     <marker id="a3y" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b33d"/></marker>
     <marker id="a3v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b48cff"/></marker>
   </defs>
+  <!-- entry: problem, literature survey, easy path -->
+  <rect class="box" x="20" y="24" width="150" height="50" rx="12"/>
+  <text class="lbl" x="36" y="47">problem.tex</text><text class="sm" x="36" y="64">el teorema</text>
+  <rect class="box" x="250" y="24" width="250" height="50" rx="12" style="stroke:#4fd1c5"/>
+  <text class="zt" x="266" y="44">ETAPA 0</text>
+  <text class="lbl" x="330" y="45">Revisión de literatura</text><text class="sm" x="266" y="64">dificultad, trabajo previo y un digest</text>
+  <path class="ar" d="M170 49 L248 49" marker-end="url(#a3)"/>
+  <rect x="610" y="29" width="350" height="40" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
+  <text class="sm" x="628" y="54" style="fill:#3ddc84">fácil: el survey escribe proof.md y la corrida termina</text>
+  <path class="ar ar-ok" d="M500 49 L608 49" marker-end="url(#a3g)"/>
+  <text class="sm" x="530" y="42" style="fill:#3ddc84">fácil</text>
+  <path class="ar" d="M290 74 C 290 104, 115 96, 115 128" marker-end="url(#a3)"/>
+  <text class="sm" x="300" y="96">media / difícil</text>
+  <text class="zt" x="250" y="124">ETAPA 1</text>
+  <g transform="translate(0,100)">
   <!-- strategist -->
   <rect class="box" x="20" y="30" width="190" height="64" rx="12" style="stroke:#b48cff"/>
   <text class="lbl" x="36" y="56">Estratega</text><text class="sm" x="36" y="76">mapa de rutas (MAP)</text>
@@ -287,6 +302,8 @@ Los límites por defecto siguen el paper: 3 pruebas por plan, 2 planes por inten
   <text class="sm" x="210" y="452" style="fill:#f2b33d">REWRITE → nuevo intento</text>
   <text class="sm" x="210" y="466">antes: juez de estrategia</text>
   <text class="sm" x="210" y="480">y selección (sección 5)</text>
+</g>
+  <text class="sm" x="960" y="636" text-anchor="end">después, Etapa 2: proof_effort_summary.md</text>
 </svg>
 <div class="cap">Tres niveles de reintento. REVISE_PROOF parchea sólo los pasos señalados (patch mode): los pasos clave vuelven al architect, los de rutina al worker.</div>
 </div>
