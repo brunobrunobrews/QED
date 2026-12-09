@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import board
+import lemma_bank
 from model_runner import (ModelRunnerError, make_claude_options, redact_config,
                           resolve_agent_provider_config, run_model_for_agent)
 
@@ -119,6 +120,32 @@ def agent_instructions(output_dir: str, handle: str, *extra: str | None) -> str:
     except Exception as exc:  # the board must never break a run
         print(f"[DecompProver] board unavailable for @{handle}: {exc}")
     return "\n\n".join(parts)
+
+
+def bank_settings(config: dict) -> dict:
+    cfg = (config.get("decomposition", {}) or {}).get("lemma_bank", {}) or {}
+    return {
+        "enabled": cfg.get("enabled", True),
+        "hide_on_rewrite": cfg.get("hide_on_rewrite", True),
+        "max_adds_per_call": int(cfg.get("max_adds_per_call", 2)),
+        "archive_after_failures": int(cfg.get("archive_after_failures", 2)),
+    }
+
+
+def bank_prompt(state, config: dict, handle: str, can_search: bool = True,
+                can_add: bool = True) -> str:
+    """Lemma-bank section for an agent's system prompt ("" when nothing to say)."""
+    b = bank_settings(config)
+    if not b["enabled"]:
+        return ""
+    try:
+        return lemma_bank.prover_section(
+            state.output_dir, handle, state.attempt, state.revision, state.proof,
+            can_search=can_search, can_add=can_add, max_adds=b["max_adds_per_call"],
+            hide_on_rewrite=b["hide_on_rewrite"])
+    except Exception as exc:  # the bank must never break a run
+        print(f"[DecompProver] lemma bank unavailable for @{handle}: {exc}")
+        return ""
 
 
 def read_file(path: str) -> str:
@@ -960,7 +987,8 @@ async def run_decomposer(
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
         call_name=f"decomposer_{mode.lower()}",
-        instructions=agent_instructions(state.output_dir, "decomposer", read_file(MATH_SKILL_PATH)),
+        instructions=agent_instructions(state.output_dir, "decomposer", read_file(MATH_SKILL_PATH),
+                                        bank_prompt(state, config, "decomposer", can_add=False)),
     )
 
     # Save LLM response into structured path (in revision directory)
@@ -1078,7 +1106,10 @@ async def run_single_prover(
     previous_proof_file = os.path.join(prev_dir, "proof.md") if prev_dir else ""
     previous_verification_file = _previous_verification_file(prev_dir)
 
-    instructions = [read_file(MATH_SKILL_PATH), extra_instructions]
+    # The worker gets only the bank lemmas the architect cited (passed in
+    # extra_instructions), not the search command; both provers may add.
+    instructions = [read_file(MATH_SKILL_PATH), extra_instructions,
+                    bank_prompt(state, config, role, can_search=(role != "detail_prover"))]
     patch_source = patch_source or previous_proof_file
     if patch_steps and patch_source and os.path.exists(patch_source):
         if os.path.abspath(patch_source) != os.path.abspath(output_file):
@@ -1204,7 +1235,8 @@ async def run_key_prover(
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
         call_name=_role_call_name("key_prover", state),
-        instructions=agent_instructions(state.output_dir, "key_prover", read_file(MATH_SKILL_PATH)),
+        instructions=agent_instructions(state.output_dir, "key_prover", read_file(MATH_SKILL_PATH),
+                                        bank_prompt(state, config, "key_prover")),
     )
     if not read_file(output_file).strip():
         write_file(output_file, response)
@@ -1276,13 +1308,18 @@ async def run_proof_writers(
         # The architect says the plan is broken: do not spend the worker on it.
         return {"escalations": escalations, "integrity": []}
 
+    detail_extra = "\n\n".join(filter(None, [
+        SPLIT_DETAIL_INSTRUCTIONS.format(key_steps_file=key_file),
+        lemma_bank.cited_section(state.output_dir, read_file(key_file))
+        if bank_settings(config)["enabled"] else "",
+    ]))
     key_note = ""
     if failing_keys:
         key_note = (f"The key steps {', '.join(failing_keys)} were revised in {key_file}: "
                     f"replace their blocks in the proof with the new ones verbatim.")
     await run_single_prover(
         **common, role="detail_prover",
-        extra_instructions=SPLIT_DETAIL_INSTRUCTIONS.format(key_steps_file=key_file),
+        extra_instructions=detail_extra,
         patch_steps=failing, key_note=key_note,
     )
     escalations = board.escalations_since(state.output_dir, since, senders=["key_prover", "detail_prover"])
@@ -1297,7 +1334,7 @@ async def run_proof_writers(
                 to=["detail_prover"], type="info")
         await run_single_prover(
             **common, role="detail_prover",
-            extra_instructions=SPLIT_DETAIL_INSTRUCTIONS.format(key_steps_file=key_file),
+            extra_instructions=detail_extra,
             patch_steps=["(key-step blocks only)"], patch_source=proof_file,
             key_note=(f"The proof does not contain these key-step blocks verbatim. Copy each "
                       f"<key-original-step> block from {key_file} into the proof exactly, "
@@ -1747,6 +1784,10 @@ could not follow it.
 """
 
 
+def _join(*parts: str | None) -> str:
+    return "\n\n".join(p for p in parts if p)
+
+
 def escalation_override(config: dict) -> dict | None:
     """Role override for re-running a verification pass at a stronger tier.
 
@@ -1798,6 +1839,15 @@ async def run_verification_cascade(
         if decomp_logger:
             decomp_logger.log(msg)
 
+    # Lemma bank: every verifier sees the bank lemmas the proof cites (and how
+    # to treat them); only the full-effort detailed pass judges new lemmas.
+    bank_on = bank_settings(config)["enabled"]
+    tag = lemma_bank.proof_tag(state.attempt, state.revision, state.proof)
+    cited = lemma_bank.cited_section(state.output_dir, read_file(proof_file), "verifier") if bank_on else ""
+
+    def _with_cited(kw: dict) -> dict:
+        return {**kw, "instructions": _join(cited, kw.get("instructions")) or None}
+
     async def structural(name: str, **kw) -> str:
         path = os.path.join(proof_dir, name)
         if _report_nonempty(path):
@@ -1806,7 +1856,7 @@ async def run_verification_cascade(
         if decomp_logger:
             decomp_logger.update_status(state="VERIFYING_STRUCTURAL",
                                         recent_activity=f"Structural verification ({name})")
-        return await run_structural_verification(**common, output_name=name, **kw)
+        return await run_structural_verification(**common, output_name=name, **_with_cited(kw))
 
     async def detailed(name: str, structural_report: str, **kw) -> str:
         path = os.path.join(proof_dir, name)
@@ -1817,7 +1867,7 @@ async def run_verification_cascade(
             decomp_logger.update_status(state="VERIFYING_DETAILED",
                                         recent_activity=f"Detailed verification ({name})")
         return await run_detailed_verification(**common, structural_report_file=structural_report,
-                                               output_name=name, **kw)
+                                               output_name=name, **_with_cited(kw))
 
     escalate = escalation_override(config)
 
@@ -1830,16 +1880,16 @@ async def run_verification_cascade(
         return all(opts.get(k) == escalate.get(k) for k in ("model", "reasoning_effort")
                    if k in escalate)
 
-    async def confirm(kind: str, name: str, *args) -> str:
+    async def confirm(kind: str, name: str, *args, extra: str = "") -> str:
         """Full-effort pass; if its verifier posts ``cannot_follow`` on the board,
         re-run it once at the escalation tier, whose report replaces it."""
         run = structural if kind == "structural" else detailed
         handle = f"{kind}_verifier"
         path = os.path.join(proof_dir, name)
         if not escalate or _report_nonempty(path) or _same_as_verifier(handle):
-            return await run(name, *args)
+            return await run(name, *args, instructions=extra or None)
         since = board.last_id(state.output_dir)
-        await run(name, *args, instructions=CANNOT_FOLLOW_INSTRUCTIONS)
+        await run(name, *args, instructions=_join(extra, CANNOT_FOLLOW_INSTRUCTIONS))
         lost = board.escalations_since(state.output_dir, since, senders=[handle],
                                        types=("cannot_follow",))
         if not lost:
@@ -1856,7 +1906,7 @@ async def run_verification_cascade(
         context = ("## Escalated verification\n\nThe previous verifier could not follow these "
                    "points and asked for a stronger verifier:\n\n" + board.format_messages(lost)
                    + "\nCheck them with particular care; verify the whole proof as usual.")
-        return await run(name, *args, role_override=override, instructions=context,
+        return await run(name, *args, role_override=override, instructions=_join(extra, context),
                          call_suffix="_escalated")
 
     cascade = (config.get("decomposition", {}) or {}).get("verification_cascade", {}) or {}
@@ -1902,7 +1952,15 @@ async def run_verification_cascade(
     if verdict == "CONTINUE":
         return {"verdict": "CONTINUE", "phase": "structural", "feedback": read_file(s_path)}
 
-    d_path = await confirm("detailed", "detailed_verification.md", s_path)
+    judge = lemma_bank.judgment_section(state.output_dir, tag) if bank_on else ""
+    d_path = await confirm("detailed", "detailed_verification.md", s_path, extra=judge)
+    if judge:
+        changed = lemma_bank.apply_judgments(state.output_dir, read_file(d_path), tag)
+        if changed:
+            log(f"Lemma bank: {changed}")
+            if decomp_logger:
+                decomp_logger.board_event("Lemma bank: " + ", ".join(
+                    f"{k} {v}" for k, v in changed.items()), type="info")
     verdict = await run_verdict(state=state, structural_report_file=s_path,
                                 prompts_dir=prompts_dir, config=config,
                                 claude_opts=claude_opts, mode="FINAL",
@@ -2212,6 +2270,16 @@ async def run_decomposition_prover(
                     decomp_logger=decomp_logger,
                     tracker=tracker,
                 )
+
+            if bank_settings(config)["enabled"]:
+                archived = lemma_bank.record_outcome(
+                    state.output_dir, read_file(proof_file),
+                    lemma_bank.proof_tag(state.attempt, state.revision, state.proof),
+                    passed=result["verdict"] == "DONE",
+                    archive_after_failures=bank_settings(config)["archive_after_failures"])
+                if archived:
+                    decomp_logger.board_event(f"Lemma bank: archived {', '.join(archived)} "
+                                              "(cited only by failed proofs)", type="info")
 
             if result["verdict"] == "DONE":
                 # === Success! ===

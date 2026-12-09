@@ -169,6 +169,18 @@ decomposition:
   # (key steps go back to the architect, routine steps to the worker).
   patch_mode: true
 
+  # Lemma bank (<output>/lemmas/LEMMAS.md): intermediate results worth reusing.
+  # Agents query it from Bash when a step needs it; it is never pasted into
+  # prompts, and each agent is only told what is new since its last call.
+  # Lemmas start "proposed"; the full-effort detailed verifier of the proof
+  # that contains them marks them verified or refuted. Only verified lemmas
+  # may be cited as established ([[bank:L3]]).
+  lemma_bank:
+    enabled: true
+    hide_on_rewrite: true        # after a REWRITE, show only verified "general" lemmas
+    max_adds_per_call: 2         # per prover call
+    archive_after_failures: 2    # archive a proposed lemma cited only by this many failed proofs
+
   # Per-agent model selection. Each entry is a dict like:
   #   decomposer:
   #     provider: "codex"

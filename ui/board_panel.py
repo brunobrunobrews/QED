@@ -5,6 +5,7 @@ import os
 import streamlit as st
 
 import board
+import lemma_bank
 
 _ICONS = {
     "orchestrator": "🧭", "human": "🧑", "decomposer": "🗺️", "key_prover": "🏛️",
@@ -67,6 +68,25 @@ def render_board(out_dir: str) -> None:
             st.caption("No messages yet.")
         for m in shown[-int(last_n):]:
             _render_message(m)
+
+    lemmas = lemma_bank.load(out_dir)
+    with st.expander(f"Lemma bank ({len(lemmas)})", expanded=False):
+        if not lemmas:
+            st.caption("No lemmas yet. Provers add intermediate results of independent interest.")
+        else:
+            st.dataframe(
+                [{"id": l["id"], "status": l["status"], "scope": l["scope"],
+                  "from": f"@{l['author']} {l['source']['tag']} {l['source']['step']}".strip(),
+                  "passing": len(l["used_in_passing"]), "failing": len(l["used_in_failing"]),
+                  "statement": l["statement"]} for l in lemmas],
+                hide_index=True, use_container_width=True,
+            )
+            md = os.path.join(lemma_bank.bank_dir(out_dir), "LEMMAS.md")
+            if os.path.exists(md):
+                with open(md, encoding="utf-8") as f:
+                    usage = next((ln for ln in f if ln.startswith("Bank usage")), "")
+                if usage:
+                    st.caption(usage.strip())
 
     with st.form("board_post", clear_on_submit=True):
         c1, c2 = st.columns([3, 1])

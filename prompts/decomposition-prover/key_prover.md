@@ -74,7 +74,7 @@ Write `{output_file}` in this format, one section per key step, in the order of 
 
 **Statement.** [the exact statement from the decomposition]
 
-**Relies on.** [the exact statements of the non-key steps or sources this proof uses, by ID. The detail prover must prove each of these exactly as written here.]
+**Relies on.** [the exact statements of the non-key steps or sources this proof uses, by ID. The detail prover must prove each of these exactly as written here. A verified bank lemma, if you used one, is cited as `[[bank:L3]]`.]
 
 <key-original-step>
 [Complete, rigorous proof of this key step. Maximal detail: every sub-step, every bound, every case.]

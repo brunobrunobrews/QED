@@ -71,3 +71,24 @@ and the regulator judges the evidence. A confirmation verifier that cannot
 follow a step (as opposed to finding it wrong) posts `cannot_follow`; the pass
 is re-run once at `verification_cascade.escalate_tier`, unless that tier is
 the same model and effort the verifier already uses.
+
+**Lemma bank** (`code/lemma_bank.py`, `<output>/lemmas/`,
+`decomposition.lemma_bank`). Provers can add intermediate results of
+independent interest (at most two per call), marked `general` or `strategy`.
+It is built to avoid rereading and anchoring:
+- *Pull, not push.* The bank is never pasted into prompts. Agents search it
+  from Bash when a step needs it. An empty bank adds no prompt text, except
+  the "you may add" note for provers.
+- *Only what is new.* Each agent is told which lemmas appeared since its
+  last call.
+- *Role gating.* Decomposer and key prover may search. The detail prover only
+  gets the lemmas the architect cited in "Relies on.". Verifiers get only the
+  lemmas the proof cites, with how to treat them.
+- *No anchoring after a REWRITE.* A new strategy sees only verified `general`
+  lemmas.
+- *Verification.* Lemmas start `proposed`. The full-effort detailed verifier
+  of the proof that contains them writes `Lemma L3: VERIFIED|REFUTED`. Only
+  verified lemmas may be cited as established (`[[bank:L3]]`).
+- *Evaporation and measurement.* A proposed lemma cited only by failed proofs
+  (two by default) is archived. `LEMMAS.md` reports how many finished proofs
+  cited the bank; a high rate flags anchoring.
