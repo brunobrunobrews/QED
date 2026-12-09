@@ -4,6 +4,8 @@ one input bar at the bottom.
 Launch with:  streamlit run ui/app.py   (or double-click start_ui.cmd)
 """
 
+import html as html_lib
+import json
 import os
 import sys
 
@@ -11,12 +13,14 @@ ui_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [ui_dir, os.path.join(os.path.dirname(ui_dir), "code")]
 
 import streamlit as st
+import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 
 from utils import read_file, write_file
 from config_panel import render_config_panel
 from progress_monitor import render_progress
 from board_panel import render_board
+import board
 import constellation
 import guidance
 import graphs
@@ -49,6 +53,22 @@ section[data-testid="stSidebar"] .qed-section { font-family: var(--mono); font-s
 [data-testid="stBottomBlockContainer"] [data-testid="stSelectbox"] label, [data-testid="stBottomBlockContainer"] .stButton { font-family: var(--mono); }
 [data-testid="stBottomBlockContainer"] [data-baseweb="select"] > div { min-height: 30px; font-family: var(--mono); font-size: 0.75rem; }
 [data-testid="stBottomBlockContainer"] .stButton button { min-height: 30px; padding: 0 0.8rem; font-size: 0.78rem; }
+/* Prompt pills: rounded fields with a small mono caption. */
+[data-testid="stBottomBlockContainer"] [data-testid="stForm"] { border: 0; padding: 0; }
+[data-testid="stBottomBlockContainer"] [data-testid="stTextArea"] label p { font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.12em; text-transform: uppercase; color: #7d8596; }
+[data-testid="stBottomBlockContainer"] [data-testid="stTextArea"] [data-baseweb="textarea"] { border-radius: 16px; background: #1A1D24; border-color: #2A2F3A; transition: border-color 160ms ease; }
+[data-testid="stBottomBlockContainer"] [data-testid="stTextArea"] [data-baseweb="textarea"]:focus-within { border-color: #7AA2F7; }
+[data-testid="stBottomBlockContainer"] [data-testid="stTextArea"] textarea { padding: 0.55rem 0.9rem; font-size: 0.9rem; }
+[data-testid="stBottomBlockContainer"] [data-testid="stFormSubmitButton"] button { border-radius: 999px; min-height: 38px; width: 38px; padding: 0; }
+.qed-pill-ro { font-family: var(--mono); border: 1px solid #2A2F3A; border-radius: 16px; background: #15181E; color: #a9b0bd; padding: 0.5rem 0.9rem; font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qed-pill-cap { font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.12em; text-transform: uppercase; color: #7d8596; margin-bottom: 0.25rem; }
+/* @-mention menu (opens above the pill, from its caret). */
+.qed-mention { position: fixed; z-index: 1000; display: none; max-height: 300px; overflow-y: auto; min-width: 260px; max-width: 360px; background: #1A1D24; border: 1px solid #2A2F3A; border-radius: 10px; padding: 4px; box-shadow: 0 8px 28px rgba(0,0,0,.45); font-family: var(--mono); font-size: 0.78rem; transform-origin: bottom left; animation: qed-pop 140ms var(--ease-out); }
+.qed-mention div { display: flex; gap: 10px; justify-content: space-between; padding: 5px 9px; border-radius: 7px; cursor: pointer; color: #E4E6EB; }
+.qed-mention div span { color: #7d8596; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qed-mention div.on { background: #24365E; }
+@keyframes qed-pop { from { opacity: 0; transform: scale(0.97); } }
+@media (prefers-reduced-motion: reduce) { .qed-mention { animation: none; } }
 .qed-hero { text-align: center; margin-top: 22vh; }
 .qed-hero h1 { font-family: var(--mono); font-weight: 500; font-size: 2.6rem; letter-spacing: 0.06em; margin: 0; }
 .qed-hero p { font-family: var(--mono); color: #8b93a3; font-size: 0.9rem; }
@@ -144,6 +164,97 @@ if not out and st.session_state.view == "Defaults":
     st.stop()
 
 
+GUIDE_LABEL = "Guidance for the agents"
+MENTION_HANDLES = [
+    ("all", "every agent"), ("architect", "strategist, decomposer, key prover, regulator"),
+    ("provers", "key, detail and single prover"), ("verifiers", "structural and detailed verifier"),
+    ("worker", "detail and single prover"), ("strategist", "the strategy map"),
+    ("strategy_judge", "verdicts on strategies"), ("decomposer", "writes the plans"),
+    ("key_prover", "key steps"), ("detail_prover", "routine steps"), ("single_prover", "whole proofs"),
+    ("regulator", "decides after a failure"), ("structural_verifier", "checks the plan's logic"),
+    ("detailed_verifier", "checks every step"), ("literature_survey", "related work"),
+    ("proof_summary", "final write-up"), ("manager", "the orchestrator"),
+]
+
+# Autocomplete @handles in the guidance pill (runs in the page itself).
+# st.html drops <script> here, so a zero-height component installs the menu in
+# the page (its iframe shares the page's origin).
+_MENTION_JS = """<script>
+(function (window, document) {
+  if (window.__qedMention) return; window.__qedMention = true;
+  const HTMLTextAreaElement = window.HTMLTextAreaElement, Event = window.Event;
+  const HANDLES = %s, LABEL = %s;
+  const menu = document.createElement("div"); menu.className = "qed-mention"; document.body.appendChild(menu);
+  // Typing @ shows the names; Tab / Shift+Tab cycle them in place (shell style).
+  let ta = null, start = -1, items = [], sel = -1, own = false;
+  const close = () => { menu.style.display = "none"; start = -1; sel = -1; };
+  const setValue = (el, v) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, v);
+    el.dispatchEvent(new Event("input", {bubbles: true})); };
+  function render() {
+    menu.innerHTML = items.map(([n, d], i) => `<div data-i="${i}" class="${i === sel ? "on" : ""}">@${n}<span>${d}</span></div>`).join("");
+    const on = menu.querySelector(".on"); if (on) on.scrollIntoView({block: "nearest"});
+    const r = ta.getBoundingClientRect();
+    menu.style.left = r.left + "px"; menu.style.bottom = (window.innerHeight - r.top + 6) + "px"; menu.style.display = "block";
+  }
+  // Write candidate i over the word after "@" and keep the list open.
+  function put(i) { sel = i; const [n] = items[i], v = ta.value, caret = ta.selectionStart;
+    own = true; setValue(ta, v.slice(0, start) + n + v.slice(caret)); own = false;
+    const at = start + n.length; ta.setSelectionRange(at, at); render(); ta.focus(); }
+  document.addEventListener("input", e => {
+    const t = e.target; if (own || !(t instanceof HTMLTextAreaElement) || t.getAttribute("aria-label") !== LABEL) return;
+    const m = t.value.slice(0, t.selectionStart).match(/(^|[^\\w@])@(\\w*)$/);
+    if (!m) { close(); return; }
+    ta = t; start = t.selectionStart - m[2].length; const q = m[2].toLowerCase();
+    items = HANDLES.filter(([n]) => n.startsWith(q) || n.includes("_" + q));
+    if (!items.length) { close(); return; } sel = -1; render();
+  }, true);
+  document.addEventListener("keydown", e => {
+    if (menu.style.display !== "block" || e.target !== ta) return;
+    const n = items.length;
+    if (e.key === "Tab") put(e.shiftKey ? (sel <= 0 ? n - 1 : sel - 1) : (sel + 1) %% n);
+    else if (e.key === "Escape") close();
+    else { if (e.key === " " || e.key === "Enter") close(); return; }
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+  menu.addEventListener("mousedown", e => { const d = e.target.closest("[data-i]"); if (d) { e.preventDefault(); put(+d.dataset.i); close(); } });
+  document.addEventListener("focusout", e => { if (e.target === ta) window.setTimeout(close, 120); }, true);
+})(window.parent, window.parent.document);
+</script>""" % (json.dumps(MENTION_HANDLES), json.dumps(GUIDE_LABEL))
+
+
+def pills(out_dir):
+    """Two prompt pills: the theorem and the brief. Once the run starts the
+    theorem is shown read-only; once the strategy map exists the second pill
+    talks to the agents (guidance, with @mentions) instead of the strategist.
+    Returns (submitted, theorem or None, second pill, map exists)."""
+    has_run = bool(out_dir) and (os.path.isdir(os.path.join(out_dir, "decomposition"))
+                                 or os.path.isdir(os.path.join(out_dir, "related_info")))
+    has_map = bool(out_dir) and os.path.exists(os.path.join(out_dir, "strategies", "strategies.yaml"))
+    brief_file = os.path.join(out_dir, "human_help", "strategist_brief.md") if out_dir else ""
+    with st.form(f"pills_{out_dir or 'new'}", border=False, clear_on_submit=has_map):
+        if has_run:
+            stmt = html_lib.escape(projects.statement(out_dir))
+            st.html(f'<div class="qed-pill-cap">Theorem</div><div class="qed-pill-ro" title="{stmt}">{stmt}</div>')
+            thm = None
+        else:
+            thm = st.text_area("Theorem", value=read_file(os.path.join(out_dir, "problem.tex")) if out_dir else "",
+                               placeholder="State a theorem — plain text or LaTeX…", height=68,
+                               key=f"pill_thm_{out_dir}")
+        left, right = st.columns([30, 1], vertical_alignment="bottom", gap="small")
+        if has_map:
+            components.html(_MENTION_JS, height=0)
+            second = left.text_area(GUIDE_LABEL, height=68, key=f"pill_guide_{out_dir}",
+                                    placeholder="Type @ to address one agent; otherwise every prover reads it…")
+        else:
+            second = left.text_area("Brief for the strategist (optional)",
+                                    value=read_file(brief_file) if out_dir else "", height=68,
+                                    placeholder="How you see the problem, routes to try or avoid…",
+                                    key=f"pill_brief_{out_dir}")
+        sent = right.form_submit_button("", icon=":material/arrow_upward:", type="primary",
+                                        help="Send (Ctrl+Enter)")
+    return sent, thm, second, has_map
+
+
 # ---------------------------------------------------------------------------
 # No project: start one from the input bar
 # ---------------------------------------------------------------------------
@@ -158,11 +269,18 @@ if not out:
                     open_project(os.path.abspath(path))
                     st.rerun()
                 st.error("No problem.tex in that folder.")
-    text = st.chat_input("State a theorem — plain text or LaTeX…", key="new_problem")
-    if text and text.strip():
-        open_project(projects.create(text))
-        st.toast("Project created. Add a brief or guidance in the input bar, then press Start.")
-        st.rerun()
+    with st.bottom:
+        sent, thm, brief, _ = pills(None)
+    if sent:
+        if not (thm or "").strip():
+            st.toast("Write the theorem first.")
+        else:
+            new = projects.create(thm)
+            if brief.strip():
+                write_file(os.path.join(new, "human_help", "strategist_brief.md"), brief.strip() + "\n")
+            open_project(new)
+            st.toast("Project created. Check the chips under the pills, then press Start.")
+            st.rerun()
     st.stop()
 
 
@@ -206,7 +324,7 @@ started = os.path.isdir(os.path.join(out, "decomposition")) or os.path.isdir(os.
 map_exists = os.path.exists(os.path.join(out, "strategies", "strategies.yaml"))
 
 if view == "Graph":
-    constellation.render(out, height=620)
+    constellation.render(out, height=520)
     calls, bank = ledger.entries(out), []
     try:
         bank = lemma_bank.load(out)
@@ -280,8 +398,7 @@ elif view == "Settings":
 # ---------------------------------------------------------------------------
 
 with st.bottom:
-    msg = st.chat_input("Guide the agents — read at their next call…" if started
-                        else "Brief for the strategist (optional), then press Start…", key=f"bar_{out}")
+    sent, thm, second, has_map = pills(out)
     cfg = projects.config(out)
     q = projects.quick(cfg)
 
@@ -314,11 +431,24 @@ with st.bottom:
                 start_run(out)
                 st.rerun()
 
-if msg and msg.strip():
-    if not map_exists:
+if sent:
+    notes = []
+    problem_file = os.path.join(out, "problem.tex")
+    if thm is not None and thm.strip() and thm != read_file(problem_file):
+        write_file(problem_file, thm if "\\begin{" in thm else f"\\begin{{theorem}}\n{thm.strip()}\n\\end{{theorem}}\n")
+        notes.append("theorem")
+    if has_map:
+        text = second.strip()
+        if text and board.mentions(text):
+            board.post(out, "human", text)   # reaches each @agent at its next call
+            notes.append("message to " + ", ".join("@" + h for h in board.mentions(text)))
+        elif text:
+            old = guidance.read(out, "prove")
+            guidance.save(out, "prove", (old.rstrip() + "\n\n" if old.strip() else "") + text + "\n")
+            notes.append("guidance for the provers (read at their next call)")
+    else:
         bp = os.path.join(out, "human_help", "strategist_brief.md")
-        write_file(bp, (read_file(bp).rstrip() + "\n\n" if read_file(bp).strip() else "") + msg.strip() + "\n")
-    if started:
-        old = guidance.read(out, "prove")
-        guidance.save(out, "prove", (old.rstrip() + "\n\n" if old.strip() else "") + msg.strip() + "\n")
-    st.toast("Added to the strategist's brief." if not started else "Sent — agents read it at their next call.")
+        if second.strip() != read_file(bp).strip():
+            write_file(bp, second.strip() + "\n" if second.strip() else "")
+            notes.append("brief")
+    st.toast("Saved: " + ", ".join(notes) + "." if notes else "Nothing changed.")

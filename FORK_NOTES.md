@@ -375,10 +375,18 @@ The UI now follows the usual harness layout:
 - **Project settings.** Each project has its own settings: name, folder (the
   run folder is shown only here), brief and guidance, resume points, and run
   settings in `project_config.yaml`.
-- **Input bar** at the bottom, isolated. Before the strategy map exists, a
-  message goes to the strategist's brief; after that, to the agents'
-  guidance, read at their next call. Under it, chips set model, effort and
-  branches for the project, plus Start, Continue or Stop.
+- **Two prompt pills** at the bottom:
+  - **Theorem.** Editable until the run starts, then shown read-only.
+  - **Brief for the strategist.** Once the strategy map exists, this pill
+    becomes guidance for the agents. Typing `@` lists the agents and groups;
+    Tab and Shift+Tab cycle them in place. A message with `@` mentions goes
+    to the board for those agents (read at their next call); without them it
+    is added to the provers' guidance.
+
+  Under the pills, chips set model, effort and branches for the project,
+  plus Start, Continue or Stop.
+- **Graphviz views** (pipeline, agents, plan graphs) use the harness's dark
+  palette.
 - **Graph.** A force-directed network of the project: the theorem, one hub
   per strategy, plan steps, and bank records as squares. One colour per
   strategy; rings mark verified (green) and failing or refuted (red). It has

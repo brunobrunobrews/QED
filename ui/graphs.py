@@ -24,11 +24,12 @@ from decomposition_prover import parse_failing_steps, parse_report_verdict
 from utils import is_survey_complete, parse_status_md
 
 # Palette (works on light and dark Streamlit themes: filled nodes, dark text)
-C = {
-    "plain": "#eef1f5", "key": "#fff1c7", "ok": "#d4f4dd", "fail": "#f9d0d3",
-    "blocked": "#ffe0b8", "active": "#ffd84d", "done": "#d4f4dd", "idle": "#eef1f5",
-    "edge": "#8a94a6", "red": "#d64545", "blue": "#3d7be0", "orange": "#e08a1e",
-    "proposed": "#e8e0ff", "verified": "#d4f4dd", "refuted": "#f9d0d3", "archived": "#dddddd",
+C = {  # dark palette, matched to the harness theme (.streamlit/config.toml)
+    "plain": "#1E222A", "key": "#2E2A1E", "ok": "#1E3329", "fail": "#3A1F26",
+    "blocked": "#3A2D1C", "active": "#24365E", "done": "#1E3329", "idle": "#1A1D24",
+    "edge": "#5B6475", "red": "#F7768E", "blue": "#7AA2F7", "orange": "#E0AF68",
+    "proposed": "#2A2645", "verified": "#1E3329", "refuted": "#3A1F26", "archived": "#24262C",
+    "text": "#E4E6EB", "muted": "#9AA3B2", "card": "#262B36",
 }
 
 
@@ -151,9 +152,9 @@ def proof_graph_dot(out_dir: str, attempt: int | None = None, revision: int | No
     lines, sinks, st = _plan_nodes(out_dir, a, r)
     plan = st["plan"]
     ids = {str(s.get("id")) for s in plan.get("steps", []) if isinstance(s, dict)}
-    out = ["digraph proof {", "rankdir=BT; bgcolor=transparent;",
+    out = ["digraph proof {", "rankdir=BT; bgcolor=transparent; fontcolor=\"#E4E6EB\";",
            'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, '
-           f'color="{C["edge"]}", fontcolor="#1d2330"];',
+           f'color="{C["edge"]}", fontcolor="{C["text"]}"];',
            f'edge [color="{C["edge"]}", arrowsize=0.7];'] + lines
     goal_fill = C["ok"] if st["accepted"] else C["plain"]
     out.append(f'"__GOAL" [label={_label("Theorem", _wrap(plan.get("GOAL", ""), 40))}, shape=box, '
@@ -176,9 +177,9 @@ def proof_graph_dot(out_dir: str, attempt: int | None = None, revision: int | No
     return "\n".join(out)
 
 
-STRATEGY_FILL = {"untried": "#f4f6f9", "active": "#dbe8ff", "failed": "#f9d0d3", "blocked": "#ffe0b8",
-                 "exhausted": "#e9e2d8", "succeeded": "#d4f4dd",
-                 "viable": "#e6dcff"}
+STRATEGY_FILL = {"untried": "#16191F", "active": "#1C2944", "failed": "#2E1C24", "blocked": "#2E251A",
+                 "exhausted": "#26231E", "succeeded": "#1B2C24",
+                 "viable": "#252038"}
 
 
 def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, bank: bool = True,
@@ -199,13 +200,13 @@ def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, ba
     if loose:
         groups.append(("__none", {"name": "plans without a strategy"}))
     problem = _read(os.path.join(out_dir, "problem.tex"))
-    out = ["digraph project {", "rankdir=BT; bgcolor=transparent; compound=true; newrank=true; "
+    out = ["digraph project {", "rankdir=BT; bgcolor=transparent; fontcolor=\"#E4E6EB\"; compound=true; newrank=true; "
            "nodesep=0.25; ranksep=0.45;",
            'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, '
-           f'color="{C["edge"]}", fontcolor="#1d2330"];',
+           f'color="{C["edge"]}", fontcolor="{C["text"]}"];',
            f'edge [color="{C["edge"]}", arrowsize=0.7];',
            f'"__PROBLEM" [label={_label("Theorem", _wrap(problem, 60, 3))}, shape=box, '
-           f'style="rounded,filled,bold", penwidth=2.5, fillcolor="#ffffff"];']
+           f'style="rounded,filled,bold", penwidth=2.5, fillcolor="{C["card"]}"];']
     for sid, s in groups:
         attempts = sorted(a for a in by_attempt if (assigned.get(a) == sid if sid != "__none" else a in loose))
         status = stat.get(sid, {}).get("status", "untried") if sid != "__none" else "active"
@@ -219,7 +220,7 @@ def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, ba
         js = stat.get(sid, {}).get("judgments", [])
         sub = f"last: {js[-1]['verdict']}" if js else ""
         out.append(f'{_q(snode)} [label={_label(_wrap(s.get("core_idea", s.get("name", "")), 36, 3), sub)}, '
-                   f'shape=box, style="rounded,filled{",dashed" if not attempts else ""}", fillcolor="#ffffff"];')
+                   f'shape=box, style="rounded,filled{",dashed" if not attempts else ""}", fillcolor="{C["card"]}"];')
         for a in attempts:
             br = branches.branch_of(out_dir, a)
             revs = by_attempt[a] if all_revisions else by_attempt[a][-1:]
@@ -331,15 +332,15 @@ def pipeline_dot(out_dir: str, config: dict | None = None) -> str:
     nodes += [("confirm_S", "Structural\nverifier"), ("confirm_D", "Detailed\nverifier"),
               ("accepted", "Accepted"), ("regulator", "Regulator")]
 
-    out = ["digraph pipeline {", "rankdir=LR; bgcolor=transparent; nodesep=0.35; ranksep=0.45;",
+    out = ["digraph pipeline {", "rankdir=LR; bgcolor=transparent; fontcolor=\"#E4E6EB\"; nodesep=0.35; ranksep=0.45;",
            'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, '
-           f'color="{C["edge"]}", fontcolor="#1d2330"];',
-           f'edge [color="{C["edge"]}", fontname="Helvetica", fontsize=8, arrowsize=0.7];']
+           f'color="{C["edge"]}", fontcolor="{C["text"]}"];',
+           f'edge [color="{C["edge"]}", fontname="Helvetica", fontsize=8, arrowsize=0.7, fontcolor="#9AA3B2"];']
     out.append('{rank=same; "regulator"; "decomposer";}')
     for key, label in nodes:
         n = ps["counts"].get(key, 0)
         if key == ps["active"]:
-            fill, extra = C["active"], ", penwidth=2.5"
+            fill, extra = C["active"], f', penwidth=2.5, color="{C["blue"]}"'
         elif key == "accepted":
             fill, extra = (C["done"] if ps["completed"] else C["idle"]), ", peripheries=2, penwidth=1.5"
         elif key == "literature_survey":
@@ -396,10 +397,10 @@ def comm_dot(out_dir: str, include_events: bool = False) -> str:
     if not edges:
         return ""
     agents = sorted({a for pair in edges for a in pair})
-    out = ["digraph comm {", "layout=circo; bgcolor=transparent;",
+    out = ["digraph comm {", "layout=circo; bgcolor=transparent; fontcolor=\"#E4E6EB\";",
            'node [shape=ellipse, style=filled, fontname="Helvetica", fontsize=10, '
-           f'fillcolor="{C["plain"]}", color="{C["edge"]}", fontcolor="#1d2330"];',
-           'edge [fontname="Helvetica", fontsize=8, arrowsize=0.7];']
+           f'fillcolor="{C["plain"]}", color="{C["edge"]}", fontcolor="{C["text"]}"];',
+           'edge [fontname="Helvetica", fontsize=8, arrowsize=0.7, fontcolor="#9AA3B2"];']
     for a in agents:
         fill = C["key"] if a in ("human", "orchestrator") else C["plain"]
         out.append(f'{_q(a)} [label={_q("@" + a)}, fillcolor="{fill}"];')
@@ -440,7 +441,7 @@ def render_proof_graph(out_dir: str, attempts=None, key: str = "proof_graph") ->
 def render_pipeline(out_dir: str, config: dict) -> None:
     import streamlit as st
     st.graphviz_chart(pipeline_dot(out_dir, config), width="content")
-    st.caption("Yellow: running now. Green: has run (×calls). Red dashed: rejection; "
+    st.caption("Blue outline: running now. Green: has run (×calls). Red dashed: rejection; "
                "orange: escalation; blue: the regulator's decisions.")
 
 
