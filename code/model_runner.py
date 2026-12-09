@@ -11,9 +11,23 @@ wrapped in ``asyncio`` executors so the main event loop stays non-blocking.
 import asyncio
 import json
 import os
+import re
 import subprocess
 import tempfile
 from datetime import datetime
+
+
+# The account's usage or quota is spent (as opposed to a passing error). Retrying is
+# pointless until it resets, so the run stops cleanly and resumes on Continue.
+# Plain "rate limit" / 429 is left out on purpose: it passes and is retried.
+_USAGE_LIMIT = re.compile(
+    r"usage limit|limit reached|hit your (usage )?limit|you've reached your|weekly limit|"
+    r"quota|resource[_ ]exhausted|credit balance|out of credits|insufficient credits|"
+    r"limit will reset|resets?( at)? \d", re.I)
+
+
+def is_usage_limit(*texts) -> bool:
+    return any(t and _USAGE_LIMIT.search(str(t)) for t in texts)
 
 
 class ModelRunnerError(Exception):
@@ -167,6 +181,44 @@ def claude_environment(options: dict) -> dict:
     return env
 
 
+class UsageLimitError(ModelRunnerError):
+    """The provider's usage limit or quota is spent; the run should stop, not retry."""
+
+
+USAGE_LIMIT_FILE = "usage_limit.json"
+
+
+def record_usage_limit(output_dir: str, provider: str, message: str) -> None:
+    """Leave a note in the run folder: the UI shows it, and the next start clears it."""
+    if not output_dir:
+        return
+    try:
+        os.makedirs(output_dir, exist_ok=True)
+        with open(os.path.join(output_dir, USAGE_LIMIT_FILE), "w", encoding="utf-8") as f:
+            json.dump({"provider": provider, "message": str(message)[:300],
+                       "at": datetime.now().isoformat(timespec="seconds")}, f)
+    except OSError:
+        pass
+
+
+def clear_usage_limit(output_dir: str) -> None:
+    try:
+        os.remove(os.path.join(output_dir, USAGE_LIMIT_FILE))
+    except OSError:
+        pass
+
+
+def _limit_message(error: str, stdout: str = "") -> str:
+    """The provider's own words about the limit (they usually say when it resets)."""
+    try:
+        data = json.loads(stdout)
+        if isinstance(data, dict) and isinstance(data.get("result"), str) and data["result"].strip():
+            return data["result"].strip()[:300]
+    except (ValueError, TypeError):
+        pass
+    return str(error)[:300]
+
+
 def claude_result_text(data: object) -> str:
     """Return the assistant text from a successful Claude CLI result."""
     if not isinstance(data, dict) or data.get("type", "result") != "result":
@@ -309,6 +361,17 @@ async def run_claude_agent(
         if result.returncode != 0:
             error_type = "non_zero_exit"
             response_error = f"Claude CLI exited with code {result.returncode}"
+
+        if response_error and is_usage_limit(response_error, (result.stdout or "")[-2000:], (result.stderr or "")[-2000:]):
+            if logger:
+                logger.log(f"[Claude] usage limit reached; not retrying: {response_error}")
+            if tracker:
+                tracker.record(call_name or "claude", total_usage["input_tokens"],
+                               total_usage["output_tokens"],
+                               (datetime.now() - start).total_seconds(),
+                               provider="claude", model=model, extra=total_usage)
+            raise UsageLimitError("claude", "usage_limit", _limit_message(response_error, result.stdout),
+                                  exit_code=result.returncode, stderr=result.stderr, stdout=result.stdout)
 
         if response_error:
             if logger:
@@ -764,14 +827,22 @@ async def run_model_for_agent(
     else:
         effective_claude_opts = claude_opts
 
-    return await run_model(
-        provider,
-        prompt,
-        working_dir,
-        effective_config,
-        claude_opts=effective_claude_opts,
-        logger=logger,
-        tracker=tracker,
-        call_name=call_name,
-        instructions=instructions,
-    )
+    try:
+        return await run_model(
+            provider,
+            prompt,
+            working_dir,
+            effective_config,
+            claude_opts=effective_claude_opts,
+            logger=logger,
+            tracker=tracker,
+            call_name=call_name,
+            instructions=instructions,
+        )
+    except UsageLimitError:
+        raise
+    except ModelRunnerError as exc:   # Codex and Gemini report limits as ordinary CLI errors
+        if is_usage_limit(str(exc), (exc.stderr or "")[-2000:], (exc.stdout or "")[-2000:]):
+            raise UsageLimitError(exc.provider, "usage_limit", str(exc.args[0] if exc.args else exc)[:300],
+                                  exit_code=exc.exit_code, stderr=exc.stderr, stdout=exc.stdout) from exc
+        raise

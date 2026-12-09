@@ -35,7 +35,7 @@ import selection
 import time
 import prechecks
 import strategies
-from model_runner import (ModelRunnerError, make_claude_options, redact_config,
+from model_runner import (ModelRunnerError, UsageLimitError, make_claude_options, redact_config,
                           resolve_agent_provider_config, run_model_for_agent)
 
 
@@ -305,6 +305,8 @@ async def route_brief(out: str, prompts_dir: str, config: dict, decomp_logger=No
             prompt=load_prompt(prompts_dir, "decomposition-prover/brief_router.md", brief=text.strip()),
             claude_opts=get_claude_opts_for_role(config, role_cfg) if role_cfg["provider"] == "claude" else {},
             tracker=tracker, call_name="librarian_brief")
+    except UsageLimitError:
+        raise                 # out of usage: stop the run, do not carry on without the librarian
     except Exception as exc:  # the brief stays whole
         if decomp_logger:
             decomp_logger.log(f"Brief not routed ({type(exc).__name__}); the strategist reads all of it")
@@ -2631,21 +2633,32 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
     log.board_event(f"Starting {n} parallel branches ({', '.join(names)}), one strategy each.", type="info")
     tasks = {}
     for name in names:
-        if branches.status(out, name) == "running":
+        # "stopped": cancelled or crashed last time; a resume runs it again (a branch that
+        # finished with a proof returned above, so nothing proved is redone).
+        if branches.status(out, name) in ("running", "stopped"):
             tasks[asyncio.create_task(_run_line(problem_file, related_work_file, out, config, prompts_dir,
                                                 claude_opts, logger, tracker, branch=name, stop=stop))] = name
     result = ""
+    crashed = []
+    limit = None
     try:
         pending = set(tasks)
-        while pending and not result:
+        while pending and not result and not limit:
             done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
             for t in done:
                 name = tasks[t]
                 try:
                     r = t.result()
+                except UsageLimitError as exc:
+                    # The account is out of usage: every branch would hit it. Stop them all,
+                    # leaving them resumable, and let the pipeline stop cleanly.
+                    log.log(f"Branch {name} hit the usage limit: {exc}")
+                    limit = limit or exc
+                    continue
                 except Exception as exc:
                     log.log(f"Branch {name} crashed: {type(exc).__name__}: {exc}")
                     branches.set_status(out, name, "stopped")
+                    crashed.append((name, exc))
                     continue
                 if r and not result:
                     result = r
@@ -2660,6 +2673,8 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
                     branches.set_status(out, tasks[t], "stopped")
     finally:
         run_model_for_agent = original
+    if limit and not result:
+        raise limit
     if result:
         write_file(os.path.join(out, "proof.md"), result)
         log.update_status(state="COMPLETED", recent_activity="A branch's proof was verified")
@@ -2673,6 +2688,12 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
                         "strategies, add guidance, or stop (Strategies tab).", to=["human"], type="question")
         log.update_status(state="AWAITING_USER",
                           recent_activity="Strategy budget exhausted - see EXHAUSTION_REPORT.md")
+    elif crashed:
+        # Not a result and not the end of the budget: stop the run (no summary, no false
+        # outcome) so that Continue picks the crashed branches up again.
+        name, exc = crashed[0]
+        raise RuntimeError(f"branch {name} crashed ({type(exc).__name__}: {exc}); "
+                           "the run stops here and Continue resumes it") from exc
     return ""
 
 

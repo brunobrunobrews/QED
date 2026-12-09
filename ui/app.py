@@ -121,8 +121,10 @@ if out and not os.path.isdir(out):
     out = st.session_state.project = None
 
 STATUS_COLOR = {"Running": "blue", "Paused": "orange", "Stopped": "gray", "Not started": "gray",
-                "Failed": "red", "Proof verified": "green", "Complete": "green"}
+                "Failed": "red", "Usage limit": "orange", "No proof": "gray",
+                "Proof verified": "green", "Complete": "green"}
 STATUS_ICON = {"Running": ":material/autorenew:", "Paused": ":material/pause:", "Failed": ":material/error:",
+               "Usage limit": ":material/hourglass_empty:",
                "Proof verified": ":material/check_circle:", "Complete": ":material/check_circle:"}
 VIEWS = ["Graph", "Progress", "Board", "Strategies", "Provenance", "Pipeline", "Agents"]
 
@@ -432,14 +434,15 @@ def chips(load, save, key: str, disabled: bool = False) -> None:
         effs = list(projects.efforts(prov, q[f"{r}_model_id"], cfg))
         if q[f"{r}_effort"] not in effs:
             effs.append(q[f"{r}_effort"])
-        roles.append({"id": r, "label": r.capitalize(), "model": q[r], "effort": q[f"{r}_effort"],
+        roles.append({"id": r, "label": r.capitalize(), "model": q[r], "model_id": q[f"{r}_model_id"],
+                      "effort": q[f"{r}_effort"],
                       "efforts": [[e, projects.effort_label(prov, e)] for e in effs], "help": desc})
     # The button names the models in use: "Opus 5.5 ×3 · Haiku 5.5"
     used = [q[r] for r in projects.ROLES]
     label = " · ".join(f"{m} ×{used.count(m)}" if used.count(m) > 1 else m for m in dict.fromkeys(used))
     with st.popover(label, icon=":material/tune:", disabled=disabled, key=f"wheel_pop_{key}",
                     help="Model and effort per role. Scroll or click a column; the role on the left "
-                         "picks whose model and effort you change. Model ids not listed: Settings."):
+                         "picks whose model and effort you change. Double-click the model to type any model id."):
         model_wheel(f"wheel_{key}", roles, models, disabled, _pick)
     st.selectbox("Strategies", [1, 2, 3, 4], index=min(q["branches"], 4) - 1, key=f"chip_branches_{key}",
                  on_change=_branches, width=120, disabled=disabled, help=CHIP_HELP["branches"],

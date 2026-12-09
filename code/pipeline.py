@@ -27,7 +27,8 @@ from datetime import datetime
 import yaml
 
 from model_runner import (CLAUDE_MODEL, claude_environment, claude_result_text,
-                          make_claude_options, redact_config)
+                          make_claude_options, redact_config, UsageLimitError,
+                          record_usage_limit, clear_usage_limit)
 
 
 # ---------------------------------------------------------------------------
@@ -610,6 +611,7 @@ async def main():
             proving_skill = f.read()
 
     os.makedirs(output_dir, exist_ok=True)
+    clear_usage_limit(output_dir)   # a new start: the smoke test already got through
 
     problem_copy = os.path.join(output_dir, "problem.tex")
     if not os.path.exists(problem_copy):
@@ -730,7 +732,7 @@ async def main():
     # parsed for the console banner via _parse_difficulty(); the decomposer
     # itself no longer consumes it.
 
-    await run_decomposition_prover(
+    verified = await run_decomposition_prover(
         problem_file=problem_file,
         related_work_file=related_work_file,
         output_dir=output_dir,
@@ -741,8 +743,9 @@ async def main():
         tracker=tracker,
     )
 
-    proof_file = os.path.join(output_dir, "proof.md")
-    ok = os.path.exists(proof_file) and os.path.getsize(proof_file) > 0
+    # The prover returns the proof only when it was verified. proof.md alone is not
+    # enough: it is written for every proof attempt, verified or not.
+    ok = bool((verified or "").strip())
 
     import strategies
     pause = strategies.paused(output_dir)
@@ -830,5 +833,36 @@ async def main():
     print(f"  Output:      {output_dir}")
 
 
+def stop_for_usage_limit(output_dir: str, exc: Exception) -> None:
+    """The account ran out of usage mid-run. Finished work is on disk and every stage
+    resumes from it, so stop cleanly: no summary, no outcome, a note for the UI."""
+    provider = getattr(exc, "provider", "?")
+    message = str(exc.args[0] if getattr(exc, "args", None) else exc)
+    record_usage_limit(output_dir, provider, message)
+    try:
+        from decomposition_prover import DecompositionLogger
+        if os.path.isdir(os.path.join(output_dir, "decomposition")):
+            DecompositionLogger(output_dir).update_status(
+                state="USAGE_LIMIT", recent_activity=f"Usage limit reached ({provider}); Continue after it resets")
+        import board
+        board.post(output_dir, "orchestrator",
+                   f"Usage limit reached ({provider}): {message}. The run stopped; finished work is kept "
+                   "and Continue resumes from it once the limit resets.", type="info", parse_mentions=False)
+    except Exception as e:   # the note above is what matters
+        print(f"  (could not update status/board: {e})")
+    print()
+    print("=" * 60)
+    print(f"  STOPPED — usage limit reached ({provider})")
+    print(f"  {message}")
+    print("  Finished work is kept. Continue (UI) or rerun this command after the limit resets.")
+    print("=" * 60)
+
+
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except UsageLimitError as exc:
+        out = argparse.ArgumentParser(add_help=False)
+        out.add_argument("--output", default="")
+        stop_for_usage_limit(os.path.abspath(out.parse_known_args()[0].output or "."), exc)
+        sys.exit(3)

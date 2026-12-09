@@ -15,6 +15,7 @@ OUTPUT_DIR="${2:-$SCRIPT_DIR/proof_output}"
 CONFIG="${3:-$SCRIPT_DIR/config.yaml}"
 
 smoke_config="$CONFIG"
+export QED_OUTPUT_DIR="$OUTPUT_DIR"   # the smoke test notes a usage limit there
 if [ "$CONFIG" = "-" ]; then
     # Preserve YAML line endings and give each stage a separate stream.
     IFS= read -r -d '' run_yaml || :

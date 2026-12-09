@@ -200,7 +200,17 @@ def kill(out: str) -> None:
 # ---------------------------------------------------------------------------
 
 STATUS_GROUP = {"Running": "running", "Paused": "open", "Stopped": "open", "Not started": "open",
-                "Failed": "open", "Proof verified": "proved", "Complete": "proved"}
+                "Failed": "open", "Usage limit": "open", "No proof": "open",
+                "Proof verified": "proved", "Complete": "proved"}
+
+
+def usage_limit(out: str) -> dict | None:
+    """The note the pipeline leaves when the account ran out of usage (None if none)."""
+    try:
+        with open(os.path.join(out, "usage_limit.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
 
 
 def status(out: str) -> str:
@@ -211,15 +221,19 @@ def status(out: str) -> str:
     if not os.path.isdir(os.path.join(out, "decomposition")) and not os.path.isdir(
             os.path.join(out, "related_info")):
         return "Not started"
+    if usage_limit(out):
+        return "Usage limit"
     try:
         if strategies.paused(out):
             return "Paused"
     except Exception:
         pass
-    if is_pipeline_complete(out):
-        return "Complete"
+    # Only a verified proof counts as proved: the summary is also written when the
+    # retry limits ran out without one.
     if proof_succeeded(out):
-        return "Proof verified"
+        return "Complete" if is_pipeline_complete(out) else "Proof verified"
+    if is_pipeline_complete(out):
+        return "No proof"
     if decomp_failed(out):
         return "Failed"
     return "Stopped"

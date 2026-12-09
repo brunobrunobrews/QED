@@ -83,6 +83,14 @@ def check(out: str) -> None:
             notify("Paused: your call", (reason[:140] + "…" if len(reason) > 140 else reason) or
                    "The strategies ran out. Grant more, add guidance, or stop (Strategies tab).",
                    _grid(cur), sticky=True, id=tag + "paused")
+        elif b == "Usage limit":
+            note = projects.usage_limit(out) or {}
+            notify("Usage limit reached", f"{note.get('provider', '')}: {note.get('message', '')}"[:200] +
+                   " · The run stopped; finished work is kept. Continue once the limit resets.",
+                   {"tone": "run"}, sticky=True, id=tag + "limit" + str(note.get("at", "")))
+        elif b == "No proof":
+            notify("Run ended without a proof", "The retry limits ran out. See the summary in Progress.",
+                   {"tone": "bad"}, sticky=True, id=tag + "noproof")
         elif b == "Failed":
             notify("Run failed", "See the Pipeline tab for the log.", {"tone": "bad"}, sticky=True, id=tag + "failed")
         elif a == "Running":

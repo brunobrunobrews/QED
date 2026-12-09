@@ -384,7 +384,8 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
                         timeout=60,
                     )
                     if result.returncode:
-                        raise RuntimeError(f"Claude exited with code {result.returncode}. {result.stderr[:200]}")
+                        raise RuntimeError(f"Claude exited with code {result.returncode}. {result.stderr[:200]} "
+                                           f"{(result.stdout or '')[-400:]}")
                     response = claude_result_text(json.loads(result.stdout))
                 elif provider == "codex":
                     response = parse_codex_result(run_codex_cli(prompt, section, work_dir, timeout=120))
@@ -395,6 +396,11 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
             check(label, False, f"Timed out after {exc.timeout}s")
         except Exception as exc:
             check(label, False, str(exc))
+            from model_runner import is_usage_limit, record_usage_limit
+            if is_usage_limit(str(exc)):
+                # run.sh stops here; the note tells the UI why the run did not start.
+                print(f"  USAGE LIMIT ({provider}): the account is out of usage; try again after it resets.")
+                record_usage_limit(os.environ.get("QED_OUTPUT_DIR", ""), provider, str(exc))
 
     # -------------------------------------------------------
     # Summary

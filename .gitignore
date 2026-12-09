@@ -309,7 +309,8 @@ TSWLatexianTemp*
 __pycache__/
 .venv/
 /test/
-docs/
+docs/*
+!docs/architecture.html
 *.pyc
 
 # Streamlit UI runtime data

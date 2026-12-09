@@ -36,6 +36,9 @@ _WHEEL_CSS = """
 .qw-note { padding: 8px 16px 0; font-size: 12px; line-height: 1.4; color: rgba(250,250,250,.55);
            min-height: 2.8em; }
 .qw.off { opacity: .5; pointer-events: none; }
+.qw-edit { position: absolute; top: 84px; height: 28px; box-sizing: border-box; z-index: 2;
+           padding: 0 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.35);
+           background: #14161c; color: #fff; font: 600 13px "Source Code Pro", monospace; outline: none; }
 """
 
 _WHEEL_JS = """
@@ -76,7 +79,10 @@ function fill(root, c, items) {
   col.innerHTML = '<div class="qw-pad"></div>' +
     items.map(([v, l]) => `<div class="qw-it" data-v="${encodeURIComponent(v)}">${l}</div>`).join('') +
     '<div class="qw-pad"></div>';
-  col.querySelectorAll('.qw-it').forEach((it, i) => it.onclick = () => go(root, col, i, true));
+  col.querySelectorAll('.qw-it').forEach((it, i) => {
+    it.onclick = () => go(root, col, i, true);
+    if (c === 'model') it.ondblclick = () => { go(root, col, i, true); edit(root, col); };
+  });
 }
 
 function values(col) { return [...col.querySelectorAll('.qw-it')].map(it => decodeURIComponent(it.dataset.v)); }
@@ -123,6 +129,25 @@ function setup(root, col) {
     if (e.key === 'ArrowDown' && i < n - 1) { go(root, col, i + 1, true); e.preventDefault(); }
     if (e.key === 'ArrowUp' && i > 0) { go(root, col, i - 1, true); e.preventDefault(); }
   });
+}
+
+// Double-click the model: type any model id in place (Enter saves, Escape cancels).
+function edit(root, col) {
+  const r = cur(root), box = root.querySelector('.qw');
+  root.querySelector('.qw-edit')?.remove();
+  const inp = document.createElement('input');
+  inp.className = 'qw-edit'; inp.spellcheck = false;
+  inp.value = r.model_id || r.model; inp.placeholder = 'claude-… / gemini-… / gpt-…';
+  inp.style.left = col.offsetLeft + 'px'; inp.style.width = col.offsetWidth + 'px';
+  box.appendChild(inp); inp.focus(); inp.select();
+  let done = false;
+  const close = (save) => {
+    if (done) return; done = true;
+    const v = inp.value.trim(); inp.remove();
+    if (save && v && v !== r.model_id && v !== r.model) root._send('pick', { role: r.id, field: 'model', value: v, t: Date.now() });
+  };
+  inp.onkeydown = e => { if (e.key === 'Enter') close(true); if (e.key === 'Escape') { e.stopPropagation(); close(false); } };
+  inp.onblur = () => close(false);
 }
 
 function settle(root, col) {

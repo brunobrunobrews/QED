@@ -470,4 +470,30 @@ The UI now follows the usual harness layout:
   stopped, each new attempt, the phase (composer, provers, verifiers,
   regulator), strategies settling, questions for the human, a verified proof.
   Questions, pauses, failures and verified results stay until closed.
+- Double-click the model in the wheel to type any model id (Enter saves,
+  Escape cancels).
+
+**Running out of usage mid-run.**
+- `model_runner.is_usage_limit` tells a spent usage limit / quota / credit
+  from a passing error (plain "rate limit" and 429 still retry).
+  `UsageLimitError` is raised at once instead of after 30/60/120 s retries,
+  for Claude when reading the result and for Codex/Gemini in
+  `run_model_for_agent`.
+- The error goes up before anything is recorded, so no MAP is marked
+  unusable, no judgment, proof, lemma or selection observation is written,
+  and the brief is not marked routed (`route_brief` re-raises it).
+- Branches: one branch at the limit stops them all, left resumable. A branch
+  crash that is not a limit now stops the run instead of letting it end as
+  "no proof"; `stopped` branches run again on Continue.
+- `pipeline.py` stops cleanly (no Stage 2 summary, exit 3): `STATUS.md`
+  state `USAGE_LIMIT`, a board note, and `usage_limit.json` with the
+  provider's message. The smoke test writes the same note. The UI shows an
+  orange "Usage limit" status and a sticky toast; Continue clears the note.
+- Stage 2 now decides PASS from the proof the prover returns (only when
+  verified), not from `proof.md` existing; the UI shows "No proof" when the
+  summary exists without a verified proof.
+
+**Architecture doc.** `docs/architecture.html`: the whole fork in Spanish,
+with inline SVG diagrams (stages, proof cycle, verification, strategies,
+branches, shared memory, roles, human in the loop, UI, disk, tokens, limits).
 
