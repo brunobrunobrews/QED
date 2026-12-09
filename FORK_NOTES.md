@@ -493,7 +493,19 @@ The UI now follows the usual harness layout:
   verified), not from `proof.md` existing; the UI shows "No proof" when the
   summary exists without a verified proof.
 
-**Architecture doc.** `docs/architecture.html`: the whole fork in Spanish,
-with inline SVG diagrams (stages, proof cycle, verification, strategies,
-branches, shared memory, roles, human in the loop, UI, disk, tokens, limits).
+**Architecture doc.** `docs/architecture.html` (English;
+`docs/architecture.es.html` in Spanish): the whole fork with inline SVG
+diagrams (stages, proof cycle, verification, strategies, branches, shared
+memory, roles, human in the loop, UI, disk, tokens, limits). Labels were
+moved so no text crosses a line, a box or another label.
+
+**One look for every diagram.** The Graphviz graphs (plan, project,
+pipeline, agents), the constellation and the README's Mermaid diagram use
+the doc's palette and hierarchy: dark panels, an outline coloured by role
+(strategist violet, architect blue, worker teal, verifiers green, regulator,
+librarian and human amber) or by status (green verified, red failing,
+amber blocked), a bold title over muted lines (HTML-like Graphviz labels),
+failures red, the regulator's revisions amber, a new strategy violet. The
+README diagram now shows the current cycle (strategist, selection, composer,
+provers, pre-checks, cascade, regulator).
 

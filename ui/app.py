@@ -348,7 +348,8 @@ _PREVIEW_JS = """<script>
       const d = document.createElement("div"); d.textContent = s;
       d.style.cssText = "white-space:nowrap;text-align:" + (anchor === "middle" ? "center" : anchor === "end" ? "right" : "left")
         + ";font-family:" + (t.getAttribute("font-family") || "sans-serif") + ";font-size:" + (t.getAttribute("font-size") || 14)
-        + "px;color:" + (t.getAttribute("fill") || "#E4E6EB") + ";line-height:" + h + "px";
+        + "px;font-weight:" + (t.getAttribute("font-weight") || "normal")
+        + ";color:" + (t.getAttribute("fill") || "#E4E6EB") + ";line-height:" + h + "px";
       fo.appendChild(d); t.parentNode.insertBefore(fo, t); t.style.display = "none";
       window.renderMathInElement(d, {delimiters: DELIMS, throwOnError: false});
     }); });

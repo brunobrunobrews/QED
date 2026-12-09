@@ -13,10 +13,12 @@ import os
 import tex
 
 KATEX = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist"
-PALETTE = ["#3fb6a8", "#c9a227", "#9b6cd6", "#5fae5a", "#4a90d9", "#d0607a", "#c47a3a", "#6fa3b8"]
-STEP_COLOR = {"verified": "#8ef0b0", "failing": "#ff7a7a", "blocked": "#ffb35c", "key": "#ffe08a",
-              "proved": "#ffe08a", "": "#e6e9f0"}
-BANK_COLOR = {"verified": "#8ef0b0", "refuted": "#ff7a7a", "proposed": "#c7b8ff"}
+# The architecture doc's palette (docs/architecture.html): teal, amber, violet, blue,
+# green, then softer tones; status colours as in the graphs (graphs.STATUS_COLOR).
+PALETTE = ["#4fd1c5", "#f2b33d", "#b48cff", "#7aa2ff", "#3ddc84", "#ff8fa3", "#e0915a", "#8fb8d8"]
+STEP_COLOR = {"verified": "#3ddc84", "failing": "#ff6b6b", "blocked": "#f2b33d", "key": "#ffe08a",
+              "proved": "#ffe08a", "": "#e6e8ec"}
+BANK_COLOR = {"verified": "#3ddc84", "refuted": "#ff6b6b", "proposed": "#b48cff"}
 
 
 def _short(text: str, n: int = 80) -> str:

@@ -24,16 +24,6 @@ import lemma_bank
 from decomposition_prover import parse_failing_steps, parse_report_verdict
 from utils import is_survey_complete, parse_status_md
 
-# Palette (works on light and dark Streamlit themes: filled nodes, dark text)
-C = {  # dark palette, matched to the harness theme (.streamlit/config.toml)
-    "plain": "#1E222A", "key": "#2E2A1E", "ok": "#1E3329", "fail": "#3A1F26",
-    "blocked": "#3A2D1C", "active": "#24365E", "done": "#1E3329", "idle": "#1A1D24",
-    "edge": "#5B6475", "red": "#F7768E", "blue": "#7AA2F7", "orange": "#E0AF68",
-    "proposed": "#2A2645", "verified": "#1E3329", "refuted": "#3A1F26", "archived": "#24262C",
-    "text": "#E4E6EB", "muted": "#9AA3B2", "card": "#262B36",
-}
-
-
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
@@ -44,8 +34,58 @@ def _q(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _label(*lines: str) -> str:
-    return _q("\n".join(l for l in lines if l)).replace("\n", "\\n")
+# The architecture doc's look (docs/architecture.html): dark panels, an outline
+# coloured by role or status, a bold title over muted lines.
+H = {"panel": "#161a22", "panel2": "#1c212b", "line": "#2a2f3a", "text": "#e6e8ec", "mute": "#9aa3b2",
+     "dim": "#6b7384", "accent": "#7aa2ff", "ok": "#3ddc84", "bad": "#ff6b6b", "warn": "#f2b33d",
+     "violet": "#b48cff", "teal": "#4fd1c5"}
+STATUS_COLOR = {"verified": H["ok"], "accepted": H["ok"], "succeeded": H["ok"], "failing": H["bad"],
+                "failed": H["bad"], "refuted": H["bad"], "blocked": H["warn"], "active": H["accent"],
+                "proposed": H["violet"], "viable": H["violet"], "exhausted": H["dim"],
+                "archived": H["dim"], "untried": H["dim"], "proved by architect": H["warn"]}
+NODE = ('node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, margin="0.16,0.08", '
+        f'penwidth=1.3, color="{H["line"]}", fillcolor="{H["panel2"]}", fontcolor="{H["text"]}"];')
+EDGE = (f'edge [color="{H["dim"]}", penwidth=1.3, arrowsize=0.7, fontname="Helvetica", fontsize=9, '
+        f'fontcolor="{H["mute"]}"];')
+
+
+def _tint(color: str, a: float = 0.16) -> str:
+    """``color`` laid over the panel at opacity ``a`` (the doc's tinted pills)."""
+    rgb = lambda h: [int(h[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(c * a + b * (1 - a)):02x}" for c, b in zip(rgb(color), rgb(H["panel2"])))
+
+
+def _h(text) -> str:
+    return _CONTROL.sub(" ", str(text)).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _hl(title: str = "", body: str = "", note: str = "", note_color: str | None = None,
+        title_color: str | None = None) -> str:
+    """An HTML-like label: bold title, muted body lines, an optional coloured note."""
+    parts = []
+    if title:
+        t = f"<B>{_h(title)}</B>"
+        parts.append(f'<FONT COLOR="{title_color}">{t}</FONT>' if title_color else t)
+    parts += [f'<FONT POINT-SIZE="9.5" COLOR="{H["mute"]}">{_h(l)}</FONT>'
+              for l in str(body or "").split("\n") if l.strip()]
+    if note:
+        parts.append(f'<FONT POINT-SIZE="9.5" COLOR="{note_color or H["mute"]}">{_h(note)}</FONT>')
+    return "<" + ("<BR/>".join(parts) or " ") + ">"
+
+
+def _role_color(agent: str) -> str:
+    """The doc's colour per role: strategist violet, architect blue, worker teal,
+    verifiers green, regulator and librarian amber, the human amber."""
+    n = agent.split("@")[0].lower()
+    for prefix, color in (("human", H["warn"]), ("strateg", H["violet"]), ("librarian", H["warn"]),
+                          ("regulator", H["warn"]), ("decomposer", H["accent"]), ("composer", H["accent"]),
+                          ("key", H["accent"]), ("single", H["accent"]), ("detail_prover", H["teal"]),
+                          ("literature", H["teal"]), ("screen", H["ok"]), ("confirm", H["ok"]),
+                          ("structural", H["ok"]), ("detailed", H["ok"]), ("verdict", H["ok"]),
+                          ("accepted", H["ok"])):
+        if n.startswith(prefix):
+            return color
+    return H["mute"]
 
 
 _INLINE = re.compile(r"\$\$(.+?)\$\$|\\\((.+?)\\\)|\\\[(.+?)\\\]")
@@ -140,19 +180,21 @@ def _plan_nodes(out_dir: str, a: int, r: int, prefix: str = "") -> tuple[list[st
         sid = str(s["id"])
         is_key = sid in keys
         if st["accepted"]:
-            fill, status = C["ok"], "verified"
+            status = "verified"
         elif sid in st["failing"]:
-            fill, status = C["fail"], "failing"
+            status = "failing"
         elif sid in st["blocked"]:
-            fill, status = C["blocked"], "blocked"
+            status = "blocked"
         else:
-            fill, status = (C["key"] if is_key else C["plain"]), ""
+            status = ""
         kind = "Proposition · key" if is_key else "Lemma"
         if is_key and sid in st["key_proved"] and not status:
             status = "proved by architect"
-        extra = f', penwidth=2.2, color="{C["orange"]}"' if is_key else ""
-        lines.append(f"{_q(prefix + sid)} [label={_label(f'{sid} · {kind}', _wrap(s.get('statement', '')), status and f'[{status}]')}, "
-                     f'fillcolor="{fill}"{extra}];')
+        color = STATUS_COLOR.get(status) or (H["warn"] if is_key else H["line"])
+        fill = _tint(color) if status in ("verified", "failing", "blocked") else H["panel2"]
+        width = 2.2 if is_key else 1.3
+        lines.append(f"{_q(prefix + sid)} [label={_hl(f'{sid} · {kind}', _wrap(s.get('statement', '')), status, color)}, "
+                     f'color="{color}", fillcolor="{fill}", penwidth={width}];')
         for inp in s.get("inputs") or []:
             used_as_input.add(str(inp))
             lines.append(f"{_q(prefix + str(inp))} -> {_q(prefix + sid)};")
@@ -169,13 +211,11 @@ def proof_graph_dot(out_dir: str, attempt: int | None = None, revision: int | No
     lines, sinks, st = _plan_nodes(out_dir, a, r)
     plan = st["plan"]
     ids = {str(s.get("id")) for s in plan.get("steps", []) if isinstance(s, dict)}
-    out = ["digraph proof {", "rankdir=BT; bgcolor=transparent; fontcolor=\"#E4E6EB\";",
-           'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, '
-           f'color="{C["edge"]}", fontcolor="{C["text"]}"];',
-           f'edge [color="{C["edge"]}", arrowsize=0.7];'] + lines
-    goal_fill = C["ok"] if st["accepted"] else C["plain"]
-    out.append(f'"__GOAL" [label={_label("Theorem", _wrap(plan.get("GOAL", ""), 40))}, shape=box, '
-               f'style="rounded,filled,bold", penwidth=2.5, fillcolor="{goal_fill}"];')
+    out = ["digraph proof {", f'rankdir=BT; bgcolor=transparent; fontcolor="{H["text"]}"; nodesep=0.3; ranksep=0.45;',
+           NODE, EDGE] + lines
+    goal = H["ok"] if st["accepted"] else H["text"]
+    out.append(f'"__GOAL" [label={_hl("Theorem", _wrap(plan.get("GOAL", ""), 40), "verified" if st["accepted"] else "", H["ok"])}, '
+               f'penwidth=2.2, color="{goal}", fillcolor="{_tint(H["ok"]) if st["accepted"] else H["panel"]}"];')
     out += [f'{_q(sid)} -> "__GOAL";' for sid in sinks]
     if show_bank:
         for lem in lemma_bank.load(out_dir):
@@ -185,18 +225,15 @@ def proof_graph_dot(out_dir: str, attempt: int | None = None, revision: int | No
                 continue
             kind = lemma_bank.KIND_LABEL.get(lem.get("kind", "lemma"), "lemma")
             title = f"{lem['id']} · {kind} · {lem['status']}"
-            fill = C.get(lem["status"], C["plain"])
-            out.append(f'{_q(lem["id"])} [shape=note, fillcolor="{fill}", '
-                       f'label={_label(title, _wrap(lem["statement"], 30, 2))}];')
+            color = STATUS_COLOR.get(lem["status"], H["violet"])
+            out.append(f'{_q(lem["id"])} [shape=note, style=filled, color="{color}", fillcolor="{_tint(color, 0.1)}", '
+                       f'label={_hl(title, _wrap(lem["statement"], 30, 2))}];')
             if here and src.get("step") in ids:
                 out.append(f'{_q(lem["id"])} -> {_q(src["step"])} [style=dashed, arrowhead=none, label="from", fontsize=8];')
     out.append("}")
     return "\n".join(out)
 
 
-STRATEGY_FILL = {"untried": "#16191F", "active": "#1C2944", "failed": "#2E1C24", "blocked": "#2E251A",
-                 "exhausted": "#26231E", "succeeded": "#1B2C24",
-                 "viable": "#252038"}
 
 
 def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, bank: bool = True,
@@ -217,27 +254,25 @@ def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, ba
     if loose:
         groups.append(("__none", {"name": "plans without a strategy"}))
     problem = _read(os.path.join(out_dir, "problem.tex"))
-    out = ["digraph project {", "rankdir=BT; bgcolor=transparent; fontcolor=\"#E4E6EB\"; compound=true; newrank=true; "
-           "nodesep=0.25; ranksep=0.45;",
-           'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, '
-           f'color="{C["edge"]}", fontcolor="{C["text"]}"];',
-           f'edge [color="{C["edge"]}", arrowsize=0.7];',
-           f'"__PROBLEM" [label={_label("Theorem", _wrap(problem, 60, 3))}, shape=box, '
-           f'style="rounded,filled,bold", penwidth=2.5, fillcolor="{C["card"]}"];']
+    out = ["digraph project {", f'rankdir=BT; bgcolor=transparent; fontcolor="{H["text"]}"; compound=true; newrank=true; '
+           "nodesep=0.3; ranksep=0.5;", NODE, EDGE,
+           f'"__PROBLEM" [label={_hl("Theorem", _wrap(problem, 60, 3))}, '
+           f'penwidth=2.2, color="{H["text"]}", fillcolor="{H["panel"]}"];']
     for sid, s in groups:
         attempts = sorted(a for a in by_attempt if (assigned.get(a) == sid if sid != "__none" else a in loose))
         status = stat.get(sid, {}).get("status", "untried") if sid != "__none" else "active"
         if not attempts and not untried:
             continue
-        fill = STRATEGY_FILL.get(status, C["plain"])
-        out.append(f'subgraph {_q("cluster_" + sid)} {{ style="rounded,filled"; fillcolor="{fill}"; labelloc="t"; '
-                   f'color="{C["edge"]}"; label={_label((sid if sid != "__none" else "") + " · " + s.get("name", ""), status)}; '
-                   'fontname="Helvetica"; fontsize=11;')
+        color = STATUS_COLOR.get(status, H["accent"])
+        title = (sid + " · " if sid != "__none" else "") + s.get("name", "")
+        out.append(f'subgraph {_q("cluster_" + sid)} {{ style="rounded,filled{",dashed" if status == "untried" else ""}"; '
+                   f'fillcolor="{_tint(color, 0.06)}"; color="{color}"; penwidth=1.2; labelloc="t"; '
+                   f'label={_hl(title, "", status, color)}; fontname="Helvetica"; fontsize=11;')
         snode = f"S::{sid}"
         js = stat.get(sid, {}).get("judgments", [])
         sub = f"last: {js[-1]['verdict']}" if js else ""
-        out.append(f'{_q(snode)} [label={_label(_wrap(s.get("core_idea", s.get("name", "")), 36, 3), sub)}, '
-                   f'shape=box, style="rounded,filled{",dashed" if not attempts else ""}", fillcolor="{C["card"]}"];')
+        out.append(f'{_q(snode)} [label={_hl("Strategy", _wrap(s.get("core_idea", s.get("name", "")), 36, 3), sub)}, '
+                   f'style="rounded,filled{",dashed" if not attempts else ""}", color="{H["violet"]}"];')
         for a in attempts:
             br = branches.branch_of(out_dir, a)
             revs = by_attempt[a] if all_revisions else by_attempt[a][-1:]
@@ -247,8 +282,9 @@ def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, ba
                 state = "accepted" if st["accepted"] else ("failing: " + ", ".join(sorted(st["failing"]))
                                                            if st["failing"] else "")
                 anode = f"A::{a}:{r}"
-                out.append(f'{_q(anode)} [label={_label(f"Attempt {a}" + (f" · {br}" if br else "") + f" · rev {r}", _wrap(state, 30, 2))}, '
-                           f'shape=box, style="rounded,filled,bold", fillcolor="{C["ok"] if st["accepted"] else C["plain"]}"];')
+                color = H["ok"] if st["accepted"] else (H["bad"] if st["failing"] else H["accent"])
+                out.append(f'{_q(anode)} [label={_hl(f"Attempt {a}" + (f" · {br}" if br else "") + f" · rev {r}", "", _wrap(state, 30, 2).replace(chr(10), " "), color)}, '
+                           f'penwidth=1.8, color="{color}", fillcolor="{_tint(H["ok"]) if st["accepted"] else H["panel2"]}"];')
                 out += lines
                 out += [f"{_q(x)} -> {_q(anode)};" for x in sinks]
                 out.append(f"{_q(anode)} -> {_q(snode)};")
@@ -264,8 +300,9 @@ def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, ba
                 continue
             kind = lemma_bank.KIND_LABEL.get(lem["kind"], lem["kind"])
             lem_id = lem["id"]
-            out.append(f'{_q(lem["id"])} [shape=note, fillcolor="{C.get(lem["status"], C["plain"])}", '
-                       f'label={_label(f"{lem_id} · {kind}", _wrap(lem["statement"], 30, 3))}];')
+            color = STATUS_COLOR.get(lem["status"], H["violet"])
+            out.append(f'{_q(lem["id"])} [shape=note, style=filled, color="{color}", fillcolor="{_tint(color, 0.1)}", '
+                       f'label={_hl(f"{lem_id} · {kind}", _wrap(lem["statement"], 30, 3))}];')
             out.append(f'{_q(lem["id"])} -> {_q(target)} [style=dashed, arrowhead=none];')
     out.append("}")
     return "\n".join(out)
@@ -287,8 +324,9 @@ def render_project_graph(out_dir: str) -> None:
         render_proof_graph(out_dir)
         return
     st.graphviz_chart(project_graph_dot(out_dir, steps, untried, bank, allrev), width="stretch")
-    st.caption("Clusters: strategies (blue active, green succeeded, red refuted, orange blocked, "
-               "brown out of attempts, grey untried). Bold boxes: attempts (with branch). "
+    st.caption("Clusters: strategies (blue active, green succeeded, red refuted, amber blocked, "
+               "violet viable, grey out of attempts, dashed untried). Attempts (with branch) are outlined "
+               "blue, red when failing, green when accepted. "
                "Notes: partial results, counterexamples and failed approaches from the bank. "
                "Use the chart's fullscreen button to enlarge it.")
 
@@ -349,38 +387,40 @@ def pipeline_dot(out_dir: str, config: dict | None = None) -> str:
     nodes += [("confirm_S", "Structural\nverifier"), ("confirm_D", "Detailed\nverifier"),
               ("accepted", "Accepted"), ("regulator", "Regulator")]
 
-    out = ["digraph pipeline {", "rankdir=LR; bgcolor=transparent; fontcolor=\"#E4E6EB\"; nodesep=0.35; ranksep=0.45;",
-           'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, '
-           f'color="{C["edge"]}", fontcolor="{C["text"]}"];',
-           f'edge [color="{C["edge"]}", fontname="Helvetica", fontsize=8, arrowsize=0.7, fontcolor="#9AA3B2"];']
+    out = ["digraph pipeline {", f'rankdir=LR; bgcolor=transparent; fontcolor="{H["text"]}"; nodesep=0.4; ranksep=0.55;',
+           NODE, EDGE]
     out.append('{rank=same; "regulator"; "decomposer";}')
     for key, label in nodes:
         n = ps["counts"].get(key, 0)
+        role = _role_color(key)
+        title, _, body = label.partition("\n")
+        ran = survey if key == "literature_survey" else (ps["completed"] if key == "accepted" else bool(n))
         if key == ps["active"]:
-            fill, extra = C["active"], f', penwidth=2.5, color="{C["blue"]}"'
-        elif key == "accepted":
-            fill, extra = (C["done"] if ps["completed"] else C["idle"]), ", peripheries=2, penwidth=1.5"
-        elif key == "literature_survey":
-            fill, extra = (C["done"] if survey else C["idle"]), ""
+            style = f'color="{role}", fillcolor="{_tint(role, 0.22)}", penwidth=2.6'
+            note, note_color, title_color = "running" + (f" · ×{n}" if n else ""), role, None
+        elif ran:
+            style = f'color="{role}", fillcolor="{_tint(role) if key == "accepted" else H["panel2"]}"'
+            note, note_color, title_color = (f"×{n}" if n else ""), role, None
         else:
-            fill, extra = (C["done"] if n else C["idle"]), ""
-        if key == "regulator":
-            extra += ", shape=diamond"
-        lines = [label] + ([f"×{n}"] if n else [])
-        out.append(f'{_q(key)} [label={_label(*lines)}, fillcolor="{fill}"{extra}];')
+            style = f'color="{H["line"]}", fillcolor="{H["panel"]}"'
+            note, note_color, title_color = "", None, H["dim"]
+        if key == "accepted":
+            style += ", peripheries=2"
+        out.append(f'{_q(key)} [label={_hl(title, body, note, note_color, title_color)}, {style}];')
 
     chain = [k for k, _ in nodes if k not in ("accepted", "regulator")] + ["accepted"]
     for a, b in zip(chain, chain[1:]):
-        out.append(f"{_q(a)} -> {_q(b)} [penwidth=1.4];")
-    fail = f'color="{C["red"]}", fontcolor="{C["red"]}", style=dashed, constraint=false'
+        out.append(f"{_q(a)} -> {_q(b)} [penwidth=1.5];")
+    # As in the doc: failures red, the regulator's loops amber, a new strategy violet.
+    fail = f'color="{H["bad"]}", fontcolor="{H["bad"]}", style=dashed, constraint=false'
     for k in chain:
         if k.startswith(("screen_", "confirm_")):
             out.append(f'{_q(k)} -> "regulator" [{fail}, label="FAIL"];')
     provers = ["key_prover", "detail_prover"] if split else ["single_prover"]
     for p in provers:
-        out.append(f'{_q(p)} -> "regulator" [color="{C["orange"]}", fontcolor="{C["orange"]}", '
-                   f'style=dashed, constraint=false, label="escalation"];')
-    back = f'color="{C["blue"]}", fontcolor="{C["blue"]}", constraint=false'
+        out.append(f'{_q(p)} -> "regulator" [color="{H["bad"]}", fontcolor="{H["bad"]}", '
+                   f'style=dotted, constraint=false, label="escalation"];')
+    back = f'color="{H["warn"]}", fontcolor="{H["warn"]}", constraint=false'
     if split:
         out.append(f'"regulator" -> "key_prover" [{back}, label="REVISE_PROOF\\n(key step)"];')
         out.append(f'"regulator" -> "detail_prover" [{back}, label="REVISE_PROOF\\n(routine)"];')
@@ -388,7 +428,8 @@ def pipeline_dot(out_dir: str, config: dict | None = None) -> str:
         out.append(f'"regulator" -> "single_prover" [{back}, label="REVISE_PROOF"];')
     if strat:
         out.append(f'"regulator" -> "decomposer" [{back}, label="REVISE_PLAN"];')
-        out.append(f'"regulator" -> "strategist" [{back}, label="REWRITE\\n(next strategy)"];')
+        out.append(f'"regulator" -> "strategist" [color="{H["violet"]}", fontcolor="{H["violet"]}", '
+                   'constraint=false, label="REWRITE\\n(next strategy)"];')
     else:
         out.append(f'"regulator" -> "decomposer" [{back}, label="REVISE_PLAN /\\nREWRITE"];')
     out.append("}")
@@ -399,7 +440,7 @@ def pipeline_dot(out_dir: str, config: dict | None = None) -> str:
 # Agent communication graph
 # ---------------------------------------------------------------------------
 
-_TYPE_COLOR = {"escalation": C["red"], "cannot_follow": C["orange"], "question": C["blue"]}
+_TYPE_COLOR = {"escalation": H["bad"], "cannot_follow": H["warn"], "question": H["accent"]}
 
 
 def comm_dot(out_dir: str, include_events: bool = False) -> str:
@@ -414,16 +455,14 @@ def comm_dot(out_dir: str, include_events: bool = False) -> str:
     if not edges:
         return ""
     agents = sorted({a for pair in edges for a in pair})
-    out = ["digraph comm {", "layout=circo; bgcolor=transparent; fontcolor=\"#E4E6EB\";",
-           'node [shape=ellipse, style=filled, fontname="Helvetica", fontsize=10, '
-           f'fillcolor="{C["plain"]}", color="{C["edge"]}", fontcolor="{C["text"]}"];',
-           'edge [fontname="Helvetica", fontsize=8, arrowsize=0.7, fontcolor="#9AA3B2"];']
+    out = ["digraph comm {", f'layout=circo; bgcolor=transparent; fontcolor="{H["text"]}";', NODE, EDGE]
     for a in agents:
-        fill = C["key"] if a in ("human", "orchestrator") else C["plain"]
-        out.append(f'{_q(a)} [label={_q("@" + a)}, fillcolor="{fill}"];')
+        role = H["dim"] if a in ("orchestrator", "(board)") else _role_color(a)
+        fill = _tint(role) if a == "human" else H["panel2"]
+        out.append(f'{_q(a)} [label={_hl("@" + a)}, color="{role}", fillcolor="{fill}"];')
     for (a, b), e in edges.items():
         color = next((_TYPE_COLOR[t] for t in ("escalation", "cannot_follow", "question")
-                      if t in e["types"]), C["edge"])
+                      if t in e["types"]), H["dim"])
         width = 1 + math.log2(e["n"])
         out.append(f'{_q(a)} -> {_q(b)} [label="{e["n"]}", penwidth={width:.2f}, color="{color}", '
                    f'fontcolor="{color}"];')
@@ -451,15 +490,16 @@ def render_proof_graph(out_dir: str, attempts=None, key: str = "proof_graph") ->
     with c2:
         show_bank = st.toggle("Show lemma bank", value=True, key=f"{key}_bank")
     st.graphviz_chart(proof_graph_dot(out_dir, *choice, show_bank=show_bank), width="content")
-    st.caption("Yellow border: key step (architect). Red: failing per the regulator. "
-               "Orange: blocked by an escalation. Green: verified. Notes: lemma bank.")
+    st.caption("Amber outline: key step (architect). Red: failing per the regulator. "
+               "Amber fill: blocked by an escalation. Green: verified. Notes: lemma bank.")
 
 
 def render_pipeline(out_dir: str, config: dict) -> None:
     import streamlit as st
     st.graphviz_chart(pipeline_dot(out_dir, config), width="content")
-    st.caption("Blue outline: running now. Green: has run (×calls). Red dashed: rejection; "
-               "orange: escalation; blue: the regulator's decisions.")
+    st.caption("Outline in the role's colour: has run (×calls); thick and filled: running now; grey: not yet. "
+               "Red dashed: rejection; red dotted: escalation; amber: the regulator's revisions; "
+               "violet: a new strategy.")
 
 
 def render_comm(out_dir: str) -> None:
@@ -473,8 +513,8 @@ def render_comm(out_dir: str) -> None:
         st.caption("No messages between agents yet.")
         return
     st.graphviz_chart(dot, width="content")
-    st.caption("Arrows: messages (count; thicker = more). Red: escalations; orange: "
-               "cannot follow; blue: questions.")
+    st.caption("Boxes in each role's colour. Arrows: messages (count; thicker = more). Red: escalations; "
+               "amber: cannot follow; blue: questions.")
 
 
 # ---------------------------------------------------------------------------

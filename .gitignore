@@ -311,6 +311,7 @@ __pycache__/
 /test/
 docs/*
 !docs/architecture.html
+!docs/architecture.es.html
 *.pyc
 
 # Streamlit UI runtime data
