@@ -3,6 +3,7 @@
 import os
 
 import streamlit as st
+import tex
 
 import board
 import lemma_bank
@@ -33,7 +34,7 @@ def _render_message(m: dict) -> None:
             f"{refs}{reply} · :gray[{m['ts'][11:]}]"
         )
         if m.get("text"):
-            st.markdown(m["text"])
+            st.markdown(tex.md(m["text"]))
 
 
 def render_board(out_dir: str) -> None:

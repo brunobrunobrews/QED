@@ -17,6 +17,7 @@ import re
 import textwrap
 
 import yaml
+import tex
 
 import board
 import lemma_bank
@@ -530,23 +531,23 @@ def render_strategies(out_dir: str) -> None:
     if assumptions:
         with st.expander(f"Stagnation review: {len(assumptions)} shared assumption(s) questioned", expanded=True):
             for a in assumptions:
-                st.markdown(f"- **{a.get('assumption', '')}** — {a.get('evidence', '')}"
-                            + (f" (challenged by {a['challenged_by']})" if a.get("challenged_by") else ""))
+                st.markdown(tex.md(f"- **{a.get('assumption', '')}** — {a.get('evidence', '')}"
+                            + (f" (challenged by {a['challenged_by']})" if a.get("challenged_by") else "")))
     pick = st.selectbox("Details", [s["id"] for s in m["strategies"]],
                         format_func=lambda i: f"{i} — {(strategies.get(out_dir, i) or {}).get('name', '')}")
     s = strategies.get(out_dir, pick) or {}
     for key, label in (("core_idea", "Core idea"), ("main_obstacle", "Main obstacle"),
                        ("prior_art", "Prior art"), ("novelty", "Novelty"), ("kill_criteria", "Kill criteria")):
         if s.get(key):
-            st.markdown(f"**{label}.** {s[key]}")
+            st.markdown(tex.md(f"**{label}.** {s[key]}"))
     if s.get("outline"):
-        st.markdown("**Outline.** " + " → ".join(map(str, s["outline"])))
+        st.markdown(tex.md("**Outline.** " + " → ".join(map(str, s["outline"]))))
     v = stat.get(pick, {})
     for j in v.get("judgments", []):
-        st.markdown(f"**Judge, attempt {j['attempt']}: {j['verdict']}.** "
+        st.markdown(tex.md(f"**Judge, attempt {j['attempt']}: {j['verdict']}.** "
                     f"Strongest result: {j['strongest'] or 'none'}. Gap: {j['gap'] or 'not stated'}."
                     + (f" Next: {j['next']}" if j.get("next") else "")
-                    + (f" Reopen if: {j['reopen_if']}" if j.get("reopen_if") else ""))
+                    + (f" Reopen if: {j['reopen_if']}" if j.get("reopen_if") else "")))
     if v.get("attempts"):
         st.markdown(f"**Proof graph of {pick}** (attempts {', '.join(map(str, v['attempts']))})")
         render_proof_graph(out_dir, attempts=v["attempts"], key=f"strat_graph_{pick}")
@@ -555,11 +556,11 @@ def render_strategies(out_dir: str) -> None:
     pit = strategies.pitfalls_file(out_dir)
     if os.path.exists(pit):
         with st.expander("Pitfalls checklist given to the verifiers"):
-            st.markdown(open(pit, encoding="utf-8").read())
+            st.markdown(tex.md(open(pit, encoding="utf-8").read()))
     fams = [f for f in m.get("families") or [] if isinstance(f, dict)]
     if fams:
         with st.expander(f"Families considered ({len(fams)})"):
             for f in fams:
-                st.markdown(f"- **{f.get('name', '')}** ({f.get('verdict', '')}): {f.get('reason', '')}")
+                st.markdown(tex.md(f"- **{f.get('name', '')}** ({f.get('verdict', '')}): {f.get('reason', '')}"))
     if m.get("coverage_note"):
-        st.caption(f"Coverage: {m['coverage_note']}")
+        st.caption(tex.md(f"Coverage: {m['coverage_note']}"))

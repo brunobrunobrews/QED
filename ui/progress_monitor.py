@@ -4,6 +4,7 @@ import os
 import re
 
 import streamlit as st
+import tex
 import yaml
 
 from model_runner import redact_config
@@ -271,7 +272,7 @@ def _show_file(
         if as_code:
             st.code(content, language="text")
         else:
-            st.markdown(content)
+            st.markdown(tex.md(content))
 
 
 def _badge(done: bool, label: str) -> str:
@@ -353,7 +354,7 @@ def _render_status_and_history(output_dir: str) -> None:
     if decomp_status:
         rel = _file_link(decomp_status_path, output_dir)
         with st.expander(f"Decomposition Current State  `{rel}`", expanded=True):
-            st.markdown(decomp_status)
+            st.markdown(tex.md(decomp_status))
 
     for sf in (
         os.path.join(output_dir, "literature_survey_log", "AUTO_RUN_STATUS.md"),
@@ -363,7 +364,7 @@ def _render_status_and_history(output_dir: str) -> None:
         if content:
             rel = _file_link(sf, output_dir)
             with st.expander(f"Stage Status  `{rel}`", expanded=False):
-                st.markdown(content)
+                st.markdown(tex.md(content))
 
     history_files = [
         os.path.join(output_dir, "literature_survey_log", "AUTO_RUN_STATUS.md.history"),
@@ -535,7 +536,7 @@ def _render_final(output_dir: str, scan: dict) -> None:
         proof_path = os.path.join(output_dir, "proof.md")
         rel = _file_link(proof_path, output_dir)
         with st.expander(f"Final Proof  `{rel}`", expanded=scan["pipeline_complete"]):
-            st.markdown(scan["final_proof"])
+            st.markdown(tex.md(scan["final_proof"]))
     _show_file("Proof Effort Summary",
                os.path.join(output_dir, "proof_effort_summary.md"),
                output_dir, expanded=scan["pipeline_complete"])
@@ -548,7 +549,7 @@ def _render_final(output_dir: str, scan: dict) -> None:
             output_dir,
         )
         with st.expander(f"Failure Analysis  `{rel}`", expanded=True):
-            st.markdown(scan["failure_analysis"])
+            st.markdown(tex.md(scan["failure_analysis"]))
     _show_file("Summary Log (tail)",
                os.path.join(output_dir, "summary_log", "AUTO_RUN_LOG.txt"),
                output_dir, as_code=True, tail=True)
@@ -573,9 +574,10 @@ def render_progress(output_dir: str, run_active: bool = False) -> dict:
         return scan
 
     smoke = render_smoke_test(output_dir, run_active)
-    if not smoke["finished"]:
+    # Runs started outside the UI have no smoke-test log: show their progress anyway.
+    if smoke["started"] and not smoke["finished"] and run_active:
         return scan
-    if not smoke["ok"]:
+    if smoke["finished"] and not smoke["ok"]:
         return scan
 
     _render_run_config(output_dir)

@@ -393,6 +393,16 @@ The UI now follows the usual harness layout:
   The read-only theorem pill renders its math too. KaTeX 0.16.11 loads from
   jsDelivr, so the preview needs internet; without it, the pills work as
   before.
+- **Read-only LaTeX is typeset.** `ui/tex.py` turns `\(…\)`, `\[…\]`, display
+  environments, theorem-like environments, proofs and lists into Markdown
+  that Streamlit renders with KaTeX. It applies to agent messages, proofs and
+  reports in Progress, strategy details, judgments and pitfalls, the pause
+  report and the problem in project settings. The graph's tooltips render
+  math too. Tables and Graphviz labels stay plain text.
+- **Settings** sits pinned at the bottom of the sidebar, level with the last
+  row under the pills.
+- **Progress for runs started outside the UI.** These runs used to show a
+  blank Progress view, because there was no UI smoke-test log. Fixed.
 - **Graph.** A force-directed network of the project: the theorem, one hub
   per strategy, plan steps, and bank records as squares. One colour per
   strategy; rings mark verified (green) and failing or refuted (red). It has

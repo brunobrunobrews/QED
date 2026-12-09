@@ -28,6 +28,7 @@ import ledger
 import lemma_bank
 import projects
 import strategies
+import tex
 from ledger_panel import render_ledger
 from process_manager import start_pipeline, get_resume_options, prepare_resume
 
@@ -49,7 +50,13 @@ section[data-testid="stSidebar"] .qed-section { font-family: var(--mono); font-s
 .qed-row-meta { font-family: var(--mono); font-size: 0.7rem; color: #7d8596; margin: -0.85rem 0 0.25rem 0.62rem; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qed-row-meta.on { color: #a9b4c8; }
 /* The input bar: isolated, centred, with its chips underneath. */
-[data-testid="stBottomBlockContainer"] { max-width: 820px; margin: 0 auto; padding-bottom: 0.9rem; }
+[data-testid="stBottomBlockContainer"] { max-width: 820px; margin: 0 auto; padding-bottom: 20px; }
+/* Sidebar footer (Settings) pinned to the bottom, level with the last row under the pills. */
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"] { display: flex; flex-direction: column; }
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { flex: 1 0 auto; display: flex; flex-direction: column; padding-bottom: 20px !important; }
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > div { flex: 1 0 auto; display: flex; flex-direction: column; }
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] { flex: 1 0 auto; }
+section[data-testid="stSidebar"] [data-testid="stLayoutWrapper"]:has(> .st-key-sb_footer) { margin-top: auto; padding-top: 10px; border-top: 1px solid #2A2F3A; }
 [data-testid="stBottomBlockContainer"] [data-testid="stSelectbox"] label, [data-testid="stBottomBlockContainer"] .stButton { font-family: var(--mono); }
 [data-testid="stBottomBlockContainer"] [data-baseweb="select"] > div { min-height: 30px; font-family: var(--mono); font-size: 0.75rem; }
 [data-testid="stBottomBlockContainer"] .stButton button { min-height: 30px; padding: 0 0.8rem; font-size: 0.78rem; }
@@ -132,11 +139,11 @@ with st.sidebar:
             open_project(d)
             st.rerun()
         st.html(f'<div class="qed-row-meta{" on" if current else ""}">{stt} · {projects.ago(ts)}</div>')
-    st.divider()
-    if st.button("Settings", icon=":material/settings:", type="tertiary", key="defaults_btn",
-                 help="Default settings for new projects"):
-        st.session_state.project, st.session_state.view = None, "Defaults"
-        st.rerun()
+    with st.container(key="sb_footer"):   # pinned to the bottom, level with the pills (CSS)
+        if st.button("Settings", icon=":material/settings:", type="tertiary", key="defaults_btn",
+                     help="Default settings for new projects"):
+            st.session_state.project, st.session_state.view = None, "Defaults"
+            st.rerun()
 
 running = bool(out) and projects.running(out)
 if running:
@@ -365,7 +372,7 @@ if _pause and not running:
         st.markdown(f"{_pause.get('reason', '')}. No strategy has produced a verified proof yet. "
                     "Read the report, add guidance if you like, then continue or stop.")
         with st.expander("Exhaustion report", expanded=False):
-            st.markdown(read_file(_pause.get("report", "")) or "(report missing)")
+            st.markdown(tex.md(read_file(_pause.get("report", ""))) or "(report missing)")
         c1, c2, c3 = st.columns([1, 1, 2], vertical_alignment="bottom")
         extra = c1.number_input("More strategies", 0, 50, 3, key="pause_extra")
         expand = c2.checkbox("New EXPAND round", value=True, key="pause_expand",
@@ -418,6 +425,7 @@ elif view == "Settings":
     if os.name == "nt" and st.button("Show in Explorer", icon=":material/folder_open:", key="reveal"):
         os.startfile(os.path.abspath(out))
     with st.expander("Problem statement", expanded=False):
+        st.markdown(tex.md(read_file(os.path.join(out, "problem.tex"))))
         st.code(read_file(os.path.join(out, "problem.tex")), language="latex")
     brief_path = os.path.join(out, "human_help", "strategist_brief.md")
     with st.expander("Brief and guidance", expanded=False):

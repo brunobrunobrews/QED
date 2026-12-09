@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 
+KATEX = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist"
 PALETTE = ["#3fb6a8", "#c9a227", "#9b6cd6", "#5fae5a", "#4a90d9", "#d0607a", "#c47a3a", "#6fa3b8"]
 STEP_COLOR = {"verified": "#8ef0b0", "failing": "#ff7a7a", "blocked": "#ffb35c", "key": "#ffe08a",
               "proved": "#ffe08a", "": "#e6e9f0"}
@@ -96,7 +97,10 @@ def graph_data(out_dir: str) -> dict:
     return {"nodes": nodes, "links": links, "clusters": clusters}
 
 
-_HTML = r"""<!doctype html><html><head><meta charset="utf-8"><style>
+_HTML = r"""<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="__KATEX__/katex.min.css">
+<script defer src="__KATEX__/katex.min.js"></script>
+<script defer src="__KATEX__/contrib/auto-render.min.js"></script><style>
 :root{--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 --ease-out:cubic-bezier(0.23,1,0.32,1)}
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;color:#cfd3dc;
@@ -116,7 +120,7 @@ canvas.drag{cursor:grabbing}
  opacity:0;transform:scale(.97);transform-origin:top left;
  transition:opacity 125ms var(--ease-out),transform 125ms var(--ease-out)}
 .tip.on{opacity:1;transform:none}
-.tip b{color:#fff;font-weight:600}.tip .k{color:#8b93a3;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
+.tip b{color:#fff;font-weight:600}.tip .katex{font-size:1.05em}.tip .k{color:#8b93a3;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
 .legend{position:absolute;left:12px;top:10px;font-size:12px;line-height:1.75;color:#e4e6eb;
  background:rgba(18,20,26,.88);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:8px 12px;max-width:280px}
 .legend .row{display:flex;align-items:center;gap:7px;white-space:nowrap}
@@ -222,6 +226,9 @@ function show(n, px, py) { if (!n) { tip.classList.remove("on"); return; }
   const c = clusters[n.cluster], kind = {theorem: "theorem", strategy: "strategy", step: "plan step", bank: "bank record"}[n.kind];
   tip.innerHTML = `<div class="k">${kind}${n.status ? " · " + esc(n.status) : ""}${c && n.kind !== "strategy" ? " · " + esc(c.label) : ""}</div>`
     + `<b>${esc(n.label)}</b>${n.text ? "<div>" + esc(n.text) + "</div>" : ""}${n.detail ? `<div class="k" style="margin-top:4px">${esc(n.detail)}</div>` : ""}`;
+  if (window.renderMathInElement) window.renderMathInElement(tip, {throwOnError: false, delimiters: [
+    {left: "$$", right: "$$", display: true}, {left: "\\[", right: "\\]", display: true},
+    {left: "$", right: "$", display: false}, {left: "\\(", right: "\\)", display: false}]});
   tip.style.left = Math.min(px + 14, W - 350) + "px"; tip.style.top = Math.min(py + 14, H - 140) + "px"; tip.classList.add("on"); }
 let drag = null;
 cv.addEventListener("pointerdown", e => { drag = {x: e.clientX, y: e.clientY, vx: view.x, vy: view.y}; cv.setPointerCapture(e.pointerId); cv.classList.add("drag"); });
@@ -246,7 +253,7 @@ resize();
 def html(data: dict, key: str) -> str:
     return (_HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
             .replace("__KEY__", json.dumps(key)).replace("__STEP__", json.dumps(STEP_COLOR))
-            .replace("__BANK__", json.dumps(BANK_COLOR)))
+            .replace("__BANK__", json.dumps(BANK_COLOR)).replace("__KATEX__", KATEX))
 
 
 def render(out_dir: str, height: int = 640) -> None:
