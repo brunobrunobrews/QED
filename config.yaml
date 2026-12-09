@@ -262,7 +262,8 @@ decomposition:
       tier: "strategist"           # judges whether a strategy is refuted, blocked or still viable
     librarian:
       provider: "claude"
-      model: "claude-haiku-5-5"    # answers "ask" queries about the lemma bank
+      model: "claude-haiku-5-5"    # sorts the brief; answers "ask" queries about the lemma bank
+      reasoning_effort: "low"
     decomposer:
       tier: "architect"            # creates/revises proof decomposition plan
     key_prover:

@@ -454,3 +454,20 @@ The UI now follows the usual harness layout:
   new routes may start from verified lemmas, partial results and
   counterexamples, and must not repeat failed approaches.
 
+**Model wheel, rolling save button, toast stack (ui/widgets.py).**
+- The tier chips became one popover holding a wheel: Role | Model | Effort,
+  three snapping columns (`st.components.v2`). The role column picks whose
+  model and effort the other two show and change; the librarian is a role
+  (`decomposition.models.librarian`, Haiku at low effort by default). The
+  popover button names the models in use ("Opus 5.5 ×3 · Haiku 5.5").
+- The brief is editable during the run. `route_brief` also runs before every
+  composer call (no model call when the brief is unchanged), so prover
+  notes and verifier rules written into it reach those agents before the
+  next plan. Saving goes through a pill whose label rolls to "Saved".
+- Every toast is now a card in a stack (top right; hover to fan it out).
+  `events.check` compares a small snapshot of the open project on each
+  rerun (every 4 s while running) and toasts what matters: run started or
+  stopped, each new attempt, the phase (composer, provers, verifiers,
+  regulator), strategies settling, questions for the human, a verified proof.
+  Questions, pauses, failures and verified results stay until closed.
+

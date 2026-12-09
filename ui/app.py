@@ -29,6 +29,8 @@ import lemma_bank
 import projects
 import strategies
 import tex
+import events
+from widgets import model_wheel, notify, render_toasts, save_button
 from ledger_panel import render_ledger
 from process_manager import start_pipeline, get_resume_options, prepare_resume
 
@@ -82,9 +84,6 @@ section[data-testid="stSidebar"] .st-key-defaults_btn button { height: 39px; pad
 .st-key-chips_row [data-testid="stWidgetLabel"] p { font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase; color: #7d8596; }
 .st-key-chips_row [data-testid="stWidgetLabel"] { min-height: 0; margin-bottom: 2px; }
 /* Model + effort of one tier read as one control: joined edges. */
-[class*="st-key-tier_"] { gap: 0 !important; }
-[class*="st-key-tier_"] > :first-child [data-baseweb="select"] > div { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-[class*="st-key-tier_"] > :last-child [data-baseweb="select"] > div { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid #2A2F3A; color: #a9b0bd; }
 /* The run button matches the chips' height. */
 .st-key-chips_row .stButton button, .st-key-chips_row [data-testid="stPopover"] button { height: 40px; }
 /* Attachments: a slim drop row under the brief. */
@@ -185,6 +184,29 @@ def start_run(path: str) -> None:
 # Default settings page
 # ---------------------------------------------------------------------------
 
+def save_guidance(out: str, run_active: bool) -> bool:
+    """Save the brief and guidance boxes; toast says exactly when each change takes effect."""
+    ss = st.session_state
+    brief_changed = save_brief(out, ss.get(f"brief_{out}", ""), [])
+    changed = [k for k, t in (("prove", ss.get(f"gp_{out}", "")), ("verify", ss.get(f"gv_{out}", "")))
+               if guidance.save(out, k, t)]
+    if not (brief_changed or changed):
+        return False
+    when = "at their next call" if run_active else "when you start or continue the run"
+    if changed:
+        who = " and ".join({"prove": "decomposer, provers and regulator", "verify": "verifiers"}[k] for k in changed)
+        notify("Guidance saved", f"The {who} read it {when}; each agent reads these files at every call.",
+               {"tone": "ok"})
+    if brief_changed:
+        notify("Brief saved",
+               ("Before the composer's next plan (a new attempt or a revision), the librarian moves any "
+                "notes for the provers or rules for the verifiers out of it. " if run_active else
+                "When the run starts or continues, the librarian sorts it first. ")
+               + "The strategist reads the rest the next time it maps routes: at the start, when the "
+                 "strategies run out, or when progress stalls.", {"tone": "ok"}, seconds=12)
+    return True
+
+
 def settings_page(title: str, base: dict, on_save, note: str) -> None:
     st.markdown(f"### {title}")
     st.caption(note)
@@ -192,12 +214,13 @@ def settings_page(title: str, base: dict, on_save, note: str) -> None:
     cfg = render_config_panel(box, base)
     if st.button("Save settings", type="primary", icon=":material/save:", key="save_settings"):
         on_save(cfg)
-        st.toast("Settings saved.")
+        notify("Settings saved.")
 
 
 if not out and st.session_state.view == "Defaults":
     settings_page("Default settings", projects.defaults(), projects.save_defaults,
                   "New projects start from these. Each project keeps its own copy, changed in its own settings.")
+    render_toasts()
     st.stop()
 
 
@@ -366,9 +389,11 @@ def save_brief(out_dir, text: str, files) -> bool:
     return True
 
 
-BRIEF_HELP = ("Read by the strategist before it maps the routes. Before that, the librarian (a cheap "
-              "model) moves any guidance for the decomposer, provers and regulator, and any rules for the "
-              "verifiers, into those boxes under Settings › Brief and guidance; the rest stays here.")
+BRIEF_HELP = ("Read by the strategist when it maps routes: at the start, when the strategies run out, "
+              "and when progress stalls. The librarian (a cheap model) first moves any guidance for the "
+              "decomposer, provers and regulator, and any rules for the verifiers, into those boxes under "
+              "Settings › Brief and guidance; the rest stays here. Editable during the run: a change is "
+              "sorted before the composer's next plan.")
 
 
 CHIP_HELP = {
@@ -383,36 +408,41 @@ CHIP_HELP = {
 
 
 def chips(load, save, key: str, disabled: bool = False) -> None:
-    """Quick settings under the pills: one model per tier, effort, strategies at once.
+    """Quick settings under the pills: the model wheel (Role | Model | Effort) in a
+    popover, and how many strategies run at once.
     ``load()`` gives the current config, ``save(cfg)`` stores it."""
     cfg = load()
     q = projects.quick(cfg)
 
-    def _chip(field, wkey=None):
-        wkey = wkey or f"chip_{field}_{key}"
+    def _pick(role, field, value):
         try:
-            save(projects.apply_quick(load(), **{field: st.session_state[wkey]}))
+            save(projects.apply_quick(load(), **{role if field == "model" else f"{role}_effort": value}))
         except ValueError as e:
-            st.session_state[wkey] = q[field]    # back to what is saved
-            st.toast(str(e))
+            notify("Model not changed", str(e), {"tone": "bad"})
 
-    for tier in projects.TIERS:
-        models = list(projects.CATALOG) + ([q[tier]] if q[tier] not in projects.CATALOG else [])
-        prov = q[f"{tier}_provider"]
-        efforts = list(projects.efforts(prov, q[f"{tier}_model_id"], cfg))
-        if q[f"{tier}_effort"] not in efforts:
-            efforts.append(q[f"{tier}_effort"])
-        with st.container(horizontal=True, gap=None, width="content", vertical_alignment="bottom", key=f"tier_{tier}_{key}"):
-            st.selectbox(tier.capitalize(), models, index=models.index(q[tier]), key=f"chip_{tier}_{key}",
-                         on_change=_chip, args=(tier,), width=140, disabled=disabled, help=CHIP_HELP[tier],
-                         accept_new_options=True)
-            st.selectbox(f"{tier.capitalize()} effort", efforts, index=efforts.index(q[f"{tier}_effort"]),
-                         key=f"chip_{tier}_effort_{prov}_{key}", on_change=_chip,
-                         args=(f"{tier}_effort", f"chip_{tier}_effort_{prov}_{key}"),
-                         width=108 if prov == "codex" else 80, disabled=disabled, label_visibility="collapsed",
-                         format_func=lambda v, p=prov: projects.effort_label(p, v))
+    def _branches():
+        save(projects.apply_quick(load(), branches=st.session_state[f"chip_branches_{key}"]))
+
+    models = list(projects.CATALOG)
+    roles = []
+    for r, desc in projects.ROLES.items():
+        if q[r] not in models:
+            models.append(q[r])
+        prov = q[f"{r}_provider"]
+        effs = list(projects.efforts(prov, q[f"{r}_model_id"], cfg))
+        if q[f"{r}_effort"] not in effs:
+            effs.append(q[f"{r}_effort"])
+        roles.append({"id": r, "label": r.capitalize(), "model": q[r], "effort": q[f"{r}_effort"],
+                      "efforts": [[e, projects.effort_label(prov, e)] for e in effs], "help": desc})
+    # The button names the models in use: "Opus 5.5 ×3 · Haiku 5.5"
+    used = [q[r] for r in projects.ROLES]
+    label = " · ".join(f"{m} ×{used.count(m)}" if used.count(m) > 1 else m for m in dict.fromkeys(used))
+    with st.popover(label, icon=":material/tune:", disabled=disabled, key=f"wheel_pop_{key}",
+                    help="Model and effort per role. Scroll or click a column; the role on the left "
+                         "picks whose model and effort you change. Model ids not listed: Settings."):
+        model_wheel(f"wheel_{key}", roles, models, disabled, _pick)
     st.selectbox("Strategies", [1, 2, 3, 4], index=min(q["branches"], 4) - 1, key=f"chip_branches_{key}",
-                 on_change=_chip, args=("branches",), width=120, disabled=disabled, help=CHIP_HELP["branches"],
+                 on_change=_branches, width=120, disabled=disabled, help=CHIP_HELP["branches"],
                  format_func=lambda b: "1 at a time" if b == 1 else f"{b} in parallel")
 
 
@@ -482,14 +512,15 @@ if not out:
             chips(lambda: st.session_state.new_cfg, lambda c: st.session_state.update(new_cfg=c), "new")
     if sent:
         if not (thm or "").strip():
-            st.toast("Write the theorem first.")
+            notify("Write the theorem first.")
         else:
             new = projects.create(thm, cfg=st.session_state.pop("new_cfg"))
             if brief.strip() or files:
                 save_brief(new, brief, files)
             open_project(new)
-            st.toast("Project created with these settings. Press Start when ready.")
+            notify("Project created with these settings. Press Start when ready.")
             st.rerun()
+    render_toasts()
     st.stop()
 
 
@@ -498,6 +529,7 @@ if not out:
 # ---------------------------------------------------------------------------
 
 status = projects.status(out)
+events.check(out)   # what changed since the last rerun, as toasts
 # Top: the views bar. Whatever view is picked unfolds below it, above the input bar.
 with st.container(horizontal=True, vertical_alignment="center"):
     view = st.segmented_control("View", VIEWS + ["Settings"], key="view", label_visibility="collapsed",
@@ -572,21 +604,15 @@ elif view == "Settings":
         st.code(read_file(os.path.join(out, "problem.tex")), language="latex")
     brief_path = os.path.join(out, "human_help", "strategist_brief.md")
     with st.expander("Brief and guidance", expanded=False):
-        brief = st.text_area("Brief for the strategist", value=brief_text(read_file(brief_path)), height=140,
-                             disabled=map_exists or running, key=f"brief_{out}",
-                             help=BRIEF_HELP + " Locked once the strategy map exists.")
+        st.text_area("Brief for the strategist", value=brief_text(read_file(brief_path)), height=140,
+                     key=f"brief_{out}", help=BRIEF_HELP)
         if attachments(out):
             st.caption("Attached: " + ", ".join(attachments(out)))
         g1, g2 = st.columns(2)
-        prove = g1.text_area("Guidance for the decomposer, provers and regulator",
-                             value=guidance.read(out, "prove"), height=140, key=f"gp_{out}")
-        verify = g2.text_area("Rules for the verifiers", value=guidance.read(out, "verify"), height=140,
-                              key=f"gv_{out}")
-        if st.button("Save brief and guidance", key="save_guidance"):
-            if not map_exists:
-                save_brief(out, brief, [])
-            changed = [k for k, t in (("prove", prove), ("verify", verify)) if guidance.save(out, k, t)]
-            st.toast("Saved." + (" Agents read it at their next call." if changed else ""))
+        g1.text_area("Guidance for the decomposer, provers and regulator",
+                     value=guidance.read(out, "prove"), height=140, key=f"gp_{out}")
+        g2.text_area("Rules for the verifiers", value=guidance.read(out, "verify"), height=140, key=f"gv_{out}")
+        save_button(f"save_guidance_{out}", "Save", lambda: save_guidance(out, running))
     with st.expander("Resume from an earlier point", expanded=False):
         options = get_resume_options(out) if started else []
         if options and not running:
@@ -646,4 +672,6 @@ if sent:
     else:
         if save_brief(out, second, files):
             notes.append("brief" + (f" and {len(files)} file(s)" if files else ""))
-    st.toast("Saved: " + ", ".join(notes) + "." if notes else "Nothing changed.")
+    notify("Saved: " + ", ".join(notes) + "." if notes else "Nothing changed.")
+
+render_toasts()

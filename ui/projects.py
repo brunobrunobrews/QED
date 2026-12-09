@@ -295,6 +295,23 @@ TIERS = {
                  "An agent with its own effort in the settings (the regulator: high) keeps it.",
     "worker": "Detail prover: routine steps and assembly (split mode).",
 }
+# Roles the model wheel edits: the tiers plus agents with a model of their own.
+ROLES = {**TIERS,
+         "librarian": "Librarian: sorts the brief and answers agents' questions about the lemma bank. "
+                      "A cheap model is enough."}
+
+
+def _role_cfg(cfg: dict, role: str, create: bool = False) -> dict:
+    """The config dict a role's model lives in (a tier, or decomposition.models.<role>)."""
+    if role in TIERS:
+        tiers = cfg.setdefault("tiers", {}) if create else (cfg.get("tiers") or {})
+        return tiers.setdefault(role, {"provider": "claude"}) if create else (tiers.get(role) or {})
+    models = cfg.setdefault("decomposition", {}).setdefault("models", {}) if create else         ((cfg.get("decomposition") or {}).get("models") or {})
+    if create:
+        d = models.setdefault(role, {"provider": "claude", "model": "claude-haiku-5-5"})
+        d.pop("tier", None)
+        return d
+    return models.get(role) or {"provider": "claude", "model": "claude-haiku-5-5"}
 
 
 # Other providers (ids from the providers' model pages, Dec 2026). agy runs Gemini, codex runs GPT.
@@ -371,10 +388,9 @@ def _effort_of(cfg: dict, tc: dict) -> str:
 
 def quick(cfg: dict) -> dict:
     """Per tier: provider, model label and effort; plus the number of strategies at once."""
-    tiers = cfg.get("tiers") or {}
     out = {}
-    for t in TIERS:
-        tc = tiers.get(t) or {}
+    for t in ROLES:
+        tc = _role_cfg(cfg, t)
         prov, model = _model_of(cfg, tc)
         out[t], out[f"{t}_provider"], out[f"{t}_model_id"] = _label(model), prov, model
         out[f"{t}_effort"] = _effort_of(cfg, tc)
@@ -419,7 +435,7 @@ def resolve(label_or_id: str) -> tuple[str, str]:
 
 
 def apply_quick(cfg: dict, branches: int | None = None, **chips) -> dict:
-    """``strategist=``, ``architect=``, ``worker=`` set a tier's model (a
+    """``strategist=``, ``architect=``, ``worker=``, ``librarian=`` set a role's model (a
     picker label or a model id; the provider follows the model);
     ``<tier>_effort=`` its effort. The architect's also apply to the agents
     without a tier (single prover, verifiers) and, for Claude, the default
@@ -427,9 +443,9 @@ def apply_quick(cfg: dict, branches: int | None = None, **chips) -> dict:
     claude = cfg.setdefault("claude", {})
     for key, val in chips.items():
         tier, _, what = key.partition("_")
-        if tier not in TIERS or not val:
+        if tier not in ROLES or not val:
             continue
-        tc = cfg.setdefault("tiers", {}).setdefault(tier, {"provider": "claude"})
+        tc = _role_cfg(cfg, tier, create=True)
         followers = _untiered(cfg) if tier == "architect" else []
         if what == "effort":
             prov = tc.get("provider", "claude")

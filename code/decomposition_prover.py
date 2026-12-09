@@ -476,6 +476,8 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
     regulator's ``Next strategy: STn`` or the best-ranked untried one. When
     the strategy budget (counted apart from attempts) runs out, expands the
     map within ``max_expansions``, then raises StrategiesExhausted."""
+    # A brief edited mid-run is sorted at the start of the next attempt (no call if unchanged).
+    await route_brief(state.output_dir, prompts_dir, config, decomp_logger, tracker)
     settings = strategist_settings(config)
     if not settings["enabled"]:
         return ""
