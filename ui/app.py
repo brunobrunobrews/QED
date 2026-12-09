@@ -383,25 +383,29 @@ def chips(load, save, key: str, disabled: bool = False) -> None:
     cfg = load()
     q = projects.quick(cfg)
 
-    def _chip(field):
+    def _chip(field, wkey=None):
+        wkey = wkey or f"chip_{field}_{key}"
         try:
-            save(projects.apply_quick(load(), **{field: st.session_state[f"chip_{field}_{key}"]}))
+            save(projects.apply_quick(load(), **{field: st.session_state[wkey]}))
         except ValueError as e:
-            st.session_state[f"chip_{field}_{key}"] = q[field]    # back to what is saved
+            st.session_state[wkey] = q[field]    # back to what is saved
             st.toast(str(e))
 
     for tier in projects.TIERS:
         models = list(projects.CATALOG) + ([q[tier]] if q[tier] not in projects.CATALOG else [])
-        efforts = list(projects.efforts(q[f"{tier}_provider"], q[f"{tier}_model_id"], cfg))
+        prov = q[f"{tier}_provider"]
+        efforts = list(projects.efforts(prov, q[f"{tier}_model_id"], cfg))
         if q[f"{tier}_effort"] not in efforts:
             efforts.append(q[f"{tier}_effort"])
         with st.container(horizontal=True, gap=None, width="content", vertical_alignment="bottom", key=f"tier_{tier}_{key}"):
             st.selectbox(tier.capitalize(), models, index=models.index(q[tier]), key=f"chip_{tier}_{key}",
-                         on_change=_chip, args=(tier,), width=150, disabled=disabled, help=CHIP_HELP[tier],
+                         on_change=_chip, args=(tier,), width=140, disabled=disabled, help=CHIP_HELP[tier],
                          accept_new_options=True)
             st.selectbox(f"{tier.capitalize()} effort", efforts, index=efforts.index(q[f"{tier}_effort"]),
-                         key=f"chip_{tier}_effort_{key}", on_change=_chip, args=(f"{tier}_effort",), width=70,
-                         disabled=disabled, label_visibility="collapsed")
+                         key=f"chip_{tier}_effort_{prov}_{key}", on_change=_chip,
+                         args=(f"{tier}_effort", f"chip_{tier}_effort_{prov}_{key}"),
+                         width=108 if prov == "codex" else 80, disabled=disabled, label_visibility="collapsed",
+                         format_func=lambda v, p=prov: projects.effort_label(p, v))
     st.selectbox("Strategies", [1, 2, 3, 4], index=min(q["branches"], 4) - 1, key=f"chip_branches_{key}",
                  on_change=_chip, args=("branches",), width=120, disabled=disabled, help=CHIP_HELP["branches"],
                  format_func=lambda b: "1 at a time" if b == 1 else f"{b} in parallel")

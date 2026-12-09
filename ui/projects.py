@@ -311,6 +311,15 @@ CATALOG = {**{k: ("claude", v) for k, v in MODELS.items()},
            **{k: ("gemini", v) for k, v in GEMINI_MODELS.items()},
            **{k: ("codex", v) for k, v in CODEX_MODELS.items()}}
 CODEX_EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
+# How each provider names its effort levels in its own interface. The saved value stays
+# the config value (Codex: model_reasoning_effort; Gemini: thinking_level, upper case).
+# Claude and Gemini docs use the config names themselves.
+EFFORT_NAMES = {"codex": {"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High",
+                          "max": "Max", "ultra": "Ultra"}}
+
+
+def effort_label(provider: str, value: str) -> str:
+    return EFFORT_NAMES.get(provider, {}).get(value, value)
 
 
 def provider_of(model: str) -> str | None:
