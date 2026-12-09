@@ -7,7 +7,7 @@
 ## Mode: {mode}
 
 - **MAP**: build the strategy map from scratch.
-- **EXPAND**: every strategy in the current map has been tried or ruled out. Read the map and the strategy judge's verdict on each strategy (status file below: REFUTED, BLOCKED at a theorem-strength gap, or out of attempts while still viable), then add new strategies, including variants that directly address why earlier ones failed. Keep the existing entries and ids unchanged; give new entries new ids that continue the numbering. Re-rank only the untried ones.
+- **EXPAND**: every strategy in the current map has been tried or ruled out. Read the map and the strategy judge's verdict on each strategy (status file below: REFUTED, BLOCKED at a theorem-strength gap, or out of attempts while still viable), then read the bank (below): verified lemmas, partial results and counterexamples can be the starting point of a new route, and failed approaches say what not to repeat. Then add new strategies, including variants that directly address why earlier ones failed and routes built on what the bank already holds (cite the entry ids). Keep the existing entries and ids unchanged; give new entries new ids that continue the numbering. Re-rank only the untried ones.
   - A BLOCKED strategy may be reopened only if you supply a **materially new mechanism, invariant or construction** for its gap; list it under `reopen`. A rephrasing of the same idea is not new.
   - Before adding a strategy, compare it with every existing one (including failed ones). Give each new entry a `differs_from` field naming the closest existing strategy and the mathematical difference. Drop candidates that differ only in wording.
 
@@ -74,7 +74,7 @@ What happened to each strategy so far (EXPAND / REFRAME; empty otherwise):
 {status_file}
 ```
 
-Bank of results, partial results, counterexamples and failed approaches (REFRAME only; empty otherwise):
+Bank of results, partial results, counterexamples and failed approaches (EXPAND / REFRAME; empty otherwise):
 ```
 {bank_file}
 ```

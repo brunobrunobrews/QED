@@ -193,6 +193,7 @@ decomposition:
   # how many are tried. See <output>/strategies/STRATEGIES.md.
   strategist:
     enabled: true
+    route_brief: true          # the librarian moves prover guidance and verifier rules out of the brief
     min_strategies: 6
     max_strategies: 15
     expand_when_exhausted: true  # ask for new strategies once all were tried
@@ -246,7 +247,7 @@ decomposition:
     # by keyword search, with no model call.
     librarian:
       enabled: true
-      direct_max: 12    # archive a proposed lemma cited only by this many failed proofs
+      direct_max: 12    # banks up to this many entries: keyword search, no model call
 
   # Per-agent model selection. Each entry is a dict like:
   #   decomposer:

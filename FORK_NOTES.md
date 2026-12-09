@@ -440,3 +440,17 @@ The UI now follows the usual harness layout:
   canvas with no external scripts.
 - **Runs survive a page reload.** The run's pid is kept in the project folder
   (`.ui_pid`).
+
+**The librarian sorts the brief; the strategist reads the bank when it expands.**
+- The brief pill may also hold guidance for the decomposer, provers and
+  regulator, or rules for the verifiers. Before each strategist call,
+  `route_brief` sends a brief that changed since its last routing to the
+  librarian (`models.librarian`, Haiku), which copies those notes into
+  `additional_prove_human_help_global.md` / `additional_verify_rule_global.md`
+  (posting them on the board to the agents concerned) and leaves the core for
+  the strategist. The brief as written is kept in `human_help/history/`; any
+  failure leaves it whole. Switch: `decomposition.strategist.route_brief`.
+- EXPAND (all strategies used) now gets the lemma bank too, as REFRAME did:
+  new routes may start from verified lemmas, partial results and
+  counterexamples, and must not repeat failed approaches.
+

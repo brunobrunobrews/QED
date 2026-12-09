@@ -512,7 +512,9 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
             "enabled": c1.checkbox("Librarian answers bank queries", value=bool(lib.get("enabled", True)),
                                    key="arch_lb_lib", disabled=not lb_on,
                                    help="A cheap model (models.librarian, Haiku by default) picks the "
-                                        "entries relevant to an agent's question."),
+                                        "entries relevant to an agent's question. Banks up to the size on "
+                                        "the right are searched by keyword instead, at no cost. The same "
+                                        "model sorts the brief before the strategist reads it."),
             "direct_max": int(c2.number_input("Keyword search up to N entries", 0, 200,
                                               int(lib.get("direct_max", 12)), key="arch_lb_direct",
                                               disabled=not lb_on)),

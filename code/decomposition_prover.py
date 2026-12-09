@@ -257,6 +257,90 @@ class StrategiesExhausted(Exception):
 _STRATEGY_LOCK = asyncio.Lock()   # branches assign / expand one at a time
 
 
+BRIEF_FILES = "## Attached files"   # same marker as the UI (ui/app.py)
+_BRIEF_PARTS = ("STRATEGIST", "PROVE_GUIDANCE", "VERIFY_RULES")
+
+
+def split_brief_reply(reply: str) -> dict | None:
+    """The three parts of the librarian's reply, or None when a marker is missing."""
+    pos = {k: (reply or "").find(f"<<<{k}>>>") for k in _BRIEF_PARTS}
+    if min(pos.values()) < 0:
+        return None
+    order = sorted(_BRIEF_PARTS, key=pos.get)
+    parts = {}
+    for i, k in enumerate(order):
+        start = pos[k] + len(f"<<<{k}>>>")
+        end = pos[order[i + 1]] if i + 1 < len(order) else len(reply)
+        parts[k] = reply[start:end].strip().strip("`").strip()
+    return parts
+
+
+async def route_brief(out: str, prompts_dir: str, config: dict, decomp_logger=None, tracker=None) -> None:
+    """The brief pill is written for the strategist, but the human may also put guidance for
+    the composer, provers and regulator, or rules for the verifiers, in it. A cheap librarian
+    call moves those notes to the guidance files and leaves the core for the strategist.
+
+    Runs before each strategist call and does nothing unless the brief changed since it was
+    last routed (``human_help/brief_routed.json``). Each routing keeps the brief as written
+    in ``human_help/history/``. On any failure the brief stays whole: nothing is lost."""
+    if not (((config.get("decomposition", {}) or {}).get("strategist", {}) or {}).get("route_brief", True)):
+        return
+    hh = os.path.join(out, "human_help")
+    brief_path = os.path.join(hh, "strategist_brief.md")
+    raw = read_file(brief_path)
+    marker = os.path.join(hh, "brief_routed.json")
+    import hashlib
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    try:
+        done = json.loads(read_file(marker) or "{}").get("sha256")
+    except ValueError:
+        done = None
+    text, _, files = raw.partition(BRIEF_FILES)
+    if not text.strip() or digest == done:
+        return
+    role_cfg = get_agent_role_cfg(config, "librarian")
+    try:
+        reply = await run_model_for_agent(
+            agent_role_cfg=role_cfg, working_dir=out, config=config,
+            prompt=load_prompt(prompts_dir, "decomposition-prover/brief_router.md", brief=text.strip()),
+            claude_opts=get_claude_opts_for_role(config, role_cfg) if role_cfg["provider"] == "claude" else {},
+            tracker=tracker, call_name="librarian_brief")
+    except Exception as exc:  # the brief stays whole
+        if decomp_logger:
+            decomp_logger.log(f"Brief not routed ({type(exc).__name__}); the strategist reads all of it")
+        return
+    parts = split_brief_reply(reply)
+    if parts is None or not parts["STRATEGIST"] and not files:
+        if decomp_logger:
+            decomp_logger.log("Brief not routed (unreadable reply); the strategist reads all of it")
+        write_file(marker, json.dumps({"sha256": digest}))
+        return
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    write_file(os.path.join(hh, "history", f"brief_{stamp}.md"), raw)
+    moved = []
+    for part, fname, kind, to in (("PROVE_GUIDANCE", "additional_prove_human_help_global.md", "prove guidance",
+                                   ["decomposer", "provers", "regulator"]),
+                                  ("VERIFY_RULES", "additional_verify_rule_global.md", "verify rules", ["verifiers"])):
+        note = parts[part]
+        if not note:
+            continue
+        path = os.path.join(hh, fname)
+        old = read_file(path)
+        if old.strip():
+            write_file(os.path.join(hh, "history", f"{'prove' if part == 'PROVE_GUIDANCE' else 'verify'}_{stamp}.md"), old)
+        write_file(path, (old.rstrip() + "\n\n" if old.strip() else "") + note + "\n")
+        moved.append(kind)
+        board.post(out, "librarian", f"From the human's brief, added to the {kind} ({fname}):\n\n{note}",
+                   to=to, type="info", parse_mentions=False)
+    core = parts["STRATEGIST"]
+    new = (core + ("\n\n" if core and files else "") + (BRIEF_FILES + files if files else "")).rstrip() + "\n"
+    write_file(brief_path, new)
+    write_file(marker, json.dumps({"sha256": hashlib.sha256(new.encode("utf-8")).hexdigest()}))
+    if decomp_logger:
+        decomp_logger.log("Brief routed: " + (", ".join(moved) + " moved out; the rest goes to the strategist"
+                                               if moved else "all of it is for the strategist"))
+
+
 async def run_strategist(state, mode: str, problem_file: str, related_work_file: str,
                          prompts_dir: str, config: dict, claude_opts: dict,
                          decomp_logger=None, tracker=None) -> bool:
@@ -265,6 +349,7 @@ async def run_strategist(state, mode: str, problem_file: str, related_work_file:
     out = state.output_dir
     settings = strategist_settings(config)
     role_cfg = get_agent_role_cfg(config, "strategist")
+    await route_brief(out, prompts_dir, config, decomp_logger, tracker)
     if mode in ("EXPAND", "REFRAME"):
         strategies.snapshot(out)
         strategies.render(out)
@@ -276,7 +361,7 @@ async def run_strategist(state, mode: str, problem_file: str, related_work_file:
         plan_history_file=state.get_plan_history_file(),
         strategies_file=strategies.map_file(out) if mode != "MAP" else "",
         status_file=os.path.join(out, "strategies", "STRATEGIES.md") if mode != "MAP" else "",
-        bank_file=os.path.join(out, "lemmas", "LEMMAS.md") if mode == "REFRAME" else "",
+        bank_file=os.path.join(out, "lemmas", "LEMMAS.md") if mode in ("EXPAND", "REFRAME") else "",
         output_file=strategies.map_file(out),
         min_strategies=settings["min_strategies"], max_strategies=settings["max_strategies"],
     )

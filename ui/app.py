@@ -366,6 +366,11 @@ def save_brief(out_dir, text: str, files) -> bool:
     return True
 
 
+BRIEF_HELP = ("Read by the strategist before it maps the routes. Before that, the librarian (a cheap "
+              "model) moves any guidance for the decomposer, provers and regulator, and any rules for the "
+              "verifiers, into those boxes under Settings › Brief and guidance; the rest stays here.")
+
+
 CHIP_HELP = {
     **{t: d + " Left: model, Claude, Gemini (via agy) or GPT (via codex), or type a model id; the "
               "provider follows the model. Right: thinking effort, with the levels that provider takes "
@@ -438,8 +443,9 @@ def pills(out_dir):
         else:
             second = left.text_area("Brief for the strategist (optional)",
                                     value=brief_text(read_file(brief_file)) if out_dir else "", height=68,
-                                    placeholder="How you see the problem, routes to try or avoid…",
-                                    key=f"pill_brief_{out_dir}")
+                                    placeholder="How you see the problem, routes to try or avoid… Notes for the "
+                                                "provers or rules for the verifiers can go here too.",
+                                    key=f"pill_brief_{out_dir}", help=BRIEF_HELP)
         sent = right.form_submit_button("", icon=":material/arrow_upward:", type="primary",
                                         help="Send (Ctrl+Enter)")
         files = []
@@ -568,7 +574,7 @@ elif view == "Settings":
     with st.expander("Brief and guidance", expanded=False):
         brief = st.text_area("Brief for the strategist", value=brief_text(read_file(brief_path)), height=140,
                              disabled=map_exists or running, key=f"brief_{out}",
-                             help="Read before the strategy map is written; locked once the map exists.")
+                             help=BRIEF_HELP + " Locked once the strategy map exists.")
         if attachments(out):
             st.caption("Attached: " + ", ".join(attachments(out)))
         g1, g2 = st.columns(2)
