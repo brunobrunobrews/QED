@@ -14,6 +14,21 @@ A proof attempt pursuing strategy **{strategy_id}** has just ended without a ver
 
 When the evidence does not support REFUTED or BLOCKED with confidence, choose VIABLE: uncertainty is not failure.
 
+## Gap level
+
+Classify the missing piece by **how much is known about it**. Each level requires evidence you must write out; if you cannot supply a level's evidence, use the next level down.
+
+| Level | What is missing | Evidence you must give |
+|---|---|---|
+| 1 | A local repair | The repair itself, in one or two sentences, taken from the verifiers' findings. No new lemma is needed. |
+| 2 | A precise statement that looks true | The statement, written out, **and** support for it: small cases checked, a numerical test, or a heuristic argument. |
+| 3 | A precise statement, untested | The statement, written out. |
+| 4 | An idea: you cannot state what is missing | What must be controlled, and why you cannot turn it into a statement. |
+| 5 | Something as strong as the theorem | A short argument that the missing piece implies the theorem (or is equivalent to it). |
+| 6 | Something false | A counterexample to the missing piece. |
+
+Level 1 is closest to a proof, level 6 rules the route out as conceived. A level-6 gap usually means REFUTED; level 5 usually means BLOCKED.
+
 ## Evidence
 
 Problem: `{problem_file}`
@@ -42,6 +57,10 @@ VERDICT: REFUTED | BLOCKED | VIABLE
 **Exact gap:** [the precise statement that is missing or false]
 
 **Theorem-strength:** yes | no — [one line: why the gap is or is not as hard as the theorem]
+
+**Gap level:** 1 | 2 | 3 | 4 | 5 | 6 — [one line]
+
+**Level evidence:** [what the level requires: the repair (1), the statement and its support (2), the statement (3), what must be controlled (4), the argument "missing piece ⇒ theorem" (5), the counterexample (6)]
 
 **Next attempt:** [VIABLE only: what to change]
 

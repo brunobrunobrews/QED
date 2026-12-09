@@ -30,7 +30,7 @@ from board import _Lock  # same lock-file helper as the board
 
 # failed = refuted by the judge; blocked = theorem-strength gap (reopenable);
 # exhausted = still judged viable but out of attempts.
-# viable = judged VIABLE, waiting in the pool for another attempt (UCB selection).
+# viable = judged VIABLE, waiting in the pool for another attempt (learned selection).
 STATUSES = ("untried", "active", "viable", "failed", "blocked", "exhausted", "succeeded")
 VERDICTS = ("REFUTED", "BLOCKED", "VIABLE")
 NEXT_RE = re.compile(r"next\s+strategy\s*:\s*\**\s*(ST\d+)", re.I)
@@ -231,7 +231,10 @@ def parse_judgment(text: str) -> dict:
     m = re.search(r"VERDICT\s*:\s*\**\s*(REFUTED|BLOCKED|VIABLE)", text or "", re.I)
     pitfalls = [ln.strip()[2:].strip() for ln in _field(text or "", "Pitfalls").splitlines()
                 if ln.strip().startswith(("- ", "* "))]
+    lv = re.search(r"Gap level\s*:?\**\s*:?\s*\**\s*([1-6])", text or "", re.I)
     return {"verdict": m.group(1).upper() if m else "UNKNOWN",
+            "level": int(lv.group(1)) if lv else None,
+            "level_evidence": _field(text or "", "Level evidence"),
             "strongest": _field(text or "", "Strongest result"), "gap": _field(text or "", "Exact gap"),
             "next": _field(text or "", "Next attempt"), "reopen_if": _field(text or "", "Reopen if"),
             "pitfalls": pitfalls}
@@ -244,7 +247,8 @@ def record_judgment(out: str, sid: str, attempt: int, j: dict) -> None:
         if not any(x["attempt"] == attempt for x in e["judgments"]):
             e["judgments"].append({"attempt": attempt, "verdict": j["verdict"], "gap": j["gap"][:400],
                                    "strongest": j["strongest"][:400], "next": j["next"][:400],
-                                   "reopen_if": j["reopen_if"][:300]})
+                                   "reopen_if": j["reopen_if"][:300], "level": j.get("level"),
+                                   "level_evidence": (j.get("level_evidence") or "")[:400]})
     _update(out, fn)
 
 
@@ -391,7 +395,7 @@ def exhaustion_report(out: str, reason: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-# --- performance-based selection (UCB1 over the portfolio) ------------------
+# --- observed reward per attempt (selection itself lives in selection.py) ---
 
 def record_reward(out: str, sid: str, attempt: int, reward: float) -> None:
     def fn(st):
@@ -407,49 +411,6 @@ def record_reward(out: str, sid: str, attempt: int, reward: float) -> None:
 
 def progress_log(out: str) -> list[dict]:
     return _load_status(out).get("progress", [])
-
-
-def ucb_scores(out: str, max_attempts: int, c: float = 0.7, preferred: str | None = None,
-               allow_new: bool = True) -> list[tuple[float, str, str]]:
-    """(score, id, why) for every candidate: untried strategies (if allowed)
-    and viable ones with attempts left. Untried: prior from the strategist's
-    promise, lowered by failures in the same family (redirect away from a
-    family that keeps failing). Tried: mean observed progress plus the UCB
-    exploration bonus."""
-    m, stat = load_map(out), statuses(out)
-    total = sum(len(v.get("rewards", [])) for v in stat.values())
-    fam_fail: dict[str, int] = {}
-    for s in m.get("strategies", []):
-        if stat[s["id"]]["status"] in ("failed", "blocked"):
-            fam_fail[str(s.get("family", ""))] = fam_fail.get(str(s.get("family", "")), 0) + 1
-    rank = {s["id"]: i for i, s in enumerate(ordered_untried(out))}
-    out_list = []
-    for s in m.get("strategies", []):
-        v = stat[s["id"]]
-        n = len(v.get("rewards", []))
-        if v["status"] == "untried" and allow_new:
-            prior = (0.1 if s.get("known_failed") else _num(s.get("promise") or 2.5) / 5)
-            prior -= 0.1 * fam_fail.get(str(s.get("family", "")), 0)
-            score = prior + c * math.sqrt(math.log(total + 2))
-            why = f"untried, prior {prior:.2f}"
-        elif v["status"] == "viable" and len(v["attempts"]) < max_attempts and n:
-            mean = sum(r["reward"] for r in v["rewards"]) / n
-            score = mean + c * math.sqrt(math.log(total + 2) / (n + 1))
-            why = f"viable, mean progress {mean:.2f} over {n}"
-        else:
-            continue
-        if s["id"] == preferred:
-            score += 0.15
-            why += ", regulator's pick"
-        out_list.append((round(score, 3), s["id"], why))
-    out_list.sort(key=lambda t: (-t[0], rank.get(t[1], 999)))
-    return out_list
-
-
-def ucb_choose(out: str, max_attempts: int, c: float = 0.7, preferred: str | None = None,
-               allow_new: bool = True) -> str | None:
-    scores = ucb_scores(out, max_attempts, c, preferred, allow_new)
-    return scores[0][1] if scores else None
 
 
 def stagnating(out: str, window: int) -> bool:

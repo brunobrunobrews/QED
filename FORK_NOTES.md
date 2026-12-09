@@ -323,3 +323,40 @@ these addresses.
 
 Also fixed: a branch's first attempt now writes a plan from scratch (CREATE)
 rather than REWRITE.
+
+**Learned strategy selection** (`strategist.selection: judge`;
+`code/selection.py`). This replaces UCB, which counted passed steps (that
+rewards plans that pass the easy steps) and starved strategies that looked
+unpromising.
+
+- **Gap level.** The strategy judge now gives the gap a level by how much is
+  known about the missing piece, and must supply that level's evidence:
+  1. a local repair, stated;
+  2. a precise lemma with support (small cases, numerics);
+  3. a precise lemma, untested;
+  4. an idea that cannot yet be stated;
+  5. a gap as strong as the theorem, with a "gap ⇒ theorem" argument;
+  6. a false claim, with a counterexample.
+
+  Levels are grouped as actionable (1–2), open (3–4) and closed (5–6). An
+  untried strategy has its own group, "first attempt".
+- **Context vector.** The group, plus three measures read from the plan graph
+  and the verifiers, with no one asked:
+  - the share of the plan that depends on the failing steps;
+  - how often the same failing claim failed in earlier attempts of the
+    strategy;
+  - the share of the plan the detailed verifier passed, key steps counting
+    double.
+- **Reward from the verifiers only.** 1 for a verified proof; otherwise up to
+  0.8 for verified material. The judge's own bank records never count, so
+  the judge cannot score its own verdicts.
+- **Model.** Bayesian linear regression from context to the next attempt's
+  reward. The prior is worth about one observation. Each decision draws
+  weights from the posterior and picks the highest prediction (Thompson
+  sampling), so little-known contexts still get chosen sometimes. Ties go to
+  the regulator's pick, then to the strategist's ranking.
+- **Memory per project** (`strategies/selection.json`). `selection_seed`
+  optionally starts a project from another project's observations.
+- **UI.** The Strategies tab shows each strategy's gap level, the predicted
+  reward and the learned weights. `selection: ranked` keeps the
+  strategist's order.

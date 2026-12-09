@@ -481,7 +481,10 @@ def render_strategies(out_dir: str) -> None:
         return
     stat = strategies.statuses(out_dir)
     order = {s["id"]: i for i, s in enumerate(strategies.ordered_untried(out_dir))}
-    scores = {sid: (sc, why) for sc, sid, why in strategies.ucb_scores(out_dir, max_attempts=99)}
+    import selection
+    mean, _ = selection.posterior(selection.observations(out_dir))
+    ctxs = selection.load(out_dir)["contexts"]
+    level_name = {1: "1 repair", 2: "2 lemma + support", 3: "3 lemma", 4: "4 idea", 5: "5 as strong", 6: "6 false"}
     rows = []
     for s in m["strategies"]:
         v = stat[s["id"]]
@@ -490,24 +493,38 @@ def render_strategies(out_dir: str) -> None:
                      "Name": s.get("name", "") + (" (known failed)" if s.get("known_failed") else ""),
                      "Family": s.get("family", ""), "Promise": s.get("promise"), "Cost": s.get("cost"),
                      "Attempts": ", ".join(map(str, v["attempts"])),
-                     "Progress": ", ".join(f"{r['reward']:.2f}" for r in v.get("rewards", [])),
-                     "Score": scores.get(s["id"], (None,))[0],
+                     "Reward": ", ".join(f"{r['reward']:.2f}" for r in v.get("rewards", [])),
+                     "Gap level": level_name.get((ctxs.get(s["id"]) or {}).get("level"), ""),
+                     "Predicted": round(selection.predicted(ctxs.get(s["id"]) or selection.first_context(), mean), 2)
+                     if v["status"] in ("untried", "viable") else None,
                      "Verdict": (v.get("judgments") or [{}])[-1].get("verdict", ""),
                      "Gap / note": (v.get("judgments") or [{}])[-1].get("gap") or v["note"]})
     counts = {k: sum(1 for v in stat.values() if v["status"] == k) for k in strategies.STATUSES}
     st.caption(" · ".join(f"{STATUS_ICON.get(k, k)}: {n}" for k, n in counts.items() if n))
     st.dataframe(rows, hide_index=True, width="stretch", column_config={
-        "Progress": st.column_config.TextColumn(help="Observed progress of each attempt, 0 to 1 "
-                                                "(share of plan steps that passed; 1 = verified)."),
-        "Score": st.column_config.NumberColumn(format="%.2f", help="Selection score (UCB): mean "
-                                               "progress plus an exploration bonus; untried strategies "
-                                               "start from the strategist's promise. Highest goes next."),
+        "Reward": st.column_config.TextColumn(help="Verifiers' outcome of each attempt, 0 to 1: 1 = "
+                                              "verified proof; otherwise the verified share of the plan "
+                                              "(key steps double) plus a little for a verified bank entry."),
+        "Gap level": st.column_config.TextColumn(help="The judge's gap level for the last attempt: 1 a "
+                                                 "repair, 2 a supported lemma, 3 a lemma, 4 an idea, 5 as "
+                                                 "strong as the theorem, 6 false."),
+        "Predicted": st.column_config.NumberColumn(format="%.2f", help="Reward the selection model "
+                                                   "predicts for the next attempt (posterior mean). Each "
+                                                   "decision draws from the posterior, so the highest here "
+                                                   "usually, not always, goes next."),
         "Next": st.column_config.NumberColumn(help="Position in the strategist's ranking.")})
+    summ = selection.summary(out_dir)
+    with st.expander(f"Selection model: learned from {summ['n']} attempt(s) of this project"):
+        st.caption("Weight of each feature in the predicted reward (mean ± uncertainty). The level groups "
+                   "are base values; the graph measures add or subtract. With few attempts the prior "
+                   "dominates: it says actionable gaps resolve more often than open ones.")
+        st.dataframe([{"Feature": f, "Weight": w, "±": u} for f, (w, u) in summ["weights"].items()],
+                     hide_index=True)
     log = strategies.progress_log(out_dir)
     if len(log) > 1:
-        st.caption("Progress per judged attempt (a flat line triggers the stagnation review).")
-        st.line_chart({"progress": [x["reward"] for x in log]}, height=140, x_label="judged attempt",
-                      y_label="progress")
+        st.caption("Reward per judged attempt (a flat line triggers the stagnation review).")
+        st.line_chart({"reward": [x["reward"] for x in log]}, height=140, x_label="judged attempt",
+                      y_label="reward")
     assumptions = [a for a in m.get("shared_assumptions") or [] if isinstance(a, dict)]
     if assumptions:
         with st.expander(f"Stagnation review: {len(assumptions)} shared assumption(s) questioned", expanded=True):

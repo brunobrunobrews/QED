@@ -199,12 +199,16 @@ decomposition:
     max_expansions: 1            # EXPAND rounds before pausing for the user
     attempts_per_strategy: 2     # plan attempts a strategy gets while the judge says VIABLE
     max_strategies_tried: 0      # strategies to try before pausing (0 = no limit)
-    # Which strategy next: "ucb" picks by observed progress (UCB1 bandit: mean
-    # progress of a strategy's attempts plus an exploration bonus; untried ones
-    # start from the strategist's promise, lowered when their family keeps
-    # failing). "ranked" follows the strategist's ranking.
-    selection: "ucb"
-    ucb_c: 0.7                   # exploration weight
+    # Which strategy next. "judge": learned from the strategy judge's verdicts
+    # (code/selection.py). Each candidate is described by the judge's gap level
+    # (actionable / open / closed, or "first attempt") and three measures from
+    # the plan graph and the verifiers (share of the plan depending on the
+    # failing steps, recurrence of the same failure, share verified). A
+    # Bayesian linear model, learned per project from the verifiers' outcome
+    # of each attempt, predicts the next attempt's reward; Thompson sampling
+    # picks. "ranked": the strategist's ranking.
+    selection: "judge"
+    selection_seed: ""           # optional: another project's folder to learn from at the start
     # Stagnation protocol: if the last N judged attempts did not beat the best
     # progress so far, the strategist reviews the failed routes, names the
     # assumptions they share and adds strategies that drop them.

@@ -31,6 +31,7 @@ import lemma_bank
 import branches
 import contextvars
 import ledger
+import selection
 import time
 import prechecks
 import strategies
@@ -243,8 +244,8 @@ def strategist_settings(config: dict) -> dict:
             "max_expansions": int(cfg.get("max_expansions", 1)),
             "attempts_per_strategy": max(1, int(cfg.get("attempts_per_strategy", 2))),
             "max_strategies_tried": int(cfg.get("max_strategies_tried", 0)),
-            "selection": str(cfg.get("selection", "ucb")),
-            "ucb_c": float(cfg.get("ucb_c", 0.7)),
+            "selection": str(cfg.get("selection", "judge")),
+            "selection_seed": str(cfg.get("selection_seed", "") or ""),
             "stagnation_after": int(cfg.get("stagnation_after", 3)),
             "max_reframes": int(cfg.get("max_reframes", 1))}
 
@@ -357,33 +358,6 @@ async def run_strategy_judge(state, sid: str, attempt: int, problem_file: str, p
     return j
 
 
-def attempt_progress(out: str, attempt: int, j: dict) -> float:
-    """Observed progress of an attempt in [0, 1], for strategy selection:
-    the share of plan steps not flagged in its last proof (1 if accepted),
-    plus a little for a partial result the judge confirmed."""
-    att_dir = os.path.join(out, "decomposition", f"attempt_{attempt}")
-    rev = _find_max_numbered_dir(att_dir, "revision_")
-    if not rev:
-        return 0.0
-    rev_dir = os.path.join(att_dir, f"revision_{rev}")
-    try:
-        plan = yaml.safe_load(read_file(os.path.join(rev_dir, "decomposition.yaml"))) or {}
-    except yaml.YAMLError:
-        plan = {}
-    ids = {str(s.get("id")) for s in plan.get("steps", []) if isinstance(s, dict)}
-    prf = _find_max_numbered_dir(rev_dir, "proof_")
-    pdir = os.path.join(rev_dir, f"proof_{prf}")
-    if parse_report_verdict(read_file(os.path.join(pdir, "detailed_verification.md"))) == "PASS":
-        return 1.0
-    failing = set(parse_failing_steps(read_file(os.path.join(pdir, "regulator_decision.md"))) or []) & ids
-    base = (1 - len(failing) / len(ids)) * 0.8 if ids and failing else 0.3
-    if j.get("strongest") and j["strongest"].strip().lower() not in ("none", "none.", "-"):
-        base += 0.1
-    if j.get("verdict") in ("REFUTED", "BLOCKED"):
-        base *= 0.5
-    return max(0.0, min(1.0, base))
-
-
 def judgment_to_bank(state, sid: str, attempt: int, j: dict) -> None:
     """Share what the judge learned: the failed approach (visible to every
     branch, so nobody repeats it) and the strongest partial result (visible
@@ -441,9 +415,11 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
                 state, prev, prev_attempt, problem_file, prompts_dir, config, claude_opts,
                 decomp_logger, tracker)
             used = len(strategies.statuses(out)[prev]["attempts"])
-            strategies.record_reward(out, prev, prev_attempt, attempt_progress(out, prev_attempt, j))
+            earlier = [a for a in strategies.statuses(out)[prev]["attempts"] if a < prev_attempt]
+            r = selection.observe(out, prev, prev_attempt, earlier, j.get("level"))
+            strategies.record_reward(out, prev, prev_attempt, r)
             if j["verdict"] in ("VIABLE", "UNKNOWN") and used < settings["attempts_per_strategy"]:
-                if settings["selection"] == "ucb":   # back to the pool; UCB decides
+                if settings["selection"] == "judge":   # back to the pool; the learned rule decides
                     strategies.mark(out, prev, "viable", f"attempt {prev_attempt}: {j['verdict']}")
                 else:
                     keep = prev
@@ -474,12 +450,19 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
             if keep is None and settings["max_strategies_tried"] > 0:
                 limit = settings["max_strategies_tried"] + strategies.budget(out)["extra_strategies"]
                 allow_new = len(strategies.tried(out)) < limit
-            ucb = settings["selection"] == "ucb" and keep is None
+            learned = settings["selection"] == "judge" and keep is None
 
             def choose():
-                if ucb:
-                    sid = strategies.ucb_choose(out, settings["attempts_per_strategy"], settings["ucb_c"],
-                                                preferred, allow_new)
+                if learned:
+                    untried = [s["id"] for s in strategies.ordered_untried(out)]
+                    rank = untried + [s["id"] for s in strategies.load_map(out).get("strategies", [])]
+                    cands = (untried if allow_new else []) + [
+                        sid for sid, v in strategies.statuses(out).items()
+                        if v["status"] == "viable" and len(v["attempts"]) < settings["attempts_per_strategy"]]
+                    sid, scores = selection.choose(out, cands, rank, preferred, settings["selection_seed"])
+                    if sid and decomp_logger and len(cands) > 1:
+                        decomp_logger.log("Strategy draw (predicted reward): " + ", ".join(
+                            f"{k} {v:.2f}" for k, v in sorted(scores.items(), key=lambda t: -t[1])))
                     return strategies.assign(out, state.attempt, choose=sid) if sid else None
                 if not allow_new and keep is None:
                     return None
@@ -498,6 +481,7 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
         if pick is None:
             raise StrategiesExhausted("every strategy in the map has been tried"
                                       + (f" ({expansions} expansion round(s) used)" if expansions else ""))
+        selection.note_choice(out, state.attempt, pick["id"])
         if decomp_logger:
             again = " (again, judged viable)" if keep or len(strategies.statuses(out)[pick["id"]]["attempts"]) > 1 else ""
             decomp_logger.log(f"Attempt {state.attempt} pursues strategy {pick['id']}{again}: {pick.get('name', '')}")
