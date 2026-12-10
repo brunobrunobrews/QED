@@ -522,3 +522,15 @@ While it runs, the pipeline writes `heartbeat.json` in the run folder every 5 s 
 - **silent**: alive with no heartbeat after that (a run started by an older version).
 
 The Agents view (`ui/agents_panel.py`) lists every role the project uses: what it is doing now and for how long (branch · attempt · plan · proof), or its last call, plus model, calls and time. The message graph stays below it.
+
+## A usage limit pauses the run; it does not end it
+
+- **Wait and resume** (`usage_limit.on_limit: wait`, the default): when a call hits a limit, `run_model_for_agent` reads when the provider says it resets ("resets 6:50pm (America/Mexico_City)", "resets in 2h", "try again at 15:05"), waits until then plus 90 s, and retries the call. With no reset time it probes every `probe_minutes`. A reset further away than `max_wait_hours` (8 by default, so a weekly limit) stops the run cleanly as before.
+- **Resumable sessions**: every Claude call gets a session id chosen up front (`--session-id`), noted in `<run>/resumable_calls.json` until the call succeeds. A call cut short by a limit, a failed attempt, a crash or a Stop is resumed (`--resume`, with a "continue where you stopped" prompt) the next time the same call starts with the same prompt, so its finished turns are not paid again.
+- **UI**: the status reads "Waiting for quota" (amber, counted as running), with a toast giving the time it resumes. The heartbeat and the Agents table show "waiting for quota until HH:MM".
+
+## The strategist maps; it does not prove
+
+- The strategist no longer gets `skill/super_math_skill.md` (the proof-writing manual: "confront the hard part directly… do the work"), which pushed it into proving routes. In the first isosceles run it thought for 63 minutes and wrote 637k output tokens without saving anything. It now gets `skill/strategist_skill.md`: survey, do not solve; breadth over depth; save in small steps.
+- The prompt says not to carry routes out, to keep each assessment short, and to save the map as it goes with `complete: false` until it is finished. A map cut short by a Stop is finished on Continue.
+- Its effort stays `max`.

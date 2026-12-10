@@ -167,7 +167,11 @@ _CSS = """<style>
 
 def heartbeat_html(hb: dict, compact: bool = False) -> str:
     state, age, n = hb["state"], hb["age"], len(hb["active"])
-    if state == "alive":
+    if state == "alive" and hb.get("waiting_until"):
+        text = (f"<b style='color:#f2b33d'>Waiting for quota</b> · resumes at "
+                f"{time.strftime('%H:%M', time.localtime(hb['waiting_until']))}"
+                + ("" if compact else " · the run is alive and keeps every finished turn"))
+    elif state == "alive":
         text = f"<b>Alive</b> · last beat {_ago(age)} ago · {n} agent{'s' if n != 1 else ''} working"
         text += f" · {html.escape(hb['stage'])}" if hb.get("stage") and not compact else ""
     elif state == "quiet":
@@ -195,7 +199,9 @@ def render(out: str, config: dict | None = None) -> None:
         if r["active"]:
             status = "<br>".join(
                 f'<span class="qa-w">{html.escape(doing(a.get("call", ""), a.get("branch", "")))} '
-                f'<i>{_ago(a["elapsed"])}</i></span>' for a in r["active"])
+                + (f'<b style="color:#f2b33d;font-weight:600">waiting for quota until '
+                   f'{time.strftime("%H:%M", time.localtime(a["waiting_until"]))}</b>' if a.get("waiting_until")
+                   else f'<i>{_ago(a["elapsed"])}</i>') + '</span>' for a in r["active"])
         elif r["last"]:
             l = r["last"]
             mark = "" if l["ok"] else ' <span class="qa-bad">failed</span>'

@@ -118,6 +118,17 @@ pipeline:
 # keys set on the role itself win. Put your strongest model in `architect`
 # (e.g. model: "claude-fable-5-2" if you have access; it may use paid credits)
 # and a cheaper one in `worker`.
+# A usage limit is not fatal. "wait": the run pauses until the provider says the
+# limit resets, then resumes the interrupted call (Claude calls continue their own
+# session, so finished turns are not paid twice). A reset further away than
+# max_wait_hours (a weekly limit) stops the run cleanly; Continue resumes it.
+# probe_minutes: how often to retry when the provider does not say when it resets.
+# "stop": end the run at the limit (finished work is kept either way).
+usage_limit:
+  on_limit: "wait"
+  max_wait_hours: 8
+  probe_minutes: 30
+
 tiers:
   # Highest tier: the strategist and the strategy judge decide what the whole
   # run tries. Put your strongest model here (e.g. claude-fable-5-2 if you

@@ -121,10 +121,10 @@ out = st.session_state.project
 if out and not os.path.isdir(out):
     out = st.session_state.project = None
 
-STATUS_COLOR = {"Running": "blue", "Paused": "orange", "Stopped": "gray", "Not started": "gray",
+STATUS_COLOR = {"Running": "blue", "Waiting for quota": "orange", "Paused": "orange", "Stopped": "gray", "Not started": "gray",
                 "Failed": "red", "Usage limit": "orange", "No proof": "gray",
                 "Proof verified": "green", "Complete": "green"}
-STATUS_ICON = {"Running": ":material/autorenew:", "Paused": ":material/pause:", "Failed": ":material/error:",
+STATUS_ICON = {"Running": ":material/autorenew:", "Waiting for quota": ":material/schedule:", "Paused": ":material/pause:", "Failed": ":material/error:",
                "Usage limit": ":material/hourglass_empty:",
                "Proof verified": ":material/check_circle:", "Complete": ":material/check_circle:"}
 VIEWS = ["Graph", "Progress", "Board", "Strategies", "Provenance", "Pipeline", "Agents"]

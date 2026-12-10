@@ -76,12 +76,21 @@ def check(out: str) -> None:
         notify("No heartbeat", f"The run's process is alive but has not beaten for {int(hb['age'] or 0)} s. "
                "It may be stuck; the Agents view shows what each agent was doing.",
                {"tone": "bad"}, sticky=True, id=tag + "quiet" + str(int(hb["since"] or 0)))
-    elif prev.get("quiet") and not cur["quiet"] and cur["status"] == "Running":
+    elif prev.get("quiet") and not cur["quiet"] and cur["status"] in ("Running", "Waiting for quota"):
         notify("Heartbeat back", "The run is beating again.", {"tone": "ok"}, seconds=5)
 
     a, b = prev["status"], cur["status"]
-    if a != b:
-        if b == "Running":
+    live = ("Running", "Waiting for quota")
+    if a != b and b == "Waiting for quota":
+        note = projects.usage_limit(out) or {}
+        until = (note.get("until") or "")[11:16]
+        notify("Waiting for quota", f"{note.get('provider', '')}: {note.get('message', '')}"[:160] +
+               f" · The run pauses and resumes the same call at {until or 'the reset'}. Nothing is lost.",
+               {"tone": "run"}, sticky=True, id=tag + "wait" + str(note.get("at", "")))
+    elif a == "Waiting for quota" and b == "Running":
+        notify("Quota back", "The run resumed where it paused.", {"tone": "ok"}, seconds=6)
+    elif a != b:
+        if b == "Running" and a not in live:
             notify("Run started", "Agents are working; updates appear here.", _dots(0), id=tag + f"run{cur['attempt']}")
         elif b in ("Proof verified", "Complete"):
             notify("Proof verified" if b == "Proof verified" else "Run complete",
@@ -102,7 +111,7 @@ def check(out: str) -> None:
                    {"tone": "bad"}, sticky=True, id=tag + "noproof")
         elif b == "Failed":
             notify("Run failed", "See the Pipeline tab for the log.", {"tone": "bad"}, sticky=True, id=tag + "failed")
-        elif a == "Running":
+        elif a in live and b not in live:
             notify("Run stopped", "Finished work is kept; Continue picks up from here.", {"tone": "x"})
 
     if cur["attempt"] and prev["attempt"] and cur["attempt"] != prev["attempt"]:
@@ -111,7 +120,7 @@ def check(out: str) -> None:
                f"{active}: {cur['names'].get(active, '')}" if active else "A new proof attempt.",
                _grid(cur), id=tag + f"att{cur['attempt']}")
 
-    if cur["state"] != prev["state"] and cur["state"] in PHASES and b == "Running":
+    if cur["state"] != prev["state"] and cur["state"] in PHASES and b in live:
         step, text = PHASES[cur["state"]]
         notify(text, f"Attempt {cur['attempt']}" if cur["attempt"] else "", _dots(step), seconds=5,
                id=tag + f"{cur['attempt']}:{cur['state']}")

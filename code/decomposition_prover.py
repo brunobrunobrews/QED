@@ -44,6 +44,8 @@ from model_runner import (ModelRunnerError, UsageLimitError, make_claude_options
 # ---------------------------------------------------------------------------
 
 MATH_SKILL_PATH = Path(__file__).resolve().parents[1] / "skill" / "super_math_skill.md"
+# The strategist maps routes; the proof-writing manual above pushed it into proving them.
+STRATEGIST_SKILL_PATH = Path(__file__).resolve().parents[1] / "skill" / "strategist_skill.md"
 
 DEFAULT_CONFIG = {
     "max_proof_attempts": 3,     # REVISE_PROOF limit: proof attempts per revision
@@ -375,7 +377,7 @@ async def run_strategist(state, mode: str, problem_file: str, related_work_file:
         agent_role_cfg=role_cfg, prompt=prompt, working_dir=out, config=config,
         claude_opts=get_claude_opts_for_role(config, role_cfg) if role_cfg["provider"] == "claude" else claude_opts,
         tracker=tracker, call_name=f"strategist_{mode.lower()}",
-        instructions=agent_instructions(out, "strategist", read_file(MATH_SKILL_PATH)),
+        instructions=agent_instructions(out, "strategist", read_file(STRATEGIST_SKILL_PATH)),
     )
     if decomp_logger:
         decomp_logger.save_agent_output(
@@ -487,8 +489,11 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
     grant = strategies.consume_continue(out)
     if grant and decomp_logger:
         decomp_logger.log(f"User granted more strategy budget: {grant}")
-    if not strategies.load_map(out).get("strategies"):
-        if any(r["mode"] == "MAP" for r in strategies.runs(out)):
+    smap = strategies.load_map(out)
+    mapped = any(r["mode"] == "MAP" for r in strategies.runs(out))
+    # A map saved with complete: false was cut short (Stop, crash): finish it (the call resumes).
+    if not smap.get("strategies") or (smap.get("complete") is False and not mapped):
+        if mapped:
             return ""   # the map was attempted and is unusable; do not pay for it again
         if not await run_strategist(state, "MAP", problem_file, related_work_file, prompts_dir,
                                     config, claude_opts, decomp_logger, tracker):

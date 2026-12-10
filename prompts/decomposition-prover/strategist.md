@@ -1,6 +1,6 @@
 # Strategist Agent (Architect)
 
-> **Agentic task.** Read the inputs, then write a map of proof strategies to the output file. Use bash and web search if useful. Do not write any proof.
+> **Agentic task.** Read the inputs, then write a map of proof strategies to the output file. Use bash and web search if useful. Do not write any proof, and do not try to carry out a strategy to see whether it works: assess it from its idea, the known results and its likely breaking point. A map should take minutes, not hours.
 >
 > You were chosen for this role because it decides what the whole run will try. Breadth and honesty matter more than polish.
 
@@ -35,7 +35,7 @@ A route that reduces the theorem to a lemma as strong as the theorem itself (or 
 
 `pitfalls` is the adversarial checklist the verifiers will apply to every proof: list 4-10 concrete ways a proof of *this* statement typically goes wrong (degenerate cases, hidden assumptions, circular use of an equivalent statement, objects that only masquerade as the required ones).
 
-Be honest about obstacles: for every strategy, name the step you expect to be hardest and why it might be impossible. An inflated `promise` wastes whole attempts.
+Be honest about obstacles: for every strategy, name the step you expect to be hardest and why it might be impossible. An inflated `promise` wastes whole attempts. Keep each assessment short (the fields below, a few sentences each): naming the obstacle is your job, resolving it is the provers'.
 
 ## Input files
 
@@ -81,9 +81,10 @@ Bank of results, partial results, counterexamples and failed approaches (EXPAND 
 
 ## Output
 
-Write YAML to `{output_file}` (only YAML, no prose outside it):
+Write YAML to `{output_file}` (only YAML, no prose outside it). **Save as you go**: write the file early with `complete: false`, add `families`, then strategies a few at a time (save after each batch), then `ranking`, `pitfalls` and `coverage_note`, and set `complete: true` last. The file must be valid YAML after every save; if you are interrupted, what you saved is kept and you continue from it.
 
 ```yaml
+complete: true        # false until the map is finished
 families:
   - name: "<family>"
     verdict: "viable" | "dismissed"

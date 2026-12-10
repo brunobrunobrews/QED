@@ -28,7 +28,7 @@ import yaml
 
 from model_runner import (CLAUDE_MODEL, claude_environment, claude_result_text,
                           make_claude_options, redact_config, UsageLimitError,
-                          record_usage_limit, clear_usage_limit, heartbeat_loop, set_stage,
+                          record_usage_limit, clear_usage_limit, heartbeat_loop, set_stage, set_run_dir,
                           write_heartbeat)
 
 
@@ -613,6 +613,7 @@ async def main():
 
     os.makedirs(output_dir, exist_ok=True)
     clear_usage_limit(output_dir)   # a new start: the smoke test already got through
+    set_run_dir(output_dir)
     asyncio.create_task(heartbeat_loop(output_dir))   # heartbeat.json: alive, and who is working
 
     problem_copy = os.path.join(output_dir, "problem.tex")

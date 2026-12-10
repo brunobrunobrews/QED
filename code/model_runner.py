@@ -9,6 +9,7 @@ wrapped in ``asyncio`` executors so the main event loop stays non-blocking.
 """
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -16,16 +17,17 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime
+import uuid
+from datetime import datetime, timedelta
 
 
 # The account's usage or quota is spent (as opposed to a passing error). Retrying is
 # pointless until it resets, so the run stops cleanly and resumes on Continue.
 # Plain "rate limit" / 429 is left out on purpose: it passes and is retried.
 _USAGE_LIMIT = re.compile(
-    r"usage limit|limit reached|hit your (usage )?limit|you've reached your|weekly limit|"
+    r"usage limit|limit reached|hit your [\w -]{0,20}limit|you've reached your|weekly limit|"
     r"quota|resource[_ ]exhausted|credit balance|out of credits|insufficient credits|"
-    r"limit will reset|resets?( at)? \d", re.I)
+    r"limit will reset|resets?( at| in)? \d", re.I)
 
 
 def is_usage_limit(*texts) -> bool:
@@ -214,7 +216,8 @@ def write_heartbeat(ended: str = "") -> None:
     if not _HB["dir"]:
         return
     data = {"pid": os.getpid(), "ts": time.time(), "at": datetime.now().isoformat(timespec="seconds"),
-            "stage": _HB["stage"], "active": list(_ACTIVE.values()), "recent": _RECENT[-30:]}
+            "stage": _HB["stage"], "active": list(_ACTIVE.values()), "recent": _RECENT[-30:],
+            "waiting_until": _HB.get("waiting_until") or 0}
     if ended:
         data["ended"] = ended
     path = os.path.join(_HB["dir"], HEARTBEAT_FILE)
@@ -229,6 +232,11 @@ def write_heartbeat(ended: str = "") -> None:
 def set_stage(stage: str) -> None:
     _HB["stage"] = stage
     write_heartbeat()
+
+
+def set_run_dir(output_dir: str) -> None:
+    """The run folder: heartbeat, resumable sessions and the usage-limit note live there."""
+    _HB["dir"] = output_dir
 
 
 async def heartbeat_loop(output_dir: str, every: float = 5.0) -> None:
@@ -256,6 +264,154 @@ def _call_ended(k: int, outcome: str) -> None:
         _RECENT.append(c)
         del _RECENT[:-30]
     write_heartbeat()
+
+
+# ---------------------------------------------------------------------------
+# A usage limit is not fatal.
+#
+# 1. Every Claude call runs in a session whose id is chosen up front and noted in
+#    <run>/resumable_calls.json until the call succeeds. A call cut short by a
+#    limit, a crash or a Stop is resumed (claude --resume) the next time the same
+#    call starts with the same prompt, so its finished turns are not paid twice.
+# 2. When a limit hits, run_model_for_agent waits until the provider says it
+#    resets (usage_limit.on_limit: wait, the default) and then retries the call:
+#    the run pauses instead of ending. A reset further away than
+#    usage_limit.max_wait_hours (a weekly limit) still stops the run cleanly.
+# ---------------------------------------------------------------------------
+
+RESUME_FILE = "resumable_calls.json"
+RESUME_PROMPT = ("You were interrupted (a usage limit or a restart) before you finished. Your earlier "
+                 "turns are above. Continue the same task from where you stopped: check what you "
+                 "already wrote to disk, do not redo finished work, and end with the same final "
+                 "answer you were asked for.")
+
+
+def _resume_path() -> str:
+    return os.path.join(_HB["dir"], RESUME_FILE) if _HB["dir"] else ""
+
+
+def _resume_load() -> dict:
+    try:
+        with open(_resume_path(), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _resume_save(data: dict) -> None:
+    path = _resume_path()
+    if not path:
+        return
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
+def _resume_key(call_name: str, prompt: str, instructions: str | None) -> str:
+    h = hashlib.sha1((prompt + "\0" + (instructions or "")).encode("utf-8", "replace")).hexdigest()[:16]
+    return f"{call_name or 'claude'}|{h}"
+
+
+def resumable_session(key: str) -> str:
+    return (_resume_load().get(key) or {}).get("session", "")
+
+
+def note_session(key: str, session: str, call_name: str = "") -> None:
+    data = _resume_load()
+    data[key] = {"session": session, "call": call_name, "at": datetime.now().isoformat(timespec="seconds")}
+    _resume_save(data)
+
+
+def drop_session(key: str) -> None:
+    data = _resume_load()
+    if data.pop(key, None) is not None:
+        _resume_save(data)
+
+
+_TZ_ABBR = {"PT": "America/Los_Angeles", "PST": "America/Los_Angeles", "PDT": "America/Los_Angeles",
+            "ET": "America/New_York", "EST": "America/New_York", "EDT": "America/New_York",
+            "UTC": "UTC", "GMT": "UTC"}
+_WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def limit_reset_time(message: str, now: datetime | None = None) -> datetime | None:
+    """When the provider says the limit resets, as a local naive datetime (None if it does not say)."""
+    text = message or ""
+    now = now or datetime.now()
+    m = re.search(r"\b(?:in|after)\s+(?:(\d+)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*m(?:in(?:utes?)?)?)?", text, re.I)
+    if m and (m.group(1) or m.group(2)):
+        return now + timedelta(hours=int(m.group(1) or 0), minutes=int(m.group(2) or 0))
+    m = re.search(r"(?:resets?|reset at|try again|available)\D{0,12}?"
+                  r"(?:(mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?"
+                  r"(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?(?:\s*\(([^)]+)\)|\s+([A-Z]{2,4})\b)?", text, re.I)
+    if not m:
+        return None
+    day, hour, minute, ampm, tzname = m.group(1), int(m.group(2)), int(m.group(3) or 0), m.group(4), m.group(5) or m.group(6)
+    if ampm:
+        hour = hour % 12 + (12 if ampm.lower().startswith("p") else 0)
+    elif not m.group(3):
+        return None          # a bare number is not a time
+    if hour > 23 or minute > 59:
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(_TZ_ABBR.get((tzname or "").upper(), tzname)) if tzname else None
+    except Exception:
+        tz = None
+    local_now = now.astimezone(tz) if tz else now
+    t = local_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if day:
+        t += timedelta(days=(_WEEKDAYS.index(day.lower()[:3]) - t.weekday()) % 7)
+    if t <= local_now:
+        t += timedelta(days=7 if day else 1)
+    return t.astimezone().replace(tzinfo=None) if tz else t
+
+
+def _limit_settings(config: dict | None) -> dict:
+    s = dict((config or {}).get("usage_limit") or {})
+    return {"on_limit": str(s.get("on_limit", "wait")).lower(), "max_wait_hours": float(s.get("max_wait_hours", 8)),
+            "probe_minutes": float(s.get("probe_minutes", 30))}
+
+
+async def wait_for_quota(provider: str, message: str, config: dict | None, waited: float, hb: int | None = None) -> bool:
+    """Sleep until the limit resets (plus a margin). False: do not wait (stop the run instead)."""
+    s = _limit_settings(config)
+    if s["on_limit"] != "wait":
+        return False
+    reset = limit_reset_time(message)
+    seconds = (reset - datetime.now()).total_seconds() + 90 if reset else s["probe_minutes"] * 60
+    seconds = max(60.0, seconds)
+    if waited + seconds > s["max_wait_hours"] * 3600:
+        return False
+    until = datetime.now() + timedelta(seconds=seconds)
+    note = {"provider": provider, "message": str(message)[:300], "at": datetime.now().isoformat(timespec="seconds"),
+            "waiting": True, "until": until.isoformat(timespec="seconds"), "known_reset": bool(reset)}
+    if _HB["dir"]:
+        try:
+            with open(os.path.join(_HB["dir"], USAGE_LIMIT_FILE), "w", encoding="utf-8") as f:
+                json.dump(note, f)
+        except OSError:
+            pass
+    if hb in _ACTIVE:
+        _ACTIVE[hb]["waiting_until"] = until.timestamp()
+    _HB["waiting_until"] = max(_HB.get("waiting_until") or 0, until.timestamp())
+    write_heartbeat()
+    print(f"[usage limit] {provider}: {str(message)[:200]} — waiting until {until:%H:%M} and then resuming",
+          flush=True)
+    try:
+        await asyncio.sleep(seconds)
+    finally:
+        if hb in _ACTIVE:
+            _ACTIVE[hb].pop("waiting_until", None)
+        if not any("waiting_until" in c for c in _ACTIVE.values()):
+            _HB["waiting_until"] = 0
+            if _HB["dir"]:
+                clear_usage_limit(_HB["dir"])
+        write_heartbeat()
+    return True
 
 
 def record_usage_limit(output_dir: str, provider: str, message: str) -> None:
@@ -340,7 +496,7 @@ async def run_claude_agent(
     model = claude_opts.get("model", CLAUDE_MODEL)
     env = claude_environment(claude_opts)
 
-    cmd = [
+    base_cmd = [
         cli_path,
         "-p",
         "--output-format", "json",
@@ -349,9 +505,29 @@ async def run_claude_agent(
         *claude_cli_flags(claude_opts),
     ]
     if instructions:
-        cmd += ["--append-system-prompt", instructions]
-    # "--" ends option parsing: --tools is variadic and would swallow the prompt.
-    cmd += ["--", prompt]
+        base_cmd += ["--append-system-prompt", instructions]
+
+    # Resume a session this same call left unfinished (limit, crash, Stop); else a new one.
+    resume_key = _resume_key(call_name, prompt, instructions)
+    session = resumable_session(resume_key)
+    resuming = bool(session)
+
+    def _build():
+        nonlocal session
+        if resuming:
+            head = ["--resume", session]
+            text = RESUME_PROMPT
+        else:
+            session = str(uuid.uuid4())
+            note_session(resume_key, session, call_name)
+            head = ["--session-id", session]
+            text = prompt
+        # "--" ends option parsing: --tools is variadic and would swallow the prompt.
+        return base_cmd + head + ["--", text]
+
+    cmd = _build()
+    if resuming and logger:
+        logger.log(f"[Claude] Resuming the unfinished session {session} of {call_name}")
 
     running: list = []
 
@@ -402,6 +578,8 @@ async def run_claude_agent(
                 if logger:
                     logger.log(f"[Claude] Retrying in {wait}s...")
                 await asyncio.sleep(wait)
+                resuming = True      # pick the failed session up where it stopped
+                cmd = _build()
                 continue
             if tracker:
                 tracker.record(call_name or "claude", total_usage["input_tokens"],
@@ -432,6 +610,13 @@ async def run_claude_agent(
             error_type = "non_zero_exit"
             response_error = f"Claude CLI exited with code {result.returncode}"
 
+        if response_error and resuming and "no conversation found" in (result.stdout + result.stderr).lower():
+            # The saved session is gone: start the call afresh, at no retry cost.
+            resuming = False
+            drop_session(resume_key)
+            cmd = _build()
+            continue
+
         if response_error and is_usage_limit(response_error, (result.stdout or "")[-2000:], (result.stderr or "")[-2000:]):
             if logger:
                 logger.log(f"[Claude] usage limit reached; not retrying: {response_error}")
@@ -460,6 +645,8 @@ async def run_claude_agent(
                 if logger:
                     logger.log(f"[Claude] Retrying in {wait}s...")
                 await asyncio.sleep(wait)
+                resuming = True      # pick the failed session up where it stopped
+                cmd = _build()
                 continue
             if tracker:
                 tracker.record(call_name or "claude", total_usage["input_tokens"],
@@ -471,6 +658,7 @@ async def run_claude_agent(
         # Success — break out of retry loop
         if attempt > 1 and logger:
             logger.log(f"[Claude] Succeeded on attempt {attempt}")
+        drop_session(resume_key)
         break
 
     total_elapsed = (datetime.now() - start).total_seconds()
@@ -902,31 +1090,44 @@ async def run_model_for_agent(
                                   **{k: opts[k] for k in ("model", "reasoning_effort") if opts.get(k)},
                                   **agent_role_cfg}, call_name)
     outcome = "error"
+    waited = 0.0
     try:
-        result = await run_model(
-            provider,
-            prompt,
-            working_dir,
-            effective_config,
-            claude_opts=effective_claude_opts,
-            logger=logger,
-            tracker=tracker,
-            call_name=call_name,
-            instructions=instructions,
-        )
-        outcome = "ok"
-        return result
-    except asyncio.CancelledError:
-        outcome = "cancelled"
-        raise
-    except UsageLimitError:
-        outcome = "usage limit"
-        raise
-    except ModelRunnerError as exc:   # Codex and Gemini report limits as ordinary CLI errors
-        if is_usage_limit(str(exc), (exc.stderr or "")[-2000:], (exc.stdout or "")[-2000:]):
-            outcome = "usage limit"
-            raise UsageLimitError(exc.provider, "usage_limit", str(exc.args[0] if exc.args else exc)[:300],
-                                  exit_code=exc.exit_code, stderr=exc.stderr, stdout=exc.stdout) from exc
-        raise
+        while True:
+            try:
+                result = await run_model(
+                    provider,
+                    prompt,
+                    working_dir,
+                    effective_config,
+                    claude_opts=effective_claude_opts,
+                    logger=logger,
+                    tracker=tracker,
+                    call_name=call_name,
+                    instructions=instructions,
+                )
+                outcome = "ok"
+                return result
+            except asyncio.CancelledError:
+                outcome = "cancelled"
+                raise
+            except ModelRunnerError as exc:
+                limit = exc if isinstance(exc, UsageLimitError) else None
+                # Codex and Gemini report limits as ordinary CLI errors.
+                if limit is None and is_usage_limit(str(exc), (exc.stderr or "")[-2000:], (exc.stdout or "")[-2000:]):
+                    limit = UsageLimitError(exc.provider, "usage_limit", str(exc.args[0] if exc.args else exc)[:300],
+                                            exit_code=exc.exit_code, stderr=exc.stderr, stdout=exc.stdout)
+                if limit is None:
+                    raise
+                message = str(limit.args[0] if limit.args else limit)
+                started = time.time()
+                if await wait_for_quota(provider, message, config, waited, hb):
+                    waited += time.time() - started
+                    if logger:
+                        logger.log(f"[{provider}] quota back; resuming {call_name}")
+                    continue          # the Claude call resumes its own session
+                outcome = "usage limit"
+                if limit is exc:
+                    raise
+                raise limit from exc
     finally:
         _call_ended(hb, outcome)

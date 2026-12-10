@@ -213,7 +213,7 @@ def heartbeat(out: str, alive: bool | None = None) -> dict:
     return {"state": state, "age": age, "stage": (hb or {}).get("stage", ""),
             "active": (hb or {}).get("active", []) if alive else [],
             "recent": (hb or {}).get("recent", []), "ended": (hb or {}).get("ended", ""),
-            "since": launched}
+            "since": launched, "waiting_until": (hb or {}).get("waiting_until", 0) if alive else 0}
 
 
 def kill(out: str) -> None:
@@ -238,7 +238,7 @@ def kill(out: str) -> None:
 # Status
 # ---------------------------------------------------------------------------
 
-STATUS_GROUP = {"Running": "running", "Paused": "open", "Stopped": "open", "Not started": "open",
+STATUS_GROUP = {"Running": "running", "Waiting for quota": "running", "Paused": "open", "Stopped": "open", "Not started": "open",
                 "Failed": "open", "Usage limit": "open", "No proof": "open",
                 "Proof verified": "proved", "Complete": "proved"}
 
@@ -256,7 +256,8 @@ def status(out: str) -> str:
     import strategies
     from utils import decomp_failed, is_pipeline_complete, proof_succeeded
     if running(out):
-        return "Running"
+        note = usage_limit(out)
+        return "Waiting for quota" if note and note.get("waiting") else "Running"
     if not os.path.isdir(os.path.join(out, "decomposition")) and not os.path.isdir(
             os.path.join(out, "related_info")):
         return "Not started"
