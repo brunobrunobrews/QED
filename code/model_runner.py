@@ -16,6 +16,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
+import glob
 import time
 import uuid
 from datetime import datetime, timedelta
@@ -323,6 +325,61 @@ def note_session(key: str, session: str, call_name: str = "") -> None:
     data = _resume_load()
     data[key] = {"session": session, "call": call_name, "at": datetime.now().isoformat(timespec="seconds")}
     _resume_save(data)
+
+
+# Codex and Gemini cannot take a session id up front. Their calls are noted at the
+# start (no session yet); Codex's id is noted as soon as its stream prints it, and
+# Gemini's is looked up in its chat files when the call is resumed. When no session
+# can be found, the call reruns with CONTINUE_NOTE so it builds on what it saved.
+CONTINUE_NOTE = ("> **Resumed task.** An earlier run of this exact task was interrupted (a usage limit or "
+                 "a restart). Files it wrote may already exist in the working directory: check them first, "
+                 "keep what is sound, and continue from there instead of starting over.\n\n")
+
+
+def note_call(key: str, provider: str, call_name: str, prompt: str) -> dict:
+    """Note a Codex/Gemini call at its start; returns the entry left by an interrupted run, if any."""
+    data = _resume_load()
+    prev = data.get(key)
+    data[key] = {**(prev or {}), "provider": provider, "call": call_name, "marker": prompt_marker(prompt),
+                 "started": (prev or {}).get("started") or time.time(),
+                 "at": datetime.now().isoformat(timespec="seconds")}
+    _resume_save(data)
+    return prev or {}
+
+
+def set_session(key: str, session: str) -> None:
+    data = _resume_load()
+    if key in data:
+        data[key]["session"] = session
+        _resume_save(data)
+
+
+def prompt_marker(prompt: str) -> str:
+    """A plain run of the prompt's text, to recognise its session file (JSON escapes nothing in it)."""
+    runs = re.findall(r"[A-Za-z0-9 ,.:;()_-]{40,}", prompt or "")
+    return max(runs, key=len)[:80].strip() if runs else ""
+
+
+def find_gemini_session(marker: str, since: float, homes: list[str]) -> str:
+    """The id of the Gemini session whose chat file holds ``marker`` (started after ``since``)."""
+    if not marker:
+        return ""
+    best = ("", 0.0)
+    for home in homes:
+        for path in glob.glob(os.path.join(home, ".gemini", "tmp", "*", "chats", "*.json")):
+            try:
+                mtime = os.path.getmtime(path)
+                if mtime < since - 5:
+                    continue
+                text = open(path, encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            if marker not in text:
+                continue
+            m = re.search(r'"sessionId"\s*:\s*"([0-9a-fA-F-]{8,})"', text)
+            if m and mtime > best[1]:
+                best = (m.group(1), mtime)
+    return best[0]
 
 
 def drop_session(key: str) -> None:
@@ -699,15 +756,43 @@ def codex_reasoning_effort(config: dict) -> str:
     return CODEX_MODEL_MAX_EFFORT.get(model, requested or "max")
 
 
-def run_codex_cli(prompt: str, config: dict, working_dir: str, timeout=None):
-    cmd = [
-        config.get("cli_path", "codex"), "--search", "-m", config.get("model", DEFAULT_CODEX_MODEL),
-        "-c", f'model_reasoning_effort="{codex_reasoning_effort(config)}"',
-        "exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox",
-        "-C", working_dir, prompt,
-    ]
-    return subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                          cwd=working_dir, timeout=timeout)
+def codex_command(prompt: str, config: dict, working_dir: str, resume: str = "") -> list[str]:
+    head = [config.get("cli_path", "codex"), "--search", "-m", config.get("model", DEFAULT_CODEX_MODEL),
+            "-c", f'model_reasoning_effort="{codex_reasoning_effort(config)}"',
+            "exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox"]
+    if resume:   # the session keeps its own working directory
+        return head + ["resume", resume, prompt]
+    return head + ["-C", working_dir, prompt]
+
+
+def run_codex_cli(prompt: str, config: dict, working_dir: str, timeout=None, resume: str = "", on_thread=None):
+    """Run Codex, streaming its JSONL so the thread id is known (on_thread) before it ends."""
+    cmd = codex_command(prompt, config, working_dir, resume)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                            text=True, encoding="utf-8", errors="replace", cwd=working_dir)
+    timer = threading.Timer(timeout, proc.kill) if timeout else None
+    if timer:
+        timer.start()
+    err: list[str] = []
+    reader = threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True)
+    reader.start()
+    lines = []
+    try:
+        for line in proc.stdout:
+            lines.append(line)
+            if on_thread and '"thread.started"' in line:
+                try:
+                    tid = json.loads(line).get("thread_id")
+                except ValueError:
+                    tid = None
+                if tid:
+                    on_thread(tid)
+        proc.wait()
+    finally:
+        if timer:
+            timer.cancel()
+    reader.join(5)
+    return subprocess.CompletedProcess(cmd, proc.returncode, "".join(lines), "".join(err))
 
 
 def parse_codex_result(result, tracker=None, call_name="", model="", elapsed=0.0) -> str:
@@ -762,10 +847,21 @@ async def run_codex_agent(
 ) -> str:
     model = codex_config.get("model", DEFAULT_CODEX_MODEL)
     start = datetime.now()
+    key = _resume_key(call_name, prompt, None)
+    prev = note_call(key, "codex", call_name, prompt)
+    resume = prev.get("session", "")
+    text = RESUME_PROMPT if resume else (CONTINUE_NOTE + prompt if prev else prompt)
     if logger:
-        logger.log(f"[Codex] Starting {call_name} (model={model})")
+        logger.log(f"[Codex] Starting {call_name} (model={model})"
+                   + (f" — resuming session {resume}" if resume else " — continuing an interrupted run" if prev else ""))
     try:
-        result = await asyncio.to_thread(run_codex_cli, prompt, codex_config, working_dir)
+        result = await asyncio.to_thread(run_codex_cli, text, codex_config, working_dir, None, resume,
+                                         lambda tid: set_session(key, tid))
+        if resume and result.returncode and not result.stdout.strip():
+            # The saved session could not be resumed: rerun the task, building on its files.
+            set_session(key, "")
+            result = await asyncio.to_thread(run_codex_cli, CONTINUE_NOTE + prompt, codex_config, working_dir,
+                                             None, "", lambda tid: set_session(key, tid))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         elapsed = (datetime.now() - start).total_seconds()
         if tracker:
@@ -776,6 +872,7 @@ async def run_codex_agent(
     if logger and result.stderr.strip():
         logger.log(f"[Codex] stderr:\n{result.stderr.strip()}")
     response = parse_codex_result(result, tracker, call_name, model, elapsed)
+    drop_session(key)
     if logger:
         logger.log(f"[Codex] Completed {call_name} in {elapsed:.0f}s (exit code {result.returncode})")
     return response
@@ -796,7 +893,15 @@ def gemini_model(config: dict) -> str:
     return config.get("model", "gemini-3.1-pro-preview")
 
 
-def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None):
+def gemini_homes(config: dict, working_dir=None) -> list[str]:
+    """Where the Gemini CLI keeps its chats: the user's home, or the run's own settings home."""
+    homes = [os.environ.get("GEMINI_CLI_HOME") or os.path.expanduser("~")]
+    if working_dir and (config.get("thinking_level") or config.get("thinking_budget") is not None):
+        homes.append(os.path.join(working_dir, ".qed-gemini-home"))
+    return homes
+
+
+def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None, resume: str = ""):
     """Run the selected Gemini client. Both clients return a JSON envelope."""
     cli_path = config.get("cli_path", "gemini")
     model = gemini_model(config)
@@ -821,7 +926,8 @@ def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None):
             cmd.extend(["--mode", mode])
         return subprocess.run(cmd, **options)
 
-    cmd = [cli_path, "-m", model, "--approval-mode", approval, "-o", "json", "-p", prompt]
+    cmd = [cli_path, "-m", model, "--approval-mode", approval, "-o", "json"]
+    cmd += (["--resume", resume] if resume else []) + ["-p", prompt]
     if not level and budget is None:
         return subprocess.run(cmd, **options)
     if level and budget is not None:
@@ -832,6 +938,14 @@ def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None):
         "match": {"model": model},
         "modelConfig": {"generateContentConfig": {"thinkingConfig": thinking_config}},
     }]}}
+    # A home kept in the run folder (not a temporary one) so its chats survive for --resume.
+    if working_dir:
+        gemini_home = os.path.join(working_dir, ".qed-gemini-home")
+        os.makedirs(os.path.join(gemini_home, ".gemini"), exist_ok=True)
+        with open(os.path.join(gemini_home, ".gemini", "settings.json"), "w", encoding="utf-8") as f:
+            json.dump(settings, f)
+        env["GEMINI_CLI_HOME"] = gemini_home
+        return subprocess.run(cmd, **options)
     with tempfile.TemporaryDirectory(prefix="qed-gemini-home-") as gemini_home:
         settings_dir = os.path.join(gemini_home, ".gemini")
         os.makedirs(settings_dir)
@@ -889,10 +1003,21 @@ async def run_gemini_agent(
     """Run Gemini and record token usage on the pipeline thread."""
     model = gemini_model(gemini_config)
     start = datetime.now()
+    key = _resume_key(call_name, prompt, None)
+    prev = note_call(key, "gemini", call_name, prompt)
+    resume = ""
+    if prev and not is_antigravity_cli(gemini_config.get("cli_path", "gemini")):
+        resume = find_gemini_session(prev.get("marker", ""), prev.get("started", 0),
+                                     gemini_homes(gemini_config, working_dir))
+    text = RESUME_PROMPT if resume else (CONTINUE_NOTE + prompt if prev else prompt)
     if logger:
-        logger.log(f"[Gemini] Starting {call_name} (model={model})")
+        logger.log(f"[Gemini] Starting {call_name} (model={model})"
+                   + (f" — resuming session {resume}" if resume else " — continuing an interrupted run" if prev else ""))
     try:
-        result = await asyncio.to_thread(run_gemini_cli, prompt, gemini_config, working_dir)
+        result = await asyncio.to_thread(run_gemini_cli, text, gemini_config, working_dir, None, resume)
+        if resume and result.returncode and not is_usage_limit(result.stdout[-2000:], result.stderr[-2000:]):
+            # The session could not be resumed: rerun the task, building on its files.
+            result = await asyncio.to_thread(run_gemini_cli, CONTINUE_NOTE + prompt, gemini_config, working_dir)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         elapsed = (datetime.now() - start).total_seconds()
         if tracker:
@@ -903,6 +1028,7 @@ async def run_gemini_agent(
     if result.stderr and logger:
         logger.log(f"[Gemini] stderr:\n{result.stderr.strip()}")
     response = parse_gemini_result(result, tracker, call_name, model, elapsed)
+    drop_session(key)
     if logger:
         logger.log(f"[Gemini] Completed {call_name} in {elapsed:.0f}s")
     return response

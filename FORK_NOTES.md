@@ -534,3 +534,12 @@ The Agents view (`ui/agents_panel.py`) lists every role the project uses: what i
 - The strategist no longer gets `skill/super_math_skill.md` (the proof-writing manual: "confront the hard part directly… do the work"), which pushed it into proving routes. In the first isosceles run it thought for 63 minutes and wrote 637k output tokens without saving anything. It now gets `skill/strategist_skill.md`: survey, do not solve; breadth over depth; save in small steps.
 - The prompt says not to carry routes out, to keep each assessment short, and to save the map as it goes with `complete: false` until it is finished. A map cut short by a Stop is finished on Continue.
 - Its effort stays `max`.
+
+### Every provider resumes
+
+Every agent call goes through `run_model_for_agent`, whatever its role (survey, strategist, judge, composer, provers, verifiers, regulator, librarian, summary), so every call resumes. How it resumes depends on the provider:
+
+- **Claude**: the session id is chosen up front (`--session-id`) and resumed with `--resume`.
+- **Codex**: the id cannot be set up front. The JSONL stream is read line by line, and the `thread_id` of `thread.started` is noted as soon as it appears, so a call killed mid-way still leaves it. The call is resumed with `codex exec … resume <id>`.
+- **Gemini**: no id up front and none in the `-o json` output. On resume, the run looks in the CLI's chat files (`<home>/.gemini/tmp/*/chats/`) for the session that holds this call's prompt, and resumes it with `--resume <id>`. The settings home used for thinking options now lives in the run folder (`.qed-gemini-home`), no longer in a temporary one, so its chats survive. Antigravity (`agy`) has no resume.
+- **When no session is found** (or the saved one cannot be resumed): the call reruns with a note that an earlier run was interrupted, telling it to check the files already written and build on them.
