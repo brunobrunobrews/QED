@@ -148,11 +148,14 @@ def quota_countdown(out_dir: str, alive: bool) -> dict | None:
         until = hb.get("waiting_until") or 0
         if until:
             rem = max(0, int(until - time.time()))
+            note = projects.usage_limit(out_dir) or {}
             return {
                 "waiting": True,
                 "until_hm": time.strftime("%H:%M", time.localtime(until)),
                 "remaining_s": rem,
                 "remaining_text": fmt_duration(rem),
+                "provider": note.get("provider", ""),
+                "message": (note.get("message") or "")[:180],
             }
     note = projects.usage_limit(out_dir)
     if note:

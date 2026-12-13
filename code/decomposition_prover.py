@@ -761,7 +761,12 @@ def parse_decomposition(yaml_content: str) -> dict:
         end = yaml_content.find("```", start)
         yaml_content = yaml_content[start:end].strip()
 
-    return yaml.safe_load(yaml_content)
+    parsed = yaml.safe_load(yaml_content)
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("steps"), list) or not parsed["steps"]:
+        raise ValueError(
+            f"Parsed decomposition must be a YAML mapping with a non-empty 'steps' list (got {type(parsed).__name__})"
+        )
+    return parsed
 
 
 def parse_verdict(response: str) -> str:
@@ -1114,6 +1119,8 @@ class DecompositionState:
 
         Each revision has one decomposition.yaml that applies to all proofs within it.
         """
+        if not isinstance(decomposition, dict) or not isinstance(decomposition.get("steps"), list) or not decomposition["steps"]:
+            raise ValueError(f"Refusing to save invalid decomposition ({type(decomposition).__name__})")
         self.decomposition = decomposition
         revision_dir = self.get_revision_dir()
         os.makedirs(revision_dir, exist_ok=True)
@@ -1125,8 +1132,12 @@ class DecompositionState:
         path = os.path.join(self.get_revision_dir(), "decomposition.yaml")
         content = read_file(path)
         if content:
-            self.decomposition = yaml.safe_load(content)
-            return self.decomposition
+            parsed = yaml.safe_load(content)
+            if isinstance(parsed, dict) and isinstance(parsed.get("steps"), list) and parsed["steps"]:
+                self.decomposition = parsed
+                return self.decomposition
+            self.decomposition = None
+            return None
         return None
 
     def save_proof(self, proof: str) -> None:
@@ -1647,7 +1658,7 @@ async def run_decomposer(
     # Agent failed to write the file or wrote invalid YAML — fall back to parsing response text
     try:
         decomposition = parse_decomposition(response)
-    except (yaml.YAMLError, AttributeError) as e:
+    except (yaml.YAMLError, AttributeError, ValueError) as e:
         raise RuntimeError(
             f"Decomposer did not produce valid YAML and did not write to {decomposition_output_file}.\n"
             f"Parse error: {e}\nResponse preview: {response[:500]}"

@@ -1,0 +1,424 @@
+/* QED Harness — NERV / Evangelion Harmonics Design System
+ * Modeled after Image 3 (deep obsidian void, phosphor amber-gold chrome,
+ * chamfered HUD panels, Matisse-Pro condensed serif titles, JP telemetry
+ * captions, 7-segment counters, and emerald/crimson operational signals).
+ */
+
+:root {
+  font-size: calc(16px * var(--ui, 1));
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --font-display: 'Cormorant Garamond', 'Noto Serif JP', Georgia, serif;
+  --font-ui: 'Barlow Condensed', 'IBM Plex Sans', system-ui, sans-serif;
+  --font-jp: 'Noto Serif JP', serif;
+  --font-body: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* NERV Amber Obsidian (Default — Image 3) */
+  --bg: #050302;
+  --bg-sidebar: #090603;
+  --surface: #0e0904;
+  --surface-2: #170f07;
+  --hover: #24170a;
+  --border: rgba(245, 158, 11, 0.44);
+  --border-subtle: rgba(245, 158, 11, 0.2);
+  --text: #f7ebd4;
+  --text-secondary: #d7ae74;
+  --text-muted: #a67b46;
+  --text-dim: #6e4e2a;
+
+  --accent-bg: rgba(245, 158, 11, 0.16);
+  --accent-hover: rgba(245, 158, 11, 0.28);
+  --accent-text: #ffb338;
+  --accent-bright: #ffd35c;
+  --accent-border: rgba(255, 179, 56, 0.62);
+  --amber-solid: #f59e0b;
+  --amber-ink: #090502;
+
+  --pill-fill: #f59e0b;
+  --pill-ink: #080401;
+
+  --ok: #5cf2b4;
+  --ok-bg: rgba(92, 242, 180, 0.12);
+  --ok-border: rgba(92, 242, 180, 0.42);
+  --warn: #ffb338;
+  --warn-bg: rgba(255, 179, 56, 0.14);
+  --warn-border: rgba(255, 179, 56, 0.45);
+  --bad: #ff3b28;
+  --bad-bg: rgba(255, 59, 40, 0.16);
+  --bad-border: rgba(255, 59, 40, 0.5);
+
+  --violet: #f59e0b;
+  --teal: #5cf2b4;
+  --glow-amber: 0 0 18px rgba(245, 158, 11, 0.16);
+  --glow-strong: 0 0 22px rgba(255, 160, 28, 0.34);
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.78), 0 0 18px rgba(245, 158, 11, 0.12);
+  --r-card: 2px;
+  --chamfer-sm: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  --chamfer-md: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+  color-scheme: dark;
+}
+
+/* Optional High-Contrast / Daylight NERV Technical Blueprint */
+:root[data-theme='light'] {
+  --bg: #f6efe2;
+  --bg-sidebar: #ede2ce;
+  --surface: #fbf6ec;
+  --surface-2: #f1e6d2;
+  --hover: #e6d6ba;
+  --border: rgba(168, 92, 8, 0.44);
+  --border-subtle: rgba(168, 92, 8, 0.22);
+  --text: #1c1208;
+  --text-secondary: #533616;
+  --text-muted: #785227;
+  --text-dim: #9c7548;
+  --accent-bg: rgba(217, 119, 6, 0.14);
+  --accent-hover: rgba(217, 119, 6, 0.24);
+  --accent-text: #b45309;
+  --accent-bright: #92400e;
+  --accent-border: rgba(180, 83, 9, 0.5);
+  --amber-solid: #d97706;
+  --amber-ink: #fffaf0;
+  --pill-fill: #c25e04;
+  --pill-ink: #fffaf0;
+  --ok: #0e7a4b;
+  --ok-bg: rgba(14, 122, 75, 0.12);
+  --ok-border: rgba(14, 122, 75, 0.36);
+  --warn: #b45309;
+  --warn-bg: rgba(180, 83, 9, 0.12);
+  --warn-border: rgba(180, 83, 9, 0.36);
+  --bad: #c81e1e;
+  --bad-bg: rgba(200, 30, 30, 0.12);
+  --bad-border: rgba(200, 30, 30, 0.38);
+  --glow-amber: none;
+  --glow-strong: none;
+  --shadow: 0 10px 26px rgba(32, 18, 4, 0.14);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+  overscroll-behavior: none;
+  user-select: none;
+}
+
+/* Subtle CRT scanline & warm phosphor bloom vignette (dark mode) */
+:root[data-theme='dark'] #app::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 999;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 170, 40, 0.018) 0px,
+      rgba(255, 170, 40, 0.018) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.44) 100%);
+}
+
+input,
+textarea,
+pre,
+code,
+.selectable {
+  user-select: text;
+}
+
+h1, h2, h3, h4 {
+  margin: 0;
+  text-wrap: balance;
+}
+h1, h2, h3, .brand {
+  font-family: var(--font-display);
+}
+h4, button, [role='tab'], [role='menuitem'] {
+  font-family: var(--font-ui);
+  letter-spacing: 0.04em;
+}
+input, textarea, select, p, li {
+  font-family: var(--font-body);
+}
+code, pre, .mono {
+  font-family: var(--font-mono);
+}
+
+:is(button, a, input, select, textarea, [tabindex]:not([tabindex='-1'])):focus-visible {
+  outline: 1.5px solid var(--accent-text);
+  outline-offset: 1px;
+}
+
+button {
+  cursor: pointer;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  transition:
+    transform 130ms var(--ease-out),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease,
+    opacity 150ms ease;
+}
+button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+:root:not([data-motion='off']) button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Segmented NERV HUD Tabs */
+.seg-track {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.14rem;
+  padding: 0.18rem;
+  border-radius: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 0 12px rgba(245, 158, 11, 0.06);
+}
+.seg-track > .slide-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 1px;
+  background: var(--amber-solid);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.35);
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, width;
+  transition:
+    transform 190ms var(--ease-out),
+    width 190ms var(--ease-out),
+    height 190ms var(--ease-out),
+    opacity 120ms ease;
+}
+.seg-track > button {
+  position: relative;
+  z-index: 1;
+  padding: 0.28rem 0.85rem;
+  border-radius: 1px;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.seg-track > button:hover {
+  color: var(--text);
+}
+.seg-track > button.on {
+  color: var(--amber-ink);
+  font-weight: 800;
+}
+
+/* Chamfered NERV Buttons */
+.btn-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 2.15rem;
+  padding: 0 0.88rem;
+  border-radius: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  white-space: nowrap;
+}
+.btn-pill:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--accent-text);
+  box-shadow: var(--glow-amber);
+}
+.btn-pill.primary {
+  background: var(--amber-solid);
+  border-color: var(--accent-bright);
+  color: var(--amber-ink);
+  font-weight: 800;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.32);
+}
+.btn-pill.primary:hover:not(:disabled) {
+  background: var(--accent-bright);
+  color: var(--amber-ink);
+  box-shadow: var(--glow-strong);
+}
+.btn-pill.accent {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.btn-pill.accent:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--text);
+}
+.btn-pill.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn);
+}
+.btn-pill.danger {
+  background: var(--bad-bg);
+  border-color: var(--bad-border);
+  color: var(--bad);
+}
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.15rem;
+  height: 2.15rem;
+  border-radius: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.btn-icon:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--accent-text);
+  color: var(--text);
+}
+.btn-icon.on {
+  background: var(--amber-solid);
+  border-color: var(--accent-bright);
+  color: var(--amber-ink);
+}
+
+/* Telemetry Status Badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  padding: 0.14rem 0.55rem;
+  border-radius: 2px;
+  font-family: var(--font-ui);
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  line-height: 1.25;
+  white-space: nowrap;
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+.badge i {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 1px;
+  background: var(--text-dim);
+  display: inline-block;
+}
+.badge.ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok); }
+.badge.ok i { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.badge.accent { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent-text); }
+.badge.accent i { background: var(--accent-text); box-shadow: 0 0 6px var(--accent-text); }
+.badge.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+.badge.warn i { background: var(--warn); }
+.badge.bad { background: var(--bad-bg); border-color: var(--bad-border); color: var(--bad); }
+.badge.bad i { background: var(--bad); box-shadow: 0 0 6px var(--bad); }
+
+/* Chamfered NERV Frame Surface */
+.card {
+  position: relative;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 96%, #ff9d1c 4%) 0%, var(--surface) 100%);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  box-shadow: inset 0 0 18px rgba(245, 158, 11, 0.04);
+}
+.card::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  width: 8px;
+  height: 8px;
+  border-top: 2px solid var(--accent-text);
+  border-left: 2px solid var(--accent-text);
+  pointer-events: none;
+}
+.card::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  right: -1px;
+  width: 8px;
+  height: 8px;
+  border-bottom: 2px solid var(--accent-text);
+  border-right: 2px solid var(--accent-text);
+  pointer-events: none;
+}
+
+/* Minimal rotating phosphor spinner */
+.spin {
+  display: inline-block;
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  border: 2px solid var(--border-subtle);
+  border-top-color: var(--accent-bright);
+  animation: qed-rot 720ms linear infinite;
+  flex: none;
+}
+@keyframes qed-rot { to { transform: rotate(360deg); } }
+
+/* Scrollbars: fine amber rail */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 1px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-text);
+}
+
+/* Reduce motion toggle */
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after {
+  transition: none !important;
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='on']) *,
+  :root:not([data-motion='on']) *::before,
+  :root:not([data-motion='on']) *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

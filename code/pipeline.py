@@ -956,5 +956,10 @@ if __name__ == "__main__":
         stop_for_usage_limit(os.path.abspath(out.parse_known_args()[0].output or "."), exc)
         sys.exit(3)
     except BaseException as exc:
-        write_heartbeat(ended="stopped" if isinstance(exc, KeyboardInterrupt) else f"crashed: {type(exc).__name__}")
+        if isinstance(exc, KeyboardInterrupt):
+            ended_msg = "stopped"
+        else:
+            first_line = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else ""
+            ended_msg = f"crashed: {type(exc).__name__}" + (f": {first_line}" if first_line else "")
+        write_heartbeat(ended=ended_msg)
         raise

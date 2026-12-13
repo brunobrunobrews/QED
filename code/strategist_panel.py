@@ -25,6 +25,44 @@ LENSES: list[tuple[str, str]] = [
     ("Computational & Constructive", "small-case Python exploration, explicit witnesses, finite reductions, and algorithmic certificates"),
 ]
 
+# Hierarchical lens groupings so all 5 mathematical lenses remain covered when count < 5.
+_LENS_GROUPS: dict[int, list[tuple[str, tuple[int, ...]]]] = {
+    1: [
+        ("Unified (All Mathematical Lenses)", (0, 1, 2, 3, 4)),
+    ],
+    2: [
+        ("Structural, Algebraic & Geometric", (0, 3)),
+        ("Analytic, Constructive & Obstruction", (1, 4, 2)),
+    ],
+    3: [
+        ("Structural, Algebraic & Geometric", (0, 3)),
+        ("Analytic, Extremal & Constructive", (1, 4)),
+        ("Obstruction, Reduction & Duality", (2,)),
+    ],
+    4: [
+        ("Structural & Algebraic", (0,)),
+        ("Analytic, Extremal & Constructive", (1, 4)),
+        ("Obstruction, Reduction & Duality", (2,)),
+        ("Geometric & Topological", (3,)),
+    ],
+    5: [
+        ("Structural & Algebraic", (0,)),
+        ("Analytic, Extremal & Combinatorial", (1,)),
+        ("Obstruction, Reduction & Duality", (2,)),
+        ("Geometric & Topological", (3,)),
+        ("Computational & Constructive", (4,)),
+    ],
+}
+
+
+def lenses_for_count(count: int) -> list[tuple[str, str]]:
+    """Return ``count`` (1..5) mathematical (name, description) lenses covering all 5 base lenses."""
+    n = max(1, min(5, int(count or 3)))
+    return [
+        (name, "; ".join(LENSES[idx][1] for idx in idxs))
+        for name, idxs in _LENS_GROUPS[n]
+    ]
+
 
 def _read(path: str) -> str:
     try:
@@ -102,14 +140,15 @@ async def run_panel(
     status_file = os.path.join(out, "strategies", "STRATEGIES.md") if mode != "MAP" else ""
     bank_file = os.path.join(out, "lemmas", "LEMMAS.md") if mode in ("EXPAND", "REFRAME") else ""
 
+    active_lenses = lenses_for_count(n)
     panelists = []
     for i in range(n):
         seat_cfg = _seat_role_cfg(config, role_cfg, i + 1)
         seat_opts = claude_opts_for_role_fn(config, seat_cfg) if seat_cfg.get("provider") == "claude" else claude_opts
         panelists.append({
             "index": i + 1,
-            "lens_name": LENSES[i % len(LENSES)][0],
-            "lens_desc": LENSES[i % len(LENSES)][1],
+            "lens_name": active_lenses[i][0],
+            "lens_desc": active_lenses[i][1],
             "role_cfg": seat_cfg,
             "opts": seat_opts,
         })

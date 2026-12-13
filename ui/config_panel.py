@@ -118,29 +118,23 @@ def _render_claude_block(claude_cfg: dict) -> dict:
             "CLI path", value=claude_cfg.get("cli_path", "claude"),
             key="claude_cli",
         )
-        perm_mode = st.text_input(
-            "Permission mode",
-            value=claude_cfg.get("permission_mode", "bypassPermissions"),
-            key="claude_perm",
-        )
-        isolate = st.checkbox(
-            "Isolate agent context", value=bool(claude_cfg.get("isolate", True)),
-            key="claude_isolate",
-            help="No MCP servers, slash commands or user settings in agent calls "
-                 "(about 10k instead of about 48k fixed tokens per call).",
-        )
-        known = list(dict.fromkeys(list(DEFAULT_CLAUDE_TOOLS) + list(claude_cfg.get("tools") or [])))
+        modes = ["acceptEdits", "dontAsk", "plan"]
+        current = claude_cfg.get("permission_mode")
+        perm_mode = st.selectbox("Restricted mode", modes,
+                                 index=modes.index(current) if current in modes else 0,
+                                 key="claude_perm")
+        known = DEFAULT_CLAUDE_TOOLS
         tools = st.multiselect(
             "Agent tools", known,
-            default=[t for t in (claude_cfg.get("tools") or DEFAULT_CLAUDE_TOOLS) if t in known],
-            key="claude_tools", help="Used when context isolation is on.",
+            default=[t for t in (claude_cfg.get("tools", known) or []) if t in known],
+            key="claude_tools",
         )
 
     result = {
         **claude_cfg,
         "cli_path": cli_path,
         "permission_mode": perm_mode,
-        "isolate": isolate,
+        "isolate": True,
         "tools": tools,
         "provider": claude_provider,
         "subscription": {**sub_cfg, "model": sub_model},
@@ -198,11 +192,13 @@ def _render_gemini_block(gemini_cfg: dict) -> dict:
             "CLI path", value=gemini_cfg.get("cli_path", "gemini"),
             key="gemini_cli",
         )
-        gemini_approval = st.text_input(
-            "Approval mode",
-            value=gemini_cfg.get("approval_mode", "yolo"),
-            key="gemini_approval",
-        )
+        modes = ["auto_edit", "plan"]
+        if not is_antigravity_cli(gemini_cli):
+            modes.append("default")
+        current = gemini_cfg.get("approval_mode")
+        gemini_approval = st.selectbox("Sandbox approval mode", modes,
+                                      index=modes.index(current) if current in modes else 0,
+                                      key="gemini_approval")
     gemini_model = _SB.text_input(
         "Model", value=resolve_gemini_model({**gemini_cfg, "cli_path": gemini_cli}),
         key="gemini_model",

@@ -16,13 +16,10 @@
 # https://platform.claude.com/docs/en/models/fable-5-2/overview
 claude:
   cli_path: "claude"
-  permission_mode: "bypassPermissions"
+  permission_mode: "acceptEdits"
   reasoning_effort: "max"  # default effort; agents below override it (low/medium/high/xhigh/max)
-  # Context isolation: skip the user's MCP servers, plugins, skills and settings
-  # and expose only the tools an agent needs. Cuts the fixed context every
-  # agent turn re-reads from ~48k to ~10k tokens. Set isolate: false to disable.
-  isolate: true
-  tools: ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch"]
+  # Restricted mode is mandatory. Tools can only narrow this list.
+  tools: ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch"]
 
   # Choose ONE provider: "subscription", "bedrock", or "api_key"
   provider: "subscription"
@@ -65,7 +62,7 @@ codex:
 gemini:
   cli_path: "agy"
   model: "gemini-4-carbon"
-  approval_mode: "yolo"
+  approval_mode: "auto_edit"
   thinking_level: "HIGH"
   api_key: ""  # Use your agy login, or configure Gemini API access as described in README.md.
 

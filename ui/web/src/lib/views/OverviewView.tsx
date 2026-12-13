@@ -520,7 +520,13 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
             </div>
           ) : (
             <div className="loose-empty">
-              Press <strong>Start</strong> below — session milestones, self-verifications, and referee checks will stream here live.
+              {project.telemetry?.quota?.waiting ? (
+                <>Waiting for quota reset ({project.telemetry.quota.until_hm || 'auto-resume'}) — session will resume automatically.</>
+              ) : project.meta?.running ? (
+                <>Session running — milestones, self-verifications, and referee checks will stream here live.</>
+              ) : (
+                <>Press <strong>Start</strong> below — session milestones, self-verifications, and referee checks will stream here live.</>
+              )}
             </div>
           )}
           {looseIdeas ? (
@@ -556,16 +562,50 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
           </button>
         </div>
 
-        {!graph.clusters?.length ? (
-          <div className="empty-hint">
-            <div className="empty-hint-card">
-              <div className="eh-title">Proof map ready</div>
-              <div className="eh-sub">
-                Press <strong>Start</strong> below — candidate routes and proof steps appear live as clusters orbiting the theorem.
+        {!graph.clusters?.length ? (() => {
+          const running = !!project.meta?.running;
+          const started = !!project.meta?.started;
+          const quota = project.telemetry?.quota;
+          const quotaWaiting = !!quota?.waiting;
+          const stt = project.meta?.status || '';
+          const liveDet = stageFlow?.live_detail || '';
+          return (
+            <div className="empty-hint">
+              <div className="empty-hint-card">
+                <div className="eh-title">
+                  {quotaWaiting
+                    ? `Waiting for quota reset${quota.until_hm ? ` (${quota.until_hm})` : ''}`
+                    : running
+                      ? 'Mapping proof space…'
+                      : stt === 'Failed'
+                        ? 'Run halted with an error'
+                        : started
+                          ? 'No routes mapped yet'
+                          : 'Ready to map'}
+                </div>
+                <div className="eh-sub">
+                  {quotaWaiting ? (
+                    <>
+                      Agents are paused until <strong>{quota.until_hm || 'quota refills'}</strong> and will resume
+                      automatically to populate candidate routes.
+                    </>
+                  ) : running ? (
+                    <>
+                      {liveDet ? <>{liveDet} — </> : null}
+                      Candidate routes and proof steps will appear live as soon as the strategy map completes.
+                    </>
+                  ) : stt === 'Failed' ? (
+                    <>Check the crash banner above or the Activity tab, then click <strong>Continue</strong> below.</>
+                  ) : started ? (
+                    <>Click <strong>Continue</strong> below to resume proof search and populate the map.</>
+                  ) : (
+                    <>Press <strong>Start</strong> below — candidate routes and proof steps appear live as clusters orbiting the theorem.</>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        ) : null}
+          );
+        })() : null}
 
         {hoverNode && hoverNode.id !== selectedId ? (
           <div className="tip" style={{ left: `${tipPos.x}px`, top: `${tipPos.y}px` }}>

@@ -71,7 +71,12 @@ MENTION_HANDLES = [
     {"name": "provers", "desc": "key, detail, and single prover"},
     {"name": "verifiers", "desc": "structural and detailed verifier"},
     {"name": "worker", "desc": "detail and single prover"},
-    {"name": "strategist", "desc": "maps proof routes"},
+    {"name": "strategist", "desc": "maps proof routes (Chair)"},
+    {"name": "strategist_1", "desc": "panelist 1 (Structural & Algebraic)"},
+    {"name": "strategist_2", "desc": "panelist 2 (Analytic, Extremal & Combinatorial)"},
+    {"name": "strategist_3", "desc": "panelist 3 (Obstruction, Reduction & Duality)"},
+    {"name": "strategist_4", "desc": "panelist 4 (Geometric & Topological)"},
+    {"name": "strategist_5", "desc": "panelist 5 (Computational & Constructive)"},
     {"name": "strategy_judge", "desc": "judges strategies after attempts"},
     {"name": "decomposer", "desc": "writes the step plan"},
     {"name": "key_prover", "desc": "proves key steps"},
@@ -627,8 +632,12 @@ def _build_proof_view(out_dir: str, scan: dict) -> dict:
 def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
     """Graphical Activity lens: swimlanes, role grid, messages, comm edges, provenance calls."""
     tl = agents_panel.timeline_lanes(out_dir, hb)
+    waiting_calls = {a.get("call") for a in hb.get("active", []) if a.get("waiting_until")}
     for ev in tl["events"]:
         ev["color"] = graphs._role_color(ev["role"]) if ev["role"] != "summary" else graphs.H["mute"]
+        if ev.get("active") and ev.get("call") in waiting_calls:
+            ev["active"] = False
+            ev["waiting"] = True
 
     rows = agents_panel.agent_rows(out_dir, hb, cfg)
     for r in rows:
@@ -636,18 +645,26 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
         r["elapsed_text"] = telemetry.fmt_duration(r["seconds"]) if r["seconds"] else "—"
         if r["active"]:
             a0 = r["active"][0]
-            r["now_text"] = agents_panel.doing(a0.get("call", ""), a0.get("branch", ""))
-            r["now_elapsed"] = telemetry.fmt_duration(a0.get("elapsed", 0))
-            r["waiting_until"] = (
-                time.strftime("%H:%M", time.localtime(a0["waiting_until"])) if a0.get("waiting_until") else ""
-            )
+            all_waiting = all(bool(x.get("waiting_until")) for x in r["active"])
+            w_ts = max((x.get("waiting_until") or 0 for x in r["active"]), default=0)
+            w_hm = time.strftime("%H:%M", time.localtime(w_ts)) if w_ts else ""
+            r["waiting"] = all_waiting
+            r["waiting_until"] = w_hm
+            if all_waiting:
+                r["now_text"] = f"Quota limit — resumes at {w_hm}" if w_hm else "Waiting for quota reset"
+                r["now_elapsed"] = ""
+            else:
+                r["now_text"] = agents_panel.doing(a0.get("call", ""), a0.get("branch", ""))
+                r["now_elapsed"] = telemetry.fmt_duration(a0.get("elapsed", 0))
         elif r["last"]:
             r["now_text"] = agents_panel.doing(r["last"].get("call", ""), r["last"].get("branch", ""))
             r["now_elapsed"] = telemetry.fmt_duration(time.time() - r["last"]["ended"]) + " ago" if r["last"].get("ended") else ""
+            r["waiting"] = False
             r["waiting_until"] = ""
         else:
             r["now_text"] = ""
             r["now_elapsed"] = ""
+            r["waiting"] = False
             r["waiting_until"] = ""
 
     raw_msgs = board.read_all(out_dir)
@@ -667,6 +684,7 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
             "refs": m.get("refs") or [],
             "reply_to": m.get("reply_to"),
             "text": tex.md(m.get("text") or ""),
+            "context": m.get("context") or {},
         })
         if mtype != "event":
             for t in to_list or ["board"]:
@@ -698,6 +716,8 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
 
     active_avatars = []
     for a in hb.get("active", []):
+        if a.get("waiting_until"):
+            continue
         role = agents_panel.role_of(a.get("call", ""))
         rname = agents_panel.NAME.get(role, role)
         active_avatars.append({"initial": rname[:1].upper(), "name": rname, "color": graphs._role_color(role)})
@@ -709,6 +729,7 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
         "agents": rows,
         "messages": list(reversed(messages[-160:])),
         "total_messages": len(raw_msgs),
+        "pending_replies": list(_PENDING_BOARD_CHATS.get(os.path.abspath(out_dir), [])),
         "comm": {"nodes": [{"id": n, "color": graphs._role_color(n)} for n in comm_nodes], "edges": comm_edges},
         "calls": calls[:200],
     }
@@ -739,8 +760,9 @@ def _quick_controls(cfg: dict) -> dict:
 
     _add_role("strategist", "Strategist (Chair)" if sc > 1 else "Strategist", projects.ROLES["strategist"])
     if sc > 1:
+        seat_lenses = projects.strategist_lenses(sc)
         for i in range(1, sc + 1):
-            lens = projects.STRATEGIST_LENSES[(i - 1) % len(projects.STRATEGIST_LENSES)]
+            lens = seat_lenses[i - 1]
             _add_role(
                 f"strategist_{i}",
                 f"Strategist {i}",
@@ -806,6 +828,19 @@ def build_project_snapshot(out_dir: str) -> dict:
         )
         gate = {**gate, "plan_yaml": read_file(ppath)}
 
+    crash = None
+    ended_str = str(hb.get("ended") or "")
+    if not running and ended_str.startswith("crashed"):
+        log_path = os.path.join(out_dir, "pipeline_stdout.log")
+        tail = ""
+        if os.path.isfile(log_path):
+            try:
+                lines = read_file(log_path).splitlines()
+                tail = "\n".join(lines[-40:])
+            except Exception:
+                tail = ""
+        crash = {"reason": ended_str, "stage": hb.get("stage", ""), "tail": tail}
+
     return {
         "meta": {
             "id": os.path.abspath(out_dir),
@@ -843,6 +878,7 @@ def build_project_snapshot(out_dir: str) -> dict:
             "verify_rules": guidance.read(out_dir, "verify"),
             "pause": pause if (pause and not running) else None,
             "gate": gate if (gate and not running) else None,
+            "crash": crash,
             "resume_options": get_resume_options(out_dir) if started else [],
             "mentions": MENTION_HANDLES,
         },
@@ -1167,6 +1203,157 @@ async def api_upload_attachments(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True, "saved": saved, "attachments": _attachments(out_dir)})
 
 
+_PENDING_BOARD_CHATS: dict[str, list[dict]] = {}
+
+
+def _resolve_chat_role_cfg(cfg: dict, target: str) -> dict:
+    """Resolve a board handle to a read-only, responsive model role config."""
+    tiers = cfg.get("tiers") or {}
+    decomp_models = (cfg.get("decomposition") or {}).get("models") or {}
+    pipe_cfg = cfg.get("pipeline") or {}
+    loose_cfg = cfg.get("loose") or {}
+
+    raw: dict | None = None
+    if re.match(r"^strategist_[1-5]$", target):
+        seat_idx = int(target.split("_")[1]) - 1
+        panel_models = ((cfg.get("decomposition") or {}).get("strategist") or {}).get("panel_models") or []
+        if seat_idx < len(panel_models) and isinstance(panel_models[seat_idx], dict):
+            raw = dict(panel_models[seat_idx])
+        else:
+            raw = dict(decomp_models.get("strategist") or {"tier": "strategist"})
+    elif target in decomp_models and isinstance(decomp_models[target], dict):
+        raw = dict(decomp_models[target])
+    elif target == "literature_survey" and isinstance(pipe_cfg.get("literature_survey"), dict):
+        raw = dict(pipe_cfg["literature_survey"])
+    elif target == "proof_summary" and isinstance(pipe_cfg.get("proof_summary"), dict):
+        raw = dict(pipe_cfg["proof_summary"])
+    elif target == "proof_writeup" and isinstance(pipe_cfg.get("proof_writeup"), dict):
+        raw = dict(pipe_cfg["proof_writeup"])
+    elif target == "loose_prover" and isinstance(loose_cfg.get("prover"), dict):
+        raw = dict(loose_cfg["prover"])
+    elif target == "loose_verifier" and isinstance(loose_cfg.get("verifier"), dict):
+        raw = dict(loose_cfg["verifier"])
+    else:
+        raw = dict(decomp_models.get("strategist") or {"tier": "strategist"})
+
+    tier_name = raw.get("tier")
+    resolved = dict(tiers.get(tier_name) or {}) if tier_name else {}
+    resolved.update({k: v for k, v in raw.items() if k != "tier"})
+    if "provider" not in resolved:
+        resolved["provider"] = (tiers.get("strategist") or {}).get("provider", "claude")
+
+    # Keep direct board chat read-only and snappy
+    prov = resolved["provider"]
+    if prov == "claude":
+        resolved["permission_mode"] = "plan"
+        resolved["reasoning_effort"] = "medium"
+        resolved["tools"] = ["Read", "Glob", "Grep"]
+    elif prov == "codex":
+        resolved["reasoning_effort"] = "medium"
+    elif prov == "gemini":
+        resolved["approval_mode"] = "plan"
+        resolved["thinking_level"] = "LOW"
+    return resolved
+
+
+def _chat_context_snapshot(out_dir: str, target: str) -> str:
+    """Gather concise workspace context for a live Agent Board reply."""
+    parts = []
+    prob = read_file(os.path.join(out_dir, "problem.tex")).strip()
+    if prob:
+        parts.append(f"## Theorem (`problem.tex`)\n{prob[:2000]}")
+    parts.append(f"## Current Run Status\nStatus: {projects.status(out_dir)} (running={projects.running(out_dir)})")
+
+    for label, rel, cap in (
+        ("Decomposition Status", os.path.join("decomposition", "STATUS.md"), 900),
+        ("Literature Digest", os.path.join("related_info", "related_work_digest.md"), 1500),
+        ("Strategy Map", os.path.join("strategies", "STRATEGIES.md"), 1800),
+        ("Human Brief", os.path.join("human_help", "strategist_brief.md"), 900),
+        ("Prove Guidance", os.path.join("human_help", "additional_prove_human_help_global.md"), 900),
+    ):
+        txt = read_file(os.path.join(out_dir, rel)).strip()
+        if txt:
+            parts.append(f"## {label}\n{txt[:cap]}")
+
+    # Latest decomposition plan if present
+    plans = graphs.plans(out_dir)
+    if plans:
+        a, r = plans[-1]
+        p_txt = read_file(os.path.join(out_dir, "decomposition", f"attempt_{a}", f"revision_{r}", "decomposition.yaml")).strip()
+        if p_txt:
+            parts.append(f"## Latest Plan (Attempt {a}, Revision {r})\n```yaml\n{p_txt[:1800]}\n```")
+
+    recent = [m for m in board.read_all(out_dir) if m.get("type") != "event"][-16:]
+    if recent:
+        parts.append("## Recent Agent Board Conversation\n" + board.format_messages(recent))
+    return "\n\n".join(parts)
+
+
+async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text: str) -> None:
+    key = os.path.abspath(out_dir)
+    entry = {"id": msg_id, "role": target, "started": time.time()}
+    _PENDING_BOARD_CHATS.setdefault(key, []).append(entry)
+    await HUB.broadcast({"type": "changed"})
+    try:
+        import model_runner as mr
+        cfg = projects.config(out_dir)
+        role_cfg = _resolve_chat_role_cfg(cfg, target)
+        provider, merged = mr.resolve_agent_provider_config(cfg, role_cfg)
+        merged["call_timeout_seconds"] = 120
+        eff_cfg = dict(cfg)
+        eff_cfg[provider] = merged
+        claude_opts = mr.make_claude_options(merged, out_dir) if provider == "claude" else None
+        if claude_opts:
+            claude_opts["call_timeout_seconds"] = 120
+
+        ctx_text = _chat_context_snapshot(out_dir, target)
+        prompt = (
+            f"You are `@{target}` on the QED Mathematical Proof Harness Agent Board.\n"
+            f"The human operator (`@human`) just sent message #{msg_id} directly to you:\n\n"
+            f"> {question_text}\n\n"
+            f"Reply directly, clearly, and concisely in plain Markdown/LaTeX (1-3 short paragraphs or "
+            f"a focused bullet list). Stay grounded in the current workspace files and conversation below. "
+            f"Do NOT modify or write any project files — just reply with your answer text.\n\n"
+            f"{ctx_text}"
+        )
+        reply = await mr.run_model(
+            provider,
+            prompt,
+            out_dir,
+            eff_cfg,
+            claude_opts=claude_opts,
+            call_name=f"board_chat_{target}_{msg_id}",
+        )
+        board.post(
+            out_dir,
+            target,
+            (reply or "").strip() or "(empty response)",
+            to=["human"],
+            type="answer",
+            reply_to=msg_id,
+            context={"live_chat": True, "provider": provider, "model": merged.get("model", "")},
+            parse_mentions=False,
+        )
+    except Exception as exc:
+        board.post(
+            out_dir,
+            "orchestrator",
+            f"`@{target}` could not reply right now: {type(exc).__name__}: {str(exc)[:300]}",
+            to=["human"],
+            type="info",
+            reply_to=msg_id,
+            context={"live_chat_error": True},
+            parse_mentions=False,
+        )
+    finally:
+        lst = _PENDING_BOARD_CHATS.get(key)
+        if lst:
+            _PENDING_BOARD_CHATS[key] = [x for x in lst if x.get("id") != msg_id]
+            if not _PENDING_BOARD_CHATS[key]:
+                _PENDING_BOARD_CHATS.pop(key, None)
+        await HUB.broadcast({"type": "changed"})
+
+
 async def api_board_post(request: Request) -> JSONResponse:
     body = await request.json()
     out_dir = _resolve_project(body.get("id"))
@@ -1186,6 +1373,26 @@ async def api_board_post(request: Request) -> JSONResponse:
     guidance.save(out_dir, "prove", (old.rstrip() + "\n\n" if old.strip() else "") + text + "\n")
     await HUB.broadcast({"type": "changed"})
     return JSONResponse({"ok": True, "mode": "guidance"})
+
+
+async def api_board_ask(request: Request) -> JSONResponse:
+    """Post a human message to the board and immediately invoke the target agent to reply."""
+    body = await request.json()
+    out_dir = _resolve_project(body.get("id"))
+    if not out_dir:
+        return JSONResponse({"error": "Project not found."}, status_code=404)
+    text = (body.get("text") or "").strip()
+    if not text:
+        return JSONResponse({"error": "Message is empty."}, status_code=400)
+    raw_to = body.get("to")
+    to_list = [raw_to] if isinstance(raw_to, str) else list(raw_to or [])
+    resolved = board.resolve_handles(to_list) or board.mentions(text)
+    # Pick one concrete responder role (default to strategist for @all or untargeted asks)
+    target = next((r for r in resolved if r not in ("all", "human", "orchestrator")), "strategist")
+    reply_to = body.get("reply_to")
+    msg = board.post(out_dir, "human", text, to=to_list or [target], type="question", reply_to=reply_to)
+    asyncio.create_task(_run_board_chat(out_dir, target, msg["id"], text))
+    return JSONResponse({"ok": True, "mode": "ask", "id": msg["id"], "target": target, "to": msg.get("to") or [target]})
 
 
 async def api_start(request: Request) -> JSONResponse:
@@ -1355,6 +1562,7 @@ routes = [
     Route("/api/project/guidance", api_update_guidance, methods=["PUT"]),
     Route("/api/project/attachments", api_upload_attachments, methods=["POST"]),
     Route("/api/project/board", api_board_post, methods=["POST"]),
+    Route("/api/project/board/ask", api_board_ask, methods=["POST"]),
     Route("/api/project/start", api_start, methods=["POST"]),
     Route("/api/project/stop", api_stop, methods=["POST"]),
     Route("/api/project/pause", api_pause_action, methods=["POST"]),

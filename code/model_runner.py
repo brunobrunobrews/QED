@@ -98,23 +98,20 @@ class ModelRunnerError(Exception):
 
 CLAUDE_MODEL = "claude-fable-5-2"
 
-# Built-in tools a QED agent needs. Restricting the tool list (and skipping the
-# user's MCP servers, plugins, skills and settings) cuts the fixed context that
-# every agent turn re-reads from ~48k to ~10k tokens.
-DEFAULT_CLAUDE_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch"]
+# --tools can re-enable code execution even in restricted mode. Intersect
+# with a fixed list at launch, including for saved runs and role overrides.
+DEFAULT_CLAUDE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch"]
 
 
 def claude_cli_flags(options: dict) -> list[str]:
-    """Flags shared by every Claude CLI call: effort and context isolation."""
-    flags: list[str] = []
+    requested = options.get("tools", DEFAULT_CLAUDE_TOOLS) or []
+    tools = [tool for tool in DEFAULT_CLAUDE_TOOLS if tool in requested]
+    mode = options.get("permission_mode")
+    flags = ["--restricted", "--strict-mcp-config", "--disable-slash-commands",
+             "--permission-mode", mode if mode in ("plan", "dontAsk") else "acceptEdits",
+             "--tools", ",".join(tools)]
     if options.get("reasoning_effort"):
         flags += ["--effort", str(options["reasoning_effort"])]
-    if options.get("isolate", True):
-        flags += ["--strict-mcp-config", "--disable-slash-commands",
-                  "--setting-sources", "project"]
-        tools = options.get("tools", DEFAULT_CLAUDE_TOOLS)
-        if tools:
-            flags += ["--tools", ",".join(tools)]
     return flags
 
 
@@ -159,10 +156,9 @@ def make_claude_options(claude_cfg: dict, working_dir: str | None = None) -> dic
 
     options = {
         "cli_path": claude_cfg.get("cli_path", "claude"),
-        "permission_mode": claude_cfg.get("permission_mode", "bypassPermissions"),
+        "permission_mode": claude_cfg.get("permission_mode", "acceptEdits"),
         "reasoning_effort": claude_cfg.get("reasoning_effort"),
         "model": settings.get("model", default_model),
-        "isolate": claude_cfg.get("isolate", True),
         "tools": claude_cfg.get("tools", DEFAULT_CLAUDE_TOOLS),
         "env": env,
     }
@@ -576,7 +572,6 @@ async def run_claude_agent(
         cli_path,
         "-p",
         "--output-format", "json",
-        "--permission-mode", claude_opts.get("permission_mode", "bypassPermissions"),
         "--model", model,
         *claude_cli_flags(claude_opts),
     ]
@@ -802,10 +797,23 @@ def codex_reasoning_effort(config: dict) -> str:
 def codex_command(prompt: str, config: dict, working_dir: str, resume: str = "") -> list[str]:
     head = [config.get("cli_path", "codex"), "--search", "-m", config.get("model", DEFAULT_CODEX_MODEL),
             "-c", f'model_reasoning_effort="{codex_reasoning_effort(config)}"',
-            "exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox"]
-    if resume:   # the session keeps its own working directory
-        return head + ["resume", resume, prompt]
-    return head + ["-C", working_dir, prompt]
+            "--sandbox", "workspace-write", "--ask-for-approval", "never",
+            "-c", 'approval_policy="never"',
+            "-c", "sandbox_workspace_write.network_access=false",
+            "-c", "sandbox_workspace_write.writable_roots=[]",
+            "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+            "-c", "sandbox_workspace_write.exclude_slash_tmp=true"]
+    if os.name == "nt":
+        # --ignore-user-config drops [windows] sandbox from ~/.codex/config.toml;
+        # without an explicit Windows sandbox mode, workspace-write + approval_policy="never"
+        # rejects CreateProcess calls with "blocked by policy".
+        win_sb = str(config.get("windows_sandbox") or "elevated").strip()
+        if win_sb:
+            head += ["-c", f'windows.sandbox="{win_sb}"']
+    head += ["exec", "--ignore-user-config", "--ignore-rules", "--json", "--skip-git-repo-check"]
+    if resume:
+        return head + ["resume", "--", resume, prompt]
+    return head + ["-C", os.path.abspath(working_dir), "--", prompt]
 
 
 def run_codex_cli(prompt: str, config: dict, working_dir: str, timeout=None, resume: str = "", on_thread=None):
@@ -964,7 +972,7 @@ def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None, re
     """Run the selected Gemini client. Both clients return a JSON envelope."""
     cli_path = config.get("cli_path", "gemini")
     model = gemini_model(config)
-    approval = config.get("approval_mode", "yolo")
+    approval = config.get("approval_mode", "auto_edit")
     level = config.get("thinking_level")
     budget = config.get("thinking_budget")
     env = os.environ.copy()
@@ -987,14 +995,12 @@ def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None, re
             cmd.extend(["-p", prompt])
         if level:
             cmd.extend(["--effort", level.lower()])
-        if approval == "yolo":
-            cmd.append("--dangerously-skip-permissions")
-        else:
-            mode = "accept-edits" if approval == "auto_edit" else approval
-            cmd.extend(["--mode", mode])
+        mode = "plan" if approval == "plan" else "accept-edits"
+        cmd.extend(["--sandbox", "--disable-slash-commands", "--mode", mode])
         return subprocess.run(cmd, **options)
 
-    cmd = [cli_path, "-m", model, "--approval-mode", approval, "-o", "json"]
+    mode = approval if approval in ("plan", "default") else "auto_edit"
+    cmd = [cli_path, "-m", model, "--sandbox", "--approval-mode", mode, "-o", "json"]
     cmd += (["--resume", resume] if resume else []) + ([] if use_stdin else ["-p", prompt])
     if not level and budget is None:
         return subprocess.run(cmd, **options)
@@ -1246,6 +1252,60 @@ async def run_model(
                          f"Expected 'claude', 'codex', or 'gemini'.")
 
 
+def _board_handle_for_call(call_name: str) -> str:
+    """Map a pipeline call_name to its Agent Board handle (empty if non-board call)."""
+    cn = (call_name or "").strip().lower()
+    if not cn or cn.startswith(("board_chat", "verdict", "probe", "smoke")):
+        return ""
+    m = re.match(r"^(strategist_[1-5])\b", cn)
+    if m:
+        return m.group(1)
+    if cn.startswith("strategy_judge"):
+        return "strategy_judge"
+    if cn.startswith("strategist"):
+        return "strategist"
+    if cn.startswith("decomposer"):
+        return "decomposer"
+    if "key_prover" in cn:
+        return "key_prover"
+    if "detail_prover" in cn:
+        return "detail_prover"
+    if "single_prover" in cn:
+        return "single_prover"
+    if cn.startswith("regulator"):
+        return "regulator"
+    if "structural" in cn:
+        return "structural_verifier"
+    if "detailed" in cn or "independent_verify" in cn:
+        return "detailed_verifier"
+    if "literature" in cn:
+        return "literature_survey"
+    if "writeup" in cn:
+        return "proof_writeup"
+    if "summary" in cn:
+        return "proof_summary"
+    if "loose_prover" in cn:
+        return "loose_prover"
+    if "loose_verif" in cn:
+        return "loose_verifier"
+    return ""
+
+
+def _ingest_board_from_call(working_dir: str, call_name: str, response: str) -> None:
+    """Record any board-post blocks (or a concise response digest) after an agent call."""
+    handle = _board_handle_for_call(call_name)
+    if not handle or not working_dir or not (response or "").strip():
+        return
+    if not (os.path.isfile(os.path.join(working_dir, "problem.tex"))
+            or os.path.isdir(os.path.join(working_dir, "board"))):
+        return
+    try:
+        import board as _board
+        _board.ingest_response_posts(working_dir, handle, response, call_name=call_name)
+    except Exception:
+        pass
+
+
 async def run_model_for_agent(
     agent_role_cfg: dict,
     prompt: str,
@@ -1277,7 +1337,7 @@ async def run_model_for_agent(
         auth_mode = merged_provider_cfg.get("provider", "subscription")
         if auth_mode in agent_role_cfg:
             effective_claude_opts.update(make_claude_options(merged_provider_cfg))
-        for key in ("cli_path", "model", "permission_mode", "reasoning_effort", "isolate", "tools"):
+        for key in ("cli_path", "model", "permission_mode", "reasoning_effort", "tools"):
             if key in agent_role_cfg:
                 effective_claude_opts[key] = agent_role_cfg[key]
     else:
@@ -1304,6 +1364,7 @@ async def run_model_for_agent(
                     instructions=instructions,
                 )
                 outcome = "ok"
+                _ingest_board_from_call(working_dir, call_name, result)
                 return result
             except asyncio.CancelledError:
                 outcome = "cancelled"

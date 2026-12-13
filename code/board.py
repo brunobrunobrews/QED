@@ -37,26 +37,33 @@ from datetime import datetime
 
 ROLES = (
     "orchestrator", "human",
-    "literature_survey", "strategist", "strategy_judge", "decomposer", "key_prover", "detail_prover",
+    "literature_survey", "strategist",
+    "strategist_1", "strategist_2", "strategist_3", "strategist_4", "strategist_5",
+    "strategy_judge", "decomposer", "key_prover", "detail_prover",
     "single_prover", "regulator", "structural_verifier", "detailed_verifier",
-    "proof_summary",
+    "proof_writeup", "proof_summary", "loose_prover", "loose_verifier",
 )
 GROUPS = {
     "architect": ("strategist", "decomposer", "key_prover", "regulator"),
+    "strategists": ("strategist", "strategist_1", "strategist_2", "strategist_3", "strategist_4", "strategist_5"),
     "worker": ("detail_prover", "single_prover"),
     "verifiers": ("structural_verifier", "detailed_verifier"),
-    "provers": ("key_prover", "detail_prover", "single_prover"),
+    "provers": ("key_prover", "detail_prover", "single_prover", "loose_prover"),
 }
 ALIASES = {
     "manager": "orchestrator", "gerente": "orchestrator", "boss": "orchestrator",
-    "user": "human", "usuario": "human",
+    "user": "human", "usuario": "human", "chair": "strategist",
     "prover": "detail_prover", "verifier": "detailed_verifier",
 }
 TYPES = ("info", "question", "answer", "escalation", "cannot_follow", "event")
 # Types the orchestrator acts on when an agent finishes.
 ESCALATION_TYPES = ("escalation", "cannot_follow")
 
-_MENTION = re.compile(r"(?<![\w@])@([A-Za-z_]+)")
+_MENTION = re.compile(r"(?<![\w@])@([A-Za-z0-9_]+)")
+_BOARD_POST_BLOCK = re.compile(
+    r"```(?:board-post|board_post)\s*\r?\n(.*?)```",
+    re.DOTALL | re.IGNORECASE,
+)
 
 
 def board_dir(output_dir: str) -> str:
@@ -261,34 +268,161 @@ def _render(output_dir: str, msgs: list[dict]) -> None:
 
 def agent_instructions(output_dir: str, handle: str, python: str | None = None,
                        unread: list[dict] | None = None) -> str:
-    """System-prompt section telling an agent how to use the board."""
-    py = (python or sys.executable).replace("\\", "/")
-    script = os.path.abspath(__file__).replace("\\", "/")
-    out = os.path.abspath(output_dir).replace("\\", "/")
-    base = f'"{py}" "{script}" post --dir "{out}" --from {handle}'
+    """System-prompt section telling an agent how to use the board.
+
+    Uses fenced ``board-post`` blocks in the assistant's text response so
+    board messaging and escalations work identically across every CLI sandbox
+    (including restricted Claude and Agy sandboxes without shell access).
+    """
     parts = [
         "## Agent board",
         f"You are `@{handle}`. A shared board connects all agents, the orchestrator "
-        f"(`@manager`) and the human user (`@human`). Post with Bash; the text is read from stdin:",
-        "```bash",
-        f"{base} --to <handle> --type <info|question|escalation|cannot_follow> [--refs STEP_ID] <<'EOF'",
-        "<message>",
-        "EOF",
+        f"(`@manager`) and the human user (`@human`). To post to the board, include one "
+        f"or more fenced `board-post` blocks anywhere in your final response (no shell needed):",
+        "```board-post",
+        "to: @human",
+        "type: answer",
+        "reply_to: <optional message id>",
+        "refs: <optional STEP_ID>",
+        "<concise message for the board>",
         "```",
-        "Handles: @decomposer @key_prover @detail_prover @regulator @structural_verifier "
-        "@detailed_verifier @human @manager; groups @architect @worker @verifiers @all.",
+        "Allowed `type`: `info`, `question`, `answer`, `escalation`, `cannot_follow`. "
+        "Handles: @human @manager @strategist @strategist_1 @strategist_2 @strategist_3 "
+        "@decomposer @key_prover @detail_prover @single_prover @regulator "
+        "@structural_verifier @detailed_verifier; groups @architect @worker @verifiers @all.",
         "",
-        "**Escalate instead of improvising** (`--type escalation --to manager`) when a step you "
+        "**Keep `@human` in the loop:** Whenever `@human` has an unread message below, "
+        "include a `board-post` block with `to: @human` and `type: answer` replying directly "
+        "to their point or question.",
+        "",
+        "**Escalate instead of improvising** (`type: escalation`, `to: @manager`) when a step you "
         "were given is false, cannot be proved as stated, or you believe a step written by "
         "another agent is wrong. An escalation must carry evidence: a counterexample, the exact "
         "obstruction, or the precise false sub-claim. Escalating merely because a step is hard "
         "is not allowed and will be rejected. After escalating, finish what you can and mark "
-        "the affected section `BLOCKED (see board #id)`.",
+        "the affected section `BLOCKED (see board)`.",
         "Messages to `@human` do not pause the run; an answer, if any, reaches you later.",
     ]
     if unread:
         parts += ["", "### Unread messages for you", format_messages(unread)]
     return "\n".join(parts)
+
+
+def parse_response_posts(text: str) -> list[dict]:
+    """Extract fenced ``board-post`` blocks from an agent response."""
+    posts: list[dict] = []
+    if not text:
+        return posts
+    for m in _BOARD_POST_BLOCK.finditer(text):
+        raw = m.group(1).strip()
+        if not raw:
+            continue
+        lines = raw.splitlines()
+        to_list: list[str] = []
+        mtype = "info"
+        reply_to: int | None = None
+        refs: list[str] = []
+        body_start = 0
+        for idx, ln in enumerate(lines):
+            hdr = re.match(r"^\s*(to|type|reply[_-]?to|refs?)\s*:\s*(.*)$", ln, re.I)
+            if not hdr:
+                body_start = idx
+                break
+            key = hdr.group(1).lower().replace("-", "_")
+            val = hdr.group(2).strip()
+            if key == "to":
+                to_list.extend(val.replace(",", " ").split())
+            elif key == "type" and val.lower() in TYPES:
+                mtype = val.lower()
+            elif key == "reply_to":
+                num = re.search(r"\d+", val)
+                if num:
+                    reply_to = int(num.group(0))
+            elif key in ("ref", "refs"):
+                refs.extend(r for r in val.replace(",", " ").split() if r and not r.startswith("<"))
+            body_start = idx + 1
+        body = "\n".join(lines[body_start:]).strip()
+        if not body:
+            continue
+        posts.append({
+            "to": [t for t in to_list if t and not t.startswith("<")],
+            "type": mtype,
+            "reply_to": reply_to,
+            "refs": refs,
+            "text": body,
+        })
+    return posts
+
+
+def _response_digest(text: str, limit: int = 650) -> str:
+    """Compact human-readable excerpt of an agent's final response for the board."""
+    cleaned = _BOARD_POST_BLOCK.sub("", text or "").strip()
+    cleaned = re.sub(r"```(?:yaml|yml|json)\s*\r?\n.*?```", "[structured output written]", cleaned, flags=re.S | re.I)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    if not cleaned:
+        return ""
+    if len(cleaned) <= limit:
+        return cleaned
+    cut = cleaned[:limit].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return cut + "…"
+
+
+def ingest_response_posts(
+    output_dir: str,
+    handle: str,
+    response: str,
+    *,
+    call_name: str = "",
+    auto_summary: bool = True,
+) -> list[dict]:
+    """Post explicit ``board-post`` blocks (or a concise response digest) to the board."""
+    if not output_dir or not handle or not (response or "").strip():
+        return []
+    created: list[dict] = []
+    for p in parse_response_posts(response):
+        created.append(post(
+            output_dir,
+            handle,
+            p["text"],
+            to=p["to"] or ["human"],
+            type=p["type"],
+            refs=p["refs"],
+            reply_to=p["reply_to"],
+            context={"call": call_name} if call_name else None,
+        ))
+    if created or not auto_summary:
+        return created
+
+    digest = _response_digest(response)
+    if not digest:
+        return []
+
+    # If the human recently messaged this agent without an answer yet, mark as an answer.
+    reply_to_id: int | None = None
+    mtype = "info"
+    try:
+        recent = read_all(output_dir)[-40:]
+        for m in reversed(recent):
+            if m.get("from") == handle and m.get("type") in ("answer", "info"):
+                break
+            if m.get("from") == "human" and _addressed(m, handle):
+                reply_to_id = m.get("id")
+                mtype = "answer"
+                break
+    except Exception:
+        pass
+
+    created.append(post(
+        output_dir,
+        handle,
+        digest,
+        to=["human"],
+        type=mtype,
+        reply_to=reply_to_id,
+        context={"call": call_name, "auto_summary": True} if call_name else {"auto_summary": True},
+        parse_mentions=False,
+    ))
+    return created
 
 
 # ---------------------------------------------------------------------------

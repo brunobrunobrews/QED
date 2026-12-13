@@ -149,8 +149,10 @@ def plans(out_dir: str) -> list[tuple[int, int]]:
 def _plan_state(out_dir: str, a: int, r: int) -> dict:
     rev = os.path.join(out_dir, "decomposition", f"attempt_{a}", f"revision_{r}")
     try:
-        plan = yaml.safe_load(_read(os.path.join(rev, "decomposition.yaml"))) or {}
+        plan = yaml.safe_load(_read(os.path.join(rev, "decomposition.yaml")))
     except yaml.YAMLError:
+        plan = {}
+    if not isinstance(plan, dict):
         plan = {}
     proofs = _numbered(rev, "proof_")
     state = {"plan": plan, "accepted": False, "failing": set(), "blocked": set(),

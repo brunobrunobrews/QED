@@ -94,10 +94,6 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   }, []);
 
   const checkMention = (el: HTMLTextAreaElement) => {
-    if (!hasMap) {
-      setMentionItems([]);
-      return;
-    }
     const before = el.value.slice(0, el.selectionStart);
     const m = before.match(/(^|[^\w@])@(\w*)$/);
     if (!m) {

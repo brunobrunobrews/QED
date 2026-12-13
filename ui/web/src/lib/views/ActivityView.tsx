@@ -44,7 +44,7 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
 
   const swim = activity?.swimlane ?? { lanes: [], events: [], span: 0 };
   const agents: any[] = activity?.agents ?? [];
-  const hasActive = agents.some((a) => a.active?.length);
+  const hasActive = agents.some((a) => a.active?.length && !a.waiting);
   const messages = useMemo(
     () => (activity?.messages ?? []).filter((m: any) => showEvents || m.type !== 'event'),
     [activity?.messages, showEvents],
@@ -177,11 +177,12 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
 
       <div className={`role-grid${hasActive ? ' has-active' : ''}`}>
         {agents.map((a) => {
-          const on = a.active?.length > 0;
+          const waiting = !!a.waiting;
+          const on = a.active?.length > 0 && !waiting;
           return (
-            <div key={a.name} className={`role-card card${on ? ' on' : ''}${!on && a.calls === 0 ? ' unused' : ''}`}>
+            <div key={a.name} className={`role-card card${on ? ' on' : ''}${!on && !waiting && a.calls === 0 ? ' unused' : ''}`}>
               <div className="rc-h">
-                <span className="rc-dot" style={{ background: a.color }} />
+                <span className="rc-dot" style={{ background: waiting ? 'var(--warn)' : a.color }} />
                 <span className="rc-name-act">{a.name}</span>
                 <span className="mono rc-cnt">{a.calls}×</span>
               </div>
@@ -193,6 +194,11 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
                       {a.now_text} · <b>{a.now_elapsed}</b>
                     </span>
                   </>
+                ) : waiting ? (
+                  <span className="badge warn">
+                    <i />
+                    {a.now_text || `Quota wait until ${a.waiting_until}`}
+                  </span>
                 ) : a.now_text ? (
                   <span className="muted">
                     {a.now_text} · {a.now_elapsed}

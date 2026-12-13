@@ -22,6 +22,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import sys
 
 import yaml
@@ -116,15 +117,15 @@ def run_claude(prompt: str, claude_opts: dict, model_override: str | None = None
         cli_path,
         "-p",
         "--output-format", "json",
-        "--permission-mode", claude_opts.get("permission_mode", "bypassPermissions"),
         "--model", model,
         *claude_cli_flags(claude_opts),
     ]
 
     env = claude_environment(claude_opts)
 
-    result = subprocess.run(cmd, input=prompt, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, encoding="utf-8", errors="replace", env=env)
+    with tempfile.TemporaryDirectory(prefix="qed-verify-") as work:
+        result = subprocess.run(cmd, input=prompt, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, encoding="utf-8", errors="replace", env=env, cwd=work)
 
     if result.returncode != 0:
         raise RuntimeError(f"Claude CLI exited with code {result.returncode}. {result.stderr.strip()[:500]}")
@@ -139,7 +140,8 @@ def run_codex(prompt: str, codex_cfg: dict, model_override: str | None = None) -
     """Invoke Codex CLI and return response text."""
     if model_override:
         codex_cfg = {**codex_cfg, "model": model_override}
-    result = run_codex_cli(prompt, codex_cfg, os.getcwd())
+    with tempfile.TemporaryDirectory(prefix="qed-verify-") as work:
+        result = run_codex_cli(prompt, codex_cfg, work)
     if result.returncode:
         print(f"[Codex] Exit code {result.returncode}: {result.stderr.strip()[:500]}", file=sys.stderr)
     return parse_codex_result(result)
@@ -149,7 +151,8 @@ def run_gemini(prompt: str, gemini_cfg: dict, model_override: str | None = None)
     """Invoke the configured Gemini client and return its validated response."""
     if model_override:
         gemini_cfg = {**gemini_cfg, "model": model_override}
-    result = run_gemini_cli(prompt, gemini_cfg)
+    with tempfile.TemporaryDirectory(prefix="qed-verify-") as work:
+        result = run_gemini_cli(prompt, gemini_cfg, work)
     if result.stderr.strip():
         print(f"[Gemini] stderr: {result.stderr.strip()[:500]}", file=sys.stderr)
     return parse_gemini_result(result)

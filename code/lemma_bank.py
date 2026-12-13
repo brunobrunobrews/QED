@@ -453,17 +453,13 @@ def prover_section(output_dir: str, handle: str, attempt: int, revision: int, pr
     parts = ["## Lemma bank (optional)"]
     if lemmas and can_search:
         n_ver = sum(l["status"] == "verified" for l in lemmas)
+        bank_md = os.path.join(os.path.abspath(output_dir), "lemmas", "LEMMAS.md").replace("\\", "/")
         parts += [
             f"A bank of results from earlier work in this run is available: {n_ver} verified, "
             f"{len(lemmas) - n_ver} proposed. It is an optional tool, not a hint. Most attempts "
             "do not need it; do not build your plan around it. Consult it only when a specific "
-            "step needs a result it might hold:",
-            "```bash",
-            f'{cli} ask --attempt {attempt} "<what you need, in a sentence>"',
-            f'{cli} search --attempt {attempt} "<keywords>"',
-            f"{cli} show L3",
-            "```",
-            "`ask` and `search` query the bank via deterministic Python BM25 + LaTeX search (0 tokens). "
+            f"step needs a result it might hold by reading `{bank_md}` with your file-read tool "
+            "(no shell required).",
             "Entries are lemmas, partial results, "
             "counterexamples to sublemmas, and records of failed approaches (check these before "
             "betting on an idea).",
@@ -476,8 +472,8 @@ def prover_section(output_dir: str, handle: str, attempt: int, revision: int, pr
         parts += [
             "",
             f"If you prove an intermediate result of independent interest (useful beyond this "
-            f"proof), you may add it, at most {max_adds} per call. Its exact statement and full "
-            f"proof must be in your output file; a verifier will judge it.",
+            f"proof), you may add it (if shell tools are available), at most {max_adds} per call. "
+            "Its exact statement and full proof must be in your output file; a verifier will judge it.",
             "```bash",
             f"{cli} add --from {handle} --attempt {attempt} --revision {revision} --proof {proof} "
             f"--max {max_adds} --step STEP_ID --scope <general|strategy> "

@@ -121,7 +121,8 @@ def _short(text: str, n: int = 64) -> str:
 
 def meta(out: str) -> dict:
     try:
-        return yaml.safe_load(open(os.path.join(out, "project.yaml"), encoding="utf-8")) or {}
+        data = yaml.safe_load(open(os.path.join(out, "project.yaml"), encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
     except (OSError, yaml.YAMLError):
         return {}
 
@@ -335,6 +336,9 @@ def status(out: str) -> str:
         return "No proof"
     if decomp_failed(out):
         return "Failed"
+    hb = heartbeat(out, alive=False)
+    if str(hb.get("ended") or "").startswith("crashed"):
+        return "Failed"
     return "Stopped"
 
 
@@ -505,6 +509,18 @@ STRATEGIST_LENSES = (
     "Geometric & Topological",
     "Computational & Constructive",
 )
+
+_STRATEGIST_LENS_MAP = {
+    1: ("Unified (All Mathematical Lenses)",),
+    2: ("Structural, Algebraic & Geometric", "Analytic, Constructive & Obstruction"),
+    3: ("Structural, Algebraic & Geometric", "Analytic, Extremal & Constructive", "Obstruction, Reduction & Duality"),
+    4: ("Structural & Algebraic", "Analytic, Extremal & Constructive", "Obstruction, Reduction & Duality", "Geometric & Topological"),
+    5: STRATEGIST_LENSES,
+}
+
+
+def strategist_lenses(count: int) -> tuple[str, ...]:
+    return _STRATEGIST_LENS_MAP[max(1, min(5, int(count or 3)))]
 
 
 def _seat_cfg(cfg: dict, idx: int, create: bool = False) -> dict:

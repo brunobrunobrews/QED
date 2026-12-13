@@ -10,12 +10,14 @@ import { OverviewView } from './lib/views/OverviewView';
 import { RoutesView } from './lib/views/RoutesView';
 import { ProofView } from './lib/views/ProofView';
 import { ActivityView } from './lib/views/ActivityView';
+import { BoardView } from './lib/views/BoardView';
 import { SettingsView, type Prefs } from './lib/views/SettingsView';
 
 const LENSES = [
   { id: 'overview', label: 'Overview' },
   { id: 'routes', label: 'Routes' },
   { id: 'proof', label: 'Proof' },
+  { id: 'board', label: 'Board' },
   { id: 'activity', label: 'Activity' },
 ] as const;
 
@@ -179,7 +181,7 @@ export default function App() {
         e.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
-      } else if (activeIdRef.current && e.key >= '1' && e.key <= '4') {
+      } else if (activeIdRef.current && e.key >= '1' && e.key <= String(LENSES.length)) {
         e.preventDefault();
         setScreen('workspace');
         setLens(LENSES[Number(e.key) - 1].id);
@@ -470,7 +472,7 @@ export default function App() {
                 </nav>
 
                 <div className="tb-right">
-                  {project.meta.running && activeAvatars.length ? (
+                  {project.meta.running && !project.telemetry?.quota?.waiting && activeAvatars.length ? (
                     <div className="stack" title="Agents working now">
                       <span className="spin" style={{ width: '0.75rem', height: '0.75rem', marginRight: '0.25rem' }} />
                       {activeAvatars.slice(0, 4).map((av: any, idx: number) => (
@@ -567,7 +569,53 @@ export default function App() {
                 </div>
               </header>
 
-              <div className={`scroll-body${screen === 'workspace' && lens === 'overview' ? ' full-h' : ''}`} ref={scrollBodyRef}>
+              <div className={`scroll-body${screen === 'workspace' && (lens === 'overview' || lens === 'board') ? ' full-h' : ''}`} ref={scrollBodyRef}>
+                {project.telemetry?.quota?.waiting ? (
+                  <div className="banner warn">
+                    <div className="b-top">
+                      <div>
+                        <strong>
+                          Waiting for {project.telemetry.quota.provider ? `${project.telemetry.quota.provider} ` : ''}quota reset
+                          {project.telemetry.quota.until_hm ? ` (${project.telemetry.quota.until_hm})` : ''}
+                        </strong>
+                        <div className="b-sub">
+                          Agents are paused and will resume automatically once the limit resets
+                          {project.telemetry.quota.remaining_text ? ` (~${project.telemetry.quota.remaining_text} remaining)` : ''}.
+                          {project.telemetry.quota.message ? ` ${project.telemetry.quota.message}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+
+                {project.controls.crash ? (
+                  <div className="banner bad">
+                    <div className="b-top">
+                      <div>
+                        <strong>Run crashed{project.controls.crash.stage ? ` during ${project.controls.crash.stage}` : ''}</strong>
+                        <div className="b-sub">{project.controls.crash.reason}</div>
+                      </div>
+                      <div className="b-acts">
+                        <button
+                          type="button"
+                          className="btn-pill"
+                          onClick={() => {
+                            setScreen('workspace');
+                            setLens('activity');
+                          }}
+                        >
+                          Inspect Activity
+                        </button>
+                      </div>
+                    </div>
+                    {project.controls.crash.tail ? (
+                      <Accordion title="Pipeline log tail">
+                        <pre className="mini-pre selectable">{project.controls.crash.tail}</pre>
+                      </Accordion>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {project.controls.gate ? (
                   <div className="banner accent">
                     <div className="b-top">
@@ -691,6 +739,13 @@ export default function App() {
                   <RoutesView routes={project.routes} onSteer={steer} />
                 ) : lens === 'proof' ? (
                   <ProofView projectId={project.meta.id} proof={project.proof} />
+                ) : lens === 'board' ? (
+                  <BoardView
+                    projectId={project.meta.id}
+                    activity={project.activity}
+                    mentions={project.controls.mentions}
+                    onRefresh={refreshProject}
+                  />
                 ) : (
                   <ActivityView projectId={project.meta.id} activity={project.activity} />
                 )}

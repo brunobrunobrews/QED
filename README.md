@@ -747,7 +747,14 @@ QED/
 
 ## Security Warning
 
-The default configuration runs all model CLIs with permissions bypassed (`--permission-mode bypassPermissions` for Claude, `--dangerously-bypass-approvals-and-sandbox` for Codex, `--dangerously-skip-permissions` for Antigravity). Agents can read, write, and execute files without confirmation.
+QED enforces CLI restrictions even for saved projects with legacy bypass settings. Use recent CLI versions supporting these flags. There is no unrestricted retry.
+
+- Codex uses workspace-write with no approval escalation or direct shell network access. Hosted search remains available.
+- Claude Code uses restricted mode with workspace file tools and optional web search. Shell commands, WebFetch and external MCP servers are unavailable. Tasks requiring scripts need a different provider.
+- Antigravity and Gemini CLI request their native sandbox. Install the sandbox prerequisites for your platform.
+- Standalone verification calls in `verify/verify.py` use temporary working directories.
+
+These controls vary by provider and do not guarantee read isolation or protect against a malicious CLI executable. Use trusted CLI paths. The separate computational sandbox for QED scripts has its own configuration.
 
 **Recommendations:**
 - Review the prompts in `prompts/` before running.

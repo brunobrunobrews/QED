@@ -1,0 +1,86 @@
+﻿<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QED // Instrument studies</title>
+<style>
+body{background:#070506;color:#ff902b;margin:2vw auto;max-width:1440px;font: bold 14px Consolas,monospace}
+header,footer{display:flex;align-items:center;gap:1em;padding:12px 2%;flex-wrap:wrap}
+header{border-block:2px solid;background:repeating-linear-gradient(120deg,#fc7818 0 10px,transparent 10px 18px) right/12% 100% no-repeat}
+strong{font:900 28px Arial;letter-spacing:-1px}
+button{font:inherit;color:#170704;background:#ff9129;padding:7px 14px;border:0;cursor:pointer}
+input{accent-color:#72ffba;width:28%}output{color:#86ffc4}
+main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px}
+svg{display:block;width:100%;border:1px solid #9e4816;background:#080505}
+@media(max-width:850px){main{grid-template-columns:1fr}}
+</style>
+<header><strong>QED / MAGI</strong> INSTRUMENT STUDIES &nbsp; // &nbsp; SIMULATED RUN</header>
+<footer><button id="play">PLAY RUN</button><label for="phase">STAGE</label><input id="phase" type="range" min="0" max="6" value="4"><output id="readout"></output></footer>
+<main id="board"></main>
+<script>
+const amber='#ff922d', mint='#77ffb6', red='#a80d1e', ink='#25060a';
+const repeat=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('');
+const text=(x,y,s,size=14,c=amber,anchor='start')=>`<text x="${x}" y="${y}" font-size="${size}" fill="${c}" text-anchor="${anchor}">${s}</text>`;
+const box=(x,y,w,h,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+const wire=(d,c=amber,w=1.4)=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}"/>`;
+const group=(x,y,a,content)=>`<g transform="translate(${x} ${y}) rotate(${a})">${content}</g>`;
+function panel(id,title,tag,body,caption){
+ return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 408" font-family="Consolas, monospace" font-weight="bold" role="img" aria-label="${title}">
+ ${box(0,0,680,408,'#080505')+box(0,0,48,43,amber)+text(11,29,id,22,ink)+text(62,29,title,21)+text(664,28,tag,14,amber,'end')+wire('M0 43H680 M0 372H680')+body+text(15,396,caption,14)}</svg>`;
+}
+const steps=['SURVEY','MAP ROUTES','PLAN','PROVE','VERIFY','FINAL CHECK','PROVED'];
+function render(p){
+ const pct=Math.round(p*100/6);
+ let tree=box(0,44,680,327,'#ba580d');
+ // Each pair of premises joins one lemma, then one of two branches.
+ const node=(x,y,label,level,angle=0)=>group(x,y,angle,box(-51,-13,102,26,ink)+text(0,6,label,16,level<=p?mint:'#ff9635','middle'));
+ for(let i=0;i<8;i++){
+   const y=74+i*38, join=93+76*Math.floor(i/2);
+   tree+=wire(`M0 ${y} H125 L160 ${join} H232`,ink,2)+box(145,join-4,8,8,ink)+node(71,y,'L-'+(128+i),1+i%4,12);
+ }
+ for(let i=0;i<4;i++){
+   const y=93+i*76, join=131+152*Math.floor(i/2);
+   tree+=wire(`M248 ${y} H320 l9 -8 9 8 H350 L388 ${join} H430`,ink,2)+node(246,y,'P-0'+(i+1),3+i%2);
+ }
+ tree+=wire('M430 131H510L551 207H680 M430 283H510L551 207',ink,2)+node(441,131,'BOUND',4)+node(441,283,'DUALITY',5)+node(609,207,'TARGET',6);
+ let agents='';
+ const roles=['SURVEY','MAGI','PLANNER','PROVER','VERIFY','JUDGE'];
+ roles.forEach((role,i)=>{
+   const x=60+i*112, live=p===i, c=i<p?mint:live?amber:red;
+   agents+=text(x,74,role,15,amber,'middle')+wire(`M${x} 88V314 M${x} 299h56v-12`,'#a44a22')+
+   repeat(8,j=>group(x,102+j*26,0,`<path fill="${live&&j>4?red:c}" d="M-44 5L-3 -11V2L-44 18Z M3 -11L44 5V18L3 2Z"/>`+box(-44,5,7,4,amber)))+
+   text(x,329,'A-0'+(i+1),13,amber,'middle')+text(x,353,i<p?'DONE':live?'LIVE':'IDLE',16,i>p?'#ff6570':c,'middle');
+ });
+ let field=repeat(15,i=>wire('M25 '+(65+i*20)+'H435 M'+(45+i*26)+' 53V359','#61351d',1))+
+ repeat(4,i=>`<ellipse cx="226" cy="207" rx="${100+i*37}" ry="${78+i*29}" fill="none" stroke="#b08c59"/>`);
+ const cells=[];
+ for(let q=-8;q<=8;q++) for(let r=-8;r<=8;r++) if(Math.abs(q+r)<=8) cells.push([226+q*19,207+(r+q/2)*17,q]);
+ cells.sort((a,b)=>a[1]-b[1]+10*Math.sin(a[2]*4)-10*Math.sin(b[2]*4));
+ cells.forEach(([x,y],i)=>field+=group(x,y,0,`<path d="M-12 0L-6 -8H6L12 0L6 8H-6Z" fill="${i<Math.round(cells.length*p/6)?mint:red}" stroke="#180506"/>`));
+ field+=text(459,107,'STAGE SYNC',20)+text(453,178,pct+'%',64,mint)+wire('M456 196H655')+text(459,227,p+' / 6 COMPLETE',18)+text(459,275,'CURRENT',14)+text(459,301,steps[p],22)+box(459,329,14,14,mint)+text(481,341,'DONE')+box(553,329,14,14,red)+text(575,341,'OPEN');
+ let rails=wire('M116 300V340H564V300 M340 335V365',amber,3);
+ ['DIRECT','INDUCTION','DUALITY'].forEach((route,i)=>{
+   const x=116+224*i, count=Math.max(0,p-i);
+   rails+=text(x,75,route,19,amber,'middle')+wire(`M${x} 88V300`,amber,4)+repeat(6,j=>{
+    const c=j<count?mint:j===count?amber:'#59121a';
+    return box(x-90,90+j*33,180,23,c)+text(x,107+j*33,steps[j],14,j<=count?ink:'#ffad81','middle');
+   })+box(x-69,296,138,27,amber)+text(x,315,count===6?'PROVED':count+' / 6',17,ink,'middle');
+ });
+ return [panel('01','PROOF TREE','DEPENDENCY CIRCUIT',tree,'Mint nodes mark closed claims. Follow the traces to the target.'),
+ panel('02','ACTIVITY','AGENT CHANNELS',agents,'Mint = finished     Amber = active     Red = idle'),
+ panel('03','OVERVIEW','A.T. FIELD',field,'Cells show stage completion, not the probability of a proof.'),
+ panel('04','OVERVIEW +','ROUTE COMPARISON',rails,'Expand the field to compare the checkpoints on each route.')];
+}
+const phase=document.querySelector('#phase'), play=document.querySelector('#play');
+function draw(){
+ const p=Number(phase.value);
+ document.querySelector('#readout').textContent=p+' / 6  //  '+steps[p];
+ document.querySelector('#board').innerHTML=render(p).join('');
+}
+let timer;
+function stop(){clearInterval(timer);timer=null;play.textContent='PLAY RUN'}
+play.onclick=()=>{
+ if(timer){stop();play.textContent='RESUME';return;}
+ if(play.textContent!=='RESUME')phase.value=0;draw();play.textContent='PAUSE';
+ timer=setInterval(()=>{phase.stepUp();draw();if(phase.value==='6')stop()},1500);
+};
+phase.oninput=()=>{stop();draw()};draw();
+</script></html>

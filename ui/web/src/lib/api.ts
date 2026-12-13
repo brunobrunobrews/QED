@@ -72,6 +72,11 @@ export const api = {
       '/api/project/board',
       jsonInit('POST', { id, text, ...opts }),
     ),
+  askBoard: (id: string, text: string, opts: { to?: string[]; reply_to?: number } = {}) =>
+    req<{ ok: boolean; mode: string; id: number; target: string; to: string[] }>(
+      '/api/project/board/ask',
+      jsonInit('POST', { id, text, ...opts }),
+    ),
   start: (id: string) => req('/api/project/start', jsonInit('POST', { id })),
   stop: (id: string) => req('/api/project/stop', jsonInit('POST', { id })),
   pauseAction: (id: string, action: 'continue' | 'stop', extra = 3, expand = true) =>
