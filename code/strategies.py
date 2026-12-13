@@ -485,7 +485,11 @@ def decomposer_section(out: str, attempt: int) -> str:
             j = (stat[x["id"]].get("judgments") or [{}])[-1]
             lines.append(f"- {x['id']} {x.get('name', '')} ({stat[x['id']]['status']}): "
                          f"{j.get('gap') or stat[x['id']]['note'] or 'failed'}")
-    assumptions = [a for a in load_map(out).get("shared_assumptions") or [] if isinstance(a, dict)]
+    raw_assumptions = load_map(out).get("shared_assumptions") or []
+    assumptions = [
+        a if isinstance(a, dict) else {"assumption": str(a)}
+        for a in raw_assumptions if isinstance(a, (dict, str)) and str(a).strip()
+    ]
     if assumptions:
         lines += ["", "The run stagnated earlier. The strategist's review found these assumptions shared "
                   "by the failed routes; do not adopt them without justification:"]

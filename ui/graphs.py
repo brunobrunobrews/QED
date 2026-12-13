@@ -18,6 +18,7 @@ import textwrap
 
 import yaml
 import tex
+import theme
 
 import board
 import lemma_bank
@@ -34,18 +35,20 @@ def _q(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-# The architecture doc's look (docs/architecture.html): dark panels, an outline
-# coloured by role or status, a bold title over muted lines.
-H = {"panel": "#161a22", "panel2": "#1c212b", "line": "#2a2f3a", "text": "#e6e8ec", "mute": "#9aa3b2",
-     "dim": "#6b7384", "accent": "#7aa2ff", "ok": "#3ddc84", "bad": "#ff6b6b", "warn": "#f2b33d",
-     "violet": "#b48cff", "teal": "#4fd1c5"}
+# Shared palette from ui/theme.py (harmonized with docs/architecture.html).
+H = {
+    "panel": theme.TOKENS["panel"], "panel2": theme.TOKENS["panel2"], "line": theme.TOKENS["line"],
+    "text": theme.TOKENS["text"], "mute": theme.TOKENS["mute"], "dim": theme.TOKENS["dim"],
+    "accent": theme.TOKENS["accent"], "ok": theme.TOKENS["ok"], "bad": theme.TOKENS["bad"],
+    "warn": theme.TOKENS["warn"], "violet": theme.TOKENS["violet"], "teal": theme.TOKENS["teal"],
+}
 STATUS_COLOR = {"verified": H["ok"], "accepted": H["ok"], "succeeded": H["ok"], "failing": H["bad"],
                 "failed": H["bad"], "refuted": H["bad"], "blocked": H["warn"], "active": H["accent"],
                 "proposed": H["violet"], "viable": H["violet"], "exhausted": H["dim"],
                 "archived": H["dim"], "untried": H["dim"], "proved by architect": H["warn"]}
-NODE = ('node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, margin="0.16,0.08", '
+NODE = ('node [shape=box, style="rounded,filled", fontname="Open Sans", fontsize=11, margin="0.16,0.08", '
         f'penwidth=1.3, color="{H["line"]}", fillcolor="{H["panel2"]}", fontcolor="{H["text"]}"];')
-EDGE = (f'edge [color="{H["dim"]}", penwidth=1.3, arrowsize=0.7, fontname="Helvetica", fontsize=9, '
+EDGE = (f'edge [color="{H["dim"]}", penwidth=1.3, arrowsize=0.7, fontname="Open Sans", fontsize=9, '
         f'fontcolor="{H["mute"]}"];')
 
 
@@ -213,9 +216,9 @@ def proof_graph_dot(out_dir: str, attempt: int | None = None, revision: int | No
     ids = {str(s.get("id")) for s in plan.get("steps", []) if isinstance(s, dict)}
     out = ["digraph proof {", f'rankdir=BT; bgcolor=transparent; fontcolor="{H["text"]}"; nodesep=0.3; ranksep=0.45;',
            NODE, EDGE] + lines
-    goal = H["ok"] if st["accepted"] else H["text"]
+    goal = H["ok"] if st["accepted"] else H["accent"]
     out.append(f'"__GOAL" [label={_hl("Theorem", _wrap(plan.get("GOAL", ""), 40), "verified" if st["accepted"] else "", H["ok"])}, '
-               f'penwidth=2.2, color="{goal}", fillcolor="{_tint(H["ok"]) if st["accepted"] else H["panel"]}"];')
+               f'penwidth=2.0, color="{goal}", fillcolor="{_tint(H["ok"]) if st["accepted"] else H["panel"]}"];')
     out += [f'{_q(sid)} -> "__GOAL";' for sid in sinks]
     if show_bank:
         for lem in lemma_bank.load(out_dir):
@@ -257,7 +260,7 @@ def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, ba
     out = ["digraph project {", f'rankdir=BT; bgcolor=transparent; fontcolor="{H["text"]}"; compound=true; newrank=true; '
            "nodesep=0.3; ranksep=0.5;", NODE, EDGE,
            f'"__PROBLEM" [label={_hl("Theorem", _wrap(problem, 60, 3))}, '
-           f'penwidth=2.2, color="{H["text"]}", fillcolor="{H["panel"]}"];']
+           f'penwidth=2.0, color="{H["accent"]}", fillcolor="{H["panel"]}"];']
     for sid, s in groups:
         attempts = sorted(a for a in by_attempt if (assigned.get(a) == sid if sid != "__none" else a in loose))
         status = stat.get(sid, {}).get("status", "untried") if sid != "__none" else "active"
@@ -267,7 +270,7 @@ def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, ba
         title = (sid + " · " if sid != "__none" else "") + s.get("name", "")
         out.append(f'subgraph {_q("cluster_" + sid)} {{ style="rounded,filled{",dashed" if status == "untried" else ""}"; '
                    f'fillcolor="{_tint(color, 0.06)}"; color="{color}"; penwidth=1.2; labelloc="t"; '
-                   f'label={_hl(title, "", status, color)}; fontname="Helvetica"; fontsize=11;')
+                   f'label={_hl(title, "", status, color)}; fontname="Open Sans"; fontsize=11;')
         snode = f"S::{sid}"
         js = stat.get(sid, {}).get("judgments", [])
         sub = f"last: {js[-1]['verdict']}" if js else ""
@@ -325,9 +328,9 @@ def render_project_graph(out_dir: str) -> None:
         return
     st.graphviz_chart(project_graph_dot(out_dir, steps, untried, bank, allrev), width="stretch")
     st.caption("Clusters: strategies (blue active, green succeeded, red refuted, amber blocked, "
-               "violet viable, grey out of attempts, dashed untried). Attempts (with branch) are outlined "
+               "violet viable, gray out of attempts, dashed untried). Attempts (with branch) are outlined "
                "blue, red when failing, green when accepted. "
-               "Notes: partial results, counterexamples and failed approaches from the bank. "
+               "Notes: partial results, counterexamples, and failed approaches from the bank. "
                "Use the chart's fullscreen button to enlarge it.")
 
 
@@ -496,16 +499,17 @@ def render_proof_graph(out_dir: str, attempts=None, key: str = "proof_graph") ->
 
 def render_pipeline(out_dir: str, config: dict) -> None:
     import streamlit as st
+    theme.section_header("Pipeline", "Execution flow, stage call counts, and regulator feedback loops.")
     st.graphviz_chart(pipeline_dot(out_dir, config), width="content")
-    st.caption("Outline in the role's colour: has run (×calls); thick and filled: running now; grey: not yet. "
-               "Red dashed: rejection; red dotted: escalation; amber: the regulator's revisions; "
-               "violet: a new strategy.")
+    st.caption("Outline in the role's color: has run (×calls); thick and filled: running now; gray: not yet. "
+               "Red dashed: rejection; red dotted: escalation; amber: regulator revisions; "
+               "violet: next strategy.")
 
 
 def render_comm(out_dir: str) -> None:
     import streamlit as st
     if not out_dir or not os.path.isdir(out_dir):
-        st.caption("The agent graph appears once a run has an output directory.")
+        theme.empty_state("No agent graph yet", "The communication graph appears once a run has an output directory.")
         return
     events = st.toggle("Include orchestrator events", value=False, key="comm_events")
     dot = comm_dot(out_dir, events)
@@ -513,29 +517,38 @@ def render_comm(out_dir: str) -> None:
         st.caption("No messages between agents yet.")
         return
     st.graphviz_chart(dot, width="content")
-    st.caption("Boxes in each role's colour. Arrows: messages (count; thicker = more). Red: escalations; "
-               "amber: cannot follow; blue: questions.")
+    st.caption("Boxes use each role's color. Arrows show message counts (thicker = more). "
+               "Red: escalations; amber: cannot follow; blue: questions.")
 
 
 # ---------------------------------------------------------------------------
 # Strategy map
 # ---------------------------------------------------------------------------
 
-STATUS_ICON = {"untried": "⚪ untried", "active": "🔵 active", "viable": "🟣 viable, waiting",
-               "failed": "🔴 refuted",
-               "blocked": "🟠 blocked", "exhausted": "🟤 out of attempts", "succeeded": "🟢 succeeded"}
+STATUS_ICON = {
+    "untried": "○ untried",
+    "active": "● active",
+    "viable": "◐ viable",
+    "failed": "✕ refuted",
+    "blocked": "▲ blocked",
+    "exhausted": "◌ exhausted",
+    "succeeded": "✓ succeeded",
+}
 
 
 def render_strategies(out_dir: str) -> None:
     import streamlit as st
     import strategies
+    theme.section_header("Strategies", "Candidate proof routes, judge verdicts, and learned selection scores.")
     if not out_dir or not os.path.isdir(out_dir):
-        st.info("No run selected.")
+        theme.empty_state("No project selected", "Pick or start a project to inspect its strategies.")
         return
     m = strategies.load_map(out_dir)
     if not m.get("strategies"):
-        st.info("No strategy map yet. It is written before the first plan when "
-                "*Strategy map before planning* is on (Architecture settings).")
+        theme.empty_state(
+            "No strategy map yet",
+            "The strategist maps distinct proof routes before the first plan when Strategy map before planning is enabled.",
+        )
         return
     stat = strategies.statuses(out_dir)
     order = {s["id"]: i for i, s in enumerate(strategies.ordered_untried(out_dir))}
@@ -558,7 +571,14 @@ def render_strategies(out_dir: str) -> None:
                      "Verdict": (v.get("judgments") or [{}])[-1].get("verdict", ""),
                      "Gap / note": (v.get("judgments") or [{}])[-1].get("gap") or v["note"]})
     counts = {k: sum(1 for v in stat.values() if v["status"] == k) for k in strategies.STATUSES}
-    st.caption(" · ".join(f"{STATUS_ICON.get(k, k)}: {n}" for k, n in counts.items() if n))
+    tried = sum(1 for v in stat.values() if v.get("attempts"))
+    summary_txt = " · ".join(f"{STATUS_ICON.get(k, k)}: {n}" for k, n in counts.items() if n)
+    st.html(
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.65rem;margin-bottom:0.45rem">'
+        + theme.meter_html(tried, len(stat), "Tried")
+        + f'<span style="font-size:0.8rem;color:var(--text-muted)">{summary_txt}</span>'
+        + "</div>"
+    )
     with st.container(height=440 if len(rows) > 8 else "content", border=False, key="strategy_table"):
         st.markdown(tex.table(rows))
     st.caption("**Next**: position in the strategist's ranking. **Reward**: verifiers' outcome of each "

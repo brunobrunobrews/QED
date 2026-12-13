@@ -70,22 +70,29 @@ def _paths(output_dir: str) -> tuple[str, str, str, str]:
 
 
 class _Lock:
-    """Cross-process lock via an exclusive lock file (works on Windows too)."""
+    """Cross-process lock via an exclusive lock file with ownership verification."""
 
     def __init__(self, path: str, timeout: float = 10.0):
         self.path, self.timeout = path, timeout
+        self.token = f"{os.getpid()}:{time.time_ns()}"
+        self.fd = -1
 
     def __enter__(self):
         deadline = time.time() + self.timeout
         while True:
             try:
                 self.fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(self.fd, self.token.encode("utf-8"))
                 return self
             except FileExistsError:
-                try:  # break a lock left behind by a crashed writer
-                    if time.time() - os.path.getmtime(self.path) > self.timeout:
-                        os.remove(self.path)
-                        continue
+                try:  # break a stale lock left behind by a crashed writer
+                    st = os.stat(self.path)
+                    if time.time() - st.st_mtime > max(self.timeout, 15.0):
+                        stale_tok = open(self.path, encoding="utf-8", errors="ignore").read().strip()
+                        # Re-verify mtime before removing so we never unlink a freshly re-acquired lock
+                        if os.stat(self.path).st_mtime == st.st_mtime and stale_tok != self.token:
+                            os.remove(self.path)
+                            continue
                 except OSError:
                     pass
                 if time.time() > deadline:
@@ -93,9 +100,14 @@ class _Lock:
                 time.sleep(0.05)
 
     def __exit__(self, *exc):
-        os.close(self.fd)
+        if self.fd >= 0:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
         try:
-            os.remove(self.path)
+            if open(self.path, encoding="utf-8", errors="ignore").read().strip() == self.token:
+                os.remove(self.path)
         except OSError:
             pass
 
@@ -203,8 +215,10 @@ def mark_read(output_dir: str, handle: str) -> None:
         all_msgs = read_all(output_dir)
         cursors = _cursors(output_dir)
         cursors[handle] = all_msgs[-1]["id"] if all_msgs else 0
-        with open(cursor_path, "w", encoding="utf-8") as f:
+        tmp = f"{cursor_path}.tmp.{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(cursors, f, indent=1)
+        os.replace(tmp, cursor_path)
 
 
 def last_id(output_dir: str) -> int:
@@ -239,8 +253,10 @@ def _render(output_dir: str, msgs: list[dict]) -> None:
     header = ("# Agent Board\n\nEvery agent, the orchestrator and the user post here. "
               "`@handle` reaches an agent at its next call; escalations go to the "
               "orchestrator, which routes them to the regulator.\n\n")
-    with open(md, "w", encoding="utf-8") as f:
+    tmp = f"{md}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as f:
         f.write(header + format_messages(msgs))
+    os.replace(tmp, md)
 
 
 def agent_instructions(output_dir: str, handle: str, python: str | None = None,

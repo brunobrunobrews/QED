@@ -22,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from datetime import datetime
 
 import yaml
@@ -46,14 +47,37 @@ def load_prompt(prompts_dir: str, name: str, **kwargs) -> str:
 
 def check_prerequisites(config: dict):
     """Check only the CLIs used by the configured pipeline roles."""
-    from decomposition_prover import DEFAULT_MODELS, get_agent_role_cfg
+    from decomposition_prover import DEFAULT_MODELS, apply_tier, get_agent_role_cfg
     from model_runner import resolve_agent_provider_config
 
-    roles = [config.get("pipeline", {}).get(name, {})
-             for name in ("literature_survey", "proof_summary")]
-    roles.extend(get_agent_role_cfg(config, name) for name in DEFAULT_MODELS)
+    prover_mode = str((config.get("prover") or {}).get("mode", "tight")).strip().lower()
+    pipeline_cfg = config.get("pipeline") or {}
+    roles: list[dict] = []
+    if prover_mode == "loose":
+        loose_cfg = config.get("loose") or {}
+        roles.append(apply_tier(config, loose_cfg.get("prover") or {"tier": "strategist"}))
+        roles.append(apply_tier(config, loose_cfg.get("verifier") or {"tier": "architect"}))
+        if loose_cfg.get("brainstorm"):
+            roles.append(get_agent_role_cfg(config, "strategist"))
+    else:
+        roles.append(pipeline_cfg.get("literature_survey") or {})
+        roles.extend(get_agent_role_cfg(config, name) for name in DEFAULT_MODELS)
+    if pipeline_cfg.get("proof_summary"):
+        roles.append(pipeline_cfg["proof_summary"])
+    wu_cfg = pipeline_cfg.get("proof_writeup") or {}
+    if wu_cfg.get("enabled", True):
+        wu_role = {k: v for k, v in wu_cfg.items() if k in ("provider", "model", "tier", "reasoning_effort", "thinking_level")} or {"tier": "architect"}
+        roles.append(apply_tier(config, wu_role))
+    strat_seats = ((config.get("decomposition") or {}).get("strategist") or {}).get("models")
+    if isinstance(strat_seats, list):
+        for seat in strat_seats:
+            if isinstance(seat, dict) and (seat.get("provider") or seat.get("model") or seat.get("tier")):
+                roles.append(apply_tier(config, seat))
+
     commands = set()
     for role in roles:
+        if not isinstance(role, dict) or not role:
+            continue
         provider, provider_cfg = resolve_agent_provider_config(config, role)
         commands.add(provider_cfg.get("cli_path", provider))
     missing = sorted(cmd for cmd in commands if shutil.which(cmd) is None)
@@ -143,25 +167,27 @@ def _fallback_save_response(
                     f.write("")
 
 
+_DIFFICULTY_RE = re.compile(
+    r"^\s*(?:#{1,4}\s*)?\*{0,2}(?:classification|difficulty)\*{0,2}\s*:\*{0,2}\s*\*{0,2}(easy|medium|hard)\b",
+    re.IGNORECASE,
+)
+
+
 def _parse_difficulty(output_dir: str) -> str:
     """Parse the difficulty classification from difficulty_evaluation.md.
 
-    Looks for a line like '## Classification: Easy' (or Medium / Hard).
+    Matches both legacy '## Classification: Easy' and slimmed 'Difficulty: Easy'
+    (with optional markdown bold) without false-matching prose like 'Not Easy'.
     Returns 'easy', 'medium', 'hard', or 'unknown'.
     """
     path = os.path.join(output_dir, "related_info", "difficulty_evaluation.md")
     if not os.path.exists(path):
         return "unknown"
-    with open(path) as f:
+    with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
-            if "classification" in line.lower():
-                upper = line.upper()
-                if "EASY" in upper:
-                    return "easy"
-                if "MEDIUM" in upper:
-                    return "medium"
-                if "HARD" in upper:
-                    return "hard"
+            m = _DIFFICULTY_RE.match(line)
+            if m:
+                return m.group(1).lower()
     return "unknown"
 
 
@@ -265,7 +291,12 @@ class TokenTracker:
         self.md_path = os.path.join(output_dir, "TOKEN_USAGE.md")
         self.json_path = os.path.join(output_dir, "token_usage.json")
         self.start_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self._lock = threading.Lock()
         self._load_previous()
+
+    @property
+    def total_cost_usd(self) -> float:
+        return float(self.totals.get("cost_usd", 0.0))
 
     def _load_previous(self):
         """On resume, keep the usage already recorded instead of overwriting it."""
@@ -290,9 +321,10 @@ class TokenTracker:
     def record(self, call_name: str, input_tokens: int, output_tokens: int,
                elapsed: float, provider: str = "claude", model: str = "",
                extra: dict | None = None):
-        self._aggregate(call_name, input_tokens, output_tokens, elapsed,
-                        provider, model, extra or {})
-        self._save()
+        with self._lock:
+            self._aggregate(call_name, input_tokens, output_tokens, elapsed,
+                            provider, model, extra or {})
+            self._save()
 
     def _aggregate(self, call_name, input_tokens, output_tokens, elapsed,
                    provider, model, extra):
@@ -395,8 +427,10 @@ class TokenTracker:
             )
         lines.append("")
 
-        with open(self.md_path, "w", encoding="utf-8") as f:
+        md_tmp = self.md_path + f".tmp.{os.getpid()}"
+        with open(md_tmp, "w", encoding="utf-8") as f:
             f.write("\n".join(lines))
+        os.replace(md_tmp, self.md_path)
 
         data = {
             "model": self.model,
@@ -411,8 +445,10 @@ class TokenTracker:
             "per_agent": self.per_agent,
             "calls": self.calls,
         }
-        with open(self.json_path, "w", encoding="utf-8") as f:
+        js_tmp = self.json_path + f".tmp.{os.getpid()}"
+        with open(js_tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
+        os.replace(js_tmp, self.json_path)
 
 
 # ---------------------------------------------------------------------------
@@ -584,11 +620,12 @@ async def main():
     check_prerequisites(config)
 
     claude_cfg = config.get("claude", {})
-    prover_mode = config.get("prover", {}).get("mode", "decomposition")
+    prover_mode = str((config.get("prover") or {}).get("mode", "tight")).strip().lower()
+    if prover_mode == "decomposition":
+        prover_mode = "tight"
 
-    if prover_mode != "decomposition":
-        print(f"ERROR: prover.mode must be 'decomposition' (got: {prover_mode!r}). "
-              f"Simple mode has been removed.")
+    if prover_mode not in ("tight", "loose"):
+        print(f"ERROR: prover.mode must be 'tight' (or 'decomposition') or 'loose' (got: {prover_mode!r}).")
         sys.exit(1)
 
     problem_file = os.path.abspath(args.input)
@@ -602,14 +639,6 @@ async def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_base = os.path.dirname(script_dir)
     prompts_dir = os.path.join(project_base, "prompts")
-    skill_dir = os.path.join(project_base, "skill")
-
-    # Load math skill (used as system prompt for the literature survey agent)
-    math_skill_path = os.path.join(skill_dir, "super_math_skill.md")
-    proving_skill = ""
-    if os.path.exists(math_skill_path):
-        with open(math_skill_path) as f:
-            proving_skill = f.read()
 
     os.makedirs(output_dir, exist_ok=True)
     clear_usage_limit(output_dir)   # a new start: the smoke test already got through
@@ -676,83 +705,122 @@ async def main():
         os.path.join(output_dir, "human_help", "additional_verify_rule_global.md"),
     )
 
-    # -------------------------------------------------------
-    # Stage 0: Literature Survey
-    # -------------------------------------------------------
-    related_info_dir = os.path.join(output_dir, "related_info")
-    if skip_survey:
+    if prover_mode == "loose":
         print("=" * 60)
-        print("STAGE 0: Literature Survey  [SKIPPED — already complete]")
+        print("STAGE 1: Proof Search  [LOOSE MODE — Unhobbled]")
+        print("  (Persistent tool-empowered frontier session + independent verification gate)")
         print("=" * 60)
-        print(f"  Using existing survey at: {related_info_dir}")
-    else:
-        print("=" * 60)
-        print("STAGE 0: Literature Survey")
-        print("=" * 60)
-        set_stage("literature survey")
-        related_info_dir = await run_literature_survey(
-            output_dir, problem_file, claude_opts, prompts_dir,
-            config=config, math_skill=proving_skill, tracker=tracker,
+        from loose_prover import run_loose_prover
+        set_stage("loose proving")
+        verified = await run_loose_prover(
+            problem_file=problem_file,
+            output_dir=output_dir,
+            config=config,
+            prompts_dir=prompts_dir,
+            claude_opts=claude_opts,
+            tracker=tracker,
         )
-        print(f"  Survey saved to: {related_info_dir}")
+    else:
+        # -------------------------------------------------------
+        # Stage 0: Literature Survey (Tight Mode)
+        # -------------------------------------------------------
+        related_info_dir = os.path.join(output_dir, "related_info")
+        if skip_survey:
+            print("=" * 60)
+            print("STAGE 0: Literature Survey  [SKIPPED — already complete]")
+            print("=" * 60)
+            print(f"  Using existing survey at: {related_info_dir}")
+        else:
+            print("=" * 60)
+            print("STAGE 0: Literature Survey")
+            print("=" * 60)
+            set_stage("literature survey")
+            related_info_dir = await run_literature_survey(
+                output_dir, problem_file, claude_opts, prompts_dir,
+                config=config, math_skill="", tracker=tracker,
+            )
+            print(f"  Survey saved to: {related_info_dir}")
 
-    difficulty = _parse_difficulty(output_dir)
-    if difficulty != "unknown":
-        print(f"  Difficulty: {difficulty.upper()}")
-    print()
-
-    # -------------------------------------------------------
-    # Easy short-circuit: the literature survey agent has produced
-    # the proof directly. Skip Stage 1 (decomposition prover) and
-    # Stage 2 (proof effort summary).
-    # -------------------------------------------------------
-    proof_file = os.path.join(output_dir, "proof.md")
-    if difficulty == "easy" and _file_nonempty(proof_file):
-        print("=" * 60)
-        print("EASY PATH: Survey agent produced proof directly")
-        print("  Skipping Stage 1 (decomposition prover) and Stage 2 (summary).")
-        print("=" * 60)
+        difficulty = _parse_difficulty(output_dir)
+        if difficulty != "unknown":
+            print(f"  Difficulty: {difficulty.upper()}")
         print()
-        print("=" * 60)
-        print("  PIPELINE COMPLETE  [easy short-circuit]")
-        print("=" * 60)
-        print(f"  Proof at:    {proof_file}")
-        print(f"  Token usage: {tracker.md_path}")
-        print(f"  Output:      {output_dir}")
-        return
 
-    # -------------------------------------------------------
-    # Stage 1: Decomposition prover
-    # -------------------------------------------------------
-    print("=" * 60)
-    print("STAGE 1: Proof Search  [DECOMPOSITION MODE]")
-    print("  (Decomposition-based proving with step-by-step verification)")
-    print("=" * 60)
+        # -------------------------------------------------------
+        # Easy short-circuit (ALWAYS gated by independent verification)
+        # -------------------------------------------------------
+        proof_file = os.path.join(output_dir, "proof.md")
+        easy_verified = False
+        if difficulty == "easy" and _file_nonempty(proof_file):
+            import proof_writeup
+            print("=" * 60)
+            print("EASY PATH: Survey agent produced proof directly — verifying independently")
+            print("=" * 60)
+            set_stage("verifying easy proof")
+            ver_role = proof_writeup.resolve_role_cfg(
+                config,
+                ((config.get("decomposition") or {}).get("models") or {}).get("detailed_verifier"),
+                default_tier="architect",
+            )
+            easy_report = os.path.join(related_info_dir, "easy_verification.md")
+            easy_ok, _ = await proof_writeup.run_independent_verifier(
+                output_dir=output_dir,
+                problem_file=problem_file,
+                proof_file=proof_file,
+                report_file=easy_report,
+                prompts_dir=prompts_dir,
+                config=config,
+                claude_opts=claude_opts,
+                role_cfg=ver_role,
+                tracker=tracker,
+                call_name="easy_path_verify",
+            )
+            if easy_ok:
+                easy_verified = True
+                verified = open(proof_file, encoding="utf-8").read()
+                print("  Easy proof PASSED independent verification.")
+            else:
+                print(f"  Easy proof FAILED independent verification ({easy_report}) — escalating to Stage 1.")
+                rw = os.path.join(related_info_dir, "related_work.md")
+                if not _file_nonempty(rw):
+                    with open(rw, "w", encoding="utf-8") as f:
+                        f.write(f"# Escalated from Easy Path\n\nInitial survey proof failed verification. See `{easy_report}`.\n")
 
-    from decomposition_prover import run_decomposition_prover
-    set_stage("proof search")
+        if not easy_verified:
+            # -------------------------------------------------------
+            # Stage 1: Decomposition prover (Tight Mode)
+            # -------------------------------------------------------
+            print("=" * 60)
+            print("STAGE 1: Proof Search  [TIGHT MODE]")
+            print("  (Structured decomposition-based proving with step-by-step verification)")
+            print("=" * 60)
 
-    related_work_file = os.path.join(related_info_dir, "related_work.md")
-    # difficulty_evaluation.md is still generated by the literature survey and
-    # parsed for the console banner via _parse_difficulty(); the decomposer
-    # itself no longer consumes it.
+            from decomposition_prover import run_decomposition_prover
+            set_stage("proof search")
 
-    verified = await run_decomposition_prover(
-        problem_file=problem_file,
-        related_work_file=related_work_file,
-        output_dir=output_dir,
-        config=config,
-        prompts_dir=prompts_dir,
-        claude_opts=claude_opts,
-        logger=PipelineLogger(output_dir, "DecompositionProver"),
-        tracker=tracker,
-    )
+            related_work_file = os.path.join(related_info_dir, "related_work.md")
+            verified = await run_decomposition_prover(
+                problem_file=problem_file,
+                related_work_file=related_work_file,
+                output_dir=output_dir,
+                config=config,
+                prompts_dir=prompts_dir,
+                claude_opts=claude_opts,
+                logger=PipelineLogger(output_dir, "DecompositionProver"),
+                tracker=tracker,
+            )
 
     # The prover returns the proof only when it was verified. proof.md alone is not
     # enough: it is written for every proof attempt, verified or not.
     ok = bool((verified or "").strip())
 
+    import hitl
     import strategies
+    gate = hitl.active_gate(output_dir)
+    if gate:
+        print(f"  PAUSED (HITL gate): {gate.get('summary', gate.get('kind'))}")
+        print("  Approve from the UI (or switch to Auto mode) and continue.")
+        return
     pause = strategies.paused(output_dir)
     if pause:   # proof.md may exist from failed attempts; the pause decides
         print(f"  PAUSED: strategy budget exhausted. Report: {pause['report']}")
@@ -760,9 +828,22 @@ async def main():
         return
 
     if ok:
-        print("  Decomposition prover completed successfully")
+        print(f"  Prover ({prover_mode} mode) completed successfully")
+        # -------------------------------------------------------
+        # Stage 1.5: Final Proof Writeup & Simplification
+        # -------------------------------------------------------
+        import proof_writeup
+        await proof_writeup.run_proof_writeup(
+            output_dir=output_dir,
+            problem_file=problem_file,
+            verified_proof_text=verified,
+            prompts_dir=prompts_dir,
+            config=config,
+            claude_opts=claude_opts,
+            tracker=tracker,
+        )
     else:
-        print("  Decomposition prover failed to produce a proof")
+        print(f"  Prover ({prover_mode} mode) failed to produce a proof")
 
     # -------------------------------------------------------
     # Stage 2: Proof Effort Summary

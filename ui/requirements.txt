@@ -1,3 +1,5 @@
-streamlit
-pyyaml
-streamlit-autorefresh
+starlette>=0.38
+uvicorn[standard]>=0.30
+watchdog>=4.0
+python-multipart>=0.0.9
+pyyaml>=6.0

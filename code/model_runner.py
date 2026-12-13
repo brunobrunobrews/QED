@@ -288,6 +288,11 @@ RESUME_PROMPT = ("You were interrupted (a usage limit or a restart) before you f
                  "answer you were asked for.")
 
 
+_RESUME_LOCK = threading.Lock()
+_GEMINI_HOME_LOCK = threading.Lock()
+DEFAULT_CALL_TIMEOUT = 1800  # 30 min default wall-clock guard per CLI call (0 = unlimited)
+
+
 def _resume_path() -> str:
     return os.path.join(_HB["dir"], RESUME_FILE) if _HB["dir"] else ""
 
@@ -305,9 +310,10 @@ def _resume_save(data: dict) -> None:
     if not path:
         return
     try:
-        with open(path + ".tmp", "w", encoding="utf-8") as f:
+        tmp = f"{path}.tmp.{os.getpid()}.{threading.get_ident()}"
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=1)
-        os.replace(path + ".tmp", path)
+        os.replace(tmp, path)
     except OSError:
         pass
 
@@ -318,13 +324,15 @@ def _resume_key(call_name: str, prompt: str, instructions: str | None) -> str:
 
 
 def resumable_session(key: str) -> str:
-    return (_resume_load().get(key) or {}).get("session", "")
+    with _RESUME_LOCK:
+        return (_resume_load().get(key) or {}).get("session", "")
 
 
 def note_session(key: str, session: str, call_name: str = "") -> None:
-    data = _resume_load()
-    data[key] = {"session": session, "call": call_name, "at": datetime.now().isoformat(timespec="seconds")}
-    _resume_save(data)
+    with _RESUME_LOCK:
+        data = _resume_load()
+        data[key] = {"session": session, "call": call_name, "at": datetime.now().isoformat(timespec="seconds")}
+        _resume_save(data)
 
 
 # Codex and Gemini cannot take a session id up front. Their calls are noted at the
@@ -338,20 +346,22 @@ CONTINUE_NOTE = ("> **Resumed task.** An earlier run of this exact task was inte
 
 def note_call(key: str, provider: str, call_name: str, prompt: str) -> dict:
     """Note a Codex/Gemini call at its start; returns the entry left by an interrupted run, if any."""
-    data = _resume_load()
-    prev = data.get(key)
-    data[key] = {**(prev or {}), "provider": provider, "call": call_name, "marker": prompt_marker(prompt),
-                 "started": (prev or {}).get("started") or time.time(),
-                 "at": datetime.now().isoformat(timespec="seconds")}
-    _resume_save(data)
-    return prev or {}
+    with _RESUME_LOCK:
+        data = _resume_load()
+        prev = data.get(key)
+        data[key] = {**(prev or {}), "provider": provider, "call": call_name, "marker": prompt_marker(prompt),
+                     "started": (prev or {}).get("started") or time.time(),
+                     "at": datetime.now().isoformat(timespec="seconds")}
+        _resume_save(data)
+        return prev or {}
 
 
 def set_session(key: str, session: str) -> None:
-    data = _resume_load()
-    if key in data:
-        data[key]["session"] = session
-        _resume_save(data)
+    with _RESUME_LOCK:
+        data = _resume_load()
+        if key in data:
+            data[key]["session"] = session
+            _resume_save(data)
 
 
 def prompt_marker(prompt: str) -> str:
@@ -516,7 +526,7 @@ def claude_result_text(data: object) -> str:
 
 
 def kill_process_tree(proc) -> None:
-    """Kill a CLI process and its children (the Claude CLI spawns node)."""
+    """Kill a CLI process and its entire child tree (Claude spawns node, agents spawn python)."""
     if proc.poll() is not None:
         return
     try:
@@ -524,7 +534,16 @@ def kill_process_tree(proc) -> None:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
                            capture_output=True, check=False)
         else:
-            proc.kill()
+            import signal
+            try:
+                pgid = os.getpgid(proc.pid)
+                os.killpg(pgid, signal.SIGTERM)
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    os.killpg(pgid, signal.SIGKILL)
+            except OSError:
+                proc.kill()
     except OSError:
         pass
 
@@ -561,39 +580,60 @@ async def run_claude_agent(
         "--model", model,
         *claude_cli_flags(claude_opts),
     ]
+    inline_inst_prefix = ""
     if instructions:
-        base_cmd += ["--append-system-prompt", instructions]
+        if os.name == "nt" and len(instructions) > 8000:
+            inline_inst_prefix = f"<system_instructions>\n{instructions}\n</system_instructions>\n\n"
+        else:
+            base_cmd += ["--append-system-prompt", instructions]
 
     # Resume a session this same call left unfinished (limit, crash, Stop); else a new one.
+    # Loose mode may also pass fixed_session_id (round 1) or continue_session_id (warm follow-up).
+    fixed_sid = claude_opts.get("fixed_session_id")
+    cont_sid = claude_opts.get("continue_session_id")
+    raw_timeout = claude_opts.get("call_timeout_seconds", DEFAULT_CALL_TIMEOUT)
+    call_timeout = float(raw_timeout) if raw_timeout and float(raw_timeout) > 0 else None
     resume_key = _resume_key(call_name, prompt, instructions)
-    session = resumable_session(resume_key)
+    session = cont_sid or resumable_session(resume_key)
     resuming = bool(session)
 
-    def _build():
+    def _build() -> tuple[list[str], str]:
         nonlocal session
-        if resuming:
+        if cont_sid and session == cont_sid:
+            head = ["--resume", cont_sid]
+            text = inline_inst_prefix + prompt
+        elif resuming:
             head = ["--resume", session]
             text = RESUME_PROMPT
         else:
-            session = str(uuid.uuid4())
+            session = fixed_sid or str(uuid.uuid4())
             note_session(resume_key, session, call_name)
             head = ["--session-id", session]
-            text = prompt
-        # "--" ends option parsing: --tools is variadic and would swallow the prompt.
-        return base_cmd + head + ["--", text]
+            text = inline_inst_prefix + prompt
+        # Pipe prompt via stdin to avoid Windows 32KB CreateProcessW argv limit.
+        return base_cmd + head, text
 
-    cmd = _build()
+    cmd, stdin_text = _build()
     if resuming and logger:
         logger.log(f"[Claude] Resuming the unfinished session {session} of {call_name}")
 
     running: list = []
 
     def _call():
-        # Popen (not run) so a cancelled call can kill its process (parallel branches).
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                encoding="utf-8", errors="replace", cwd=working_dir, env=env)
+        # Popen (not run) so a cancelled call or timeout can kill its process tree.
+        popen_kw: dict = dict(
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            encoding="utf-8", errors="replace", cwd=working_dir, env=env,
+        )
+        if os.name != "nt":
+            popen_kw["start_new_session"] = True
+        proc = subprocess.Popen(cmd, **popen_kw)
         running.append(proc)
-        out, err = proc.communicate()
+        try:
+            out, err = proc.communicate(input=stdin_text, timeout=call_timeout)
+        except subprocess.TimeoutExpired:
+            kill_process_tree(proc)
+            raise
         return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
     # Usage summed over every attempt: failed attempts still consume tokens.
@@ -636,7 +676,7 @@ async def run_claude_agent(
                     logger.log(f"[Claude] Retrying in {wait}s...")
                 await asyncio.sleep(wait)
                 resuming = True      # pick the failed session up where it stopped
-                cmd = _build()
+                cmd, stdin_text = _build()
                 continue
             if tracker:
                 tracker.record(call_name or "claude", total_usage["input_tokens"],
@@ -668,10 +708,12 @@ async def run_claude_agent(
             response_error = f"Claude CLI exited with code {result.returncode}"
 
         if response_error and resuming and "no conversation found" in (result.stdout + result.stderr).lower():
-            # The saved session is gone: start the call afresh, at no retry cost.
+            # The saved session is gone: clear cont_sid & fixed_sid so we start cleanly afresh.
             resuming = False
+            cont_sid = None
+            fixed_sid = None
             drop_session(resume_key)
-            cmd = _build()
+            cmd, stdin_text = _build()
             continue
 
         if response_error and is_usage_limit(response_error, (result.stdout or "")[-2000:], (result.stderr or "")[-2000:]):
@@ -703,7 +745,7 @@ async def run_claude_agent(
                     logger.log(f"[Claude] Retrying in {wait}s...")
                 await asyncio.sleep(wait)
                 resuming = True      # pick the failed session up where it stopped
-                cmd = _build()
+                cmd, stdin_text = _build()
                 continue
             if tracker:
                 tracker.record(call_name or "claude", total_usage["input_tokens"],
@@ -738,8 +780,9 @@ async def run_claude_agent(
 # ---------------------------------------------------------------------------
 
 DEFAULT_CODEX_MODEL = "gpt-6.2-astra"
-# Highest efforts for general-purpose models in the 2026-12-06 Codex CLI catalog.
+# Highest efforts for general-purpose models in the Codex CLI catalog.
 CODEX_MODEL_MAX_EFFORT = {
+    "gpt-6.3-astra": "ultra",
     DEFAULT_CODEX_MODEL: "ultra", "gpt-6.2-sol": "ultra",
     "gpt-6.1-terra": "ultra", "gpt-6.1-sol": "ultra",
     "gpt-6-astra": "ultra", "gpt-6-sol": "ultra", "gpt-6-luna": "max",
@@ -767,10 +810,26 @@ def codex_command(prompt: str, config: dict, working_dir: str, resume: str = "")
 
 def run_codex_cli(prompt: str, config: dict, working_dir: str, timeout=None, resume: str = "", on_thread=None):
     """Run Codex, streaming its JSONL so the thread id is known (on_thread) before it ends."""
-    cmd = codex_command(prompt, config, working_dir, resume)
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                            text=True, encoding="utf-8", errors="replace", cwd=working_dir)
-    timer = threading.Timer(timeout, proc.kill) if timeout else None
+    use_stdin = len(prompt or "") > 6000
+    cmd = codex_command("-" if use_stdin else prompt, config, working_dir, resume)
+    eff_timeout = timeout if timeout is not None else (
+        float(config.get("call_timeout_seconds", DEFAULT_CALL_TIMEOUT)) or None
+    )
+    popen_kw: dict = dict(
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdin=subprocess.PIPE if use_stdin else subprocess.DEVNULL,
+        text=True, encoding="utf-8", errors="replace", cwd=working_dir,
+    )
+    if os.name != "nt":
+        popen_kw["start_new_session"] = True
+    proc = subprocess.Popen(cmd, **popen_kw)
+    if use_stdin and proc.stdin:
+        try:
+            proc.stdin.write(prompt)
+            proc.stdin.close()
+        except OSError:
+            pass
+    timer = threading.Timer(eff_timeout, lambda: kill_process_tree(proc)) if eff_timeout else None
     if timer:
         timer.start()
     err: list[str] = []
@@ -911,12 +970,21 @@ def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None, re
     env = os.environ.copy()
     if config.get("api_key"):
         env["GEMINI_API_KEY"] = config["api_key"]
-    options = dict(capture_output=True, text=True, cwd=working_dir, timeout=timeout, env=env)
+    eff_timeout = timeout if timeout is not None else (
+        float(config.get("call_timeout_seconds", DEFAULT_CALL_TIMEOUT)) or None
+    )
+    use_stdin = len(prompt or "") > 6000
+    options: dict = dict(capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         cwd=working_dir, timeout=eff_timeout, env=env)
+    if use_stdin:
+        options["input"] = prompt
 
     if is_antigravity_cli(cli_path):
         if budget is not None:
             raise ValueError("Antigravity CLI cannot use thinking_budget. Set thinking_level or omit both settings.")
-        cmd = [cli_path, "--model", model, "--output-format", "json", "-p", prompt]
+        cmd = [cli_path, "--model", model, "--output-format", "json"]
+        if not use_stdin:
+            cmd.extend(["-p", prompt])
         if level:
             cmd.extend(["--effort", level.lower()])
         if approval == "yolo":
@@ -927,7 +995,7 @@ def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None, re
         return subprocess.run(cmd, **options)
 
     cmd = [cli_path, "-m", model, "--approval-mode", approval, "-o", "json"]
-    cmd += (["--resume", resume] if resume else []) + ["-p", prompt]
+    cmd += (["--resume", resume] if resume else []) + ([] if use_stdin else ["-p", prompt])
     if not level and budget is None:
         return subprocess.run(cmd, **options)
     if level and budget is not None:
@@ -941,9 +1009,13 @@ def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None, re
     # A home kept in the run folder (not a temporary one) so its chats survive for --resume.
     if working_dir:
         gemini_home = os.path.join(working_dir, ".qed-gemini-home")
-        os.makedirs(os.path.join(gemini_home, ".gemini"), exist_ok=True)
-        with open(os.path.join(gemini_home, ".gemini", "settings.json"), "w", encoding="utf-8") as f:
-            json.dump(settings, f)
+        with _GEMINI_HOME_LOCK:
+            os.makedirs(os.path.join(gemini_home, ".gemini"), exist_ok=True)
+            sp = os.path.join(gemini_home, ".gemini", "settings.json")
+            tmp = f"{sp}.tmp.{os.getpid()}.{threading.get_ident()}"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(settings, f)
+            os.replace(tmp, sp)
         env["GEMINI_CLI_HOME"] = gemini_home
         return subprocess.run(cmd, **options)
     with tempfile.TemporaryDirectory(prefix="qed-gemini-home-") as gemini_home:

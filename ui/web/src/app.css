@@ -1,0 +1,345 @@
+/* QED Desktop Harness — Design System
+ * Inherits Politodo's warm charcoal dark & warm paper light tokens, 3-role
+ * typography, global rem scaling (--ui), slidingPill, sibling dimming, and
+ * UI_changes.mp4 tactile capsule controls. Desktop-first, zero crisp #fff borders.
+ */
+
+:root {
+  font-size: calc(16px * var(--ui, 1));
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --font-display: 'Quicksand', 'Open Sans', system-ui, sans-serif;
+  --font-ui: 'Molengo', 'Open Sans', system-ui, sans-serif;
+  --font-body: 'Open Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Warm obsidian-charcoal dark (default) */
+  --bg: #141413;
+  --bg-sidebar: #181816;
+  --surface: #1c1c1a;
+  --surface-2: #242421;
+  --hover: #2c2c29;
+  --border: #343430;
+  --border-subtle: #262623;
+  --text: #ecebe4;
+  --text-secondary: #b4b2a9;
+  --text-muted: #9a998f;
+  --text-dim: #6f6e68;
+  --accent-bg: #173a52;
+  --accent-hover: #1e4b6a;
+  --accent-text: #9dd3f5;
+  --accent-border: rgba(157, 211, 245, 0.38);
+  --pill-fill: #ecebe4;
+  --pill-ink: #141413;
+  --ok: #5fd38d;
+  --ok-bg: rgba(95, 211, 141, 0.14);
+  --ok-border: rgba(95, 211, 141, 0.34);
+  --warn: #f0b956;
+  --warn-bg: rgba(240, 185, 86, 0.14);
+  --warn-border: rgba(240, 185, 86, 0.36);
+  --bad: #f2867c;
+  --bad-bg: #3d1d1b;
+  --bad-border: rgba(242, 134, 124, 0.38);
+  --violet: #c2a3f5;
+  --teal: #67d5c8;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --bg: #fbfbf9;
+  --bg-sidebar: #f4f3ee;
+  --surface: #ffffff;
+  --surface-2: #f2f1ec;
+  --hover: #eae8e1;
+  --border: #dddcd5;
+  --border-subtle: #e8e7e0;
+  --text: #22221f;
+  --text-secondary: #5f5e5a;
+  --text-muted: #6f6e68;
+  --text-dim: #929089;
+  --accent-bg: #dcecf7;
+  --accent-hover: #cde3f3;
+  --accent-text: #0b5a8c;
+  --accent-border: rgba(11, 90, 140, 0.28);
+  --pill-fill: #22221f;
+  --pill-ink: #fbfbf9;
+  --ok: #1b8a4b;
+  --ok-bg: rgba(27, 138, 75, 0.12);
+  --ok-border: rgba(27, 138, 75, 0.3);
+  --warn: #a86b08;
+  --warn-bg: rgba(168, 107, 8, 0.12);
+  --warn-border: rgba(168, 107, 8, 0.3);
+  --bad: #b3261e;
+  --bad-bg: #f9e3e1;
+  --bad-border: rgba(179, 38, 30, 0.3);
+  --violet: #6d47b8;
+  --teal: #0f7d72;
+  --shadow: 0 10px 28px rgba(24, 24, 20, 0.12);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+  overscroll-behavior: none;
+  user-select: none;
+}
+
+input,
+textarea,
+pre,
+code,
+.selectable {
+  user-select: text;
+}
+
+h1, h2, h3, h4 {
+  margin: 0;
+  text-wrap: balance;
+}
+h1, h2, h3, .brand {
+  font-family: var(--font-display);
+}
+h4, button, [role='tab'], [role='menuitem'] {
+  font-family: var(--font-ui);
+}
+input, textarea, select, p, li {
+  font-family: var(--font-body);
+}
+code, pre, .mono {
+  font-family: var(--font-mono);
+}
+
+:is(button, a, input, select, textarea, [tabindex]:not([tabindex='-1'])):focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 1px;
+}
+
+button {
+  cursor: pointer;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  transition:
+    transform 150ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    opacity 160ms ease;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+:root:not([data-motion='off']) button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Shared sliding pill indicator (Politodo pill.ts + UI_changes.mp4 FILTERS) */
+.seg-track {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.12rem;
+  padding: 0.2rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+}
+.seg-track > .slide-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, width;
+  transition:
+    transform 210ms var(--ease-out),
+    width 210ms var(--ease-out),
+    height 210ms var(--ease-out),
+    opacity 140ms ease;
+}
+.seg-track > button {
+  position: relative;
+  z-index: 1;
+  padding: 0.3rem 0.85rem;
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+.seg-track > button:hover {
+  color: var(--text);
+}
+.seg-track > button.on {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+/* Capsule pills & buttons */
+.btn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  height: 2.2rem;
+  padding: 0 0.9rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text);
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+.btn-pill:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--border);
+}
+.btn-pill.primary {
+  background: var(--pill-fill);
+  border-color: transparent;
+  color: var(--pill-ink);
+  font-weight: 600;
+}
+.btn-pill.primary:hover:not(:disabled) {
+  background: var(--accent-text);
+  color: #141413;
+}
+.btn-pill.accent {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.btn-pill.accent:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.btn-pill.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn);
+}
+.btn-pill.danger {
+  background: var(--bad-bg);
+  border-color: var(--bad-border);
+  color: var(--bad);
+}
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+.btn-icon:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.btn-icon.on {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+/* Status badge pill */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  padding: 0.16rem 0.58rem;
+  border-radius: 999px;
+  font-family: var(--font-ui);
+  font-size: 0.76rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+.badge i {
+  width: 0.44rem;
+  height: 0.44rem;
+  border-radius: 50%;
+  background: var(--text-dim);
+  display: inline-block;
+}
+.badge.ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok); }
+.badge.ok i { background: var(--ok); }
+.badge.accent { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent-text); }
+.badge.accent i { background: var(--accent-text); }
+.badge.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+.badge.warn i { background: var(--warn); }
+.badge.bad { background: var(--bad-bg); border-color: var(--bad-border); color: var(--bad); }
+.badge.bad i { background: var(--bad); }
+
+/* Matte card surface */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.95rem;
+}
+
+/* Minimal REFRESH rotating arc spinner */
+.spin {
+  display: inline-block;
+  width: 0.88rem;
+  height: 0.88rem;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent-text);
+  animation: qed-rot 780ms linear infinite;
+  flex: none;
+}
+@keyframes qed-rot { to { transform: rotate(360deg); } }
+
+/* Scrollbars: understated */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-dim);
+}
+
+/* Reduce motion toggle (Politodo pattern) */
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after {
+  transition: none !important;
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='on']) *,
+  :root:not([data-motion='on']) *::before,
+  :root:not([data-motion='on']) *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

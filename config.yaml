@@ -77,7 +77,32 @@ gemini:
 # =============================================================================
 
 prover:
-  mode: "decomposition"  # only "decomposition" is supported
+  # "tight" (alias "decomposition"): structured multi-agent pipeline (strategist panel,
+  #   decomposer plans, split/patch provers, verification cascade, regulator).
+  # "loose": unhobbled frontier mathematician session with direct tools (Bash/Python,
+  #   WebSearch, qed_tool.py verify/ask-human/checkpoint) and warm-context verification loop.
+  mode: "tight"
+
+loose:
+  brainstorm: false           # optional: seed Loose Mode with 3-strategist IDEAS.md inspiration (costs 2N+1 calls)
+  max_verify_rounds: 5        # max independent verifier -> warm --resume cycles before stopping
+  max_cost_usd: 0             # optional hard USD budget ceiling (0 = unlimited)
+  prover:
+    tier: "strategist"
+  verifier:
+    tier: "architect"         # Tip: use a different model family from prover to eliminate correlated blind spots
+
+# Wall-clock timeout per CLI call in seconds (0 = unlimited; prevents hung subprocesses)
+call_timeout_seconds: 1800
+
+# Optional container sandbox for computational verification scripts (`qed_tool.py sandbox-run`)
+sandbox:
+  enabled: false              # set true when Docker/Podman is available for isolated script execution
+  runtime: "docker"           # "docker" or "podman"
+  image: "python:3.12-slim"
+  network: "none"
+  memory: "4g"
+  cpus: "2"
 
 
 
@@ -101,6 +126,15 @@ pipeline:
   literature_survey:
     provider: "claude"
     reasoning_effort: "high"     # research + difficulty triage; may write an Easy proof
+
+  # Proof writeup & simplification stage (runs after Stage 1 verification, before Summary).
+  # Cleans decomposition scaffolding, inlines cited bank lemmas, simplifies exposition,
+  # and gates promotion with standalone verification.
+  proof_writeup:
+    enabled: true
+    verify_polished: true
+    export_tex: true
+    tier: "architect"
 
   # Proof effort summary agent (Stage 2).
   # Generates a summary of the entire proof journey after completion.
@@ -204,23 +238,18 @@ decomposition:
   # how many are tried. See <output>/strategies/STRATEGIES.md.
   strategist:
     enabled: true
-    route_brief: true          # the librarian moves prover guidance and verifier rules out of the brief
+    count: 3                   # number of strategists brainstorming together (1..5; 1 = single call)
+    route_brief: true          # deterministic Python router moves tagged prover/verifier notes out of brief (0 tokens)
     min_strategies: 6
     max_strategies: 15
     expand_when_exhausted: true  # ask for new strategies once all were tried
     max_expansions: 1            # EXPAND rounds before pausing for the user
     attempts_per_strategy: 2     # plan attempts a strategy gets while the judge says VIABLE
     max_strategies_tried: 0      # strategies to try before pausing (0 = no limit)
-    # Which strategy next. "judge": learned from the strategy judge's verdicts
-    # (code/selection.py). Each candidate is described by the judge's gap level
-    # (actionable / open / closed, or "first attempt") and three measures from
-    # the plan graph and the verifiers (share of the plan depending on the
-    # failing steps, recurrence of the same failure, share verified). A
-    # Bayesian linear model, learned per project from the verifiers' outcome
-    # of each attempt, predicts the next attempt's reward; Thompson sampling
-    # picks. "ranked": the strategist's ranking.
-    selection: "judge"
-    selection_seed: ""           # optional: another project's folder to learn from at the start
+    # Strategy selection: "llm" (default) — the Strategy Judge keeps VIABLE routes and
+    # the Regulator / Strategist ranking chooses the next route directly.
+    selection: "llm"
+    selection_seed: ""
     # Stagnation protocol: if the last N judged attempts did not beat the best
     # progress so far, the strategist reviews the failed routes, names the
     # assumptions they share and adds strategies that drop them.
@@ -252,13 +281,7 @@ decomposition:
     enabled: true
     hide_on_rewrite: true        # after a REWRITE, show only verified "general" lemmas
     max_adds_per_call: 2         # per prover call
-    archive_after_failures: 2
-    # Agents can "ask" the bank a question; a cheap model picks the relevant
-    # entries (models.librarian). Banks up to direct_max entries are answered
-    # by keyword search, with no model call.
-    librarian:
-      enabled: true
-      direct_max: 12    # banks up to this many entries: keyword search, no model call
+    archive_after_failures: 2    # bank queries ("ask" / "search") run via deterministic Python BM25 + LaTeX search (0 tokens)
 
   # Per-agent model selection. Each entry is a dict like:
   #   decomposer:
@@ -271,10 +294,6 @@ decomposition:
       tier: "strategist"           # maps the possible proof strategies (if strategist.enabled)
     strategy_judge:
       tier: "strategist"           # judges whether a strategy is refuted, blocked or still viable
-    librarian:
-      provider: "claude"
-      model: "claude-haiku-5-5"    # sorts the brief; answers "ask" queries about the lemma bank
-      reasoning_effort: "low"
     decomposer:
       tier: "architect"            # creates/revises proof decomposition plan
     key_prover:

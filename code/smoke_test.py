@@ -75,19 +75,27 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     prompt_files = [
         "literature_survey.md",
         "proof_effort_summary.md",
+        "loose_prover.md",
+        "proof_writeup.md",
+        "independent_verify.md",
     ]
     for pf in prompt_files:
         exists = os.path.exists(os.path.join(prompts_dir, pf))
         check(f"Prompt {pf} exists", exists)
 
-    # Decomposition mode prompts
+    # Decomposition & strategist panel prompts
     decomposition_prompt_files = [
         "decomposition-prover/decomposition.md",
         "decomposition-prover/single_prover.md",
+        "decomposition-prover/key_prover.md",
         "decomposition-prover/regulator.md",
         "decomposition-prover/proof_verify_structural.md",
         "decomposition-prover/proof_verify_detailed.md",
         "decomposition-prover/verdict_proof.md",
+        "decomposition-prover/strategist.md",
+        "decomposition-prover/strategist_ideate.md",
+        "decomposition-prover/strategist_critique.md",
+        "decomposition-prover/strategist_synthesize.md",
     ]
     for pf in decomposition_prompt_files:
         exists = os.path.exists(os.path.join(prompts_dir, pf))
@@ -97,7 +105,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     # Test 2: Skill files exist
     # -------------------------------------------------------
     print("\n=== Test 2: Skill files ===")
-    skill_files = ["super_math_skill.md"]
+    skill_files = ["super_math_skill.md", "loose_math_skill.md", "strategist_skill.md"]
     for sf in skill_files:
         exists = os.path.exists(os.path.join(skill_dir, sf))
         check(f"Skill {sf} exists", exists)
@@ -269,14 +277,16 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     pipeline_cfg = config.get("pipeline", {})
 
     prover_cfg = config.get("prover", {})
-    prover_mode = prover_cfg.get("mode", "decomposition")
-    check("prover.mode is 'decomposition'", prover_mode == "decomposition",
-          f"Only 'decomposition' is supported; got: {prover_mode}")
+    prover_mode = str(prover_cfg.get("mode", "tight")).strip().lower()
+    check("prover.mode valid ('tight', 'decomposition', or 'loose')",
+          prover_mode in ("tight", "decomposition", "loose"),
+          f"Expected 'tight', 'decomposition', or 'loose'; got: {prover_mode}")
 
-    print("\n=== Test 5b: Decomposition config validation ===")
+    print("\n=== Test 5b: Prover config validation ===")
     decomp_cfg = config.get("decomposition", {})
-    check("decomposition config present", bool(decomp_cfg),
-          "Missing decomposition config")
+    if prover_mode != "loose":
+        check("decomposition config present", bool(decomp_cfg),
+              "Missing decomposition config")
 
     valid_providers = {"claude", "codex", "gemini"}
 
@@ -313,24 +323,47 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
             if effective not in active_configs:
                 active_configs.append(effective)
 
-    # Validate decomposition model assignments
+    # Validate decomposition / loose model assignments
     decomp_models = decomp_cfg.get("models", {})
-    for agent, default_role in DEFAULT_MODELS.items():
-        _validate_role(f"decomposition.models.{agent}", decomp_models.get(agent, default_role), active=True)
+    is_loose = prover_mode == "loose"
+    if is_loose:
+        loose_cfg = config.get("loose") or {}
+        _validate_role("loose.prover", loose_cfg.get("prover") or {"tier": "strategist"}, active=True)
+        _validate_role("loose.verifier", loose_cfg.get("verifier") or {"tier": "architect"}, active=True)
+        if loose_cfg.get("brainstorm"):
+            _validate_role("decomposition.models.strategist", decomp_models.get("strategist", DEFAULT_MODELS["strategist"]), active=True)
+    else:
+        for agent, default_role in DEFAULT_MODELS.items():
+            _validate_role(f"decomposition.models.{agent}", decomp_models.get(agent, default_role), active=True)
+
+    # Validate optional per-seat strategist panel overrides
+    strat_seats = (decomp_cfg.get("strategist") or {}).get("models")
+    if isinstance(strat_seats, list):
+        for idx, seat in enumerate(strat_seats, 1):
+            if isinstance(seat, dict) and (seat.get("provider") or seat.get("model") or seat.get("tier")):
+                _validate_role(f"decomposition.strategist.models[{idx}]", seat, active=not is_loose or bool((config.get("loose") or {}).get("brainstorm")))
+
+    # Validate Stage 1.5 proof writeup role
+    wu_cfg = pipeline_cfg.get("proof_writeup") or {}
+    if wu_cfg.get("enabled", True):
+        _validate_role("pipeline.proof_writeup", {k: v for k, v in wu_cfg.items() if k in ("provider", "model", "tier", "reasoning_effort", "thinking_level")} or {"tier": "architect"}, active=True)
 
     # Validate limits
-    max_proof = decomp_cfg.get("max_proof_attempts", 3)
-    max_rev = decomp_cfg.get("max_revisions", 2)
-    max_decomp = decomp_cfg.get("max_decompositions", 2)
-    check("max_proof_attempts > 0", max_proof > 0, f"Invalid: {max_proof}")
-    check("max_revisions > 0", max_rev > 0, f"Invalid: {max_rev}")
-    check("max_decompositions > 0", max_decomp > 0, f"Invalid: {max_decomp}")
+    if not is_loose:
+        max_proof = decomp_cfg.get("max_proof_attempts", 3)
+        max_rev = decomp_cfg.get("max_revisions", 2)
+        max_decomp = decomp_cfg.get("max_decompositions", 2)
+        check("max_proof_attempts > 0", max_proof > 0, f"Invalid: {max_proof}")
+        check("max_revisions > 0", max_rev > 0, f"Invalid: {max_rev}")
+        check("max_decompositions > 0", max_decomp > 0, f"Invalid: {max_decomp}")
 
     # -------------------------------------------------------
     # Test 6: Auxiliary agent providers config validation
     # -------------------------------------------------------
     print("\n=== Test 6: Auxiliary agent providers ===")
     for agent_key in ("literature_survey", "proof_summary"):
+        if is_loose and agent_key == "literature_survey":
+            continue
         _validate_role(f"pipeline.{agent_key}", pipeline_cfg.get(agent_key), active=True)
 
     # -------------------------------------------------------

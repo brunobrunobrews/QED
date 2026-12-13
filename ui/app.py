@@ -1,4 +1,4 @@
-"""QED UI: projects in the sidebar, the project's constellation in the middle,
+"""QED UI: projects in the sidebar, the active view in the middle,
 one input bar at the bottom.
 
 Launch with:  streamlit run ui/app.py   (or double-click start_ui.cmd)
@@ -24,115 +24,52 @@ import board
 import constellation
 import guidance
 import graphs
+import hitl
 import agents_panel
 import ledger
 import lemma_bank
 import projects
 import strategies
+import telemetry
 import tex
+import theme
 import events
-from widgets import model_wheel, notify, render_toasts, save_button
+from widgets import copy_pill, inline_title, model_wheel, notify, render_toasts, save_button, ui_slider
 from ledger_panel import render_ledger
 from process_manager import start_pipeline, get_resume_options, prepare_resume
 
 st.set_page_config(page_title="QED", page_icon="Q", layout="wide", initial_sidebar_state="expanded")
 
-st.html("""<style>
-:root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.block-container { padding-top: 1.2rem; padding-bottom: 1rem; }
-/* Pressables answer the press. */
-.stButton button, [data-testid="stPopover"] button { transition: transform 160ms var(--ease-out), background-color 160ms ease, border-color 160ms ease; }
-.stButton button:active, [data-testid="stPopover"] button:active { transform: scale(0.97); }
-/* Sidebar: a quiet list of projects. */
-section[data-testid="stSidebar"] .stButton button { justify-content: flex-start; text-align: left; width: 100%; min-height: 0; padding: 0.42rem 0.6rem; }
-section[data-testid="stSidebar"] .stButton button p { text-align: left; }
-section[data-testid="stSidebar"] [data-testid="stButtonGroup"] button { padding: 0.15rem 0.5rem; min-height: 0; font-size: 0.75rem; }
-section[data-testid="stSidebar"] [data-testid="stButtonGroup"] > div { flex-wrap: nowrap; }
-section[data-testid="stSidebar"] .qed-brand { font-family: var(--mono); font-size: 1.05rem; letter-spacing: 0.04em; color: #E4E6EB; }
-section[data-testid="stSidebar"] .qed-section { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase; color: #7d8596; margin: 0.6rem 0 -0.4rem; }
-.qed-row-meta { font-family: var(--mono); font-size: 0.7rem; color: #7d8596; margin: -0.85rem 0 0.25rem 0.62rem; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qed-row-meta.on { color: #a9b4c8; }
-/* The input bar: isolated, centred, with its chips underneath. */
-[data-testid="stBottomBlockContainer"] { max-width: 1080px; margin: 0 auto; padding: 1rem 24px 20px; }
-/* Sidebar footer (Settings) pinned to the bottom, level with the last row under the pills. */
-section[data-testid="stSidebar"] [data-testid="stSidebarContent"] { display: flex; flex-direction: column; }
-section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { flex: 1 0 auto; display: flex; flex-direction: column; padding-bottom: 20px !important; }
-section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > div { flex: 1 0 auto; display: flex; flex-direction: column; }
-section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] { flex: 1 0 auto; }
-section[data-testid="stSidebar"] [data-testid="stLayoutWrapper"]:has(> .st-key-sb_footer) { margin-top: auto; padding-top: 0; border-top: 1px solid #2A2F3A; }
-/* Its line sits level with the top edge of the chips, the button fills the chips' height. */
-section[data-testid="stSidebar"] .st-key-defaults_btn button { height: 39px; padding-top: 0; padding-bottom: 0; align-items: center; }
-[data-testid="stBottomBlockContainer"] [data-testid="stSelectbox"] label, [data-testid="stBottomBlockContainer"] .stButton { font-family: var(--mono); }
-[data-testid="stBottomBlockContainer"] [data-baseweb="select"] > div { min-height: 30px; font-family: var(--mono); font-size: 0.75rem; }
-[data-testid="stBottomBlockContainer"] .stButton button { min-height: 30px; padding: 0 0.8rem; font-size: 0.78rem; }
-/* Prompt pills: rounded fields with a small mono caption. */
-[data-testid="stBottomBlockContainer"] [data-testid="stForm"] { border: 0; padding: 0; }
-[data-testid="stBottomBlockContainer"] [data-testid="stTextArea"] label p { font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.12em; text-transform: uppercase; color: #7d8596; }
-[data-testid="stBottomBlockContainer"] [data-testid="stTextArea"] [data-baseweb="textarea"] { border-radius: 16px; background: #1A1D24; border-color: #2A2F3A; transition: border-color 160ms ease; }
-[data-testid="stBottomBlockContainer"] [data-testid="stTextArea"] [data-baseweb="textarea"]:focus-within { border-color: #7AA2F7; }
-[data-testid="stBottomBlockContainer"] [data-testid="stTextArea"] textarea { padding: 0.55rem 0.9rem; font-size: 0.9rem; }
-[data-testid="stBottomBlockContainer"] [data-testid="stFormSubmitButton"] button { border-radius: 999px; min-height: 38px; width: 38px; padding: 0; }
-/* Markdown tables (they keep LaTeX typeset): compact, header stays in view. */
-[data-testid="stMarkdownContainer"] table { font-size: 0.82rem; width: 100%; }
-[data-testid="stMarkdownContainer"] td { vertical-align: top; overflow-wrap: break-word; }
-[data-testid="stMarkdownContainer"] thead th { position: sticky; top: 0; background: #1A1D24; z-index: 1; }
-/* Metric values: room for descenders at any zoom (Streamlit clips them). */
-[data-testid="stMetricValue"] > div { line-height: 1.3; overflow: visible; padding-bottom: 0.1em; }
-/* The theorem once the run started: whole, scrolling when long. */
-.qed-pill-ro { border: 1px solid #2A2F3A; border-radius: 16px; background: #15181E; color: #C9CED8; padding: 0.5rem 0.9rem; font-size: 0.88rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9.5em; overflow-y: auto; overscroll-behavior: contain; }
-.qed-attached { font-family: var(--mono); font-size: 0.7rem; color: #7d8596; margin-top: -0.6rem; }
-/* Chips: tiny mono caption over each select. */
-.st-key-chips_row [data-testid="stWidgetLabel"] p { font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase; color: #7d8596; }
-.st-key-chips_row [data-testid="stWidgetLabel"] { min-height: 0; margin-bottom: 2px; }
-/* Model + effort of one tier read as one control: joined edges. */
-/* The run button matches the chips' height. */
-.st-key-chips_row .stButton button, .st-key-chips_row [data-testid="stPopover"] button { height: 40px; }
-/* Attachments: a slim drop row under the brief. */
-[data-testid="stBottomBlockContainer"] [data-testid="stFileUploader"] { margin-top: -0.5rem; }
-[data-testid="stBottomBlockContainer"] [data-testid="stFileUploaderDropzone"] { padding: 0.25rem 0.6rem; border-radius: 12px; background: transparent; border: 1px dashed #2A2F3A; min-height: 0; }
-[data-testid="stBottomBlockContainer"] [data-testid="stFileUploaderDropzone"] button { min-height: 26px; padding: 0 0.7rem; font-size: 0.75rem; }
-[data-testid="stBottomBlockContainer"] [data-testid="stFileUploaderDropzoneInstructions"] span { display: none; }
-[data-testid="stBottomBlockContainer"] [data-testid="stFileUploaderDropzoneInstructions"] > div::after { content: "Attach papers or notes for the strategist"; font-family: var(--mono); font-size: 0.7rem; color: #7d8596; }
-.qed-pill-cap { font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.12em; text-transform: uppercase; color: #7d8596; margin-bottom: 0.25rem; }
-/* @-mention menu (opens above the pill, from its caret). */
-.qed-mention { position: fixed; z-index: 1000; display: none; max-height: 300px; overflow-y: auto; min-width: 260px; max-width: 360px; background: #1A1D24; border: 1px solid #2A2F3A; border-radius: 10px; padding: 4px; box-shadow: 0 8px 28px rgba(0,0,0,.45); font-family: var(--mono); font-size: 0.78rem; transform-origin: bottom left; animation: qed-pop 140ms var(--ease-out); }
-.qed-mention div { display: flex; gap: 10px; justify-content: space-between; padding: 5px 9px; border-radius: 7px; cursor: pointer; color: #E4E6EB; }
-.qed-mention div span { color: #7d8596; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qed-mention div.on { background: #24365E; }
-/* KaTeX preview of the pill being typed in. */
-.qed-tex { position: fixed; z-index: 999; display: none; box-sizing: border-box; overflow: auto; background: #15181E; border: 1px solid #2A2F3A; border-radius: 14px; padding: 8px 14px 10px; box-shadow: 0 8px 28px rgba(0,0,0,.45); color: #E4E6EB; font-size: 0.95rem; line-height: 1.6; animation: qed-pop 140ms var(--ease-out); }
-.qed-tex-cap { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.12em; text-transform: uppercase; color: #7d8596; margin-bottom: 2px; }
-.qed-tex-body { white-space: pre-wrap; overflow-wrap: anywhere; }
-.qed-tex .katex-display { margin: 0.4em 0; overflow-x: auto; overflow-y: hidden; }
-@keyframes qed-pop { from { opacity: 0; transform: scale(0.97); } }
-@media (prefers-reduced-motion: reduce) { .qed-mention { animation: none; } }
-.qed-hero { text-align: center; margin-top: 22vh; }
-.qed-hero h1 { font-family: var(--mono); font-weight: 500; font-size: 2.6rem; letter-spacing: 0.06em; margin: 0; }
-.qed-hero p { font-family: var(--mono); color: #8b93a3; font-size: 0.9rem; }
-.qed-title { font-family: var(--mono); font-size: 1rem; color: #E4E6EB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qed-sub { font-family: var(--mono); font-size: 0.72rem; color: #7d8596; }
-@media (prefers-reduced-motion: reduce) { .stButton button:active, [data-testid="stPopover"] button:active { transform: none; } }
-</style>""")
+_ui_scale = projects.ui_scale()
+theme.inject(ui_scale=_ui_scale)
 
-for key, default in {"project": None, "view": "Graph"}.items():
+for key, default in {"project": None, "view": "Graph", "last_view": "Graph", "top_nav": "Graph"}.items():
     st.session_state.setdefault(key, default)
 
 out = st.session_state.project
 if out and not os.path.isdir(out):
     out = st.session_state.project = None
 
-STATUS_COLOR = {"Running": "blue", "Waiting for quota": "orange", "Paused": "orange", "Stopped": "gray", "Not started": "gray",
-                "Failed": "red", "Usage limit": "orange", "No proof": "gray",
-                "Proof verified": "green", "Complete": "green"}
-STATUS_ICON = {"Running": ":material/autorenew:", "Waiting for quota": ":material/schedule:", "Paused": ":material/pause:", "Failed": ":material/error:",
-               "Usage limit": ":material/hourglass_empty:",
-               "Proof verified": ":material/check_circle:", "Complete": ":material/check_circle:"}
+STATUS_TONE = {
+    "Running": "accent",
+    "Waiting for quota": "warn",
+    "Awaiting approval": "accent",
+    "Paused": "warn",
+    "Stopped": "neutral",
+    "Not started": "neutral",
+    "Failed": "bad",
+    "Usage limit": "warn",
+    "No proof": "neutral",
+    "Proof verified": "ok",
+    "Complete": "ok",
+}
 VIEWS = ["Graph", "Progress", "Board", "Strategies", "Provenance", "Pipeline", "Agents"]
 
 
-def open_project(path):
+def open_project(path) -> None:
     st.session_state.project = path
     st.session_state.view = "Graph"
+    st.session_state.last_view = "Graph"
 
 
 # ---------------------------------------------------------------------------
@@ -144,7 +81,7 @@ with st.sidebar:
     if st.button("New project", icon=":material/add:", type="tertiary", key="new_project"):
         open_project(None)
         st.rerun()
-    query = st.text_input("Search projects", placeholder="Search…", label_visibility="collapsed",
+    query = st.text_input("Search projects", placeholder="Search…  ( / )", label_visibility="collapsed",
                           icon=":material/search:", key="project_query")
     group = st.segmented_control("Show", ["All", "Running", "Open", "Proved"], default="All",
                                  label_visibility="collapsed", key="project_filter") or "All"
@@ -160,16 +97,27 @@ with st.sidebar:
     rows.sort(reverse=True)
     if not rows:
         st.caption("No projects match." if (query or group != "All") else "No projects yet.")
-    for ts, d, nm, stt in rows:
-        current = out and os.path.abspath(d) == os.path.abspath(out)
-        if st.button(nm, key=f"proj_{d}", type="secondary" if current else "tertiary", help=nm if len(nm) > 34 else None):
-            open_project(d)
-            st.rerun()
-        st.html(f'<div class="qed-row-meta{" on" if current else ""}">{stt} · {projects.ago(ts)}</div>')
-    with st.container(key="sb_footer"):   # pinned to the bottom, level with the pills (CSS)
-        if st.button("Settings", icon=":material/settings:", type="tertiary", key="defaults_btn",
-                     help="Default settings for new projects"):
-            st.session_state.project, st.session_state.view = None, "Defaults"
+    else:
+        with st.container(key="sb_projects"):
+            for idx, (ts, d, nm, stt) in enumerate(rows):
+                current = bool(out) and os.path.abspath(d) == os.path.abspath(out)
+                row_key = "proj_on" if current else f"proj_off_{idx}"
+                with st.container(key=row_key):
+                    if st.button(nm, key=f"proj_{d}", type="secondary" if current else "tertiary",
+                                 help=nm if len(nm) > 30 else None):
+                        open_project(d)
+                        st.rerun()
+                    st.html(
+                        f'<div class="qed-row-meta{" on" if current else ""}">'
+                        f'{html_lib.escape(stt)} · {html_lib.escape(projects.ago(ts))}</div>'
+                    )
+    in_defaults = (not out) and st.session_state.view == "Defaults"
+    with st.container(key="sb_footer"):
+        if st.button("Settings", icon=":material/settings:", type="tertiary",
+                     key="defaults_btn_on" if in_defaults else "defaults_btn_off",
+                     help="Interface preferences and default settings for new projects"):
+            st.session_state.project = None
+            st.session_state.view = "Defaults"
             st.rerun()
 
 running = bool(out) and projects.running(out)
@@ -184,45 +132,55 @@ def start_run(path: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Default settings page
+# Settings helpers
 # ---------------------------------------------------------------------------
 
 def save_guidance(out: str, run_active: bool) -> bool:
-    """Save the brief and guidance boxes; toast says exactly when each change takes effect."""
+    """Save the brief and guidance boxes; keep result toasts concise."""
     ss = st.session_state
     brief_changed = save_brief(out, ss.get(f"brief_{out}", ""), [])
     changed = [k for k, t in (("prove", ss.get(f"gp_{out}", "")), ("verify", ss.get(f"gv_{out}", "")))
                if guidance.save(out, k, t)]
     if not (brief_changed or changed):
         return False
-    when = "at their next call" if run_active else "when you start or continue the run"
+    when = "at their next call" if run_active else "on the next run"
     if changed:
         who = " and ".join({"prove": "decomposer, provers and regulator", "verify": "verifiers"}[k] for k in changed)
-        notify("Guidance saved", f"The {who} read it {when}; each agent reads these files at every call.",
-               {"tone": "ok"})
+        notify("Guidance saved", f"Read by {who} {when}.", {"tone": "ok"})
     if brief_changed:
-        notify("Brief saved",
-               ("Before the composer's next plan (a new attempt or a revision), the librarian moves any "
-                "notes for the provers or rules for the verifiers out of it. " if run_active else
-                "When the run starts or continues, the librarian sorts it first. ")
-               + "The strategist reads the rest the next time it maps routes: at the start, when the "
-                 "strategies run out, or when progress stalls.", {"tone": "ok"}, seconds=12)
+        notify("Brief saved", f"The librarian sorts it and routes notes {when}.", {"tone": "ok"}, seconds=6)
     return True
 
 
-def settings_page(title: str, base: dict, on_save, note: str) -> None:
-    st.markdown(f"### {title}")
-    st.caption(note)
+def settings_page(title: str, base: dict, on_save, note: str, key_prefix: str) -> None:
+    theme.section_header(title, note)
     box = st.container()
     cfg = render_config_panel(box, base)
-    if st.button("Save settings", type="primary", icon=":material/save:", key="save_settings"):
+
+    def _save() -> bool:
         on_save(cfg)
-        notify("Settings saved.")
+        notify("Settings saved", "Applied cleanly.", {"tone": "ok"}, seconds=4)
+        return True
+
+    save_button(f"save_settings_{key_prefix}", "Save settings", _save)
 
 
 if not out and st.session_state.view == "Defaults":
-    settings_page("Default settings", projects.defaults(), projects.save_defaults,
-                  "New projects start from these. Each project keeps its own copy, changed in its own settings.")
+    theme.section_header("Interface", "Scales typography and spacing globally via root rem.")
+
+    def _on_scale(pct: float) -> None:
+        projects.save_ui_scale(pct / 100.0)
+        st.rerun()
+
+    ui_slider("ui_scale_slider", round(_ui_scale * 100), 80, 125, 5, "%", _on_scale)
+    st.divider()
+    settings_page(
+        "Default run settings",
+        projects.defaults(),
+        projects.save_defaults,
+        "New projects start from these defaults. Each project keeps its own copy.",
+        key_prefix="defaults",
+    )
     render_toasts()
     st.stop()
 
@@ -239,30 +197,58 @@ MENTION_HANDLES = [
     ("proof_summary", "final write-up"), ("manager", "the orchestrator"),
 ]
 
-# Autocomplete @handles in the guidance pill (runs in the page itself).
-# st.html drops <script> here, so a zero-height component installs the menu in
-# the page (its iframe shares the page's origin).
+# Autocomplete @handles in the guidance pill, anchored adjacent to trigger
+# and clamped inside window.visualViewport with popMenu enter/exit motion.
 _MENTION_JS = """<script>
 (function (window, document) {
   if (window.__qedMention) return; window.__qedMention = true;
   const HTMLTextAreaElement = window.HTMLTextAreaElement, Event = window.Event;
   const HANDLES = %s, LABEL = %s;
   const menu = document.createElement("div"); menu.className = "qed-mention"; document.body.appendChild(menu);
-  // Typing @ shows the names; Tab / Shift+Tab cycle them in place (shell style).
   let ta = null, start = -1, items = [], sel = -1, own = false;
-  const close = () => { menu.style.display = "none"; start = -1; sel = -1; };
-  const setValue = (el, v) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, v);
-    el.dispatchEvent(new Event("input", {bubbles: true})); };
+  const isOpen = () => menu.classList.contains("open");
+  const close = () => { menu.classList.remove("open", "has-sel"); start = -1; sel = -1; };
+  const setValue = (el, v) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, v);
+    el.dispatchEvent(new Event("input", {bubbles: true}));
+  };
+  function place() {
+    if (!ta) return;
+    const r = ta.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const vw = vv ? vv.width : window.innerWidth;
+    const vh = vv ? vv.height : window.innerHeight;
+    const ox = vv ? vv.offsetLeft : 0;
+    const oy = vv ? vv.offsetTop : 0;
+    const mw = Math.min(368, Math.max(256, menu.offsetWidth || 280));
+    const left = Math.max(ox + 8, Math.min(r.left, ox + vw - mw - 8));
+    menu.style.left = left + "px";
+    const above = r.top - oy - 12;
+    const below = oy + vh - r.bottom - 12;
+    if (above >= 140 || above >= below) {
+      menu.style.top = "";
+      menu.style.bottom = (window.innerHeight - r.top + 6) + "px";
+      menu.style.maxHeight = Math.max(100, Math.min(288, above)) + "px";
+      menu.style.transformOrigin = "bottom left";
+    } else {
+      menu.style.bottom = "";
+      menu.style.top = (r.bottom + 6) + "px";
+      menu.style.maxHeight = Math.max(100, Math.min(288, below)) + "px";
+      menu.style.transformOrigin = "top left";
+    }
+  }
   function render() {
     menu.innerHTML = items.map(([n, d], i) => `<div data-i="${i}" class="${i === sel ? "on" : ""}">@${n}<span>${d}</span></div>`).join("");
+    menu.classList.toggle("has-sel", sel >= 0);
+    menu.classList.add("open");
+    place();
     const on = menu.querySelector(".on"); if (on) on.scrollIntoView({block: "nearest"});
-    const r = ta.getBoundingClientRect();
-    menu.style.left = r.left + "px"; menu.style.bottom = (window.innerHeight - r.top + 6) + "px"; menu.style.display = "block";
   }
-  // Write candidate i over the word after "@" and keep the list open.
-  function put(i) { sel = i; const [n] = items[i], v = ta.value, caret = ta.selectionStart;
+  function put(i) {
+    sel = i; const [n] = items[i], v = ta.value, caret = ta.selectionStart;
     own = true; setValue(ta, v.slice(0, start) + n + v.slice(caret)); own = false;
-    const at = start + n.length; ta.setSelectionRange(at, at); render(); ta.focus(); }
+    const at = start + n.length; ta.setSelectionRange(at, at); render(); ta.focus();
+  }
   document.addEventListener("input", e => {
     const t = e.target; if (own || !(t instanceof HTMLTextAreaElement) || t.getAttribute("aria-label") !== LABEL) return;
     const m = t.value.slice(0, t.selectionStart).match(/(^|[^\\w@])@(\\w*)$/);
@@ -272,7 +258,7 @@ _MENTION_JS = """<script>
     if (!items.length) { close(); return; } sel = -1; render();
   }, true);
   document.addEventListener("keydown", e => {
-    if (menu.style.display !== "block" || e.target !== ta) return;
+    if (!isOpen() || e.target !== ta) return;
     const n = items.length;
     if (e.key === "Tab") put(e.shiftKey ? (sel <= 0 ? n - 1 : sel - 1) : (sel + 1) %% n);
     else if (e.key === "Escape") close();
@@ -281,12 +267,14 @@ _MENTION_JS = """<script>
   }, true);
   menu.addEventListener("mousedown", e => { const d = e.target.closest("[data-i]"); if (d) { e.preventDefault(); put(+d.dataset.i); close(); } });
   document.addEventListener("focusout", e => { if (e.target === ta) window.setTimeout(close, 120); }, true);
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", () => isOpen() && place());
+  window.addEventListener("resize", () => isOpen() && place());
 })(window.parent, window.parent.document);
 </script>""" % (json.dumps(MENTION_HANDLES), json.dumps(GUIDE_LABEL))
 
 
-# Live KaTeX preview of whatever is typed in a pill, shown above the pill (or
-# below, when there is more room there). KaTeX loads once from jsDelivr.
+# Live KaTeX preview anchored to active pill and clamped to window.visualViewport
+# with snappy popMenu enter and exit transitions.
 KATEX = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist"
 _PREVIEW_JS = """<script>
 (function (window, document) {
@@ -302,13 +290,29 @@ _PREVIEW_JS = """<script>
   const ENV = /\\\\(begin|end)\\{(theorem|lemma|proposition|corollary|conjecture|claim|definition|remark|proof)\\*?\\}/g;
   const isTex = t => /\\$|\\\\[a-zA-Z]|\\\\\\(|\\\\\\[/.test(t);
   let cur = null;
-  function hide() { box.style.display = "none"; cur = null; }
+  function hide() { box.classList.remove("open"); cur = null; }
   function place(ta) {
-    const r = ta.getBoundingClientRect(), h = box.offsetHeight, above = r.top - 8, below = window.innerHeight - r.bottom - 8;
-    box.style.left = r.left + "px"; box.style.width = r.width + "px";
-    const menu = document.querySelector(".qed-mention"), menuOn = menu && menu.style.display === "block";
-    if (!menuOn && (above >= h || above >= below)) { box.style.top = ""; box.style.bottom = (window.innerHeight - r.top + 8) + "px"; box.style.maxHeight = Math.max(80, above - 8) + "px"; }
-    else { box.style.bottom = ""; box.style.top = (r.bottom + 8) + "px"; box.style.maxHeight = Math.max(80, below - 8) + "px"; }
+    const r = ta.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const vw = vv ? vv.width : window.innerWidth;
+    const vh = vv ? vv.height : window.innerHeight;
+    const ox = vv ? vv.offsetLeft : 0;
+    const oy = vv ? vv.offsetTop : 0;
+    const w = Math.min(r.width, vw - 16);
+    const left = Math.max(ox + 8, Math.min(r.left, ox + vw - w - 8));
+    box.style.left = left + "px"; box.style.width = w + "px";
+    const h = box.offsetHeight || 120;
+    const above = r.top - oy - 12, below = oy + vh - r.bottom - 12;
+    const menu = document.querySelector(".qed-mention"), menuOn = menu && menu.classList.contains("open");
+    if (!menuOn && (above >= h || above >= below)) {
+      box.style.top = ""; box.style.bottom = (window.innerHeight - r.top + 8) + "px";
+      box.style.maxHeight = Math.max(80, above - 8) + "px";
+      box.style.transformOrigin = "bottom center";
+    } else {
+      box.style.bottom = ""; box.style.top = (r.bottom + 8) + "px";
+      box.style.maxHeight = Math.max(80, below - 8) + "px";
+      box.style.transformOrigin = "top center";
+    }
   }
   async function show(ta) {
     const text = ta.value;
@@ -318,9 +322,9 @@ _PREVIEW_JS = """<script>
     box.innerHTML = '<div class="qed-tex-cap">Preview</div><div class="qed-tex-body"></div>';
     const body = box.lastChild; body.textContent = src;
     const hasDelims = /\\$|\\\\\\(|\\\\\\[/.test(src);
-    if (hasDelims) window.renderMathInElement(body, {delimiters: DELIMS, throwOnError: false, errorColor: "#F7768E"});
-    else { try { window.katex.render(src, body, {displayMode: true, throwOnError: false, errorColor: "#F7768E"}); } catch (e) {} }
-    cur = ta; box.style.display = "block"; place(ta);
+    if (hasDelims) window.renderMathInElement(body, {delimiters: DELIMS, throwOnError: false, errorColor: "#FF6B6B"});
+    else { try { window.katex.render(src, body, {displayMode: true, throwOnError: false, errorColor: "#FF6B6B"}); } catch (e) {} }
+    cur = ta; box.classList.add("open"); place(ta);
   }
   let t = null;
   const later = ta => { window.clearTimeout(t); t = window.setTimeout(() => show(ta), 60); };
@@ -328,18 +332,17 @@ _PREVIEW_JS = """<script>
   document.addEventListener("focusin", e => { if (e.target.matches && e.target.matches(PILLS)) later(e.target); }, true);
   document.addEventListener("focusout", e => { if (e.target === cur) window.setTimeout(() => { if (document.activeElement !== cur) hide(); }, 150); }, true);
   document.addEventListener("keydown", e => { if (e.key === "Escape" && cur) hide(); }, true);
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", () => cur && place(cur));
   window.addEventListener("resize", () => cur && place(cur));
-  // The read-only theorem pill: render its math too.
   const ro = () => ready.then(() => { if (!window.renderMathInElement) return;
     document.querySelectorAll(".qed-pill-ro:not([data-tex])").forEach(el => { el.dataset.tex = "1";
       window.renderMathInElement(el, {delimiters: DELIMS, throwOnError: false}); }); });
-  // Graphviz labels: typeset the math of each SVG text in place (a foreignObject over it).
   const NS = "http://www.w3.org/2000/svg";
   const svgMath = () => ready.then(() => { if (!window.renderMathInElement) return;
     document.querySelectorAll('[data-testid="stGraphVizChart"] svg text:not([data-tex])').forEach(t => {
       const s = t.textContent;
       if (!(s.split("$").length > 2 || s.indexOf("\\\\(") >= 0)) { t.dataset.tex = "0"; return; }
-      const b = t.getBBox(); if (!b.width) return;          // hidden (closed expander): retry later
+      const b = t.getBBox(); if (!b.width) return;
       t.dataset.tex = "1";
       const anchor = t.getAttribute("text-anchor") || "start";
       const w = Math.max(b.width + 16, 40), h = b.height + 8;
@@ -348,9 +351,9 @@ _PREVIEW_JS = """<script>
       for (const [k, v] of [["x", x], ["y", b.y - 4], ["width", w], ["height", h], ["overflow", "visible"]]) fo.setAttribute(k, v);
       const d = document.createElement("div"); d.textContent = s;
       d.style.cssText = "white-space:nowrap;text-align:" + (anchor === "middle" ? "center" : anchor === "end" ? "right" : "left")
-        + ";font-family:" + (t.getAttribute("font-family") || "sans-serif") + ";font-size:" + (t.getAttribute("font-size") || 14)
+        + ";font-family:" + (t.getAttribute("font-family") || "Open Sans, sans-serif") + ";font-size:" + (t.getAttribute("font-size") || 14)
         + "px;font-weight:" + (t.getAttribute("font-weight") || "normal")
-        + ";color:" + (t.getAttribute("fill") || "#E4E6EB") + ";line-height:" + h + "px";
+        + ";color:" + (t.getAttribute("fill") || "#E6E8EC") + ";line-height:" + h + "px";
       fo.appendChild(d); t.parentNode.insertBefore(fo, t); t.style.display = "none";
       window.renderMathInElement(d, {delimiters: DELIMS, throwOnError: false});
     }); });
@@ -393,28 +396,21 @@ def save_brief(out_dir, text: str, files) -> bool:
     return True
 
 
-BRIEF_HELP = ("Read by the strategist when it maps routes: at the start, when the strategies run out, "
-              "and when progress stalls. The librarian (a cheap model) first moves any guidance for the "
-              "decomposer, provers and regulator, and any rules for the verifiers, into those boxes under "
-              "Settings › Brief and guidance; the rest stays here. Editable during the run: a change is "
-              "sorted before the composer's next plan.")
+BRIEF_HELP = ("Read by the strategist when mapping routes. The librarian first moves any notes for the "
+              "decomposer, provers, or regulator and rules for the verifiers into Project settings › Brief and "
+              "guidance; the rest stays here. Editable during a run.")
 
 
 CHIP_HELP = {
-    **{t: d + " Left: model, Claude, Gemini (via agy) or GPT (via codex), or type a model id; the "
-              "provider follows the model. Right: thinking effort, with the levels that provider takes "
-              "(older Claude models take fewer: 4.6 no xhigh, Haiku 4.5 none)." for t, d in projects.TIERS.items()},
-    "effort": "Thinking effort for this tier's agents. Older models take fewer levels "
-              "(4.6: no xhigh; Haiku 4.5: none).",
-    "branches": "How many strategies are attempted at the same time, each on its own proof line. "
-                "The first verified proof stops the others; cost grows with the number.",
+    **{t: d + " Pick a model (Claude, Gemini, or GPT) or double-click to type a model id. "
+              "Effort options follow the selected provider." for t, d in projects.TIERS.items()},
+    "branches": "How many strategies run in parallel, each on its own proof line. "
+                "The first verified proof stops the others.",
 }
 
 
 def chips(load, save, key: str, disabled: bool = False) -> None:
-    """Quick settings under the pills: the model wheel (Role | Model | Effort) in a
-    popover, and how many strategies run at once.
-    ``load()`` gives the current config, ``save(cfg)`` stores it."""
+    """Quick settings under the pills: model wheel popover and parallel strategies."""
     cfg = load()
     q = projects.quick(cfg)
 
@@ -426,6 +422,9 @@ def chips(load, save, key: str, disabled: bool = False) -> None:
 
     def _branches():
         save(projects.apply_quick(load(), branches=st.session_state[f"chip_branches_{key}"]))
+
+    def _hitl_mode():
+        save(projects.apply_quick(load(), hitl_mode=st.session_state[f"chip_hitl_{key}"]))
 
     models = list(projects.CATALOG)
     roles = []
@@ -439,23 +438,24 @@ def chips(load, save, key: str, disabled: bool = False) -> None:
         roles.append({"id": r, "label": r.capitalize(), "model": q[r], "model_id": q[f"{r}_model_id"],
                       "effort": q[f"{r}_effort"],
                       "efforts": [[e, projects.effort_label(prov, e)] for e in effs], "help": desc})
-    # The button names the models in use: "Opus 5.5 ×3 · Haiku 5.5"
     used = [q[r] for r in projects.ROLES]
     label = " · ".join(f"{m} ×{used.count(m)}" if used.count(m) > 1 else m for m in dict.fromkeys(used))
-    with st.popover(label, icon=":material/tune:", disabled=disabled, key=f"wheel_pop_{key}",
-                    help="Model and effort per role. Scroll or click a column; the role on the left "
-                         "picks whose model and effort you change. Double-click the model to type any model id."):
+    with st.popover(label, icon=":material/memory:", disabled=disabled, key=f"wheel_pop_{key}",
+                    help="Model and effort per role. Scroll or click a column; double-click the model to type an id."):
         model_wheel(f"wheel_{key}", roles, models, disabled, _pick)
-    st.selectbox("Strategies", [1, 2, 3, 4], index=min(q["branches"], 4) - 1, key=f"chip_branches_{key}",
-                 on_change=_branches, width=120, disabled=disabled, help=CHIP_HELP["branches"],
-                 format_func=lambda b: "1 at a time" if b == 1 else f"{b} in parallel")
+    st.selectbox("Parallel", [1, 2, 3, 4], index=min(q["branches"], 4) - 1, key=f"chip_branches_{key}",
+                 on_change=_branches, width=128, disabled=disabled, label_visibility="collapsed",
+                 help=CHIP_HELP["branches"],
+                 format_func=lambda b: "1 strategy" if b == 1 else f"{b} parallel")
+    st.selectbox("Mode", ["auto", "hitl"], index=0 if q.get("hitl_mode", "auto") == "auto" else 1,
+                 key=f"chip_hitl_{key}", on_change=_hitl_mode, width=106, disabled=disabled,
+                 label_visibility="collapsed",
+                 help="Auto runs uninterrupted. HITL pauses after the strategy map and each plan for your approval.",
+                 format_func=lambda m: "Auto" if m == "auto" else "HITL")
 
 
 def pills(out_dir):
-    """Two prompt pills: the theorem and the brief. Once the run starts the
-    theorem is shown read-only; once the strategy map exists the second pill
-    talks to the agents (guidance, with @mentions) instead of the strategist.
-    Returns (submitted, theorem or None, second pill, map exists)."""
+    """Two prompt pills: theorem and brief (or agent guidance once the map exists)."""
     has_run = bool(out_dir) and (os.path.isdir(os.path.join(out_dir, "decomposition"))
                                  or os.path.isdir(os.path.join(out_dir, "related_info")))
     has_map = bool(out_dir) and os.path.exists(os.path.join(out_dir, "strategies", "strategies.yaml"))
@@ -474,12 +474,11 @@ def pills(out_dir):
         if has_map:
             components.html(_MENTION_JS, height=0)
             second = left.text_area(GUIDE_LABEL, height=68, key=f"pill_guide_{out_dir}",
-                                    placeholder="Type @ to address one agent; otherwise every prover reads it…")
+                                    placeholder="Type @ to address an agent on the board; otherwise every prover reads it…")
         else:
             second = left.text_area("Brief for the strategist (optional)",
                                     value=brief_text(read_file(brief_file)) if out_dir else "", height=68,
-                                    placeholder="How you see the problem, routes to try or avoid… Notes for the "
-                                                "provers or rules for the verifiers can go here too.",
+                                    placeholder="How you see the problem, routes to try or avoid, or rules for verifiers…",
                                     key=f"pill_brief_{out_dir}", help=BRIEF_HELP)
         sent = right.form_submit_button("", icon=":material/arrow_upward:", type="primary",
                                         help="Send (Ctrl+Enter)")
@@ -488,8 +487,7 @@ def pills(out_dir):
             have = attachments(out_dir)
             files = st.file_uploader("Attach files to the brief", accept_multiple_files=True,
                                      key=f"pill_files_{out_dir}", label_visibility="collapsed",
-                                     help="Papers, notes or earlier attempts. They are saved in the project "
-                                          "and the strategist reads them before mapping routes.")
+                                     help="Papers, notes, or earlier attempts saved for the strategist.")
             if have:
                 st.html('<div class="qed-attached">Attached: ' + ", ".join(html_lib.escape(h) for h in have) + "</div>")
     return sent, thm, second, has_map, files
@@ -502,13 +500,13 @@ def pills(out_dir):
 if not out:
     st.html('<div class="qed-hero"><h1>QED</h1><p>State a theorem to start a project.</p></div>')
     with st.columns([1, 2, 1])[1]:
-        with st.popover("Open a folder from another place", icon=":material/folder_open:", width="stretch"):
+        with st.popover("Open existing run folder", icon=":material/folder_open:", width="stretch"):
             path = st.text_input("Run folder", placeholder="D:/…/my_run", key="external_path")
             if st.button("Add to projects", key="external_add"):
                 if projects.add_external(path):
                     open_project(os.path.abspath(path))
                     st.rerun()
-                st.error("No problem.tex in that folder.")
+                st.error("No problem.tex found in that folder.")
     if "new_cfg" not in st.session_state:
         st.session_state.new_cfg = projects.defaults()
     with st.bottom:
@@ -523,57 +521,189 @@ if not out:
             if brief.strip() or files:
                 save_brief(new, brief, files)
             open_project(new)
-            notify("Project created with these settings. Press Start when ready.")
+            notify("Project created", "Press Start when ready.", {"tone": "ok"})
             st.rerun()
     render_toasts()
     st.stop()
 
 
 # ---------------------------------------------------------------------------
-# A project
+# Active project workspace
 # ---------------------------------------------------------------------------
 
 status = projects.status(out)
-events.check(out)   # what changed since the last rerun, as toasts
-# Top: the views bar. Whatever view is picked unfolds below it, above the input bar.
-with st.container(horizontal=True, vertical_alignment="center"):
-    view = st.segmented_control("View", VIEWS + ["Settings"], key="view", label_visibility="collapsed",
-                                format_func=lambda v: ":material/settings:" if v == "Settings" else v)
-    st.space("stretch")
-    if running:   # the heartbeat: is the run alive, and how many agents are working
-        st.html(agents_panel._CSS + agents_panel.heartbeat_html(projects.heartbeat(out, alive=True), compact=True)
-                .replace('class="qa-hb"', 'class="qa-hb" style="margin:0;font-size:12.5px"'))
-    st.badge(status, color=STATUS_COLOR.get(status, "gray"), icon=STATUS_ICON.get(status))
-st.html(f'<div class="qed-title">{projects.name(out)}</div>')
-view = view or "Graph"
+events.check(out)
 
-# Paused: the strategy budget is exhausted and the pipeline waits for you.
+
+def _on_nav_change() -> None:
+    picked = st.session_state.get("top_nav")
+    if picked in VIEWS:
+        st.session_state.view = picked
+        st.session_state.last_view = picked
+    elif st.session_state.view != "Settings":
+        # Keep the current view active if user clicks an already-selected pill.
+        st.session_state.top_nav = st.session_state.last_view
+
+
+if st.session_state.view in VIEWS:
+    st.session_state.last_view = st.session_state.view
+    st.session_state.top_nav = st.session_state.view
+else:
+    st.session_state.top_nav = None
+
+# Top bar: inline-editable project title + status badge on the left, primary
+# mode switcher absolutely centered, live agents + Attention Inbox + settings on right.
+with st.container(horizontal=True, vertical_alignment="center", key="top_bar"):
+    with st.container(horizontal=True, vertical_alignment="center", gap="xsmall", key="top_left"):
+        def _rename_inline(new_nm: str) -> None:
+            projects.rename(out, new_nm)
+            notify("Project renamed", new_nm, {"tone": "ok"}, seconds=4)
+
+        inline_title(f"inline_title_{out}", projects.name(out), _rename_inline)
+        st.html(theme.status_badge_html(status, STATUS_TONE.get(status, "neutral")))
+    with st.container(key="top_center"):
+        st.segmented_control(
+            "View",
+            VIEWS,
+            key="top_nav",
+            on_change=_on_nav_change,
+            label_visibility="collapsed",
+        )
+    with st.container(horizontal=True, vertical_alignment="center", gap="xsmall", key="top_right"):
+        if running:
+            hb = projects.heartbeat(out, alive=True)
+            active_avatars = []
+            for a in hb.get("active", []):
+                role = agents_panel.role_of(a.get("call", ""))
+                rname = agents_panel.NAME.get(role, role)
+                active_avatars.append((rname[:1].upper(), rname, graphs._role_color(role)))
+            stack_html = theme.agent_stack_html(active_avatars)
+            spin = theme.spinner_html() if hb["state"] in ("alive", "starting") and not hb.get("waiting_until") else ""
+            if stack_html:
+                st.html(f'<div style="display:inline-flex;align-items:center;gap:0.45rem">{spin}{stack_html}</div>')
+            else:
+                st.html(
+                    agents_panel._CSS
+                    + agents_panel.heartbeat_html(hb, compact=True)
+                    .replace('class="qa-hb"', 'class="qa-hb" style="margin:0;font-size:0.78rem"')
+                )
+        inbox = telemetry.inbox_items(out, running=running)
+        inbox_label = f"{len(inbox)}" if inbox else "Inbox"
+        with st.container(key="inbox_pop_alert" if inbox else "inbox_pop_idle"):
+            with st.popover(
+                inbox_label,
+                icon=":material/notifications_active:" if inbox else ":material/notifications:",
+                help="Attention Inbox: approval gates, questions for you, escalations, pauses, and quota alerts",
+            ):
+                if not inbox:
+                    st.caption("All clear — no pending approvals, questions, escalations, or pauses.")
+                else:
+                    for item in inbox:
+                        st.html(
+                            f'<div class="qed-inbox-card {item["severity"]}">'
+                            f'<div class="qed-inbox-title">{html_lib.escape(item["title"])}</div>'
+                            f'<div class="qed-inbox-detail">{html_lib.escape(item["detail"])}</div>'
+                            f'</div>'
+                        )
+                        if item["kind"] == "question":
+                            with st.form(f"inbox_reply_{item['msg_id']}", border=False, clear_on_submit=True):
+                                rc1, rc2 = st.columns([4, 1], vertical_alignment="bottom", gap="small")
+                                ans = rc1.text_input(
+                                    f"Reply to @{item['from']}",
+                                    placeholder=f"Answer @{item['from']}…",
+                                    label_visibility="collapsed",
+                                    key=f"inbox_ans_{item['msg_id']}",
+                                )
+                                if rc2.form_submit_button("Send", type="primary") and ans.strip():
+                                    board.post(out, "human", ans.strip(), to=[item["from"]],
+                                               type="answer", reply_to=item["msg_id"])
+                                    notify("Reply sent", f"Delivered to @{item['from']}.", {"tone": "ok"}, seconds=4)
+                                    st.rerun()
+                        elif item.get("target_view"):
+                            tv = item["target_view"]
+                            if st.button(f"Open {tv}", key=f"inbox_go_{item['id']}", type="tertiary"):
+                                st.session_state.view = tv
+                                st.session_state.last_view = tv
+                                st.rerun()
+        in_settings = st.session_state.view == "Settings"
+        if st.button(
+            "",
+            icon=":material/tune:",
+            type="secondary",
+            key="top_settings_on" if in_settings else "top_settings_off",
+            help="Project settings ( , )" if not in_settings else "Return to workspace ( , )",
+        ):
+            st.session_state.view = st.session_state.last_view if in_settings else "Settings"
+            st.rerun()
+
+view = st.session_state.view or "Graph"
+
+# HITL Approval Gate banner (when HITL mode paused after strategy map or plan)
+_gate = hitl.active_gate(out)
+if _gate and not running:
+    gkind = _gate.get("kind", "plan")
+    gtitle = "Approval gate — strategy map ready" if gkind == "map" else "Approval gate — proof plan ready"
+    st.html(
+        f'<div class="qed-banner" style="background:var(--accent-bg);border-color:var(--accent-border)">'
+        f'<div class="qed-banner-title" style="color:var(--accent-text)">{gtitle}</div>'
+        f'<div class="qed-inbox-detail" style="color:var(--text-secondary)">'
+        f'{html_lib.escape(_gate.get("summary", ""))}</div></div>'
+    )
+    if gkind == "plan" and _gate.get("attempt") and _gate.get("revision"):
+        plan_path = os.path.join(
+            out, "decomposition", f"attempt_{_gate['attempt']}", f"revision_{_gate['revision']}", "decomposition.yaml"
+        )
+        if os.path.exists(plan_path):
+            with st.expander("Preview proposed plan", expanded=False):
+                st.code(read_file(plan_path), language="yaml")
+    gc1, gc2, gc3 = st.columns([2, 2, 1])
+    if gc1.button("Approve & Continue", type="primary", icon=":material/check:", key="gate_approve", width="stretch"):
+        hitl.approve(out, _gate.get("gate_id"))
+        start_run(out)
+        notify("Approved", "Resuming pipeline.", {"tone": "ok"}, seconds=4)
+        st.rerun()
+    if gc2.button("Switch to Auto & Continue", icon=":material/bolt:", key="gate_auto", width="stretch"):
+        projects.save_config(out, projects.apply_quick(projects.config(out), hitl_mode="auto"))
+        hitl.approve(out, _gate.get("gate_id"))
+        start_run(out)
+        notify("Automatic mode enabled", "Resuming without further approval gates.", {"tone": "ok"}, seconds=5)
+        st.rerun()
+    if gc3.button("Dismiss", key="gate_dismiss", width="stretch"):
+        hitl.clear(out)
+        st.rerun()
+    st.divider()
+
+# Paused banner: calm theme tokens (no crisp white border or heavy chrome)
 _pause = strategies.paused(out)
 if _pause and not running:
-    with st.container(border=True):
-        st.markdown("#### :orange[Paused — strategy budget exhausted]")
-        st.markdown(tex.md(_pause.get('reason', '')) + f". No strategy has produced a verified proof yet. "
-                    "Read the report, add guidance if you like, then continue or stop.")
-        with st.expander("Exhaustion report", expanded=False):
-            st.markdown(tex.md(read_file(_pause.get("report", ""))) or "(report missing)")
-        c1, c2, c3 = st.columns([1, 1, 2], vertical_alignment="bottom")
-        extra = c1.number_input("More strategies", 0, 50, 3, key="pause_extra")
-        expand = c2.checkbox("New EXPAND round", value=True, key="pause_expand",
-                             help="The strategist proposes new routes and may reopen blocked ones.")
-        b1, b2 = c3.columns(2)
-        if b1.button("Continue Run", type="primary", key="pause_continue", width="stretch"):
-            strategies.request_continue(out, extra, expand)
-            start_run(out)
-            st.rerun()
-        if b2.button("Stop Here", key="pause_stop", width="stretch"):
-            os.remove(strategies.pause_file(out))
-            st.rerun()
+    st.html(
+        '<div class="qed-banner">'
+        '<div class="qed-banner-title">Paused — strategy budget exhausted</div>'
+        '</div>'
+    )
+    st.markdown(tex.md(_pause.get("reason", "")) + ". No strategy has produced a verified proof yet. "
+                "Review the report, add guidance if needed, then continue or stop.")
+    with st.expander("Exhaustion report", expanded=False):
+        st.markdown(tex.md(read_file(_pause.get("report", ""))) or "(report missing)")
+    c1, c2, c3 = st.columns([1, 1, 2], vertical_alignment="bottom")
+    extra = c1.number_input("More strategies", 0, 50, 3, key="pause_extra")
+    expand = c2.checkbox("New EXPAND round", value=True, key="pause_expand",
+                         help="The strategist proposes new routes and may reopen blocked ones.")
+    b1, b2 = c3.columns(2)
+    if b1.button("Continue Run", type="primary", key="pause_continue", width="stretch"):
+        strategies.request_continue(out, extra, expand)
+        start_run(out)
+        st.rerun()
+    if b2.button("Stop Here", key="pause_stop", width="stretch"):
+        os.remove(strategies.pause_file(out))
+        st.rerun()
+    st.divider()
 
 started = os.path.isdir(os.path.join(out, "decomposition")) or os.path.isdir(os.path.join(out, "related_info"))
 map_exists = os.path.exists(os.path.join(out, "strategies", "strategies.yaml"))
 
 if view == "Graph":
-    constellation.render(out, height=520)
+    constellation.render(out, height=520, ui_scale=_ui_scale)
     calls, bank = ledger.entries(out), []
     try:
         bank = lemma_bank.load(out)
@@ -587,7 +717,7 @@ if view == "Graph":
 elif view == "Progress":
     render_progress(out, run_active=running)
 elif view == "Board":
-    render_board(out)
+    render_board(out, has_map=map_exists)
 elif view == "Strategies":
     graphs.render_strategies(out)
 elif view == "Provenance":
@@ -597,19 +727,15 @@ elif view == "Pipeline":
 elif view == "Agents":
     agents_panel.render(out, projects.config(out))
 elif view == "Settings":
-    st.markdown("### Project settings")
-    name_col, save_col = st.columns([4, 1], vertical_alignment="bottom")
-    new_name = name_col.text_input("Name", value=projects.name(out), key=f"name_{out}")
-    if save_col.button("Rename", width="stretch", key="rename"):
-        projects.rename(out, new_name)
-        st.rerun()
-    st.text_input("Folder", value=os.path.abspath(out), disabled=True, key=f"folder_{out}",
-                  help="Every file of the project lives here.")
+    theme.section_header("Project settings", "Guidance, checkpoints, and project-specific run config. Click the title above to rename in place.")
+    copy_pill(f"folder_copy_{out}", os.path.abspath(out), label="Project folder")
     if os.name == "nt" and st.button("Show in Explorer", icon=":material/folder_open:", key="reveal"):
         os.startfile(os.path.abspath(out))
     with st.expander("Problem statement", expanded=False):
-        st.markdown(tex.md(read_file(os.path.join(out, "problem.tex"))))
-        st.code(read_file(os.path.join(out, "problem.tex")), language="latex")
+        prob_src = read_file(os.path.join(out, "problem.tex"))
+        st.markdown(tex.md(prob_src))
+        copy_pill(f"problem_copy_{out}", projects.statement(out) or prob_src.strip(), label="LaTeX source", copy_text=prob_src)
+        st.code(prob_src, language="latex")
     brief_path = os.path.join(out, "human_help", "strategist_brief.md")
     with st.expander("Brief and guidance", expanded=False):
         st.text_area("Brief for the strategist", value=brief_text(read_file(brief_path)), height=140,
@@ -617,7 +743,7 @@ elif view == "Settings":
         if attachments(out):
             st.caption("Attached: " + ", ".join(attachments(out)))
         g1, g2 = st.columns(2)
-        g1.text_area("Guidance for the decomposer, provers and regulator",
+        g1.text_area("Guidance for the decomposer, provers, and regulator",
                      value=guidance.read(out, "prove"), height=140, key=f"gp_{out}")
         g2.text_area("Rules for the verifiers", value=guidance.read(out, "verify"), height=140, key=f"gv_{out}")
         save_button(f"save_guidance_{out}", "Save", lambda: save_guidance(out, running))
@@ -626,32 +752,85 @@ elif view == "Settings":
         if options and not running:
             labels = [o["label"] for o in options]
             choice = st.selectbox("Resume from", labels, key="resume_choice")
-            st.caption("Later work after this point is discarded.")
-            if st.button("Resume Run", type="primary", key="resume_go"):
-                prepare_resume(out, options[labels.index(choice)])
-                start_run(out)
-                st.rerun()
+            st.caption("Resuming from an earlier checkpoint permanently discards later attempts and files.")
+            with st.popover("Resume from checkpoint…", icon=":material/history:"):
+                st.markdown(
+                    f"Discard all work recorded after **{choice}** and restart the run from that point? "
+                    "Deleted attempts cannot be undone."
+                )
+                if st.button("Discard later work & resume", type="primary", key="resume_go"):
+                    prepare_resume(out, options[labels.index(choice)])
+                    start_run(out)
+                    st.rerun()
         else:
-            st.caption("Stop the run first." if running else "No resume points yet.")
+            st.caption("Stop the run first." if running else "No resume checkpoints yet.")
     st.divider()
-    settings_page("Run settings", projects.config(out), lambda c: projects.save_config(out, c),
-                  "Models, tiers and architecture for this project only. Saved settings apply at the next "
-                  "start or continue. The chips under the input bar change the main ones quickly.")
+    settings_page(
+        "Run settings",
+        projects.config(out),
+        lambda c: projects.save_config(out, c),
+        "Applies to this project only on next Start or Continue. Quick chips below edit the main models.",
+        key_prefix=f"proj_{out}",
+    )
 
 
 # ---------------------------------------------------------------------------
-# The input bar and its chips
+# Bottom input bar and chips
 # ---------------------------------------------------------------------------
 
 with st.bottom:
     sent, thm, second, has_map, files = pills(out)
     with st.container(horizontal=True, vertical_alignment="bottom", gap="xsmall", key="chips_row"):
         chips(lambda: projects.config(out), lambda c: projects.save_config(out, c), out, disabled=running)
+
+        # Active human/system context popover (Claude Code pattern)
+        ctx = telemetry.active_context(out)
+        ctx_lbl = f"Context · {ctx['count']}" if ctx["count"] else "Context"
+        with st.popover(
+            ctx_lbl,
+            icon=":material/layers:",
+            key=f"ctx_pop_{out}",
+            help="Active brief, prover guidance, verifier rules, pitfalls, and verified lemmas injected into runs",
+        ):
+            if not ctx["items"]:
+                st.caption("No active brief, guidance, or pitfalls yet.")
+            else:
+                for ci in ctx["items"]:
+                    st.html(
+                        f'<div class="qed-ctx-row">'
+                        f'<div class="qed-ctx-top">{theme.status_badge_html(ci["label"], ci["tone"])}'
+                        f'<span class="qed-ctx-scope">{html_lib.escape(ci["scope"])}</span></div>'
+                        f'<div class="qed-inbox-detail">{html_lib.escape(ci["preview"])}</div>'
+                        f'</div>'
+                    )
+            if st.button("Edit brief & guidance", icon=":material/tune:", key=f"ctx_edit_{out}", type="tertiary"):
+                st.session_state.view = "Settings"
+                st.rerun()
+
+        # Live token / cost burn & quota countdown pill
+        qwait = telemetry.quota_countdown(out, alive=running)
+        u = telemetry.usage_summary(out)
+        if qwait and qwait.get("waiting") and qwait.get("until_hm"):
+            rem = f" · ~{qwait['remaining_text']}" if qwait.get("remaining_text") else ""
+            st.html(f'<div class="qed-telem warn">Quota resumes <b>{html_lib.escape(qwait["until_hm"])}</b>{html_lib.escape(rem)}</div>')
+        elif u["has_data"]:
+            bits = []
+            if u["output_tokens"]:
+                bits.append(f"<b>{telemetry.fmt_tokens(u['output_tokens'])}</b> out")
+            if u["cache_read"]:
+                bits.append(f"{u['cache_hit_pct']}% cache")
+            if u["cost_usd"] > 0:
+                bits.append(f"<b>${u['cost_usd']:.2f}</b>")
+            if u["calls"]:
+                bits.append(f"{u['calls']} call{'s' if u['calls'] != 1 else ''}")
+            if bits:
+                st.html(f'<div class="qed-telem" title="Live run telemetry from token_usage.json">{" · ".join(bits)}</div>')
+
         st.space("stretch")
         if running:
             with st.popover("Stop", icon=":material/stop:"):
-                st.markdown("Stop the run? Agent calls in flight are cancelled; finished work is kept and "
-                            "you can continue later.")
+                st.markdown("Stop the active run? In-flight agent calls are cancelled, finished work is kept, "
+                            "and Continue resumes from here.")
                 if st.button("Stop now", type="primary", key="stop_confirm"):
                     projects.kill(out)
                     st.rerun()
@@ -671,15 +850,15 @@ if sent:
     if has_map:
         text = second.strip()
         if text and board.mentions(text):
-            board.post(out, "human", text)   # reaches each @agent at its next call
+            board.post(out, "human", text)
             notes.append("message to " + ", ".join("@" + h for h in board.mentions(text)))
         elif text:
             old = guidance.read(out, "prove")
             guidance.save(out, "prove", (old.rstrip() + "\n\n" if old.strip() else "") + text + "\n")
-            notes.append("guidance for the provers (read at their next call)")
+            notes.append("prover guidance")
     else:
         if save_brief(out, second, files):
             notes.append("brief" + (f" and {len(files)} file(s)" if files else ""))
-    notify("Saved: " + ", ".join(notes) + "." if notes else "Nothing changed.")
+    notify("Saved" if notes else "Nothing changed", ", ".join(notes) if notes else "", {"tone": "ok" if notes else "info"}, seconds=5)
 
 render_toasts()

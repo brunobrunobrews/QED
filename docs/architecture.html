@@ -63,7 +63,22 @@
   svg .ar { stroke: #6b7384; stroke-width: 1.5; fill: none; }
   svg .ar-ok { stroke: var(--ok); } svg .ar-bad { stroke: var(--bad); } svg .ar-warn { stroke: var(--warn); }
   svg .ar-v { stroke: var(--violet); } svg .ar-a { stroke: var(--accent); }
-  @media (max-width: 900px) { nav { display: none; } main { margin: 0; padding: 28px 20px; } }
+  @media (max-width: 960px) {
+    nav {
+      position: sticky; top: 0; left: auto; bottom: auto; width: 100%; z-index: 20;
+      display: flex; align-items: center; gap: 4px; padding: 10px 14px;
+      border-right: 0; border-bottom: 1px solid var(--line);
+      overflow-x: auto; overflow-y: hidden; white-space: nowrap;
+      scrollbar-width: thin; scrollbar-color: #2a2f3a transparent;
+    }
+    nav::-webkit-scrollbar { height: 5px; }
+    nav::-webkit-scrollbar-track { background: transparent; }
+    nav::-webkit-scrollbar-thumb { background: #2a2f3a; border-radius: 99px; }
+    nav .brand { font-size: 16px; margin: 0 10px 0 0; flex: none; }
+    nav .sub { display: none; }
+    nav a { display: inline-block; flex: none; font-size: 13px; padding: 4px 9px; }
+    main { margin: 0; padding: 24px 20px 80px; }
+  }
 </style>
 </head>
 <body>
@@ -71,34 +86,37 @@
   <div class="brand">QED</div>
   <div class="sub">fork brunobrunobrews/QED · Dec 2026</div>
   <a href="#overview">1 · Overview</a>
-  <a href="#stages">2 · The three stages</a>
-  <a href="#cycle">3 · The proof cycle</a>
+  <a href="#stages">2 · Pipeline stages &amp; writeup</a>
+  <a href="#cycle">3 · Tight Mode proof cycle</a>
+  <a href="#loose">3b · Loose Mode &amp; SQLite DB</a>
   <a href="#verification">4 · Verification</a>
-  <a href="#strategies">5 · Strategies</a>
+  <a href="#strategies">5 · 3-Strategist panel &amp; selection</a>
   <a href="#branches">6 · Parallel branches</a>
   <a href="#memory">7 · Shared memory</a>
   <a href="#roles">8 · Roles, tiers and models</a>
-  <a href="#human">9 · The human in the loop</a>
-  <a href="#ui">10 · The interface</a>
+  <a href="#human">9 · Human in the loop &amp; HITL</a>
+  <a href="#ui">10 · The React 19 interface</a>
   <a href="#disk">11 · Files on disk</a>
-  <a href="#economy">12 · Token economy</a>
+  <a href="#economy">12 · Token economy &amp; unhobbling</a>
   <a href="#limits">13 · Running out of usage</a>
   <a href="#modules">14 · Module index</a>
 </nav>
 <main>
 
 <h1>QED architecture (fork)</h1>
-<p class="lede">QED takes a theorem in LaTeX and searches for a natural-language proof with a team of agents that
-plan, prove, verify and decide what to do when something fails. This fork runs it on Windows with Claude through a
-subscription (and Gemini or GPT if chosen), and adds a strategy layer, memory shared between agents, parallel
-branches, the provenance of every file and a harness-style interface. This document shows how it all fits together.</p>
+<p class="lede">QED takes a theorem in LaTeX and searches for a rigorous natural-language proof in either
+<b>Tight Mode</b> (a structured multi-agent pipeline with a 3-strategist brainstorming panel, decomposition plans,
+verification cascade, and regulator) or <b>Loose Mode</b> (an unhobbled persistent frontier mathematician session
+with direct computational tools, a shared SQLite database, and an independent referee gate)—followed by a
+post-verification <b>Proof Writeup &amp; Simplification</b> stage and a 4-lens React 19 desktop harness.</p>
 
 <!-- ===================================================================== -->
 <h2 id="overview">1 · Overview</h2>
-<p>Three layers. The <b>interface</b> (Streamlit, only on <code>localhost:8501</code>) creates projects and starts runs.
-Each <b>project</b> is a folder with <code>problem.tex</code>; everything that happens in a run is written there.
-The <b>pipeline</b> (Python, one process per run) calls the models through their CLIs and writes into that folder,
-which the interface reads to show progress. There is no database and no server in between: the folder is the contract.</p>
+<p>Three layers. The <b>interface</b> (<code>ui/server.py</code> Starlette + Uvicorn + Watchdog WebSocket serving
+the compiled React 19 + Vite SPA at <code>localhost:8501</code>) creates projects, streams live file changes, and
+controls runs. Each <b>project</b> is a self-contained folder with <code>problem.tex</code>; everything produced by a
+run lives inside it (including Loose Mode's WAL SQLite workspace <code>loose/workspace.db</code>). The
+<b>pipeline</b> (Python, one process per run) invokes Claude, Gemini, or GPT CLIs and writes into that folder.</p>
 
 <div class="fig">
 <svg viewBox="0 0 980 430" width="980">
@@ -108,50 +126,50 @@ which the interface reads to show progress. There is no database and no server i
   </defs>
   <!-- UI -->
   <rect class="zone" x="10" y="10" width="300" height="410" rx="14"/>
-  <text class="zt" x="26" y="34">INTERFACE · ui/</text>
-  <rect class="box" x="30" y="52" width="260" height="56" rx="10"/>
-  <text class="lbl" x="46" y="76">app.py (Streamlit)</text>
-  <text class="sm" x="46" y="94">project sidebar · views · pills</text>
-  <rect class="box" x="30" y="122" width="125" height="50" rx="10"/>
-  <text class="lbl" x="44" y="144">projects.py</text><text class="sm" x="44" y="160">folders, config</text>
-  <rect class="box" x="165" y="122" width="125" height="50" rx="10"/>
-  <text class="lbl" x="179" y="144">widgets.py</text><text class="sm" x="179" y="160">wheel, toasts</text>
+  <text class="zt" x="26" y="34">INTERFACE · ui/ &amp; ui/web/</text>
+  <rect class="box" x="30" y="52" width="260" height="56" rx="10" style="stroke:#7aa2ff"/>
+  <text class="lbl" x="46" y="76">React 19 SPA (ui/web/)</text>
+  <text class="sm" x="46" y="94">Overview · Routes · Proof · Activity</text>
+  <rect class="box" x="30" y="122" width="260" height="50" rx="10"/>
+  <text class="lbl" x="44" y="144">server.py (Starlette + WS)</text><text class="sm" x="44" y="160">REST API · Watchdog live push · Fork</text>
   <rect class="box" x="30" y="186" width="125" height="50" rx="10"/>
-  <text class="lbl" x="44" y="208">events.py</text><text class="sm" x="44" y="224">live notices</text>
+  <text class="lbl" x="44" y="208">projects.py</text><text class="sm" x="44" y="224">folders, config</text>
   <rect class="box" x="165" y="186" width="125" height="50" rx="10"/>
-  <text class="lbl" x="179" y="208">views</text><text class="sm" x="179" y="224">graph, board, …</text>
+  <text class="lbl" x="179" y="208">telemetry/diff</text><text class="sm" x="179" y="224">inbox, diffs</text>
   <rect class="box" x="30" y="250" width="260" height="50" rx="10"/>
   <text class="lbl" x="44" y="272">process_manager.py</text><text class="sm" x="44" y="288">runs run.sh (Git Bash), resume, stop</text>
   <rect class="box" x="30" y="314" width="260" height="50" rx="10"/>
-  <text class="lbl" x="44" y="336">guidance.py · tex.py</text><text class="sm" x="44" y="352">live guidance · LaTeX → KaTeX</text>
-  <text class="sm" x="30" y="396">every 4 s while running, rereads the folder</text>
+  <text class="lbl" x="44" y="336">guidance.py · tex.py · hitl.py</text><text class="sm" x="44" y="352">live guidance · KaTeX · approval gates</text>
+  <text class="sm" x="30" y="396">Watchdog pushes changes over /ws in real time</text>
 
   <!-- project folder -->
-  <rect x="360" y="110" width="250" height="210" rx="14" fill="#1a1f29" stroke="#3a4150"/>
-  <text class="zt" x="376" y="134">PROJECT FOLDER</text>
-  <text class="mono" x="378" y="160">problem.tex · project_config.yaml</text>
-  <text class="mono" x="378" y="180">human_help/  guidance, rules, brief</text>
-  <text class="mono" x="378" y="200">strategies/  map and state</text>
-  <text class="mono" x="378" y="220">decomposition/attempt_N/…</text>
-  <text class="mono" x="378" y="240">lemmas/   bank of results</text>
-  <text class="mono" x="378" y="260">board/    messages between agents</text>
-  <text class="mono" x="378" y="280">ledger.jsonl · TOKEN_USAGE.md</text>
-  <text class="mono" x="378" y="300">proof.md · summaries</text>
+  <rect x="355" y="96" width="260" height="240" rx="14" fill="#1a1f29" stroke="#3a4150"/>
+  <text class="zt" x="371" y="120">PROJECT FOLDER</text>
+  <text class="mono" x="373" y="146">problem.tex · project_config.yaml</text>
+  <text class="mono" x="373" y="166">human_help/  guidance, rules, brief</text>
+  <text class="mono" x="373" y="186">strategies/  panel/, IDEAS.md, map</text>
+  <text class="mono" x="373" y="206">decomposition/  (Tight attempts)</text>
+  <text class="mono" x="373" y="226">loose/  workspace.db, milestones</text>
+  <text class="mono" x="373" y="246">lemmas/ · board/ · ledger.jsonl</text>
+  <text class="mono" x="373" y="266">proof_verified_raw.md · proof.tex</text>
+  <text class="mono" x="373" y="286">proof.md (polished) · summaries</text>
+  <text class="mono" x="373" y="306">TOKEN_USAGE.md · heartbeat.json</text>
 
   <!-- pipeline -->
   <rect class="zone" x="660" y="10" width="310" height="410" rx="14"/>
   <text class="zt" x="676" y="34">PIPELINE · code/</text>
   <rect class="box" x="680" y="52" width="270" height="50" rx="10"/>
   <text class="lbl" x="696" y="74">run.sh → smoke_test.py</text><text class="sm" x="696" y="90">checks prompts and CLIs before spending</text>
-  <rect class="box" x="680" y="116" width="270" height="50" rx="10"/>
-  <text class="lbl" x="696" y="138">pipeline.py</text><text class="sm" x="696" y="154">stages 0 · 1 · 2</text>
-  <rect class="box" x="680" y="180" width="270" height="62" rx="10"/>
-  <text class="lbl" x="696" y="202">decomposition_prover.py</text><text class="sm" x="696" y="218">orchestrator: strategies, plan,</text>
-  <text class="sm" x="696" y="232">proofs, verification, regulator</text>
+  <rect class="box" x="680" y="114" width="270" height="50" rx="10"/>
+  <text class="lbl" x="696" y="136">pipeline.py</text><text class="sm" x="696" y="152">stages 0 · 1 (Tight/Loose) · 1.5 · 2</text>
+  <rect class="box" x="680" y="176" width="130" height="68" rx="10" style="stroke:#7aa2ff"/>
+  <text class="lbl" x="692" y="198">Tight mode</text><text class="sm" x="692" y="216">decomp_prover</text><text class="sm" x="692" y="232">panel · cascade</text>
+  <rect class="box" x="820" y="176" width="130" height="68" rx="10" style="stroke:#4fd1c5"/>
+  <text class="lbl" x="832" y="198">Loose mode</text><text class="sm" x="832" y="216">loose_prover</text><text class="sm" x="832" y="232">qed_tool · DB</text>
   <rect class="box" x="680" y="256" width="130" height="46" rx="10"/>
-  <text class="lbl" x="694" y="276">board · bank</text><text class="sm" x="694" y="292">ledger · branches</text>
+  <text class="lbl" x="694" y="276">proof_writeup</text><text class="sm" x="694" y="292">polish + verify</text>
   <rect class="box" x="820" y="256" width="130" height="46" rx="10"/>
-  <text class="lbl" x="834" y="276">model_runner</text><text class="sm" x="834" y="292">one interface, 3 CLIs</text>
+  <text class="lbl" x="834" y="276">model_runner</text><text class="sm" x="834" y="292">resume · 3 CLIs</text>
   <rect class="box" x="680" y="330" width="84" height="44" rx="10" style="stroke:#b48cff"/>
   <text class="lbl" x="700" y="357">claude</text>
   <rect class="box" x="773" y="330" width="84" height="44" rx="10" style="stroke:#3ddc84"/>
@@ -160,51 +178,62 @@ which the interface reads to show progress. There is no database and no server i
   <text class="lbl" x="887" y="357">codex</text>
   <text class="sm" x="700" y="396">Claude · Gemini · GPT (subprocesses)</text>
 
-  <path class="ar" d="M290 275 C 330 275, 330 220, 358 220" marker-end="url(#ah)"/>
-  <path class="ar" d="M358 160 C 320 160, 320 100, 292 92" marker-end="url(#ah)"/>
-  <path class="ar" d="M292 340 C 330 340, 330 280, 358 280" marker-end="url(#ah)"/>
-  <path class="ar" d="M680 77 C 640 77, 640 140, 612 150" marker-end="url(#ah)" style="stroke-dasharray:4 4"/>
-  <text class="sm" x="616" y="96">starts</text>
-  <path class="ar" d="M680 210 C 645 210, 645 220, 612 222" marker-end="url(#ah)"/>
-  <text class="sm" x="620" y="200">writes</text>
-  <path class="ar" d="M815 102 L815 114" marker-end="url(#ah)"/>
-  <path class="ar" d="M815 166 L815 178" marker-end="url(#ah)"/>
-  <path class="ar" d="M885 242 L885 254" marker-end="url(#ah)"/>
+  <path class="ar" d="M290 275 C 325 275, 325 220, 353 220" marker-end="url(#ah)"/>
+  <path class="ar" d="M353 155 C 320 155, 320 145, 292 145" marker-end="url(#ah)"/>
+  <path class="ar" d="M292 340 C 325 340, 325 280, 353 280" marker-end="url(#ah)"/>
+  <path class="ar" d="M680 77 C 640 77, 640 138, 617 148" marker-end="url(#ah)" style="stroke-dasharray:4 4"/>
+  <text class="sm" x="622" y="96">starts</text>
+  <path class="ar" d="M680 210 C 648 210, 648 216, 617 216" marker-end="url(#ah)"/>
+  <text class="sm" x="622" y="200">writes</text>
+  <path class="ar" d="M815 102 L815 112" marker-end="url(#ah)"/>
+  <path class="ar" d="M745 164 L745 174" marker-end="url(#ah)"/>
+  <path class="ar" d="M885 164 L885 174" marker-end="url(#ah)"/>
+  <path class="ar" d="M885 244 L885 254" marker-end="url(#ah)"/>
   <path class="ar" d="M885 302 C 885 316, 720 316, 722 328" marker-end="url(#ah)"/>
   <path class="ar" d="M885 302 L815 328" marker-end="url(#ah)"/>
   <path class="ar" d="M885 302 L905 328" marker-end="url(#ah)"/>
   <path class="ar" d="M290 75 C 470 20, 600 20, 680 70" marker-end="url(#ah)" style="stroke-dasharray:4 4"/>
   <text class="sm" x="380" y="22">Start / Continue / Stop (process, pid in .ui_pid)</text>
 </svg>
-<div class="cap">The project folder is the only channel between interface and pipeline: app.py reads it; process_manager.py and guidance.py write the config, the guidance and the brief into it. Closing the page does not stop a run.</div>
+<div class="cap">The project folder remains the contract between interface and pipeline. Watchdog pushes live filesystem events from server.py over WebSocket to the React 19 UI; closing the browser never stops a run.</div>
 </div>
 
 <!-- ===================================================================== -->
-<h2 id="stages">2 · The three stages</h2>
-<p><code>run.sh</code> runs a smoke test (one cheap call per model; <code>QED_SKIP_LIVE_SMOKE=1</code> skips it),
-copies the global guidance into the folder and calls <code>pipeline.py</code>, which runs three stages. Each one resumes:
-the pipeline finds what already exists on disk and continues from there.</p>
+<h2 id="stages">2 · Pipeline stages &amp; proof writeup</h2>
+<p><code>run.sh</code> runs a smoke test (<code>QED_SKIP_LIVE_SMOKE=1</code> skips it), copies guidance into the folder,
+and invokes <code>pipeline.py</code>. Depending on <code>prover.mode</code> (<code>tight</code> or <code>loose</code>),
+Stage 1 runs either the structured decomposition factory or an unhobbled Loose Mode session. Whenever Stage 1 verifies
+a proof, <b>Stage 1.5 (Proof Writeup &amp; Simplification)</b> strips harness scaffolding, inlines cited bank lemmas,
+polishes the exposition into <code>proof_polished.md</code> (+ <code>proof.tex</code>), and verifies the simplified proof
+before safely promoting it to <code>proof.md</code>.</p>
 <div class="fig">
-<svg viewBox="0 0 960 150" width="960">
+<svg viewBox="0 0 980 164" width="980">
   <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker></defs>
-  <rect class="box" x="10" y="30" width="260" height="90" rx="12"/>
-  <text class="zt" x="26" y="54">STAGE 0</text>
-  <text class="lbl" x="26" y="76">Literature survey</text>
-  <text class="sm" x="26" y="96">related_info/ plus a digest ≤ 400 words</text>
-  <text class="sm" x="26" y="111">read by planner, provers and regulator</text>
-  <rect class="box" x="330" y="30" width="300" height="90" rx="12" style="stroke:#7aa2ff"/>
-  <text class="zt" x="346" y="54">STAGE 1</text>
-  <text class="lbl" x="346" y="76">Decomposition prover</text>
-  <text class="sm" x="346" y="96">strategies → plan → proof → verification</text>
-  <text class="sm" x="346" y="111">→ regulator, with retries (sections 3–6)</text>
-  <rect class="box" x="690" y="30" width="260" height="90" rx="12"/>
-  <text class="zt" x="706" y="54">STAGE 2</text>
-  <text class="lbl" x="706" y="76">Proof effort summary</text>
-  <text class="sm" x="706" y="96">proof_effort_summary.md; skipped</text>
-  <text class="sm" x="706" y="111">if the run is paused or out of usage</text>
-  <path class="ar" d="M270 75 L328 75" marker-end="url(#ah2)"/>
-  <path class="ar" d="M630 75 L688 75" marker-end="url(#ah2)"/>
+  <rect class="box" x="10" y="32" width="195" height="96" rx="12"/>
+  <text class="zt" x="24" y="54">STAGE 0 (TIGHT)</text>
+  <text class="lbl" x="24" y="76">Literature survey</text>
+  <text class="sm" x="24" y="96">related_info/ + digest</text>
+  <text class="sm" x="24" y="112">(skipped in Loose Mode)</text>
+  <rect class="box" x="235" y="32" width="245" height="96" rx="12" style="stroke:#7aa2ff"/>
+  <text class="zt" x="250" y="54">STAGE 1 · TIGHT OR LOOSE</text>
+  <text class="lbl" x="250" y="76">Proof search &amp; verification</text>
+  <text class="sm" x="250" y="96">Tight: panel → plan → cascade</text>
+  <text class="sm" x="250" y="112">Loose: tools + SQLite DB → referee</text>
+  <rect class="box" x="510" y="32" width="245" height="96" rx="12" style="stroke:#3ddc84"/>
+  <text class="zt" x="524" y="54">STAGE 1.5 · ON PASS</text>
+  <text class="lbl" x="524" y="76">Writeup &amp; simplification</text>
+  <text class="sm" x="524" y="96">archive raw · inline [[bank:Ln]]</text>
+  <text class="sm" x="524" y="112">polish → verify gate → proof.md</text>
+  <rect class="box" x="785" y="32" width="185" height="96" rx="12"/>
+  <text class="zt" x="799" y="54">STAGE 2</text>
+  <text class="lbl" x="799" y="76">Effort summary</text>
+  <text class="sm" x="799" y="96">proof_effort_summary.md</text>
+  <text class="sm" x="799" y="112">skipped if paused/limit</text>
+  <path class="ar" d="M205 80 L233 80" marker-end="url(#ah2)"/>
+  <path class="ar" d="M480 80 L508 80" marker-end="url(#ah2)"/>
+  <path class="ar" d="M755 80 L783 80" marker-end="url(#ah2)"/>
 </svg>
+<div class="cap">Stage 1.5 archives the verified raw proof to proof_verified_raw.md and only promotes proof_polished.md to proof.md if an independent referee confirms PASS (with 1 automatic repair pass on failure).</div>
 </div>
 
 <!-- ===================================================================== -->
@@ -318,6 +347,57 @@ The default limits follow the paper: 3 proofs per plan, 2 plans per attempt, 3 a
 </div>
 
 <!-- ===================================================================== -->
+<h2 id="loose">3b · Loose Mode &amp; shared SQLite workspace (<code>prover.mode: loose</code>)</h2>
+<p>Inspired by Anthropic's <i>Unhobbling Agent Harnesses</i>, <b>Loose Mode</b> removes mandatory upfront decomposition,
+split-prover XML locks, and cold-start regulator handoffs. Instead of forcing frontier models into rigid choreography, it
+hands one persistent session (or <i>K</i> parallel sessions when <code>branches &gt; 1</code>) a concise mathematical skill
+(<code>skill/loose_math_skill.md</code>), direct tools, and an editable concurrent <b>SQLite database</b>
+(<code>loose/workspace.db</code>, WAL mode) for anything the model or any subagents it spawns want to store or exchange.</p>
+<div class="fig">
+<svg viewBox="0 0 980 284" width="980">
+  <defs>
+    <marker id="al" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
+    <marker id="alg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3ddc84"/></marker>
+    <marker id="aly" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b33d"/></marker>
+  </defs>
+  <rect class="box" x="10" y="28" width="210" height="80" rx="12" style="stroke:#b48cff"/>
+  <text class="zt" x="24" y="49">OPTIONAL STAGE 0</text>
+  <text class="lbl" x="24" y="70">3-Strategist brainstorm</text>
+  <text class="sm" x="24" y="88">strategies/IDEAS.md</text>
+  <text class="sm" x="24" y="102">(read-only inspiration)</text>
+
+  <rect class="box" x="260" y="20" width="270" height="96" rx="12" style="stroke:#4fd1c5"/>
+  <text class="zt" x="276" y="42">STAGE 1 · WARM SESSION</text>
+  <text class="lbl" x="276" y="64">Persistent frontier prover</text>
+  <text class="sm" x="276" y="84">1 session or K parallel branches</text>
+  <text class="sm" x="276" y="100">skill/loose_math_skill.md</text>
+
+  <rect class="box" x="575" y="24" width="225" height="88" rx="12" style="stroke:#3ddc84"/>
+  <text class="zt" x="590" y="46">STAGE 1b · REFEREE GATE</text>
+  <text class="lbl" x="590" y="68">Independent verifier</text>
+  <text class="sm" x="590" y="88">fresh context · adversarial check</text>
+  <text class="sm" x="590" y="102">up to max_verify_rounds</text>
+
+  <rect x="840" y="44" width="130" height="48" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
+  <text class="lbl" x="862" y="73" style="fill:#3ddc84">Stage 1.5 → 2</text>
+
+  <rect class="box" x="165" y="188" width="380" height="78" rx="12" style="stroke:#7aa2ff"/>
+  <text class="zt" x="181" y="210">DIRECT TOOLS + CONCURRENT SQLITE DB</text>
+  <text class="sm" x="181" y="230">Bash (Python/SymPy/Z3/Sage) · WebSearch · Files</text>
+  <text class="sm" x="181" y="248">qed_tool.py db (WAL workspace.db) · verify · ask-human · checkpoint</text>
+
+  <path class="ar" d="M220 68 L258 68" marker-end="url(#al)" style="stroke-dasharray:4 4"/>
+  <path class="ar" d="M530 68 L573 68" marker-end="url(#al)"/>
+  <path class="ar ar-ok" d="M800 68 L838 68" marker-end="url(#alg)"/>
+  <text class="sm" x="806" y="58" style="fill:#3ddc84">PASS</text>
+  <path class="ar ar-warn" d="M688 112 C 688 148, 495 148, 455 118" marker-end="url(#aly)"/>
+  <text class="sm" x="572" y="164" text-anchor="middle" style="fill:#f2b33d">FAIL → --resume same session with critique</text>
+  <path class="ar" d="M355 116 L355 186" marker-start="url(#al)" marker-end="url(#al)"/>
+</svg>
+<div class="cap">workspace.db opens in SQLite WAL mode with starter tables (kv, messages, notes, experiments) plus unrestricted DDL/SQL so the main prover and any spawned subagents can coordinate freely.</div>
+</div>
+
+<!-- ===================================================================== -->
 <h2 id="verification">4 · Verification</h2>
 <p>Verification is where the tokens go and where nothing may slip, so it is staged: first cheap filters that can
 only <i>reject</i>, for a defined and located defect; then an independent confirmation at full effort, the only step
@@ -354,48 +434,50 @@ that can accept.</p>
 </ul>
 
 <!-- ===================================================================== -->
-<h2 id="strategies">5 · The strategy layer</h2>
-<p>Before the first plan, the <b>strategist</b> draws a map of distinct routes to the theorem: families (viable, or
-ruled out with a reason), concrete strategies with an idea, an obstacle, criteria for dropping them, promise and cost,
-and a ranking that keeps diversity. Each attempt pursues one strategy; when it ends without a proof, a <b>judge</b>
-rules on the strategy, not on the attempt.</p>
+<h2 id="strategies">5 · The 3-Strategist panel &amp; LLM selection</h2>
+<p>Before planning, a configurable panel of <b>3 strategists</b> (default <code>count: 3</code>, configurable 1–5;
+<code>count: 1</code> runs a single call) collaborates through three phases: independent parallel ideation from distinct
+mathematical lenses (<i>Structural/Algebraic</i>, <i>Analytic/Combinatorial</i>, <i>Obstruction/Reduction</i>), one
+parallel peer-critique round challenging assumptions and proposing hybrids, and a Chair synthesis writing
+<code>strategies.yaml</code> (with <code>proposed_by</code>, <code>endorsements</code>, <code>dissent</code>),
+<code>pitfalls.md</code>, and a 1-page <code>IDEAS.md</code>.</p>
 <div class="fig">
 <svg viewBox="0 0 980 400" width="980">
   <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
   <marker id="a5v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b48cff"/></marker></defs>
-  <rect class="box" x="20" y="40" width="200" height="74" rx="12" style="stroke:#b48cff"/>
-  <text class="lbl" x="36" y="66">Strategist · MAP</text><text class="sm" x="36" y="86">reads problem, brief, literature</text><text class="sm" x="36" y="102">→ strategies.yaml</text>
-  <rect class="box" x="280" y="40" width="200" height="74" rx="12"/>
-  <text class="lbl" x="296" y="66">Learned selection</text><text class="sm" x="296" y="86">Thompson sampling per project</text><text class="sm" x="296" y="102">(selection.json)</text>
-  <rect class="box" x="540" y="40" width="190" height="74" rx="12" style="stroke:#7aa2ff"/>
-  <text class="lbl" x="556" y="66">Attempt N</text><text class="sm" x="556" y="86">composer → provers →</text><text class="sm" x="556" y="102">verification → regulator</text>
-  <rect class="box" x="790" y="40" width="170" height="74" rx="12" style="stroke:#b48cff"/>
-  <text class="lbl" x="806" y="66">Strategy judge</text><text class="sm" x="806" y="86">REFUTED · BLOCKED</text><text class="sm" x="806" y="102">· VIABLE + gap level</text>
-  <path class="ar" d="M220 77 L278 77" marker-end="url(#a5)"/><path class="ar" d="M480 77 L538 77" marker-end="url(#a5)"/>
-  <path class="ar" d="M730 77 L788 77" marker-end="url(#a5)"/>
-  <path class="ar" d="M875 114 C 875 190, 380 190, 380 116" marker-end="url(#a5)"/>
-  <text class="sm" x="470" y="202">reward (from the verifiers only) + context → updates the model</text>
+  <rect class="box" x="20" y="34" width="225" height="84" rx="12" style="stroke:#b48cff"/>
+  <text class="lbl" x="36" y="60">3-Strategist Panel</text><text class="sm" x="36" y="80">ideate (∥) → peer critique (∥)</text><text class="sm" x="36" y="96">→ Chair → strategies.yaml + IDEAS.md</text>
+  <rect class="box" x="290" y="34" width="200" height="84" rx="12"/>
+  <text class="lbl" x="306" y="60">LLM selection</text><text class="sm" x="306" y="80">judge keeps VIABLE routes;</text><text class="sm" x="306" y="96">regulator / panel rank picks next</text>
+  <rect class="box" x="535" y="34" width="195" height="84" rx="12" style="stroke:#7aa2ff"/>
+  <text class="lbl" x="551" y="60">Attempt N</text><text class="sm" x="551" y="80">composer → provers →</text><text class="sm" x="551" y="96">verification → regulator</text>
+  <rect class="box" x="775" y="34" width="185" height="84" rx="12" style="stroke:#b48cff"/>
+  <text class="lbl" x="791" y="60">Strategy judge</text><text class="sm" x="791" y="80">REFUTED · BLOCKED</text><text class="sm" x="791" y="96">· VIABLE + gap level</text>
+  <path class="ar" d="M245 76 L288 76" marker-end="url(#a5)"/><path class="ar" d="M490 76 L533 76" marker-end="url(#a5)"/>
+  <path class="ar" d="M730 76 L773 76" marker-end="url(#a5)"/>
+  <path class="ar" d="M867 118 C 867 190, 390 190, 390 120" marker-end="url(#a5)"/>
+  <text class="sm" x="455" y="202">judge verdict + regulator "Next strategy: STn" guide next attempt</text>
   <!-- expand / reframe -->
   <rect class="box" x="20" y="240" width="270" height="80" rx="12" style="stroke:#b48cff"/>
-  <text class="lbl" x="36" y="266">EXPAND</text><text class="sm" x="36" y="286">strategies ran out: adds new ones,</text>
+  <text class="lbl" x="36" y="266">EXPAND</text><text class="sm" x="36" y="286">strategies ran out: panel adds new ones,</text>
   <text class="sm" x="36" y="300">justifies each (differs_from), reads the bank,</text><text class="sm" x="36" y="314">may reopen blocked ones (reopen)</text>
   <rect class="box" x="320" y="240" width="270" height="80" rx="12" style="stroke:#b48cff"/>
   <text class="lbl" x="336" y="266">REFRAME</text><text class="sm" x="336" y="286">no progress in 3 judged attempts: names</text>
-  <text class="sm" x="336" y="300">the shared assumptions and adds routes</text><text class="sm" x="336" y="314">that drop or reverse them</text>
+  <text class="sm" x="336" y="300">shared assumptions and adds routes</text><text class="sm" x="336" y="314">that drop or reverse them</text>
   <rect class="box" x="620" y="240" width="340" height="80" rx="12" style="stroke:#f2b33d"/>
   <text class="lbl" x="636" y="266">Pause (AWAITING_USER)</text><text class="sm" x="636" y="286">budget spent: EXHAUSTION_REPORT.md with the</text>
   <text class="sm" x="636" y="300">best result and the exact gap per strategy;</text><text class="sm" x="636" y="314">the human grants more strategies or stops</text>
-  <path class="ar ar-v" d="M155 238 L155 118" marker-end="url(#a5v)"/>
-  <path class="ar ar-v" d="M455 238 C 455 200, 200 200, 180 118" marker-end="url(#a5v)"/>
-  <text class="sm" x="20" y="360">The judge also writes to the bank the failed approach (if REFUTED or BLOCKED) and the strongest partial result.</text>
-  <text class="sm" x="20" y="378">VIABLE returns the strategy to the pool, up to attempts_per_strategy attempts.</text>
+  <path class="ar ar-v" d="M155 238 L155 120" marker-end="url(#a5v)"/>
+  <path class="ar ar-v" d="M455 238 C 455 200, 200 200, 180 120" marker-end="url(#a5v)"/>
+  <text class="sm" x="20" y="360">The judge also writes failed approaches (REFUTED / BLOCKED) and strongest partial results to the lemma bank.</text>
+  <text class="sm" x="20" y="378">VIABLE keeps the strategy for up to attempts_per_strategy attempts before moving on.</text>
 </svg>
 </div>
-<h3>How the next strategy is chosen (<code>selection: judge</code>)</h3>
+<h3>How the next strategy is chosen (<code>selection: llm</code>)</h3>
 <ul>
-  <li><b>Gap level</b>, from the judge with its evidence: 1 local repair · 2 precise lemma with support · 3 precise lemma, unproved · 4 idea not yet statable · 5 as strong as the theorem · 6 false claim. Grouped as actionable (1–2), open (3–4), closed (5–6) or "first attempt".</li>
-  <li><b>Measures that ask no one</b>: how much of the plan depends on the failing steps, how often the same claim has already failed, and how much passed the detailed verifier (key steps count double).</li>
-  <li><b>Model</b>: Bayesian linear regression from the context to the reward of the next attempt; each decision samples weights from the posterior and takes the highest prediction. Ties: the regulator's suggestion, then the strategist's ranking.</li>
+  <li><b>Direct LLM choice (no noisy bandit):</b> Because runs typically take 2–10 attempts, QED uses <code>selection: llm</code> directly—avoiding small-sample statistical drift.</li>
+  <li><b>Rule:</b> If the Strategy Judge rules <code>VIABLE</code> (with attempts remaining), that route continues; on <code>REFUTED</code>, <code>BLOCKED</code>, or attempt exhaustion, the Regulator's <code>Next strategy: STn</code> wins, falling back to the panel's consensus ranking.</li>
+  <li><b>Progress tracking:</b> <code>selection.py</code> still records best-proof verified progress (including <code>1.0</code> on verified proofs) for stagnation detection and UI cards.</li>
 </ul>
 
 <!-- ===================================================================== -->
@@ -452,7 +534,7 @@ and is <b>pulled</b> when needed instead of pasted into every prompt.</p>
   <path class="ar" d="M290 250 L425 195" marker-end="url(#a7)"/>
   <path class="ar" d="M535 195 L670 250" marker-end="url(#a7)"/>
   <rect class="box" x="370" y="262" width="220" height="56" rx="12" style="stroke:#f2b33d"/>
-  <text class="lbl" x="386" y="285">Librarian</text><text class="sm" x="386" y="303">answers "ask", sorts the brief</text>
+  <text class="lbl" x="386" y="285">Python Index &amp; Router</text><text class="sm" x="386" y="303">BM25 bank search · brief routing (0 tok)</text>
   <path class="ar" d="M590 280 C 640 280, 720 160, 720 122" marker-end="url(#a7)" style="stroke:#f2b33d"/>
   <path class="ar" d="M370 290 C 330 290, 300 270, 292 262" marker-end="url(#a7)" style="stroke:#f2b33d"/>
 </svg>
@@ -462,9 +544,9 @@ and is <b>pulled</b> when needed instead of pasted into every prompt.</p>
   about new entries. After a REWRITE only general, verified entries stay visible. The detail prover only sees what the
   architect cited; verifiers only what the proof cites. Only verified entries are cited as facts
   (<code>[[bank:L3]]</code>).</p></div>
-  <div class="card"><b>Librarian</b><p>With more than <code>direct_max</code> (12) entries, a cheap model picks the ones
-  relevant to an agent's question; with fewer, a free keyword search. Before every strategist call and every composer
-  plan, it sorts a changed brief: guidance and rules to their files, the rest to the strategist.</p></div>
+  <div class="card"><b>Zero-token bank search &amp; brief router</b><p>Bank queries (<code>ask</code> / <code>search</code>)
+  run via deterministic Python BM25 + LaTeX-token scoring (0 tokens, &lt;2ms). Before strategist/plan calls, a Python
+  router moves explicitly tagged prover guidance and verifier rules out of the brief into their guidance files.</p></div>
   <div class="card"><b>Cascading refutation</b><p>Refuting an entry demotes to <i>proposed</i> the verified entries that
   depend on it (transitively). A proposal cited only by failed proofs (2) is archived.</p></div>
 </div>
@@ -472,15 +554,14 @@ and is <b>pulled</b> when needed instead of pasted into every prompt.</p>
 <!-- ===================================================================== -->
 <h2 id="roles">8 · Roles, tiers and models</h2>
 <p>Each role can name a <b>tier</b> that gives it a model and an effort; the role's own keys win. The interface's
-wheel edits the three tiers and the librarian. The model's prefix picks the provider
+wheel edits the three tiers (plus individual per-seat strategist models when panel count &gt; 1). The model's prefix picks the provider
 (<code>claude-</code>, <code>gemini-</code>, <code>gpt-</code>) and the effort is translated for each CLI.</p>
 <table>
   <tr><th>Tier / role</th><th>Agents</th><th>What they do</th></tr>
-  <tr><td><span class="tag t-s">strategist</span></td><td>strategist, strategy_judge</td><td>Draw and judge routes. The strongest model.</td></tr>
-  <tr><td><span class="tag t-a">architect</span></td><td>decomposer, key_prover, regulator; also single_prover and verifiers</td><td>Plan, prove the key steps, decide after a failure and verify. The regulator keeps its own effort (high).</td></tr>
+  <tr><td><span class="tag t-s">strategist</span></td><td>strategist (chair &amp; seats 1..N), strategy_judge, loose prover</td><td>Draw and judge routes (or drive Loose Mode). Mix Claude, Gemini &amp; Codex per seat.</td></tr>
+  <tr><td><span class="tag t-a">architect</span></td><td>decomposer, key_prover, regulator; also single_prover, verifiers &amp; writeup</td><td>Plan, prove the key steps, decide after a failure, verify, and polish. The regulator keeps its own effort (high).</td></tr>
   <tr><td><span class="tag t-w">worker</span></td><td>detail_prover</td><td>Routine steps and assembly (split mode).</td></tr>
-  <tr><td><span class="tag t-l">librarian</span></td><td>librarian</td><td>Bank queries and sorting the brief. Haiku, low effort.</td></tr>
-  <tr><td>no tier</td><td>literature, summary, fallback verdict</td><td>Fixed efforts per role: literature high, summary medium, verdict low.</td></tr>
+  <tr><td>no tier</td><td>literature, summary, fallback verdict</td><td>Fixed efforts per role: literature high, summary medium, verdict low (bank search &amp; brief routing are pure Python).</td></tr>
 </table>
 <table>
   <tr><th>Provider</th><th>CLI</th><th>Effort</th><th>Notes</th></tr>
@@ -490,71 +571,68 @@ wheel edits the three tiers and the librarian. The model's prefix picks the prov
 </table>
 
 <!-- ===================================================================== -->
-<h2 id="human">9 · The human in the loop</h2>
+<h2 id="human">9 · Human in the loop &amp; HITL approval gates</h2>
 <div class="grid">
-  <div class="card"><b>Brief</b><p>How you see the problem and which routes to try or avoid, with attached files.
-  Editable during the run; the librarian moves out whatever is guidance or a rule before the next plan.</p></div>
-  <div class="card"><b>Guidance and rules</b><p>Reread at every call, so a change applies from the next one.
-  Every earlier version stays in <code>human_help/history/</code> and the change is announced on the board.</p></div>
-  <div class="card"><b>Messages</b><p>With <code>@agent</code> in the bottom bar, the message goes to the board and that
-  agent reads it at its next call; without mentions, it is added to the provers' guidance.</p></div>
-  <div class="card"><b>Pause</b><p>When the strategy budget runs out, the orchestrator asks
-  <code>@human</code>: more strategies (Continue) or stop. A sticky toast says so.</p></div>
+  <div class="card"><b>Auto vs. HITL gates</b><p><b>Automatic</b> (default) runs uninterrupted; <b>HITL</b>
+  (<code>code/hitl.py</code>) pauses cleanly after the strategy map and/or proof plan so you can inspect, edit,
+  approve, or switch back to Auto.</p></div>
+  <div class="card"><b>Brief &amp; live guidance</b><p>Editable during a run; a deterministic Python router moves
+  tagged guidance and verifier rules out of the brief, archiving earlier versions in <code>human_help/history/</code>.</p></div>
+  <div class="card"><b>Attention Inbox &amp; @mentions</b><p>Unanswered <code>@human</code> questions, approval gates,
+  exhaustion pauses, and quota notices surface in the header Inbox with inline replies.</p></div>
+  <div class="card"><b>Non-destructive Checkpoint Forking</b><p>Fork any project at any recorded checkpoint into a
+  sibling project without touching the original run.</p></div>
 </div>
 
 <!-- ===================================================================== -->
-<h2 id="ui">10 · The interface</h2>
-<p>A harness layout: projects on the left, the chosen view in the middle, an input bar at the bottom.</p>
+<h2 id="ui">10 · The React 19 desktop interface</h2>
+<p>A 60fps desktop harness built on <b>Starlette + Watchdog WebSocket</b> (<code>ui/server.py</code>) and
+<b>React 19 + Vite + Motion + Sonner</b> (<code>ui/web/</code>) with Warm Dark / Warm Light themes, global
+<code>rem</code> UI scaling, and 4 graphical, self-explanatory lenses.</p>
 <div class="fig">
 <svg viewBox="0 0 960 430" width="960">
-  <rect x="10" y="10" width="940" height="410" rx="14" fill="#0f1117" stroke="#2a2f3a"/>
-  <rect x="10" y="10" width="200" height="410" rx="14" fill="#0c0e13" stroke="#2a2f3a"/>
+  <rect x="10" y="10" width="940" height="410" rx="14" fill="#141413" stroke="#2a2f3a"/>
+  <rect x="10" y="10" width="200" height="410" rx="14" fill="#111110" stroke="#2a2f3a"/>
   <text class="lbl" x="28" y="40">QED</text>
   <text class="sm" x="28" y="66">+ New project</text>
-  <rect x="26" y="78" width="168" height="24" rx="6" fill="#161a22"/><text class="sm" x="36" y="94">Search…</text>
-  <text class="mono" x="28" y="122" style="font-size:10px">All · Running · Open · Proved</text>
-  <text class="sm" x="28" y="150" style="fill:#e6e8ec">Sum of cubes</text><text class="mono" x="28" y="164">Complete · 2h ago</text>
-  <text class="sm" x="28" y="188" style="fill:#e6e8ec">Isosceles tiling</text><text class="mono" x="28" y="202">Stopped · 4h ago</text>
-  <text class="sm" x="28" y="404">⚙ Settings (defaults)</text>
-  <!-- views bar -->
-  <rect x="240" y="24" width="510" height="28" rx="8" fill="#161a22" stroke="#2a2f3a"/>
-  <text class="mono" x="252" y="42">Graph · Progress · Board · Strategies · Provenance · Pipeline · Agents · ⚙</text>
-  <rect x="820" y="26" width="110" height="24" rx="12" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/><text class="sm" x="842" y="42" style="fill:#3ddc84">Running</text>
-  <!-- graph -->
-  <circle cx="560" cy="170" r="7" fill="#fff"/><text class="sm" x="572" y="174">Theorem</text>
-  <g stroke="#4a5163"><line x1="560" y1="170" x2="460" y2="120"/><line x1="560" y1="170" x2="680" y2="130"/><line x1="560" y1="170" x2="620" y2="240"/></g>
-  <circle cx="460" cy="120" r="5" fill="#4fd1c5"/><circle cx="680" cy="130" r="5" fill="#f2b33d"/><circle cx="620" cy="240" r="5" fill="#b48cff"/>
-  <circle cx="420" cy="100" r="3" fill="#4fd1c5"/><circle cx="440" cy="150" r="3" fill="#4fd1c5"/>
-  <circle cx="720" cy="110" r="4" fill="none" stroke="#3ddc84" stroke-width="2"/><circle cx="715" cy="150" r="4" fill="none" stroke="#3ddc84" stroke-width="2"/>
-  <circle cx="650" cy="265" r="3" fill="#b48cff"/><circle cx="600" cy="270" r="3" fill="#b48cff"/>
-  <text class="sm" x="250" y="80">the chosen view (here: the project constellation)</text>
-  <!-- toasts -->
-  <rect x="740" y="64" width="196" height="46" rx="10" fill="#1f2128" stroke="#3a4150"/>
-  <circle cx="756" cy="87" r="4" fill="#f2b33d"/><text class="lbl" x="768" y="84" style="font-size:12px">Provers are writing…</text><text class="sm" x="768" y="100">Attempt 2</text>
-  <rect x="744" y="114" width="188" height="6" rx="3" fill="#1a1c22"/>
-  <!-- input -->
-  <rect x="240" y="300" width="690" height="34" rx="8" fill="#161a22" stroke="#2a2f3a"/><text class="sm" x="254" y="321">THEOREM · For every integer n ≥ 1, 1³ + … + n³ = (n(n+1)/2)²</text>
-  <rect x="240" y="342" width="650" height="34" rx="8" fill="#161a22" stroke="#2a2f3a"/><text class="sm" x="254" y="363">Brief / guidance for the agents (@mention to address one)</text>
-  <circle cx="912" cy="359" r="13" fill="#7aa2ff"/>
-  <rect x="240" y="386" width="220" height="28" rx="8" fill="#161a22" stroke="#2a2f3a"/><text class="sm" x="252" y="404">⚙ Opus 5.5 ×3 · Haiku 5.5 ▾</text>
-  <rect x="470" y="386" width="110" height="28" rx="8" fill="#161a22" stroke="#2a2f3a"/><text class="sm" x="482" y="404">1 at a time ▾</text>
-  <rect x="830" y="386" width="100" height="28" rx="8" fill="#7aa2ff"/><text class="lbl" x="850" y="405" style="fill:#0f1117;font-size:12px">▶ Continue</text>
-  <text class="sm" x="470" y="290">fixed input bar (st.bottom)</text>
+  <rect x="26" y="78" width="168" height="24" rx="12" fill="#1c1c1a"/><text class="sm" x="36" y="94">Search… ( / )</text>
+  <text class="mono" x="28" y="122" style="font-size:10px">All · Run · Open · Proved</text>
+  <text class="sm" x="28" y="150" style="fill:#ecebe4">Sum of cubes</text><text class="mono" x="28" y="164">Complete · 2h ago</text>
+  <text class="sm" x="28" y="188" style="fill:#ecebe4">Isosceles tiling</text><text class="mono" x="28" y="202">Stopped · 4h ago</text>
+  <text class="sm" x="28" y="404">⚙ Preferences &amp; Defaults</text>
+  <!-- centered 4-pill top bar -->
+  <text class="sm" x="228" y="42" style="fill:#ecebe4">Sum of cubes</text>
+  <rect x="318" y="26" width="76" height="22" rx="11" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/><text class="sm" x="330" y="41" style="fill:#3ddc84">Complete</text>
+  <rect x="440" y="22" width="286" height="30" rx="15" fill="#1c1c1a" stroke="#2a2f3a"/>
+  <rect x="444" y="25" width="76" height="24" rx="12" fill="#1d3549"/><text class="sm" x="456" y="41" style="fill:#9dd3f5">Overview</text>
+  <text class="sm" x="530" y="41">Routes · Proof · Activity</text>
+  <rect x="822" y="24" width="66" height="26" rx="13" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="838" y="41">Inbox</text>
+  <rect x="898" y="24" width="32" height="26" rx="13" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="909" y="41">⚙</text>
+  <!-- pipeline strip + constellation -->
+  <rect x="230" y="64" width="700" height="32" rx="10" fill="#1c1c1a" stroke="#2a2f3a"/>
+  <text class="sm" x="248" y="84">✓ Survey — ✓ Map Routes — ✓ Plan — ✓ Prove — ✓ Verify — ✓ Proved</text>
+  <circle cx="560" cy="184" r="7" fill="#ecebe4"/><text class="sm" x="572" y="188">Theorem</text>
+  <g stroke="#4a5163"><line x1="560" y1="184" x2="460" y2="140"/><line x1="560" y1="184" x2="680" y2="146"/><line x1="560" y1="184" x2="620" y2="246"/></g>
+  <circle cx="460" cy="140" r="5" fill="#4fd1c5"/><circle cx="680" cy="146" r="5" fill="#f2b33d"/><circle cx="620" cy="246" r="5" fill="#b48cff"/>
+  <circle cx="720" cy="128" r="4" fill="none" stroke="#3ddc84" stroke-width="2"/><circle cx="715" cy="166" r="4" fill="none" stroke="#3ddc84" stroke-width="2"/>
+  <text class="sm" x="242" y="264">Constellation (Tight) or Live Session Timeline + SQLite DB (Loose)</text>
+  <!-- composer dock -->
+  <rect x="230" y="294" width="700" height="32" rx="10" fill="#161614" stroke="#2a2f3a"/><text class="sm" x="244" y="314">THEOREM · For every integer n ≥ 1, 1³ + … + n³ = (n(n+1)/2)²</text>
+  <rect x="230" y="334" width="660" height="36" rx="12" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="244" y="356">Type @ to message an agent, or write guidance for all provers… (Ctrl+Enter)</text>
+  <circle cx="914" cy="352" r="14" fill="#ecebe4"/>
+  <rect x="230" y="380" width="180" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="242" y="398">Opus 5.5 ×3 · Haiku 5.5</text>
+  <rect x="418" y="380" width="90" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="428" y="398">Tight | Loose</text>
+  <rect x="516" y="380" width="84" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="528" y="398">Auto | HITL</text>
+  <rect x="608" y="380" width="88" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="620" y="398">Context · 1</text>
+  <rect x="834" y="380" width="96" height="28" rx="14" fill="#ecebe4"/><text class="lbl" x="854" y="399" style="fill:#141413;font-size:12px">Continue</text>
 </svg>
-<div class="cap">A sketch, not a screenshot. The models button opens the Role | Model | Effort wheel.</div>
+<div class="cap">Desktop harness shell: 4 centered lenses (shortcuts 1–4), Tight/Loose &amp; Auto/HITL toggles, Sonner notifications, and live KaTeX preview.</div>
 </div>
 <div class="grid">
-  <div class="card"><b>Views</b><p><b>Graph</b>: a force layout (the theorem, one star per strategy, steps and bank
-  entries). <b>Progress</b>, <b>Board</b> (with the bank), <b>Strategies</b> (map, judgments, selection), <b>Provenance</b>
-  (ledger), <b>Pipeline</b> and <b>Agents</b> (Graphviz, drawn in this document's style) and the <b>project settings</b>.</p></div>
-  <div class="card"><b>Model wheel</b><p>Three columns that snap to the centre, blurring when spun fast.
-  The role column picks whose model and effort the others change. Double-click the model to type any model id.</p></div>
-  <div class="card"><b>Toasts</b><p>A stack of cards at the top right (it fans out on hover).
-  <code>events.py</code> compares a snapshot of the project on each rerun and reports what matters: start, attempts,
-  phase, strategies that settle, questions, a verified proof, a usage limit.</p></div>
-  <div class="card"><b>LaTeX</b><p><code>tex.py</code> turns the agents' LaTeX into Markdown with KaTeX, spots
-  formulas written without <code>$</code>, and gives Unicode where nothing can be typeset (canvas labels). The pills
-  show a preview while you type.</p></div>
+  <div class="card"><b>Overview</b><p>6-stage progress strip + 60fps Constellation canvas with Split Inspector Drawer in Tight Mode, or live Milestone Timeline + SQLite DB summary in Loose Mode.</p></div>
+  <div class="card"><b>Routes</b><p>Visual strategy cards with panel endorsement badges, step-dot strips, interactive SVG Step DAG, Lemma Bank, and Brainstorming Panel summary.</p></div>
+  <div class="card"><b>Proof</b><p><code>Polished Proof | Verified Raw | Step-by-Step</code> toggle, <code>Copy .tex</code>, proof stepper pills, section-by-section Proof-to-Proof Diff, and raw file drawer.</p></div>
+  <div class="card"><b>Activity</b><p>Interactive Branch Swimlane Timeline with click-to-inspect call cards, sibling-dimmed Agent Grid, Messages + Communication Graph, and <code>qed:</code> lookup.</p></div>
 </div>
 
 <!-- ===================================================================== -->
@@ -562,47 +640,33 @@ wheel edits the three tiers and the librarian. The model's prefix picks the prov
 <pre class="tree">ui/proof_runs/&lt;project&gt;/
 ├── problem.tex                 <span class="c"># the theorem</span>
 ├── project.yaml                <span class="c"># display name</span>
-├── project_config.yaml         <span class="c"># project settings (a copy of the defaults)</span>
-├── human_help/
-│   ├── strategist_brief.md     <span class="c"># brief (+ list of attachments)</span>
-│   ├── brief_files/            <span class="c"># attachments</span>
-│   ├── additional_prove_human_help_global.md   <span class="c"># guidance: composer, provers, regulator</span>
-│   ├── additional_verify_rule_global.md        <span class="c"># rules: verifiers</span>
-│   ├── brief_routed.json       <span class="c"># hash of the last brief sorted</span>
-│   └── history/                <span class="c"># earlier versions</span>
-├── related_info/               <span class="c"># stage 0: literature and digest</span>
+├── project_config.yaml         <span class="c"># project settings (copy of defaults)</span>
+├── human_help/                 <span class="c"># strategist_brief.md, brief_files/, guidance, verify rules, history/</span>
+├── related_info/               <span class="c"># stage 0 (Tight): related_work.md + digest</span>
 ├── strategies/
-│   ├── strategies.yaml         <span class="c"># map (strategies_v&lt;N&gt;.yaml: versions)</span>
-│   ├── status.json             <span class="c"># state per strategy, assignment, strategist runs</span>
-│   ├── selection.json          <span class="c"># observations for the selection model</span>
-│   ├── judgments/              <span class="c"># one judgment per attempt</span>
-│   ├── pitfalls.md · STRATEGIES.md · EXHAUSTION_REPORT.md · pause.json · continue.json
-├── decomposition/
-│   ├── STATUS.md · log.txt · branches.json · plan_history_b*.md
-│   └── attempt_N/revision_M/
-│       ├── decomposition.yaml  <span class="c"># the plan</span>
-│       └── proof_K/            <span class="c"># proof.md, key_steps.md, reports, regulator_decision.md</span>
-├── lemmas/                     <span class="c"># lemmas.json, LEMMAS.md, settings.json, librarian_log.jsonl</span>
-├── board/                      <span class="c"># board.jsonl, BOARD.md, cursors.json</span>
-├── ledger.jsonl                <span class="c"># provenance of every call</span>
-├── TOKEN_USAGE.md · token_usage.json
-├── usage_limit.json            <span class="c"># only after running out of usage</span>
-├── proof.md                    <span class="c"># the latest proof</span>
+│   ├── panel/                  <span class="c"># 3-strategist ideations, peer critiques &amp; summary.json</span>
+│   ├── IDEAS.md                <span class="c"># 1-page brainstorm summary (used by Loose Mode too)</span>
+│   ├── strategies.yaml         <span class="c"># canonical map + status.json + judgments/ + pitfalls.md</span>
+├── decomposition/              <span class="c"># Tight Mode: STATUS.md, branches.json, attempt_N/revision_M/proof_K/</span>
+├── loose/
+│   ├── workspace.db            <span class="c"># Loose Mode: concurrent WAL SQLite DB (kv, messages, notes, experiments, custom)</span>
+│   ├── milestones.jsonl        <span class="c"># live session milestones for Overview</span>
+│   └── main/ · b1/ · self_checks/  <span class="c"># scratchpads &amp; referee reports</span>
+├── writeup_log/                <span class="c"># Stage 1.5: writeup_status.json, bank_dependencies.md, referee reports</span>
+├── lemmas/ · board/ · ledger.jsonl · TOKEN_USAGE.md · heartbeat.json
+├── proof_verified_raw.md       <span class="c"># immutable verified proof before Stage 1.5 simplification</span>
+├── proof_polished.md · proof.tex  <span class="c"># simplified publication writeup &amp; LaTeX export</span>
+├── proof.md                    <span class="c"># authoritative final proof (promoted on referee PASS)</span>
 └── proof_effort_summary.md     <span class="c"># stage 2</span></pre>
 
 <!-- ===================================================================== -->
-<h2 id="economy">12 · Token economy</h2>
-<p>The architecture decisions that save the most, all deterministic and each one can be switched off:</p>
+<h2 id="economy">12 · Token economy &amp; prompt unhobbling</h2>
+<p>Deterministic savings plus an ~80% prompt-slimming pass across all Tight-Mode prompts (from 4,053 lines down to ~600 lines, removing shouting, caution boosters, unparsed XML/YAML rituals, and non-prover skill injection):</p>
 <ul>
   <li><b>Context isolation</b> on every Claude call (≈ −38k fixed tokens per turn).</li>
-  <li><b>Pre-checks</b> in Python before any verifier; a safe rejection does not even call the regulator.</li>
-  <li><b>Cascade</b>: screens at low effort, and the expensive confirmation only for proofs that survive them.</li>
-  <li><b>Incremental screens</b> in revisions: they are told which sections changed and what depends on them.</li>
-  <li><b>Patches</b>: REVISE_PROOF rewrites only the named steps and reuses the intact key steps.</li>
-  <li><b>Literature digest</b> (≤ 400 words) instead of the full survey.</li>
-  <li><b>Bank on demand</b>, only what is new; a free keyword librarian for small banks.</li>
-  <li><b>Verdict in Python</b>; the verdict agent only if the report cannot be read.</li>
-  <li><b>Never pay twice</b> for an unusable map or a fruitless EXPAND; the brief is sorted only when it changed.</li>
+  <li><b>Loose Mode option</b> skips decomposition/split/regulator overhead entirely for frontier models, resuming one warm session across verification rounds.</li>
+  <li><b>Pre-checks &amp; cascade (Tight)</b>: zero-token Python pre-checks, incremental low-effort screens, and targeted step patches.</li>
+  <li><b>Literature digest</b> (≤ 400 words), pull-based Lemma Bank, deterministic Python verdict parsing, and <code>selection: llm</code>.</li>
 </ul>
 
 <!-- ===================================================================== -->
@@ -633,41 +697,32 @@ So it is handled apart from ordinary errors, which are retried (30 s, 60 s, 120 
 <h3>code/ — the pipeline</h3>
 <table>
   <tr><th>Module</th><th>Responsibility</th></tr>
-  <tr><td><code>pipeline.py</code></td><td>Stages 0–2, literature resume, starting the prover, the clean stop on a usage limit.</td></tr>
-  <tr><td><code>decomposition_prover.py</code></td><td>The orchestrator: strategist and judge, sorting the brief, composer, provers (single/split), verification cascade, verdict, regulator, branches and pause.</td></tr>
-  <tr><td><code>strategies.py</code></td><td>Map, state per strategy, idempotent assignment per attempt, snapshots, pause and continue.</td></tr>
-  <tr><td><code>selection.py</code></td><td>Each strategy's context and Thompson-sampling selection.</td></tr>
-  <tr><td><code>branches.py</code></td><td>Registry of parallel branches.</td></tr>
-  <tr><td><code>lemma_bank.py</code></td><td>Bank: kinds, states, dependencies, visibility by role and branch, CLI (<code>add</code>, <code>search</code>, <code>ask</code>, <code>show</code>) and the librarian.</td></tr>
-  <tr><td><code>board.py</code></td><td>Message board: handles, groups, mentions, cursors, CLI for agents.</td></tr>
-  <tr><td><code>ledger.py</code></td><td>Provenance: stable addresses, hashes, <code>who/resolve/list</code> queries.</td></tr>
-  <tr><td><code>prechecks.py</code></td><td>Deterministic checks and section diffs for incremental screens.</td></tr>
-  <tr><td><code>model_runner.py</code></td><td>One interface to the Claude, Codex and Gemini CLIs; token usage; usage-limit detection; cancellation that kills the process tree.</td></tr>
-  <tr><td><code>smoke_test.py</code></td><td>Prompt loading and one cheap live call per model.</td></tr>
+  <tr><td><code>pipeline.py</code></td><td>Stages 0–2, Tight vs. Loose routing, Stage 1.5 writeup trigger, clean stop on HITL / pause / usage limit.</td></tr>
+  <tr><td><code>decomposition_prover.py</code></td><td>Tight Mode orchestrator: strategist panel, judge, brief routing, composer, split/patch provers, verification cascade, regulator, branches.</td></tr>
+  <tr><td><code>strategist_panel.py</code></td><td>Configurable N-strategist panel (default 3): parallel ideation → peer critique → Chair synthesis into <code>strategies.yaml</code> + <code>IDEAS.md</code>.</td></tr>
+  <tr><td><code>loose_prover.py</code></td><td>Loose Mode orchestrator: optional brainstorm, persistent warm-resumed session(s), independent referee verification loop.</td></tr>
+  <tr><td><code>qed_tool.py</code></td><td>Loose Mode CLI &amp; WAL-mode SQLite workspace DB (<code>db</code>, <code>verify</code>, <code>ask-human</code>, <code>checkpoint</code>).</td></tr>
+  <tr><td><code>proof_writeup.py</code></td><td>Stage 1.5 proof writeup &amp; simplification: archives raw proof, inlines bank lemmas, polishes + exports <code>.tex</code>, runs referee gate.</td></tr>
+  <tr><td><code>hitl.py</code></td><td>Automatic vs. Human-in-the-Loop approval gate state after map and proof plan.</td></tr>
+  <tr><td><code>strategies.py</code> · <code>selection.py</code></td><td>Strategy map/state, <code>selection: llm</code> choice, best-proof progress tracking, snapshots, pause/continue.</td></tr>
+  <tr><td><code>branches.py</code> · <code>lemma_bank.py</code> · <code>board.py</code> · <code>ledger.py</code></td><td>Parallel branch registry, pull-based lemma bank, @mention message board, and <code>qed:</code> provenance ledger.</td></tr>
+  <tr><td><code>prechecks.py</code> · <code>model_runner.py</code> · <code>smoke_test.py</code></td><td>Zero-token pre-checks, unified Claude/Codex/Gemini CLI runner (warm <code>--resume</code>, quota wait, heartbeat), and smoke checks.</td></tr>
 </table>
-<h3>ui/ — the interface</h3>
+<h3>ui/ &amp; ui/web/ — the React 19 interface</h3>
 <table>
   <tr><th>Module</th><th>Responsibility</th></tr>
-  <tr><td><code>app.py</code></td><td>The page: sidebar, views, pills, wheel and buttons, project settings, defaults.</td></tr>
-  <tr><td><code>projects.py</code></td><td>Projects as folders; status; config; catalogue of models, roles and efforts.</td></tr>
-  <tr><td><code>widgets.py</code></td><td>Custom components (components v2): model wheel, Save button, toast stack.</td></tr>
-  <tr><td><code>events.py</code></td><td>Spots important changes in the project and turns them into toasts.</td></tr>
-  <tr><td><code>constellation.py</code></td><td>The Graph view on a canvas (no external scripts).</td></tr>
-  <tr><td><code>graphs.py</code></td><td>Graphviz: plan, project, pipeline, agents (in this document's palette); the strategy table and detail.</td></tr>
-  <tr><td><code>progress_monitor.py</code></td><td>Reads the folder and draws the progress.</td></tr>
-  <tr><td><code>board_panel.py</code> · <code>ledger_panel.py</code></td><td>The Board (with the bank) and Provenance views.</td></tr>
-  <tr><td><code>config_panel.py</code></td><td>The full configuration form.</td></tr>
-  <tr><td><code>guidance.py</code></td><td>Live guidance with history and a board notice.</td></tr>
-  <tr><td><code>process_manager.py</code></td><td>Start, resume and clean up runs.</td></tr>
-  <tr><td><code>tex.py</code> · <code>utils.py</code></td><td>LaTeX → KaTeX/Unicode; utilities and reading STATUS.md.</td></tr>
+  <tr><td><code>ui/server.py</code></td><td>Starlette + Uvicorn + Watchdog REST API, live <code>/ws</code> push, non-destructive checkpoint forking, static SPA serving.</td></tr>
+  <tr><td><code>ui/web/src/</code></td><td>React 19 + Vite + TypeScript + Motion + Sonner SPA: 4 lenses (Overview, Routes, Proof, Activity), Settings, ComposerDock, ModelWheel, offline KaTeX.</td></tr>
+  <tr><td><code>ui/projects.py</code> · <code>telemetry.py</code> · <code>diff_view.py</code></td><td>Project folders, config/mode quick controls, live telemetry &amp; Attention Inbox, section-level Proof-to-Proof Diffs.</td></tr>
+  <tr><td><code>ui/constellation.py</code> · <code>agents_panel.py</code> · <code>graphs.py</code></td><td>Constellation layout data, Branch Swimlane Timeline, Agent Role grid, and step DAG builders.</td></tr>
+  <tr><td><code>ui/process_manager.py</code> · <code>guidance.py</code> · <code>tex.py</code></td><td>Start/resume/stop runs, live guidance history, LaTeX-to-KaTeX &amp; Unicode helpers (legacy <code>ui/app.py</code> kept via <code>--legacy</code>).</td></tr>
 </table>
 <h3>Other</h3>
 <table>
-  <tr><td><code>prompts/decomposition-prover/</code></td><td>One prompt per role: strategist, strategy_judge, decomposition, single_prover, key_prover, proof_verify_structural, proof_verify_detailed, regulator, verdict_proof, brief_router.</td></tr>
-  <tr><td><code>verify/verify.py</code></td><td>Standalone verifier: problem + proof (1 or 3 agents by difficulty) or the problem alone.</td></tr>
-  <tr><td><code>skill/super_math_skill.md</code></td><td>Shared mathematical instructions the agents receive.</td></tr>
-  <tr><td><code>config.yaml</code></td><td>Defaults for everything; each project keeps its copy in <code>project_config.yaml</code>.</td></tr>
-  <tr><td><code>FORK_NOTES.md</code></td><td>Detailed history of every change in this fork relative to proofQED/QED.</td></tr>
+  <tr><td><code>prompts/</code></td><td>Unhobbled role prompts (~80% slimmer): Loose prover, Proof writeup, Independent referee, 3-strategist panel, and Tight Mode roles.</td></tr>
+  <tr><td><code>skill/</code></td><td><code>loose_math_skill.md</code> (Loose Mode), <code>super_math_skill.md</code> (Tight provers), <code>strategist_skill.md</code> (Strategist mapping).</td></tr>
+  <tr><td><code>verify/verify.py</code></td><td>Standalone verifier: problem + proof (1 or 3 agents by difficulty) or problem-only audit.</td></tr>
+  <tr><td><code>config.yaml</code> · <code>FORK_NOTES.md</code></td><td>System defaults (<code>prover.mode: tight|loose</code>, <code>strategist.count: 3</code>, <code>proof_writeup</code>) and full architectural changelog.</td></tr>
 </table>
 
 </main>

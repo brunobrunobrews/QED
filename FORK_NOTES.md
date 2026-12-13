@@ -543,3 +543,91 @@ Every agent call goes through `run_model_for_agent`, whatever its role (survey, 
 - **Codex**: the id cannot be set up front. The JSONL stream is read line by line, and the `thread_id` of `thread.started` is noted as soon as it appears, so a call killed mid-way still leaves it. The call is resumed with `codex exec … resume <id>`.
 - **Gemini**: no id up front and none in the `-o json` output. On resume, the run looks in the CLI's chat files (`<home>/.gemini/tmp/*/chats/`) for the session that holds this call's prompt, and resumes it with `--resume <id>`. The settings home used for thinking options now lives in the run folder (`.qed-gemini-home`), no longer in a temporary one, so its chats survive. Antigravity (`agy`) has no resume.
 - **When no session is found** (or the saved one cannot be resumed): the call reruns with a note that an earlier run was interrupted, telling it to check the files already written and build on them.
+
+---
+
+## Desktop Harness UI (Starlette + React 19)
+
+- Replaced the 7-tab Streamlit UI with a local desktop web app served by `ui/server.py` (Starlette + Uvicorn + Watchdog live WebSocket stream) and compiled from `ui/web/` (React 19 + Vite + TypeScript + Motion + Sonner + bundled offline KaTeX). `start_ui.ps1` and `start_ui.cmd` launch the new server on `http://localhost:8501` (`start_ui.ps1 --legacy` keeps `ui/app.py` accessible).
+- Consolidated navigation into four graphical, self-explanatory lenses: **Overview** (6-stage pipeline strip + 60fps Constellation canvas + Split Inspector Drawer), **Routes** (strategy cards, step-dot strips, interactive SVG step DAG, Lemma Bank), **Proof** (Verified Proof / Step-by-Step cards + Proof-to-Proof Diff view), and **Activity** (parallel branch swimlane timeline, agent role grid, messages & communication graph, provenance lookup).
+- Added **Automatic vs. Human-in-the-Loop (HITL)** approval gates (`code/hitl.py`), **non-destructive checkpoint forking**, searchable settings, Warm Dark / Warm Light themes, and global `rem` UI scaling.
+
+---
+
+## Architecture Evolution: Multi-Strategist Panel, Proof Writeup & Loose Mode
+
+The sections below document the planned pipelines for (1) multi-strategist brainstorming, (2) post-verification proof writeup and simplification, (3) **Tight Mode vs. Loose Mode** (informed by Anthropic's *Unhobbling Agent Harnesses*), and (4) simplifying strategy selection.
+
+### 1. Multi-Strategist Collaborative Brainstorming (`decomposition.strategist.count: 3`)
+
+Instead of a single strategist mapping routes in isolation (which is prone to mode collapse and unchallenged assumptions), a configurable panel of $N$ strategists (default `3`, range `1..5`; `count: 1` retains the fast single-call path) brainstorms together before locking `strategies/strategies.yaml`:
+
+```mermaid
+flowchart LR
+    P["Problem + Brief + Related Work"] --> S1["Strategist 1 (Structural / Algebraic)"]
+    P --> S2["Strategist 2 (Analytic / Combinatorial)"]
+    P --> S3["Strategist 3 (Obstruction / Reduction)"]
+    S1 --> C["Peer Critique & Hybridization (Parallel)"]
+    S2 --> C
+    S3 --> C
+    C --> M["Chair Synthesis -> strategies.yaml + pitfalls.md"]
+```
+
+- **Phase A — Independent ideation (parallel):** Each strategist writes an isolated proposal (`strategies/panel/ideation_<i>.yaml`) from a distinct mathematical lens (or heterogeneous models if configured) without seeing peer outputs, preventing early anchoring.
+- **Phase B — Peer critique (1 parallel round):** Each strategist reads the $N - 1$ peer proposals, flags shared hidden assumptions and known pitfalls, sharpens `kill_criteria`, and proposes hybrid routes (`strategies/panel/critique_<i>.md`).
+- **Phase C — Chair synthesis:** Compiles the canonical `strategies/strategies.yaml` (annotated with `proposed_by`, `endorsements`, and `dissent`) plus deduplicated `strategies/pitfalls.md`. Applies to `MAP`, `REFRAME`, and `EXPAND`.
+
+### 2. Final Proof Writeup & Simplification Pipeline (`pipeline.proof_writeup`)
+
+Raw Stage 1 verified proofs (`proof.md`) retain decomposition boilerplate (`### STEP1:`, `<key-original-step>`, `<cite>` tags), un-inlined `[[bank:Ln]]` references, and defensive patch verbosity. A post-verification stage runs cleanly between Stage 1 verification and Stage 2 Proof Effort Summary:
+
+```mermaid
+flowchart LR
+    V["Stage 1 Verified Proof"] --> A["Archive proof_verified_raw.md + Inline [[bank:Ln]]"]
+    A --> W["Proof Editor / Simplifier -> proof_polished.md"]
+    W --> G["Standalone Verifier Gate (verify/verify.py)"]
+    G -->|PASS| P["Promote to proof.md (+ optional proof.tex)"]
+    G -->|FAIL 1x repair| W
+    G -->|Still FAIL| F["Keep proof_verified_raw.md as proof.md"]
+    P --> S["Stage 2 Proof Effort Summary"]
+    F --> S
+```
+
+- **Immutable baseline:** The winning attempt directory is never altered and is archived as `<out>/proof_verified_raw.md`.
+- **Self-contained inlining:** Every `[[bank:Ln]]` reference cited by the proof is automatically resolved and passed to the Proof Editor so the final exposition stands on its own.
+- **Mandatory verification gate:** Because simplification can accidentally drop a subtle justification, QED's decomposition-agnostic verifier (`verify/verify.py`) checks `proof_polished.md` (with one repair pass on failure). Only a passing writeup is promoted to `<out>/proof.md`; otherwise `proof_verified_raw.md` remains authoritative.
+
+### 3. Tight Mode vs. Loose Mode (`prover.mode: tight | loose`)
+
+Anthropic's *Unhobbling Agent Harnesses* highlights that rigid scaffolding designed for weaker models (mandatory sub-agent handoffs, per-step procedural micro-management, strict XML/heading rituals) often inflates cost and interrupts warm reasoning on frontier models, while hard tools, independent verification, HITL gates, and resource backstops remain essential.
+
+QED exposes a **`Tight | Loose`** switch in the Composer Dock and Settings:
+
+- **Tight Mode (`tight`, alias `decomposition`):** The structured multi-agent factory — strategist panel, decomposer plans, split/patch provers, deterministic pre-checks, screening/confirmation verification cascade, and regulator loop. Ideal for very hard open problems, cheaper worker models, and granular step-level auditability.
+- **Loose Mode (`loose`):** *"Working with the model, not making it work."* Removes mandatory upfront decomposition, split-prover XML locks, and cold-start regulator retries, while keeping a lightweight 4-stage pipeline around a persistent, tool-empowered frontier mathematician session:
+
+```mermaid
+flowchart TD
+    B["Problem + Brief"] --> Opt{"Optional Brainstorm? (loose.brainstorm)"}
+    Opt -->|Yes| Panel["3-Strategist Panel -> IDEAS.md (read-only inspiration)"]
+    Opt -->|No| Sess
+    Panel --> Sess["Stage 1: Persistent Prover Session (1 session or K parallel branches)"]
+    Sess <--> Tools["Direct Tools: Bash (Python/SymPy/Z3/Sage) · Read/Write/Edit · WebSearch · qed_tool.py (verify / ask-human / checkpoint)"]
+    Sess -->|"Writes proof.md"| Gate["Stage 1b: Independent Verifier Gate (verify/verify.py, fresh context)"]
+    Gate -->|"Gap / Error -> --resume same session"| Sess
+    Gate -->|PASS| Writeup["Stage 2: Proof Writeup & Simplification (optional, default ON)"]
+    Writeup --> Sum["Stage 3: Proof Effort Summary"]
+```
+
+- **Not limited to 1 strategist:** By default Loose Mode gives **1** persistent frontier session (or $K$ parallel independent sessions when `branches > 1`) direct access to proving tools with a minimal ~20-line principled prompt. Enabling `loose.brainstorm` optionally runs the **3-Strategist Panel** once upfront to produce `strategies/IDEAS.md` purely as read-only inspiration—the prover chooses freely whether to follow, combine, or ignore those ideas.
+- **Warm-context verification loop:** The prover can invoke `qed_tool.py verify <file>` on demand, and the harness always runs an independent fresh-context verifier gate (`verify/verify.py`) before marking a proof `Proved`. Any critique is fed straight back into the **same `--resume` session** so intuition and scratchpad context stay warm, bounded by `loose.max_verify_rounds` and hard cost/time limits.
+
+### 4. Strategy Selection: Deterministic Priority vs. ML Bandit
+
+Auditing `code/selection.py` showed that a 7-parameter Bayesian linear regression is over-parameterized for typical runs ($N = 2\text{--}10$ attempts), never recorded winning `reward = 1.0` attempts, left `recurrence` at zero under default `attempts_per_strategy: 2`, and tied all untried routes at one shared Thompson draw.
+
+Rather than maintaining heavy statistical machinery for tiny $N$, the recommended default replaces Thompson sampling with a **transparent deterministic priority score** (while keeping `selection: bandit` optional and bug-fixed for cross-project benchmark studies):
+
+- **Untried route:** normalized strategist `promise / cost` + `+0.15` family-novelty bonus if that mathematical family has not yet failed.
+- **Viable (previously tried) route:** monotone judge gap score (level 1 = `0.90`, level 2 = `0.75`, level 3 = `0.50`, level 4 = `0.30`) + `0.20 × key_step_progress` − `0.15 × tries_on_strategy` (gentle diminishing returns).
+- Every pick has a one-line human explanation in the UI, zero random drift, and fixes the underlying `observe()`-on-success and best-proof progress accounting bugs.

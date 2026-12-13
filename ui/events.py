@@ -17,8 +17,8 @@ from widgets import notify
 
 # Phase of the pipeline -> (step in the attempt, what the toast says)
 PHASES = {
-    "STRATEGIZING": (0, "Strategist is mapping the routes"),
-    "DECOMPOSING": (1, "Composer is planning the attempt"),
+    "STRATEGIZING": (0, "Strategist is mapping routes"),
+    "DECOMPOSING": (1, "Decomposer is planning the attempt"),
     "PROVING_KEY_STEPS": (2, "Provers are on the key steps"),
     "PROVING": (2, "Provers are writing the proof"),
     "VERIFYING_STRUCTURAL": (3, "Verifiers are checking the structure"),
@@ -99,7 +99,7 @@ def check(out: str) -> None:
         elif b == "Paused":
             reason = ((strategies.paused(out) or {}).get("reason") or "").strip()
             notify("Paused: your call", (reason[:140] + "…" if len(reason) > 140 else reason) or
-                   "The strategies ran out. Grant more, add guidance, or stop (Strategies tab).",
+                   "The strategies ran out. Grant more, add guidance, or stop from the banner above.",
                    _grid(cur), sticky=True, id=tag + "paused")
         elif b == "Usage limit":
             note = projects.usage_limit(out) or {}
@@ -110,7 +110,7 @@ def check(out: str) -> None:
             notify("Run ended without a proof", "The retry limits ran out. See the summary in Progress.",
                    {"tone": "bad"}, sticky=True, id=tag + "noproof")
         elif b == "Failed":
-            notify("Run failed", "See the Pipeline tab for the log.", {"tone": "bad"}, sticky=True, id=tag + "failed")
+            notify("Run failed", "See Progress for the failure analysis and logs.", {"tone": "bad"}, sticky=True, id=tag + "failed")
         elif a in live and b not in live:
             notify("Run stopped", "Finished work is kept; Continue picks up from here.", {"tone": "x"})
 

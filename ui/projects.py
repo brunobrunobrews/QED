@@ -25,10 +25,34 @@ from utils import DEFAULT_OUTPUT_ROOT, ORIGINAL_CONFIG_PATH, load_config
 ROOT = DEFAULT_OUTPUT_ROOT
 DEFAULTS_PATH = os.path.join(ROOT, "defaults.yaml")
 EXTERNAL = os.path.join(ROOT, ".external.json")
+PREFS_PATH = os.path.join(ROOT, ".ui_prefs.json")
 PID_FILE = ".ui_pid"
 
-# Model picker choices, newest first in each family (exact API ids; no Fable: needs access).
+
+def ui_scale() -> float:
+    """Persisted global UI scale factor (1.0 = 100%)."""
+    try:
+        data = json.load(open(PREFS_PATH, encoding="utf-8"))
+        val = float(data.get("ui_scale", 1.0))
+        return max(0.8, min(1.3, round(val, 2)))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 1.0
+
+
+def save_ui_scale(scale: float) -> None:
+    os.makedirs(ROOT, exist_ok=True)
+    try:
+        data = json.load(open(PREFS_PATH, encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    data["ui_scale"] = max(0.8, min(1.3, round(float(scale), 2)))
+    json.dump(data, open(PREFS_PATH, "w", encoding="utf-8"), indent=1)
+
+# Model picker choices, newest first in each family (exact API ids).
 MODELS = {
+    "Fable 5.2": "claude-fable-5-2",
     "Opus 5.5": "claude-opus-5-5", "Opus 5": "claude-opus-5", "Opus 4.8": "claude-opus-4-8",
     "Opus 4.7": "claude-opus-4-7", "Opus 4.6": "claude-opus-4-6",
     "Sonnet 5.5": "claude-sonnet-5-5", "Sonnet 5": "claude-sonnet-5", "Sonnet 4.6": "claude-sonnet-4-6",
@@ -142,14 +166,19 @@ def ago(ts: float) -> str:
 # Running processes (survive a page reload: the pid is kept in the folder)
 # ---------------------------------------------------------------------------
 
-def save_pid(out: str, pid: int) -> None:
-    open(os.path.join(out, PID_FILE), "w").write(str(pid))
+def save_pid(out: str, pid_val: int) -> None:
+    payload = {"pid": int(pid_val), "started": time.time()}
+    with open(os.path.join(out, PID_FILE), "w", encoding="utf-8") as f:
+        json.dump(payload, f)
 
 
 def pid(out: str) -> int | None:
     try:
-        return int(open(os.path.join(out, PID_FILE)).read().strip())
-    except (OSError, ValueError):
+        raw = open(os.path.join(out, PID_FILE), encoding="utf-8").read().strip()
+        if raw.startswith("{"):
+            return int(json.loads(raw)["pid"])
+        return int(raw)
+    except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
@@ -158,6 +187,13 @@ def _alive(p: int) -> bool:
         r = subprocess.run(["tasklist", "/FI", f"PID eq {p}", "/NH"], capture_output=True, text=True)
         return str(p) in r.stdout
     try:
+        # Check /proc/<pid>/stat on Linux to avoid treating zombie children as alive
+        stat_p = f"/proc/{p}/stat"
+        if os.path.exists(stat_p):
+            st = open(stat_p, encoding="utf-8", errors="ignore").read()
+            rp = st.rfind(")")
+            if rp != -1 and st[rp + 2:rp + 3] == "Z":
+                return False
         os.kill(p, 0)
         return True
     except OSError:
@@ -221,11 +257,24 @@ def kill(out: str) -> None:
     if p is None:
         return
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(p), "/T", "/F"], capture_output=True)
+        # Verify the PID still belongs to a Python/bash/QED process before force-killing
+        r = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {p}", "/FO", "CSV", "/NH"],
+            capture_output=True, text=True,
+        )
+        line = (r.stdout or "").lower()
+        if any(tok in line for tok in ("python", "bash", "sh.exe", "claude", "node", "codex", "agy")):
+            subprocess.run(["taskkill", "/PID", str(p), "/T", "/F"], capture_output=True)
     else:
         import signal
         try:
-            os.killpg(os.getpgid(p), signal.SIGTERM)
+            pgid = os.getpgid(p)
+            os.killpg(pgid, signal.SIGTERM)
+            deadline = time.time() + 3.0
+            while time.time() < deadline and _alive(p):
+                time.sleep(0.15)
+            if _alive(p):
+                os.killpg(pgid, signal.SIGKILL)
         except OSError:
             pass
     try:
@@ -238,7 +287,8 @@ def kill(out: str) -> None:
 # Status
 # ---------------------------------------------------------------------------
 
-STATUS_GROUP = {"Running": "running", "Waiting for quota": "running", "Paused": "open", "Stopped": "open", "Not started": "open",
+STATUS_GROUP = {"Running": "running", "Waiting for quota": "running", "Awaiting approval": "open",
+                "Paused": "open", "Stopped": "open", "Not started": "open",
                 "Failed": "open", "Usage limit": "open", "No proof": "open",
                 "Proof verified": "proved", "Complete": "proved"}
 
@@ -253,16 +303,25 @@ def usage_limit(out: str) -> dict | None:
 
 
 def status(out: str) -> str:
+    import hitl
     import strategies
     from utils import decomp_failed, is_pipeline_complete, proof_succeeded
     if running(out):
         note = usage_limit(out)
         return "Waiting for quota" if note and note.get("waiting") else "Running"
-    if not os.path.isdir(os.path.join(out, "decomposition")) and not os.path.isdir(
-            os.path.join(out, "related_info")):
+    if (
+        not os.path.isdir(os.path.join(out, "decomposition"))
+        and not os.path.isdir(os.path.join(out, "related_info"))
+        and not os.path.isdir(os.path.join(out, "loose"))
+    ):
         return "Not started"
     if usage_limit(out):
         return "Usage limit"
+    try:
+        if hitl.active_gate(out):
+            return "Awaiting approval"
+    except Exception:
+        pass
     try:
         if strategies.paused(out):
             return "Paused"
@@ -349,10 +408,8 @@ TIERS = {
                  "An agent with its own effort in the settings (the regulator: high) keeps it.",
     "worker": "Detail prover: routine steps and assembly (split mode).",
 }
-# Roles the model wheel edits: the tiers plus agents with a model of their own.
-ROLES = {**TIERS,
-         "librarian": "Librarian: sorts the brief and answers agents' questions about the lemma bank. "
-                      "A cheap model is enough."}
+# Roles the model wheel edits: the three model tiers (+ per-seat strategist overrides).
+ROLES = dict(TIERS)
 
 
 def _role_cfg(cfg: dict, role: str, create: bool = False) -> dict:
@@ -375,6 +432,7 @@ GEMINI_MODELS = {
     "Gemini 3.6 Flash": "gemini-3.6-flash", "Gemini 3.5 Lite": "gemini-3.5-flash-lite",
 }
 CODEX_MODELS = {
+    "GPT-6.3 Astra": "gpt-6.3-astra",
     "GPT-6.2 Astra": "gpt-6.2-astra", "GPT-6.2 Sol": "gpt-6.2-sol", "GPT-6 Astra": "gpt-6-astra",
     "GPT-6.1 Sol": "gpt-6.1-sol", "GPT-6.1 Terra": "gpt-6.1-terra", "GPT-6 Luna": "gpt-6-luna",
 }
@@ -440,15 +498,60 @@ def _effort_of(cfg: dict, tc: dict) -> str:
     return tc.get("reasoning_effort") or glob or "default"
 
 
+STRATEGIST_LENSES = (
+    "Structural & Algebraic",
+    "Analytic, Extremal & Combinatorial",
+    "Obstruction, Reduction & Duality",
+    "Geometric & Topological",
+    "Computational & Constructive",
+)
+
+
+def _seat_cfg(cfg: dict, idx: int, create: bool = False) -> dict:
+    """Config dict for panel strategist seat idx (1..5), inheriting tiers.strategist."""
+    base = _role_cfg(cfg, "strategist", create=create)
+    strat = cfg.setdefault("decomposition", {}).setdefault("strategist", {}) if create else ((cfg.get("decomposition") or {}).get("strategist") or {})
+    models = strat.get("models")
+    if create:
+        if not isinstance(models, list):
+            models = []
+            strat["models"] = models
+        while len(models) < idx:
+            models.append({})
+        if not isinstance(models[idx - 1], dict):
+            models[idx - 1] = {}
+        if not models[idx - 1].get("provider"):
+            prov, mod = _model_of(cfg, base)
+            models[idx - 1]["provider"] = prov
+            if mod:
+                models[idx - 1]["model"] = mod
+        return models[idx - 1]
+    if isinstance(models, list) and 0 <= idx - 1 < len(models) and isinstance(models[idx - 1], dict) and (models[idx - 1].get("model") or models[idx - 1].get("provider")):
+        return {**base, **models[idx - 1]}
+    return base
+
+
 def quick(cfg: dict) -> dict:
-    """Per tier: provider, model label and effort; plus the number of strategies at once."""
+    """Per tier: provider, model label and effort; plus per-seat strategist overrides and branches."""
     out = {}
     for t in ROLES:
         tc = _role_cfg(cfg, t)
         prov, model = _model_of(cfg, tc)
         out[t], out[f"{t}_provider"], out[f"{t}_model_id"] = _label(model), prov, model
         out[f"{t}_effort"] = _effort_of(cfg, tc)
+    sc = max(1, min(5, int(((cfg.get("decomposition") or {}).get("strategist") or {}).get("count", 3))))
+    out["strategist_count"] = sc
+    for i in range(1, sc + 1):
+        k = f"strategist_{i}"
+        tc = _seat_cfg(cfg, i)
+        prov, model = _model_of(cfg, tc)
+        out[k], out[f"{k}_provider"], out[f"{k}_model_id"] = _label(model), prov, model
+        out[f"{k}_effort"] = _effort_of(cfg, tc)
     out["branches"] = int(((cfg.get("decomposition") or {}).get("parallel") or {}).get("branches", 1) or 1)
+    hitl_cfg = ((cfg.get("decomposition") or {}).get("hitl") or {})
+    out["hitl_mode"] = "hitl" if str(hitl_cfg.get("mode", "auto")).lower() == "hitl" else "auto"
+    raw_mode = str((cfg.get("prover") or {}).get("mode", "tight")).strip().lower()
+    out["harness_mode"] = "loose" if raw_mode == "loose" else "tight"
     return out
 
 
@@ -488,16 +591,35 @@ def resolve(label_or_id: str) -> tuple[str, str]:
     return prov, label_or_id.strip()
 
 
-def apply_quick(cfg: dict, branches: int | None = None, **chips) -> dict:
-    """``strategist=``, ``architect=``, ``worker=``, ``librarian=`` set a role's model (a
+def apply_quick(
+    cfg: dict,
+    branches: int | None = None,
+    hitl_mode: str | None = None,
+    harness_mode: str | None = None,
+    strategist_count: int | None = None,
+    **chips,
+) -> dict:
+    """``strategist=``, ``strategist_1..N=``, ``architect=``, ``worker=`` set a role's model (a
     picker label or a model id; the provider follows the model);
     ``<tier>_effort=`` its effort. The architect's also apply to the agents
     without a tier (single prover, verifiers) and, for Claude, the default
     model. ``branches`` is the number of strategies attempted at once."""
     claude = cfg.setdefault("claude", {})
     for key, val in chips.items():
+        if not val:
+            continue
+        m_seat = re.fullmatch(r"strategist_(\d+)(?:_(effort))?", key)
+        if m_seat:
+            seat_idx = max(1, min(5, int(m_seat.group(1))))
+            tc = _seat_cfg(cfg, seat_idx, create=True)
+            if m_seat.group(2) == "effort":
+                _set_effort(tc, tc.get("provider", "claude"), val)
+            else:
+                prov, model = resolve(val)
+                _set_model(cfg, tc, prov, model)
+            continue
         tier, _, what = key.partition("_")
-        if tier not in ROLES or not val:
+        if tier not in ROLES:
             continue
         tc = _role_cfg(cfg, tier, create=True)
         followers = _untiered(cfg) if tier == "architect" else []
@@ -515,4 +637,14 @@ def apply_quick(cfg: dict, branches: int | None = None, **chips) -> dict:
                         claude[opt]["model"] = model
     if branches:
         cfg.setdefault("decomposition", {}).setdefault("parallel", {})["branches"] = int(branches)
+    if hitl_mode in ("auto", "hitl"):
+        hc = cfg.setdefault("decomposition", {}).setdefault("hitl", {})
+        hc["mode"] = hitl_mode
+        if hitl_mode == "hitl":
+            hc.setdefault("pause_after_map", True)
+            hc.setdefault("pause_after_plan", True)
+    if harness_mode in ("tight", "loose"):
+        cfg.setdefault("prover", {})["mode"] = harness_mode
+    if strategist_count is not None:
+        cfg.setdefault("decomposition", {}).setdefault("strategist", {})["count"] = max(1, min(5, int(strategist_count)))
     return cfg

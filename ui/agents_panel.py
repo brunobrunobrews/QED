@@ -1,9 +1,9 @@
-"""Agents view: which agents this project has, what each one is doing now, and
-the heartbeat that says the run is alive (model_runner writes heartbeat.json).
+"""Agents view: parallel branch swimlane timeline, live role status, heartbeat,
+and communication graph.
 
-Sources: heartbeat.json (calls in flight and the last ones to finish, including
-the literature survey and the summary) and ledger.jsonl (every finished call of
-the proof search, with its author and duration).
+Sources: heartbeat.json (calls in flight and recent survey/summary calls) and
+ledger.jsonl (every finished call of the proof search with author, duration,
+and produced provenance addresses).
 """
 
 from __future__ import annotations
@@ -15,14 +15,16 @@ import time
 import graphs
 import ledger
 import projects
+import theme
 from decomposition_prover import role_of_call
+from widgets import copy_pill
 
 # Role, name, what it does. The order is the order of the pipeline.
 ROLES = [
     ("literature", "Literature survey", "surveys the literature"),
     ("strategist", "Strategist", "maps routes to the theorem"),
     ("strategy_judge", "Strategy judge", "judges a strategy after an attempt"),
-    ("decomposer", "Composer", "writes the plan"),
+    ("decomposer", "Decomposer", "writes the plan"),
     ("key_prover", "Key prover", "proves the key steps"),
     ("detail_prover", "Detail prover", "writes the routine steps and assembles the proof"),
     ("single_prover", "Prover", "writes the proof"),
@@ -99,7 +101,7 @@ def _expected(config: dict) -> list[str]:
     split = d.get("prover_mode", "single") == "split"
     roles = ["literature"] + (["strategist", "strategy_judge"] if strat else []) + ["decomposer"]
     roles += ["key_prover", "detail_prover"] if split else ["single_prover"]
-    roles += ["structural_verifier", "detailed_verifier", "regulator", "librarian", "summary"]
+    roles += ["structural_verifier", "detailed_verifier", "regulator", "summary"]
     return roles
 
 
@@ -125,7 +127,7 @@ def agent_rows(out: str, hb: dict | None = None, config: dict | None = None) -> 
         last = {"call": e.get("call", ""), "branch": branch, "ended": _ts(e), "ok": e.get("ok", True)}
         if not r["last"] or last["ended"] >= r["last"]["ended"]:
             r["last"] = last
-    for c in hb.get("recent", []):     # the survey and the summary are not in the ledger
+    for c in hb.get("recent", []):
         role = role_of(c.get("call", ""))
         if role not in ("literature", "summary"):
             continue
@@ -144,38 +146,154 @@ def agent_rows(out: str, hb: dict | None = None, config: dict | None = None) -> 
     return sorted(rows.values(), key=lambda r: order.get(r["role"], 99))
 
 
+def timeline_lanes(out: str, hb: dict | None = None) -> dict:
+    """Chronological swimlane events grouped by branch (main, b1, b2, ...)."""
+    hb = hb or projects.heartbeat(out)
+    now = time.time()
+    events: list[dict] = []
+    for e in ledger.entries(out):
+        end = _ts(e)
+        dur = float(e.get("seconds") or 0.0)
+        if not end:
+            continue
+        start = max(0.0, end - max(dur, 1.0))
+        branch = (e.get("author") or "").partition("@")[2] or "main"
+        role = role_of(e.get("call", ""))
+        events.append({
+            "branch": branch,
+            "role": role,
+            "role_name": NAME.get(role, role),
+            "call": e.get("call", ""),
+            "model": e.get("model", ""),
+            "start": start,
+            "end": end,
+            "seconds": dur,
+            "ok": bool(e.get("ok", True)),
+            "active": False,
+            "waiting": False,
+            "artifacts": [a.get("address", "") for a in (e.get("artifacts") or []) if a.get("address")],
+        })
+    for c in hb.get("recent", []):
+        role = role_of(c.get("call", ""))
+        if role not in ("literature", "summary"):
+            continue
+        start, end = float(c.get("started") or 0.0), float(c.get("ended") or 0.0)
+        if not end:
+            continue
+        events.append({
+            "branch": c.get("branch") or "main",
+            "role": role,
+            "role_name": NAME.get(role, role),
+            "call": c.get("call", ""),
+            "model": " ".join(x for x in (c.get("model"), c.get("effort")) if x),
+            "start": start or max(0.0, end - 1.0),
+            "end": end,
+            "seconds": max(0.0, end - start),
+            "ok": c.get("outcome") == "ok",
+            "active": False,
+            "waiting": False,
+            "artifacts": [],
+        })
+    for c in hb.get("active", []):
+        start = float(c.get("started") or now)
+        role = role_of(c.get("call", ""))
+        events.append({
+            "branch": c.get("branch") or "main",
+            "role": role,
+            "role_name": NAME.get(role, role),
+            "call": c.get("call", ""),
+            "model": " ".join(x for x in (c.get("model"), c.get("effort")) if x),
+            "start": start,
+            "end": max(now, start + 1.0),
+            "seconds": max(0.0, now - start),
+            "ok": True,
+            "active": True,
+            "waiting": bool(c.get("waiting_until")),
+            "artifacts": [],
+        })
+
+    if not events:
+        return {"lanes": [], "events": [], "t0": 0.0, "t1": 0.0, "span": 0.0}
+
+    events.sort(key=lambda x: (x["start"], x["end"]))
+    t0 = min(e["start"] for e in events)
+    t1 = max(e["end"] for e in events)
+    span = max(1.0, t1 - t0)
+    by_branch: dict[str, list[dict]] = {}
+    for e in events:
+        e["left_pct"] = max(0.0, min(97.5, 100.0 * (e["start"] - t0) / span))
+        e["width_pct"] = max(2.2, min(100.0 - e["left_pct"], 100.0 * max(1.0, e["end"] - e["start"]) / span))
+        by_branch.setdefault(e["branch"], []).append(e)
+
+    lane_order = sorted(by_branch.keys(), key=lambda b: (0 if b == "main" else 1, b))
+    lanes = [{"branch": b, "events": by_branch[b]} for b in lane_order]
+    return {"lanes": lanes, "events": events, "t0": t0, "t1": t1, "span": span}
+
+
 _CSS = """<style>
-.qa-hb{display:flex;align-items:center;gap:10px;margin:2px 0 14px;font-size:14px;color:#9aa3b2}
-.qa-hb b{color:#e6e8ec;font-weight:600}
-.qa-dot{width:10px;height:10px;border-radius:50%;flex:none}
-.qa-dot.alive{background:#3ddc84;animation:qa-pulse 1.6s ease-out infinite}
-.qa-dot.quiet{background:#f2b33d}.qa-dot.starting{background:#7aa2ff;animation:qa-pulse 1.6s ease-out infinite}
-.qa-dot.ended,.qa-dot.none,.qa-dot.silent{background:#6b7384}
-@keyframes qa-pulse{0%{box-shadow:0 0 0 0 rgba(61,220,132,.55)}100%{box-shadow:0 0 0 9px rgba(61,220,132,0)}}
-@media (prefers-reduced-motion:reduce){.qa-dot{animation:none!important}}
-.qa-t{width:100%;border-collapse:collapse;font-size:13.5px}
-.qa-t th{text-align:left;color:#9aa3b2;font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.08em;
- padding:6px 10px;border-bottom:1px solid #2a2f3a}
-.qa-t td{padding:8px 10px;border-bottom:1px solid #2a2f3a;vertical-align:top;color:#d5d9e0}
-.qa-t td.n{white-space:nowrap}.qa-t td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.qa-r{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:8px;vertical-align:0}
-.qa-w{color:#e6e8ec}.qa-w i{font-style:normal;color:#3ddc84;font-variant-numeric:tabular-nums}
-.qa-m{color:#6b7384}.qa-bad{color:#ff6b6b}
-.qa-t tr.on td{background:rgba(61,220,132,.05)}
+.qa-hb{display:flex;align-items:center;gap:0.55rem;margin:0.15rem 0 0.85rem;
+ font-family:var(--font-body,"Open Sans",sans-serif);font-size:0.86rem;color:var(--text-muted,#9A998F)}
+.qa-hb b{font-family:var(--font-ui,"Molengo",sans-serif);color:var(--text,#ECEBE4);font-weight:600}
+.qa-dot{width:0.58rem;height:0.58rem;border-radius:50%;flex:none}
+.qa-dot.alive{background:var(--ok,#5FD38D);animation:qa-pulse 1.6s ease-out infinite}
+.qa-dot.quiet{background:var(--warn,#F0B956)}
+.qa-dot.starting{background:var(--accent,#9DD3F5);animation:qa-pulse 1.6s ease-out infinite}
+.qa-dot.ended,.qa-dot.none,.qa-dot.silent{background:var(--text-dim,#6F6E68)}
+@keyframes qa-pulse{0%{box-shadow:0 0 0 0 rgba(95,211,141,.5)}100%{box-shadow:0 0 0 8px rgba(95,211,141,0)}}
+@media (prefers-reduced-motion:reduce){.qa-dot,.qa-bar.live{animation:none!important}}
+/* Swimlane timeline */
+.qa-swim{background:var(--surface,#1C1C1A);border:1px solid var(--border-subtle,#262623);
+ border-radius:0.9rem;padding:0.75rem 0.9rem;margin-bottom:0.85rem}
+.qa-swim-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:0.55rem;
+ font-family:var(--font-ui,"Molengo",sans-serif);font-size:0.78rem;color:var(--text-muted,#9A998F);
+ text-transform:uppercase;letter-spacing:.08em}
+.qa-swim-span{font-family:var(--font-mono,monospace);font-size:0.72rem;text-transform:none;letter-spacing:0}
+.qa-lane{display:grid;grid-template-columns:4.2rem 1fr;align-items:center;gap:0.65rem;margin-bottom:0.42rem}
+.qa-lane:last-child{margin-bottom:0}
+.qa-lane-lbl{font-family:var(--font-mono,monospace);font-size:0.72rem;color:var(--text-secondary,#B4B2A9);
+ padding:0.14rem 0.5rem;border-radius:999px;background:var(--surface-2,#242421);
+ border:1px solid var(--border-subtle,#262623);text-align:center}
+.qa-track{position:relative;height:1.65rem;border-radius:999px;background:var(--bg,#141413);
+ border:1px solid var(--border-subtle,#262623);overflow:hidden}
+.qa-bar{position:absolute;top:0.2rem;bottom:0.2rem;border-radius:999px;opacity:0.88;
+ display:flex;align-items:center;padding:0 0.38rem;box-sizing:border-box;overflow:hidden;
+ font-family:var(--font-ui,"Molengo",sans-serif);font-size:0.68rem;font-weight:600;color:#141413;
+ white-space:nowrap;text-overflow:ellipsis;transition:opacity 140ms ease,transform 140ms var(--ease-out,ease)}
+.qa-bar:hover{opacity:1;z-index:2;transform:scaleY(1.08)}
+.qa-bar.bad{box-shadow:inset 0 0 0 2px var(--bad,#F2867C)}
+.qa-bar.live{animation:qa-shimmer 1.8s ease-in-out infinite}
+@keyframes qa-shimmer{0%,100%{opacity:.95}50%{opacity:.58}}
+/* Agents table */
+.qa-t{width:100%;border-collapse:collapse;font-family:var(--font-body,"Open Sans",sans-serif);font-size:0.86rem}
+.qa-t th{text-align:left;color:var(--text-muted,#9A998F);font-family:var(--font-ui,"Molengo",sans-serif);
+ font-weight:600;font-size:0.74rem;text-transform:uppercase;letter-spacing:.08em;
+ padding:0.42rem 0.65rem;border-bottom:1px solid var(--border,#343430)}
+.qa-t td{padding:0.54rem 0.65rem;border-bottom:1px solid var(--border-subtle,#262623);vertical-align:top;color:var(--text-secondary,#B4B2A9)}
+.qa-t td.n{white-space:nowrap;font-family:var(--font-ui,"Molengo",sans-serif);color:var(--text,#ECEBE4)}
+.qa-t td.num{text-align:right;white-space:nowrap;font-family:var(--font-mono,monospace);font-size:0.8rem;font-variant-numeric:tabular-nums}
+.qa-r{display:inline-block;width:0.55rem;height:0.55rem;border-radius:0.18rem;margin-right:0.5rem;vertical-align:0}
+.qa-w{color:var(--text,#ECEBE4)}
+.qa-w i{font-style:normal;font-family:var(--font-mono,monospace);font-size:0.8rem;color:var(--ok,#5FD38D);font-variant-numeric:tabular-nums}
+.qa-m{color:var(--text-dim,#6F6E68)}
+.qa-bad{color:var(--bad,#F2867C)}
+.qa-t tr{transition:opacity 160ms var(--ease-out,ease),background-color 140ms ease}
+.qa-t tr.on td{background:var(--ok-bg,rgba(95,211,141,.10))}
+.qa-t.qa-has-active tr.idle{opacity:0.54}
+.qa-t.qa-has-active tr.idle:hover{opacity:1}
 </style>"""
 
 
 def heartbeat_html(hb: dict, compact: bool = False) -> str:
     state, age, n = hb["state"], hb["age"], len(hb["active"])
     if state == "alive" and hb.get("waiting_until"):
-        text = (f"<b style='color:#f2b33d'>Waiting for quota</b> · resumes at "
+        text = (f"<b style='color:var(--warn,#F0B956)'>Waiting for quota</b> · resumes at "
                 f"{time.strftime('%H:%M', time.localtime(hb['waiting_until']))}"
                 + ("" if compact else " · the run is alive and keeps every finished turn"))
     elif state == "alive":
         text = f"<b>Alive</b> · last beat {_ago(age)} ago · {n} agent{'s' if n != 1 else ''} working"
         text += f" · {html.escape(hb['stage'])}" if hb.get("stage") and not compact else ""
     elif state == "quiet":
-        text = (f"<b style='color:#f2b33d'>No heartbeat for {_ago(age)}</b> · the process is alive but silent"
+        text = (f"<b style='color:var(--warn,#F0B956)'>No heartbeat for {_ago(age)}</b> · the process is alive but silent"
                 + ("" if compact else "; it may be stuck"))
     elif state == "starting":
         text = "<b>Starting</b> · checking the models (smoke test)"
@@ -186,20 +304,61 @@ def heartbeat_html(hb: dict, compact: bool = False) -> str:
         text = f"Not running · last beat {_ago(age)} ago" + (f" ({html.escape(hb['ended'])})" if hb.get("ended") else "")
     else:
         text = "Not running"
-    return f'<div class="qa-hb"><span class="qa-dot {state}"></span><span>{text}</span></div>'
+    indicator = (
+        theme.spinner_html()
+        if state in ("alive", "starting") and not hb.get("waiting_until")
+        else f'<span class="qa-dot {state}"></span>'
+    )
+    return f'<div class="qa-hb">{indicator}<span>{text}</span></div>'
+
+
+def _swimlane_html(tl: dict) -> str:
+    if not tl["lanes"]:
+        return ""
+    lane_rows = []
+    for lane in tl["lanes"]:
+        bars = []
+        for ev in lane["events"]:
+            color = graphs._role_color(ev["role"]) if ev["role"] != "summary" else graphs.H["mute"]
+            cls = "qa-bar" + (" live" if ev["active"] else "") + (" bad" if not ev["ok"] else "")
+            status_s = "waiting for quota" if ev["waiting"] else ("running" if ev["active"] else ("ok" if ev["ok"] else "failed"))
+            tip = f"{ev['role_name']} ({ev['call']}) · {ev['model'] or 'default'} · {_ago(ev['seconds'])} · {status_s}"
+            if ev["artifacts"]:
+                tip += f" · {len(ev['artifacts'])} artifact(s)"
+            label = ev["role_name"] if ev["width_pct"] >= 8.5 else ""
+            bars.append(
+                f'<div class="{cls}" style="left:{ev["left_pct"]:.2f}%;width:{ev["width_pct"]:.2f}%;'
+                f'background:{color}" title="{html.escape(tip)}">{html.escape(label)}</div>'
+            )
+        lane_rows.append(
+            f'<div class="qa-lane"><span class="qa-lane-lbl">{html.escape(lane["branch"])}</span>'
+            f'<div class="qa-track">{"".join(bars)}</div></div>'
+        )
+    span_s = f"{len(tl['events'])} calls · {_ago(tl['span'])} span"
+    return (
+        f'<div class="qa-swim">'
+        f'<div class="qa-swim-head"><span>Branch swimlane timeline</span>'
+        f'<span class="qa-swim-span">{html.escape(span_s)}</span></div>'
+        + "".join(lane_rows)
+        + "</div>"
+    )
 
 
 def render(out: str, config: dict | None = None) -> None:
     import streamlit as st
+    theme.section_header("Agents", "Branch swimlane timeline, live role activity, and communication graph.")
     hb = projects.heartbeat(out)
+    tl = timeline_lanes(out, hb)
     rows = agent_rows(out, hb, config)
+    has_active = any(r["active"] for r in rows)
+
     body = []
     for r in rows:
         color = graphs._role_color(r["role"]) if r["role"] not in ("summary",) else graphs.H["mute"]
         if r["active"]:
             status = "<br>".join(
                 f'<span class="qa-w">{html.escape(doing(a.get("call", ""), a.get("branch", "")))} '
-                + (f'<b style="color:#f2b33d;font-weight:600">waiting for quota until '
+                + (f'<b style="color:var(--warn,#F0B956);font-weight:600">waiting for quota until '
                    f'{time.strftime("%H:%M", time.localtime(a["waiting_until"]))}</b>' if a.get("waiting_until")
                    else f'<i>{_ago(a["elapsed"])}</i>') + '</span>' for a in r["active"])
         elif r["last"]:
@@ -211,15 +370,42 @@ def render(out: str, config: dict | None = None) -> None:
         else:
             status = '<span class="qa-m">not used yet</span>'
         failed = f' <span class="qa-bad">({r["failed"]} failed)</span>' if r["failed"] else ""
+        row_cls = "on" if r["active"] else "idle"
         body.append(
-            f'<tr class="{"on" if r["active"] else ""}"><td class="n"><span class="qa-r" style="background:{color}"></span>'
+            f'<tr class="{row_cls}"><td class="n"><span class="qa-r" style="background:{color}"></span>'
             f'{html.escape(r["name"])}</td><td>{status}</td><td class="n qa-m">{html.escape(r["model"] or "—")}</td>'
             f'<td class="num">{r["calls"]}{failed}</td><td class="num">{_ago(r["seconds"]) if r["seconds"] else "—"}</td></tr>')
-    st.html(_CSS + heartbeat_html(hb) +
-            '<table class="qa-t"><tr><th>Agent</th><th>Now</th><th>Model</th><th>Calls</th><th>Time</th></tr>'
+    table_cls = "qa-t qa-has-active" if has_active else "qa-t"
+    st.html(_CSS + heartbeat_html(hb) + _swimlane_html(tl) +
+            f'<table class="{table_cls}"><tr><th>Agent</th><th>Now</th><th>Model</th><th>Calls</th><th>Time</th></tr>'
             + "".join(body) + "</table>")
-    st.caption("Now: what each agent is doing and for how long (branch · attempt · plan · proof), or its last "
-               "call. The pipeline beats every 5 s while it runs; a beat older than "
+
+    # Call Inspector: inspect any call from the swimlane with copyable qed: artifacts
+    if tl["events"]:
+        with st.expander("Inspect call artifacts", expanded=False):
+            rev_events = list(reversed(tl["events"]))
+            idx = st.selectbox(
+                "Call",
+                range(len(rev_events)),
+                format_func=lambda i: (
+                    f"{rev_events[i]['branch']} · {rev_events[i]['role_name']} ({rev_events[i]['call']}) · "
+                    f"{_ago(rev_events[i]['seconds'])}"
+                ),
+                key=f"swim_pick_{out}",
+                label_visibility="collapsed",
+            )
+            ev = rev_events[idx]
+            st.caption(
+                f"Model: `{ev['model'] or 'default'}` · Duration: `{_ago(ev['seconds'])}` · "
+                f"Status: **{'running' if ev['active'] else ('ok' if ev['ok'] else 'failed')}**"
+            )
+            if ev["artifacts"]:
+                for ai, addr in enumerate(ev["artifacts"][:6]):
+                    copy_pill(f"swim_art_{out}_{idx}_{ai}", addr)
+            else:
+                st.caption("No recorded file or bank artifacts for this call.")
+
+    st.caption("The pipeline beats every 5 s while running; a beat older than "
                f"{projects.QUIET_AFTER} s with the process alive means it may be stuck.")
-    st.markdown("##### Messages between agents")
+    st.markdown("#### Messages between agents")
     graphs.render_comm(out)

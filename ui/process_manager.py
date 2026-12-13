@@ -192,10 +192,17 @@ def _rm(path: str) -> None:
 
 
 def _wipe_stage2(output_dir: str) -> None:
-    """Always clear Stage 2 artifacts so the summary agent regenerates them."""
-    for name in ("proof_effort_summary.md", "error_proof_effort_summary.md"):
+    """Always clear Stage 1.5 writeup & Stage 2 summary artifacts so they regenerate cleanly."""
+    for name in (
+        "proof_effort_summary.md",
+        "error_proof_effort_summary.md",
+        "proof_verified_raw.md",
+        "proof_polished.md",
+        "proof.tex",
+    ):
         _rm(os.path.join(output_dir, name))
     _rm(os.path.join(output_dir, "summary_log"))
+    _rm(os.path.join(output_dir, "writeup_log"))
     # Top-level proof.md is only written on success; remove so the new run
     # doesn't believe the prior attempt's proof is still valid.
     _rm(os.path.join(output_dir, "proof.md"))
@@ -235,6 +242,7 @@ def _prepare_resume_files(output_dir: str, option: dict) -> None:
     if kind == "scratch":
         for name in (
             "decomposition",
+            "loose",
             "related_info",
             "literature_survey_log",
             "human_help",
@@ -242,14 +250,19 @@ def _prepare_resume_files(output_dir: str, option: dict) -> None:
             "board",
             "lemmas",
             "strategies",
+            "writeup_log",
         ):
             _rm(os.path.join(output_dir, name))
         for name in (
             "TOKEN_USAGE.md",
             "token_usage.json",
             "pipeline_stdout.log",
-            "problem.tex",
             "AUTO_RUN_STATUS.md.history",
+            "resumable_calls.json",
+            "ledger.jsonl",
+            "heartbeat.json",
+            "usage_limit.json",
+            "ui_run_config.yaml",
         ):
             _rm(os.path.join(output_dir, name))
         return

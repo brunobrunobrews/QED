@@ -7,13 +7,18 @@ import os
 import streamlit as st
 
 import ledger
+import theme
+from widgets import copy_pill
 
 
 def render_ledger(out_dir: str) -> None:
+    theme.section_header("Provenance", "Every recorded agent call and the artifacts it created or changed.")
     entries = ledger.entries(out_dir) if out_dir and os.path.isdir(out_dir) else []
     if not entries:
-        st.info("No agent calls recorded yet. Each call appears here once it finishes, with the "
-                "files, bank entries and board messages it produced.")
+        theme.empty_state(
+            "No agent calls recorded yet",
+            "Each completed call appears here with its model, duration, and produced files, bank entries, and board posts.",
+        )
         return
 
     authors = sorted({e["author"].split("@")[0] for e in entries})
@@ -32,7 +37,7 @@ def render_ledger(out_dir: str) -> None:
             st.warning("No recorded call produced that address. Check the spelling, or pick it from "
                        "the table below.")
         if path and os.path.exists(path):
-            st.caption(f"File: `{path}`")
+            copy_pill("ledger_resolved_path", os.path.abspath(path), label="Resolved file")
 
     rows = [{
         "Time": e["ts"][11:],
@@ -41,7 +46,7 @@ def render_ledger(out_dir: str) -> None:
         "Model": e.get("model", ""),
         "Seconds": e.get("seconds"),
         "OK": "yes" if e.get("ok", True) else "failed",
-        "Produced": ", ".join(a["address"] for a in e["artifacts"]) or "–",
+        "Produced": ", ".join(a["address"] for a in e["artifacts"]) or "—",
     } for e in reversed(entries) if not pick or e["author"].split("@")[0] in pick]
     st.caption(f"{len(rows)} of {len(entries)} calls, newest first.")
     st.dataframe(rows, width="stretch", hide_index=True,

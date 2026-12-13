@@ -112,7 +112,7 @@ def run(proof: str, problem: str, plan: dict | None, output_dir: str | None = No
             findings.append(("cite", f"Citation without label/statement: <cite>{body[:80]}</cite>",
                              CITATIONS))
 
-    # 5. Bank citations must exist and must not be refuted.
+    # 5. Bank citations must exist and must be verified (not refuted or unverified proposed).
     if output_dir:
         for lid in lemma_bank.cited_ids(proof):
             lem = lemma_bank.get(output_dir, lid)
@@ -120,6 +120,8 @@ def run(proof: str, problem: str, plan: dict | None, output_dir: str | None = No
                 findings.append(("bank", f"[[bank:{lid}]] does not exist in the lemma bank.", None))
             elif lem["status"] == "refuted":
                 findings.append(("bank", f"[[bank:{lid}]] was refuted by a verifier and cannot be used.", None))
+            elif lem["status"] not in ("verified", "adopted"):
+                findings.append(("bank", f"[[bank:{lid}]] has status '{lem['status']}' (not yet verified) and cannot be cited as proved.", None))
 
     outcome = re.search(r"^##\s+Outcome\b", proof or "", re.M) is not None
     passed = not findings and not outcome

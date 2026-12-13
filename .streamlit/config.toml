@@ -1,21 +1,21 @@
-# QED UI theme (Streamlit). A calm dark workspace: one accent, quiet borders.
+# QED UI theme (Streamlit). Warm obsidian-charcoal workspace inspired by Politodo & UI_changes.mp4.
 [theme]
 base = "dark"
-primaryColor = "#7AA2F7"
-backgroundColor = "#111318"
-secondaryBackgroundColor = "#1A1D24"
-textColor = "#E4E6EB"
-borderColor = "#2A2F3A"
+primaryColor = "#9DD3F5"
+backgroundColor = "#141413"
+secondaryBackgroundColor = "#1C1C1A"
+textColor = "#ECEBE4"
+borderColor = "#343430"
 showWidgetBorder = true
-baseRadius = "0.55rem"
+baseRadius = "0.75rem"
 font = "sans-serif"
 codeFont = "monospace"
-headingFont = "monospace"
+headingFont = "sans-serif"
 showSidebarBorder = true
 
 [theme.sidebar]
-backgroundColor = "#15181E"
-secondaryBackgroundColor = "#1E222A"
+backgroundColor = "#181816"
+secondaryBackgroundColor = "#222220"
 
 [client]
 toolbarMode = "minimal"

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -313,29 +314,91 @@ def get(output_dir: str, lemma_id: str) -> dict | None:
     return next((l for l in load(output_dir) if l["id"] == lemma_id), None)
 
 
+_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "that", "this", "from", "into", "have", "has",
+    "are", "was", "were", "can", "could", "will", "would", "not", "but", "all",
+    "any", "each", "every", "some", "there", "where", "when", "then", "than",
+    "let", "show", "prove", "proof", "using", "about", "what", "which", "does",
+})
+
+
+def _math_tokens(text: str) -> list[str]:
+    """Tokenize natural-language words + LaTeX commands/identifiers for bank search."""
+    s = (text or "").lower()
+    cmds = re.findall(r"\\[a-z]+", s)
+    words = [w for w in re.findall(r"[a-z0-9_]+", s) if len(w) > 2 and w not in _STOPWORDS]
+    return cmds + words
+
+
 def search(output_dir: str, query: str, attempt: int, hide_on_rewrite: bool = True,
            limit: int = 8) -> list[dict]:
-    words = [w for w in re.findall(r"\w+", (query or "").lower()) if len(w) > 2]
-    scored = []
-    for lem in visible_for(output_dir, attempt, hide_on_rewrite):
-        text = _norm(lem["statement"] + " " + KIND_LABEL.get(lem.get("kind"), ""))
-        score = sum(1 for w in words if w in text) if words else 1
-        if score:
-            scored.append((score, lem["status"] == "verified", lem))
-    scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
-    return [lem for _, _, lem in scored[:limit]]
+    """Deterministic BM25 + LaTeX-token search over visible lemma bank entries (0 tokens)."""
+    entries = visible_for(output_dir, attempt, hide_on_rewrite)
+    if not entries:
+        return []
+    q_tokens = _math_tokens(query)
+    if not q_tokens:
+        return sorted(entries, key=lambda l: (l["status"] == "verified", int(l["id"][1:])), reverse=True)[:limit]
+
+    docs = [
+        _math_tokens(l.get("statement", "") + " " + KIND_LABEL.get(l.get("kind"), "") + " " + l.get("note", ""))
+        for l in entries
+    ]
+    n_docs = len(docs)
+    avg_dl = max(1.0, sum(len(d) for d in docs) / n_docs)
+    df: dict[str, int] = {}
+    for d in docs:
+        for tok in set(d):
+            df[tok] = df.get(tok, 0) + 1
+
+    k1, b = 1.2, 0.75
+    scored: list[tuple[float, bool, int, dict]] = []
+    for lem, d in zip(entries, docs):
+        dl = len(d)
+        if not dl:
+            continue
+        tf: dict[str, int] = {}
+        for tok in d:
+            tf[tok] = tf.get(tok, 0) + 1
+        score = 0.0
+        for qt in set(q_tokens):
+            f = tf.get(qt, 0)
+            if not f:
+                if len(qt) >= 5 and any(qt[:5] in tok for tok in tf):
+                    f = 0.5
+                else:
+                    continue
+            idf = math.log(1.0 + (n_docs - df.get(qt, 0) + 0.5) / (df.get(qt, 0) + 0.5))
+            score += idf * (f * (k1 + 1.0)) / (f + k1 * (1.0 - b + b * dl / avg_dl))
+        if score > 0:
+            if lem.get("status") == "verified":
+                score *= 1.25
+            elif lem.get("kind") in ("counterexample", "failed_approach"):
+                score *= 1.15
+            scored.append((score, lem.get("status") == "verified", int(lem["id"][1:]), lem))
+    scored.sort(key=lambda t: (t[0], t[1], t[2]), reverse=True)
+    return [lem for _, _, _, lem in scored[:limit]]
 
 
 def new_for(output_dir: str, handle: str, attempt: int, hide_on_rewrite: bool = True,
             mark: bool = True) -> list[dict]:
-    """Visible lemmas added since ``handle`` last looked; moves its cursor."""
-    lemmas = load(output_dir)
+    """Visible lemmas not yet shown to ``handle`` (tracks seen IDs so cross-branch
+    lemmas that mature later are never skipped by a monotonic max-ID cursor)."""
     with _lock(output_dir):
         cursors = _read_json(_path(output_dir, "cursors.json"), {})
-        seen = cursors.get(handle, 0)
-        new = [l for l in visible_for(output_dir, attempt, hide_on_rewrite) if int(l["id"][1:]) > seen]
-        if mark and lemmas:
-            cursors[handle] = max(int(l["id"][1:]) for l in lemmas)
+        raw_seen = cursors.get(handle)
+        if isinstance(raw_seen, list):
+            seen_ids = set(str(x) for x in raw_seen)
+            visible = visible_for(output_dir, attempt, hide_on_rewrite)
+            new = [l for l in visible if l["id"] not in seen_ids]
+        else:
+            seen_num = int(raw_seen or 0)
+            visible = visible_for(output_dir, attempt, hide_on_rewrite)
+            seen_ids = {l["id"] for l in visible if int(l["id"][1:]) <= seen_num}
+            new = [l for l in visible if int(l["id"][1:]) > seen_num]
+        if mark and new:
+            seen_ids.update(l["id"] for l in new)
+            cursors[handle] = sorted(seen_ids)
             _write_json(_path(output_dir, "cursors.json"), cursors)
     return new
 
@@ -353,61 +416,18 @@ def _line(lem: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Librarian: a cheap model answers questions about the bank
+# Deterministic Python bank query (0 tokens, <2ms)
 # ---------------------------------------------------------------------------
 
-LIBRARIAN_PROMPT = """You are the librarian of a bank of mathematical results kept during a proof search.
-Answer the question using ONLY the entries below. Return at most {k} entries, most relevant first,
-as lines "- Lk (kind, status): one sentence on why it is relevant". Say "nothing relevant" if none is.
-Never invent entries or ids. Status "proposed" means unverified; say so. Failed approaches and
-counterexamples are relevant when the question's idea resembles them.
-
-Question: {question}
-
-Entries:
-{entries}
-"""
-
-
 def ask(output_dir: str, question: str, attempt: int, k: int = 5) -> str:
-    """Relevant visible entries for a question. Small banks or a disabled
-    librarian: keyword search (free). Otherwise one cheap model call."""
+    """Return the top-k visible bank entries matching *question* using BM25 + LaTeX search."""
     entries = visible_for(output_dir, attempt)
     if not entries:
         return "(the bank has no entries visible to you)"
-    lib = settings(output_dir).get("librarian") or {}
-    if not lib.get("enabled") or len(entries) <= int(lib.get("direct_max", 12)):
-        hits = search(output_dir, question, attempt, limit=k) or entries[:k]
-        return "\n".join(_line(l) for l in hits)
-    import asyncio
-    from model_runner import run_model_for_agent
-    from decomposition_prover import get_claude_opts_for_role
-    role, config = lib["role"], lib["config"]
-    prompt = LIBRARIAN_PROMPT.format(k=k, question=question.strip(),
-                                     entries="\n".join(_line(l) for l in entries))
-    def _run(coro):
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return asyncio.run(coro)
-        import concurrent.futures   # called from inside an event loop: use a worker thread
-        with concurrent.futures.ThreadPoolExecutor(1) as ex:
-            return ex.submit(asyncio.run, coro).result()
-
-    try:
-        answer = _run(run_model_for_agent(
-            agent_role_cfg=role, prompt=prompt, working_dir=output_dir, config=config,
-            claude_opts=get_claude_opts_for_role(config, role) if role.get("provider") == "claude" else {},
-            call_name="librarian"))
-    except Exception as exc:  # never block the asking agent
-        hits = search(output_dir, question, attempt, limit=k)
-        return f"(librarian unavailable: {type(exc).__name__}; keyword matches below)\n" + \
-            "\n".join(_line(l) for l in hits)
-    with open(_path(output_dir, "librarian_log.jsonl"), "a", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": datetime.now().isoformat(timespec="seconds"), "attempt": attempt,
-                            "question": question[:300], "entries": len(entries),
-                            "answer_chars": len(answer or "")}) + "\n")
-    return (answer or "").strip() or "nothing relevant"
+    hits = search(output_dir, question, attempt, limit=k)
+    if not hits:
+        return "nothing relevant"
+    return "\n".join(_line(l) for l in hits)
 
 
 # ---------------------------------------------------------------------------
@@ -443,8 +463,8 @@ def prover_section(output_dir: str, handle: str, attempt: int, revision: int, pr
             f'{cli} search --attempt {attempt} "<keywords>"',
             f"{cli} show L3",
             "```",
-            "`ask` answers a question about the bank (a librarian picks the relevant entries); "
-            "`search` is a plain keyword match. Entries are lemmas, partial results, "
+            "`ask` and `search` query the bank via deterministic Python BM25 + LaTeX search (0 tokens). "
+            "Entries are lemmas, partial results, "
             "counterexamples to sublemmas, and records of failed approaches (check these before "
             "betting on an idea).",
             "Cite a bank lemma as `[[bank:L3]]`. Only **verified** lemmas may be cited as "

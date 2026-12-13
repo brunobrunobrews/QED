@@ -1,0 +1,620 @@
+import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { Accordion } from '../components/Accordion';
+import { CopyPill } from '../components/CopyPill';
+import { Slider } from '../components/Slider';
+import { Switch } from '../components/Switch';
+import { MathText } from '../components/MathText';
+import { useSlidingPill } from '../useSlidingPill';
+import { api } from '../api';
+
+export interface Prefs {
+  ui_scale: number;
+  theme: 'dark' | 'light';
+  motion: 'on' | 'off';
+}
+
+interface SettingsViewProps {
+  mode: 'defaults' | 'project';
+  prefs: Prefs;
+  project: any;
+  defaults: any;
+  onPrefChange: (patch: Partial<Prefs>) => void;
+  onRefresh: () => void;
+  onOpenProject: (id: string) => void;
+}
+
+function deepClone<T>(x: T): T {
+  return JSON.parse(JSON.stringify(x ?? {}));
+}
+
+export function SettingsView({
+  mode,
+  prefs,
+  project,
+  defaults,
+  onPrefChange,
+  onRefresh,
+  onOpenProject,
+}: SettingsViewProps) {
+  const [query, setQuery] = useState('');
+  const [brief, setBrief] = useState('');
+  const [proveG, setProveG] = useState('');
+  const [verifyG, setVerifyG] = useState('');
+  const [cfg, setCfg] = useState<any>({});
+  const [pickedResumeIdx, setPickedResumeIdx] = useState(0);
+  const [confirmDestructive, setConfirmDestructive] = useState(false);
+  const [savingCfg, setSavingCfg] = useState(false);
+  const [savingGuide, setSavingGuide] = useState(false);
+
+  const q = query.trim().toLowerCase();
+  const hit = (...terms: string[]) => !q || terms.some((t) => t.toLowerCase().includes(q));
+
+  useEffect(() => {
+    if (mode === 'project' && project) {
+      setBrief(project.controls.brief || '');
+      setProveG(project.controls.prove_guidance || '');
+      setVerifyG(project.controls.verify_rules || '');
+      setCfg(deepClone(project.controls.config || {}));
+    } else if (mode === 'defaults' && defaults) {
+      setCfg(deepClone(defaults.config || {}));
+    }
+  }, [mode, project, defaults]);
+
+  const mutateCfg = (fn: (root: any) => void) => {
+    setCfg((prev: any) => {
+      const next = deepClone(prev || {});
+      next.prover ||= { mode: 'tight' };
+      next.loose ||= { brainstorm: true, max_verify_rounds: 5, max_cost_usd: 0 };
+      next.pipeline ||= {};
+      next.pipeline.proof_writeup ||= { enabled: true, verify_polished: true, export_tex: true };
+      next.decomposition ||= {};
+      next.decomposition.hitl ||= { mode: 'auto', pause_after_map: false, pause_after_plan: false };
+      next.decomposition.verification_cascade ||= { enabled: false, screen_effort: 'medium', confirm_passes: 1 };
+      next.decomposition.strategist ||= {
+        enabled: true,
+        count: 3,
+        min_strategies: 6,
+        max_strategies: 15,
+        selection: 'llm',
+        stagnation_after: 3,
+        max_reframes: 1,
+      };
+      next.decomposition.parallel ||= { branches: 1, max_concurrent_agents: 4, cross_pollinate_after: 2 };
+      next.decomposition.lemma_bank ||= { enabled: true, hide_on_rewrite: true, max_adds_per_call: 2 };
+      next.decomposition.economy ||= {
+        prechecks: true,
+        incremental_screens: true,
+        literature_digest: true,
+        same_failure_cutoff: true,
+      };
+      fn(next);
+      return next;
+    });
+  };
+
+  const mutateDecomp = (fn: (d: any) => void) => mutateCfg((r) => fn(r.decomposition));
+
+  const rawProverMode = String(cfg.prover?.mode || 'tight').toLowerCase();
+  const harnessMode = rawProverMode === 'loose' ? 'loose' : 'tight';
+  const looseCfg = cfg.loose || { brainstorm: true, max_verify_rounds: 5, max_cost_usd: 0 };
+  const writeupCfg = cfg.pipeline?.proof_writeup || { enabled: true, verify_polished: true, export_tex: true };
+  const decomp = cfg.decomposition || {};
+  const hitlCfg = decomp.hitl || { mode: 'auto', pause_after_map: false, pause_after_plan: false };
+  const vcCfg = decomp.verification_cascade || { enabled: false, screen_effort: 'medium', confirm_passes: 1 };
+  const stratCfg = decomp.strategist || { enabled: true, count: 3, selection: 'llm', stagnation_after: 3 };
+  const parCfg = decomp.parallel || { branches: 1, max_concurrent_agents: 4 };
+  const lbCfg = decomp.lemma_bank || { enabled: true, hide_on_rewrite: true };
+  const ecCfg = decomp.economy || { prechecks: true, incremental_screens: true, literature_digest: true, same_failure_cutoff: true };
+
+  const themePillRef = useSlidingPill(prefs.theme);
+  const hitlPillRef = useSlidingPill(hitlCfg.mode);
+  const harnessPillRef = useSlidingPill(harnessMode);
+
+  const saveGuidance = async () => {
+    if (!project) return;
+    setSavingGuide(true);
+    try {
+      const res = await api.updateGuidance(project.meta.id, { brief, prove_guidance: proveG, verify_rules: verifyG });
+      if (res.changed?.length) {
+        toast.success('Guidance saved', { description: res.changed.join(', ') });
+      } else {
+        toast('No changes');
+      }
+      onRefresh();
+    } catch (e: any) {
+      toast.error('Could not save guidance', { description: e.message });
+    } finally {
+      setSavingGuide(false);
+    }
+  };
+
+  const saveConfig = async () => {
+    setSavingCfg(true);
+    try {
+      if (mode === 'project' && project) {
+        await api.updateConfig(project.meta.id, { config: cfg });
+      } else {
+        await api.putDefaults({ config: cfg });
+      }
+      toast.success('Settings saved', { description: 'Applied cleanly.' });
+      onRefresh();
+    } catch (e: any) {
+      toast.error('Could not save settings', { description: e.message });
+    } finally {
+      setSavingCfg(false);
+    }
+  };
+
+  const doFork = async () => {
+    if (!project) return;
+    const opt = project.controls.resume_options[pickedResumeIdx];
+    if (!opt) return;
+    try {
+      const res = await api.fork(project.meta.id, opt);
+      toast.success('Project forked', { description: `Created "${res.name}" — original untouched.` });
+      onOpenProject(res.id);
+    } catch (e: any) {
+      toast.error('Fork failed', { description: e.message });
+    }
+  };
+
+  const doResume = async () => {
+    if (!project) return;
+    const opt = project.controls.resume_options[pickedResumeIdx];
+    if (!opt) return;
+    setConfirmDestructive(false);
+    try {
+      await api.resume(project.meta.id, opt, true);
+      toast.success('Resuming from checkpoint', { description: opt.label });
+      onRefresh();
+    } catch (e: any) {
+      toast.error('Resume failed', { description: e.message });
+    }
+  };
+
+  return (
+    <div className="set-page">
+      <div className="set-head">
+        <div>
+          <h2>{mode === 'defaults' ? 'Preferences & Default Settings' : 'Project Settings'}</h2>
+          <p className="set-muted">
+            {mode === 'defaults'
+              ? 'Desktop appearance, keyboard shortcuts, and defaults for new projects.'
+              : 'Guidance, non-destructive checkpoint forking, and run architecture for this project.'}
+          </p>
+        </div>
+        <input
+          className="set-search-pill"
+          value={query}
+          onChange={(e) => setQuery(e.currentTarget.value)}
+          placeholder="Search settings…"
+        />
+      </div>
+
+      {mode === 'defaults' && hit('interface', 'scale', 'theme', 'dark', 'light', 'motion', 'animation', 'keyboard', 'shortcuts') ? (
+        <div className="sec card">
+          <h3>Interface</h3>
+          <div className="row-grid">
+            <div className="field">
+              <div className="flbl">UI Scale</div>
+              <Slider
+                value={Math.round(prefs.ui_scale * 100)}
+                min={80}
+                max={125}
+                step={5}
+                unit="%"
+                label="UI Scale"
+                onChange={(v) => onPrefChange({ ui_scale: v / 100 })}
+              />
+            </div>
+            <div className="field">
+              <div className="flbl">Appearance</div>
+              <div className="seg-track" ref={themePillRef}>
+                <button type="button" className={prefs.theme === 'dark' ? 'on' : undefined} onClick={() => onPrefChange({ theme: 'dark' })}>
+                  Warm Dark
+                </button>
+                <button type="button" className={prefs.theme === 'light' ? 'on' : undefined} onClick={() => onPrefChange({ theme: 'light' })}>
+                  Warm Light
+                </button>
+              </div>
+            </div>
+            <div className="field inline-sw">
+              <div>
+                <div className="flbl">Reduce motion</div>
+                <div className="fhelp">Disable transitions and spring animations across the harness.</div>
+              </div>
+              <Switch checked={prefs.motion === 'off'} label="Reduce motion" onChange={(off) => onPrefChange({ motion: off ? 'off' : 'on' })} />
+            </div>
+          </div>
+
+          <div className="kbd-strip">
+            <span>
+              <kbd>1</kbd>–<kbd>4</kbd> Switch views
+            </span>
+            <span>
+              <kbd>,</kbd> Project settings
+            </span>
+            <span>
+              <kbd>/</kbd> Search projects
+            </span>
+            <span>
+              <kbd>Esc</kbd> Close popovers
+            </span>
+            <span>
+              <kbd>Ctrl+Enter</kbd> Send prompt
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {mode === 'project' && project ? (
+        <>
+          {hit('folder', 'path', 'explorer', 'problem', 'theorem', 'latex') ? (
+            <div className="sec card">
+              <h3>Project Files</h3>
+              <div className="folder-row">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <CopyPill value={project.meta.folder} label="Folder" />
+                </div>
+                {project.meta.can_reveal ? (
+                  <button type="button" className="btn-pill" onClick={() => api.reveal(project.meta.id)}>
+                    Show in Explorer
+                  </button>
+                ) : null}
+              </div>
+              <Accordion title="Problem statement (LaTeX)">
+                <MathText text={project.meta.problem_tex} block />
+                <div style={{ marginTop: '0.5rem' }}>
+                  <CopyPill value={project.meta.statement} copyText={project.meta.problem_tex} label="Copy LaTeX" />
+                </div>
+              </Accordion>
+            </div>
+          ) : null}
+
+          {hit('brief', 'guidance', 'prover', 'verifier', 'rules', 'strategist') ? (
+            <div className="sec card">
+              <h3>Brief & Live Guidance</h3>
+              <div className="field">
+                <label className="flbl" htmlFor="s-brief">
+                  Brief for the strategist
+                </label>
+                <textarea
+                  id="s-brief"
+                  rows={3}
+                  value={brief}
+                  onChange={(e) => setBrief(e.currentTarget.value)}
+                  placeholder="Routes to try or avoid…"
+                />
+              </div>
+              <div className="two-col">
+                <div className="field">
+                  <label className="flbl" htmlFor="s-prove">
+                    Guidance for decomposer, provers & regulator
+                  </label>
+                  <textarea
+                    id="s-prove"
+                    rows={4}
+                    value={proveG}
+                    onChange={(e) => setProveG(e.currentTarget.value)}
+                    placeholder="Applied at each agent's next call…"
+                  />
+                </div>
+                <div className="field">
+                  <label className="flbl" htmlFor="s-ver">
+                    Rules for verifiers
+                  </label>
+                  <textarea
+                    id="s-ver"
+                    rows={4}
+                    value={verifyG}
+                    onChange={(e) => setVerifyG(e.currentTarget.value)}
+                    placeholder="Extra checks or standards for verifiers…"
+                  />
+                </div>
+              </div>
+              <div className="act-row">
+                <button type="button" className="btn-pill accent" disabled={savingGuide} onClick={saveGuidance}>
+                  {savingGuide ? 'Saving…' : 'Save guidance'}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {hit('checkpoint', 'fork', 'resume', 'branch', 'time travel', 'rewind') ? (
+            <div className="sec card">
+              <h3>Checkpoints — Fork or Resume</h3>
+              {!project.controls.resume_options?.length ? (
+                <p className="set-muted">No checkpoints recorded yet.</p>
+              ) : project.meta.running ? (
+                <p className="set-muted">Stop the active run before forking or resuming from a checkpoint.</p>
+              ) : (
+                <>
+                  <div className="field">
+                    <label className="flbl" htmlFor="chk-sel">
+                      Checkpoint
+                    </label>
+                    <select
+                      id="chk-sel"
+                      className="sel"
+                      value={pickedResumeIdx}
+                      onChange={(e) => setPickedResumeIdx(Number(e.currentTarget.value))}
+                    >
+                      {project.controls.resume_options.map((opt: any, i: number) => (
+                        <option key={i} value={i}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="act-row">
+                    <button
+                      type="button"
+                      className="btn-pill accent"
+                      onClick={doFork}
+                      title="Creates a sibling project copy up to this checkpoint without modifying the original"
+                    >
+                      Fork into new project (non-destructive)
+                    </button>
+                    {!confirmDestructive ? (
+                      <button type="button" className="btn-pill danger" onClick={() => setConfirmDestructive(true)}>
+                        Discard later work & resume…
+                      </button>
+                    ) : (
+                      <>
+                        <button type="button" className="btn-pill danger" onClick={doResume}>
+                          Confirm permanent discard & resume
+                        </button>
+                        <button type="button" className="btn-pill" onClick={() => setConfirmDestructive(false)}>
+                          Cancel
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {hit('architecture', 'mode', 'tight', 'loose', 'unhobbled', 'writeup', 'simplification', 'strategist', 'brainstorm', 'automatic', 'hitl', 'approval', 'gate', 'prover', 'patch', 'verification', 'cascade', 'strategy', 'parallel', 'lemma', 'economy') ? (
+        <div className="sec card">
+          <h3>Execution Mode & Architecture</h3>
+
+          <div className="sw-row">
+            <div>
+              <div className="flbl">Harness mode</div>
+              <div className="fhelp">
+                Tight runs the structured multi-agent pipeline. Loose gives a persistent frontier session direct proving tools &amp; an independent verification gate.
+              </div>
+            </div>
+            <div className="seg-track" ref={harnessPillRef}>
+              <button
+                type="button"
+                className={harnessMode !== 'loose' ? 'on' : undefined}
+                onClick={() => mutateCfg((r) => { r.prover.mode = 'tight'; })}
+              >
+                Tight Mode
+              </button>
+              <button
+                type="button"
+                className={harnessMode === 'loose' ? 'on' : undefined}
+                onClick={() => mutateCfg((r) => { r.prover.mode = 'loose'; })}
+              >
+                Loose Mode
+              </button>
+            </div>
+          </div>
+
+          {harnessMode === 'loose' ? (
+            <div className="two-col" style={{ marginTop: '0.35rem' }}>
+              <div className="sw-row sub">
+                <div>
+                  <div>Optional strategist brainstorm</div>
+                  <div className="fhelp">Run the strategist panel once for read-only IDEAS.md inspiration.</div>
+                </div>
+                <Switch
+                  checked={looseCfg.brainstorm !== false}
+                  label="Loose brainstorm inspiration"
+                  onChange={(v) => mutateCfg((r) => { r.loose.brainstorm = v; })}
+                />
+              </div>
+              <div className="sw-row sub">
+                <label className="field" style={{ flex: 1 }}>
+                  <span className="flbl">Max referee rounds</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={15}
+                    value={looseCfg.max_verify_rounds ?? 5}
+                    onChange={(e) => mutateCfg((r) => { r.loose.max_verify_rounds = Number(e.currentTarget.value); })}
+                  />
+                </label>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="sw-row" style={{ marginTop: '0.35rem' }}>
+            <div>
+              <div className="flbl">Approval mode</div>
+              <div className="fhelp">Automatic runs end-to-end without pausing. HITL pauses cleanly at enabled gates for approval.</div>
+            </div>
+            <div className="seg-track" ref={hitlPillRef}>
+              <button
+                type="button"
+                className={hitlCfg.mode !== 'hitl' ? 'on' : undefined}
+                onClick={() => mutateDecomp((d) => { d.hitl.mode = 'auto'; })}
+              >
+                Automatic
+              </button>
+              <button
+                type="button"
+                className={hitlCfg.mode === 'hitl' ? 'on' : undefined}
+                onClick={() =>
+                  mutateDecomp((d) => {
+                    d.hitl.mode = 'hitl';
+                    d.hitl.pause_after_map = true;
+                    d.hitl.pause_after_plan = true;
+                  })
+                }
+              >
+                Human-in-the-Loop
+              </button>
+            </div>
+          </div>
+
+          {hitlCfg.mode === 'hitl' ? (
+            <div className="two-col" style={{ marginTop: '0.5rem' }}>
+              <div className="sw-row sub">
+                <span>Pause after strategy map</span>
+                <Switch
+                  checked={!!hitlCfg.pause_after_map}
+                  label="Pause after strategy map"
+                  onChange={(v) => mutateDecomp((d) => { d.hitl.pause_after_map = v; })}
+                />
+              </div>
+              <div className="sw-row sub">
+                <span>Pause after proof plan</span>
+                <Switch
+                  checked={!!hitlCfg.pause_after_plan}
+                  label="Pause after plan"
+                  onChange={(v) => mutateDecomp((d) => { d.hitl.pause_after_plan = v; })}
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <div className="two-col" style={{ marginTop: '0.75rem' }}>
+            <div className="sw-row sub">
+              <div>
+                <div>Split prover (architect + worker)</div>
+                <div className="fhelp">Architect proves key steps; worker finishes routine steps.</div>
+              </div>
+              <Switch
+                checked={(decomp.prover_mode || 'split') === 'split'}
+                label="Split prover mode"
+                onChange={(v) => mutateDecomp((d) => { d.prover_mode = v ? 'split' : 'single'; })}
+              />
+            </div>
+            <div className="sw-row sub">
+              <div>
+                <div>Targeted patches on revision</div>
+                <div className="fhelp">Rewrite only steps flagged by the regulator.</div>
+              </div>
+              <Switch
+                checked={decomp.patch_mode !== false}
+                label="Targeted patches"
+                onChange={(v) => mutateDecomp((d) => { d.patch_mode = v; })}
+              />
+            </div>
+            <div className="sw-row sub">
+              <div>
+                <div>Verification screening cascade</div>
+                <div className="fhelp">Run cheaper screen passes before full-effort confirmation.</div>
+              </div>
+              <Switch
+                checked={!!vcCfg.enabled}
+                label="Verification cascade"
+                onChange={(v) => mutateDecomp((d) => { d.verification_cascade.enabled = v; })}
+              />
+            </div>
+            <div className="sw-row sub">
+              <div>
+                <div>Strategy map before planning</div>
+                <div className="fhelp">Map diverse mathematical routes before proving.</div>
+              </div>
+              <Switch
+                checked={!!stratCfg.enabled}
+                label="Strategy map"
+                onChange={(v) => mutateDecomp((d) => { d.strategist.enabled = v; })}
+              />
+            </div>
+            <div className="sw-row sub">
+              <div>
+                <div>Lemma bank</div>
+                <div className="fhelp">Share verified intermediate results across attempts.</div>
+              </div>
+              <Switch
+                checked={lbCfg.enabled !== false}
+                label="Lemma bank"
+                onChange={(v) => mutateDecomp((d) => { d.lemma_bank.enabled = v; })}
+              />
+            </div>
+            <div className="sw-row sub">
+              <div>
+                <div>Final proof writeup &amp; simplification</div>
+                <div className="fhelp">Polish verified proofs, inline bank lemmas, and verify before promoting.</div>
+              </div>
+              <Switch
+                checked={writeupCfg.enabled !== false}
+                label="Final proof writeup"
+                onChange={(v) => mutateCfg((r) => { r.pipeline.proof_writeup.enabled = v; })}
+              />
+            </div>
+            <div className="sw-row sub">
+              <div>
+                <div>Deterministic pre-checks</div>
+                <div className="fhelp">Catch placeholders and missing steps in Python at zero token cost.</div>
+              </div>
+              <Switch
+                checked={ecCfg.prechecks !== false}
+                label="Pre-checks"
+                onChange={(v) => mutateDecomp((d) => { d.economy.prechecks = v; })}
+              />
+            </div>
+          </div>
+
+          <div className="num-grid">
+            <label className="field">
+              <span className="flbl">Strategists (panel)</span>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={stratCfg.count ?? 3}
+                onChange={(e) => mutateDecomp((d) => { d.strategist.count = Math.max(1, Math.min(5, Number(e.currentTarget.value))); })}
+              />
+            </label>
+            <label className="field">
+              <span className="flbl">Parallel branches</span>
+              <input
+                type="number"
+                min={1}
+                max={8}
+                value={parCfg.branches || 1}
+                onChange={(e) => mutateDecomp((d) => { d.parallel.branches = Number(e.currentTarget.value); })}
+              />
+            </label>
+            <label className="field">
+              <span className="flbl">Max concurrent calls</span>
+              <input
+                type="number"
+                min={1}
+                max={32}
+                value={parCfg.max_concurrent_agents || 4}
+                onChange={(e) => mutateDecomp((d) => { d.parallel.max_concurrent_agents = Number(e.currentTarget.value); })}
+              />
+            </label>
+            <label className="field">
+              <span className="flbl">Confirm passes</span>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={vcCfg.confirm_passes || 1}
+                onChange={(e) => mutateDecomp((d) => { d.verification_cascade.confirm_passes = Number(e.currentTarget.value); })}
+              />
+            </label>
+          </div>
+
+          <div className="act-row">
+            <button type="button" className="btn-pill primary" disabled={savingCfg} onClick={saveConfig}>
+              {savingCfg ? 'Saving…' : 'Save run settings'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

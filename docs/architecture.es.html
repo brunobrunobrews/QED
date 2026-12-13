@@ -63,7 +63,22 @@
   svg .ar { stroke: #6b7384; stroke-width: 1.5; fill: none; }
   svg .ar-ok { stroke: var(--ok); } svg .ar-bad { stroke: var(--bad); } svg .ar-warn { stroke: var(--warn); }
   svg .ar-v { stroke: var(--violet); } svg .ar-a { stroke: var(--accent); }
-  @media (max-width: 900px) { nav { display: none; } main { margin: 0; padding: 28px 20px; } }
+  @media (max-width: 960px) {
+    nav {
+      position: sticky; top: 0; left: auto; bottom: auto; width: 100%; z-index: 20;
+      display: flex; align-items: center; gap: 4px; padding: 10px 14px;
+      border-right: 0; border-bottom: 1px solid var(--line);
+      overflow-x: auto; overflow-y: hidden; white-space: nowrap;
+      scrollbar-width: thin; scrollbar-color: #2a2f3a transparent;
+    }
+    nav::-webkit-scrollbar { height: 5px; }
+    nav::-webkit-scrollbar-track { background: transparent; }
+    nav::-webkit-scrollbar-thumb { background: #2a2f3a; border-radius: 99px; }
+    nav .brand { font-size: 16px; margin: 0 10px 0 0; flex: none; }
+    nav .sub { display: none; }
+    nav a { display: inline-block; flex: none; font-size: 13px; padding: 4px 9px; }
+    main { margin: 0; padding: 24px 20px 80px; }
+  }
 </style>
 </head>
 <body>
@@ -71,34 +86,37 @@
   <div class="brand">QED</div>
   <div class="sub">fork brunobrunobrews/QED · dic 2026</div>
   <a href="#vista">1 · Vista general</a>
-  <a href="#etapas">2 · Las tres etapas</a>
-  <a href="#ciclo">3 · El ciclo de prueba</a>
+  <a href="#etapas">2 · Etapas y redacción final</a>
+  <a href="#ciclo">3 · Ciclo en Modo Tight</a>
+  <a href="#loose">3b · Modo Loose y SQLite DB</a>
   <a href="#verificacion">4 · Verificación</a>
-  <a href="#estrategias">5 · Estrategias</a>
+  <a href="#estrategias">5 · Panel de 3 estrategas y selección</a>
   <a href="#ramas">6 · Ramas en paralelo</a>
   <a href="#memoria">7 · Memoria compartida</a>
   <a href="#roles">8 · Roles, tiers y modelos</a>
-  <a href="#humano">9 · El humano en el ciclo</a>
-  <a href="#ui">10 · La interfaz</a>
+  <a href="#humano">9 · Humano en el ciclo y HITL</a>
+  <a href="#ui">10 · La interfaz React 19</a>
   <a href="#disco">11 · Archivos en disco</a>
-  <a href="#economia">12 · Economía de tokens</a>
+  <a href="#economia">12 · Economía y unhobbling</a>
   <a href="#limites">13 · Si se acaba el uso</a>
   <a href="#modulos">14 · Índice de módulos</a>
 </nav>
 <main>
 
 <h1>Arquitectura de QED (fork)</h1>
-<p class="lede">QED toma un teorema en LaTeX y busca una prueba en lenguaje natural con un equipo de agentes que
-planean, prueban, verifican y deciden qué hacer cuando algo falla. Este fork lo corre en Windows con Claude por
-suscripción (y Gemini o GPT si se eligen), añade una capa de estrategias, memoria compartida entre agentes,
-ramas en paralelo, procedencia de cada archivo y una interfaz tipo harness. Este documento describe cómo encaja todo.</p>
+<p class="lede">QED toma un teorema en LaTeX y busca una prueba rigurosa en lenguaje natural en <b>Modo Tight</b>
+(pipeline estructurado multi-agente con panel colaborativo de 3 estrategas, descomposición, cascada de verificación y
+regulador) o en <b>Modo Loose</b> (sesión persistente y libre de un modelo frontera con herramientas directas, una base
+de datos SQLite compartida y verificación independiente)—seguido de una etapa de <b>Redacción y Simplificación</b> y
+una interfaz de escritorio en React 19 con 4 vistas gráficas.</p>
 
 <!-- ===================================================================== -->
 <h2 id="vista">1 · Vista general</h2>
-<p>Tres capas. La <b>interfaz</b> (Streamlit, sólo en <code>localhost:8501</code>) crea proyectos y lanza corridas.
-Cada <b>proyecto</b> es una carpeta con <code>problem.tex</code>; todo lo que pasa en una corrida queda escrito ahí.
-El <b>pipeline</b> (Python, un proceso por corrida) llama a los modelos a través de sus CLIs y escribe en esa carpeta,
-que la interfaz lee para mostrar el avance. No hay base de datos ni servidor intermedio: la carpeta es el contrato.</p>
+<p>Tres capas. La <b>interfaz</b> (<code>ui/server.py</code> en Starlette + Uvicorn + Watchdog por WebSocket sirviendo la
+SPA compilada en React 19 + Vite en <code>localhost:8501</code>) crea proyectos, transmite cambios en vivo y controla
+corridas. Cada <b>proyecto</b> es una carpeta autocontenida con <code>problem.tex</code> (incluyendo la base SQLite WAL
+<code>loose/workspace.db</code> en Modo Loose). El <b>pipeline</b> (Python, un proceso por corrida) invoca los CLIs de
+Claude, Gemini o GPT y escribe en esa carpeta.</p>
 
 <div class="fig">
 <svg viewBox="0 0 980 430" width="980">
@@ -108,50 +126,50 @@ que la interfaz lee para mostrar el avance. No hay base de datos ni servidor int
   </defs>
   <!-- UI -->
   <rect class="zone" x="10" y="10" width="300" height="410" rx="14"/>
-  <text class="zt" x="26" y="34">INTERFAZ · ui/</text>
-  <rect class="box" x="30" y="52" width="260" height="56" rx="10"/>
-  <text class="lbl" x="46" y="76">app.py (Streamlit)</text>
-  <text class="sm" x="46" y="94">sidebar de proyectos · vistas · pills</text>
-  <rect class="box" x="30" y="122" width="125" height="50" rx="10"/>
-  <text class="lbl" x="44" y="144">projects.py</text><text class="sm" x="44" y="160">carpetas, config</text>
-  <rect class="box" x="165" y="122" width="125" height="50" rx="10"/>
-  <text class="lbl" x="179" y="144">widgets.py</text><text class="sm" x="179" y="160">rueda, toasts</text>
+  <text class="zt" x="26" y="34">INTERFAZ · ui/ y ui/web/</text>
+  <rect class="box" x="30" y="52" width="260" height="56" rx="10" style="stroke:#7aa2ff"/>
+  <text class="lbl" x="46" y="76">SPA React 19 (ui/web/)</text>
+  <text class="sm" x="46" y="94">Overview · Routes · Proof · Activity</text>
+  <rect class="box" x="30" y="122" width="260" height="50" rx="10"/>
+  <text class="lbl" x="44" y="144">server.py (Starlette + WS)</text><text class="sm" x="44" y="160">API REST · Watchdog en vivo · Fork</text>
   <rect class="box" x="30" y="186" width="125" height="50" rx="10"/>
-  <text class="lbl" x="44" y="208">events.py</text><text class="sm" x="44" y="224">avisos en vivo</text>
+  <text class="lbl" x="44" y="208">projects.py</text><text class="sm" x="44" y="224">carpetas, config</text>
   <rect class="box" x="165" y="186" width="125" height="50" rx="10"/>
-  <text class="lbl" x="179" y="208">vistas</text><text class="sm" x="179" y="224">graph, board, …</text>
+  <text class="lbl" x="179" y="208">telemetry/diff</text><text class="sm" x="179" y="224">inbox, diffs</text>
   <rect class="box" x="30" y="250" width="260" height="50" rx="10"/>
   <text class="lbl" x="44" y="272">process_manager.py</text><text class="sm" x="44" y="288">lanza run.sh (Git Bash), resume, stop</text>
   <rect class="box" x="30" y="314" width="260" height="50" rx="10"/>
-  <text class="lbl" x="44" y="336">guidance.py · tex.py</text><text class="sm" x="44" y="352">guía en vivo · LaTeX → KaTeX</text>
-  <text class="sm" x="30" y="396">cada 4 s, mientras corre, relee la carpeta</text>
+  <text class="lbl" x="44" y="336">guidance.py · tex.py · hitl.py</text><text class="sm" x="44" y="352">guía en vivo · KaTeX · compuertas HITL</text>
+  <text class="sm" x="30" y="396">Watchdog empuja cambios por /ws en tiempo real</text>
 
   <!-- project folder -->
-  <rect x="360" y="110" width="250" height="210" rx="14" fill="#1a1f29" stroke="#3a4150"/>
-  <text class="zt" x="376" y="134">CARPETA DEL PROYECTO</text>
-  <text class="mono" x="378" y="160">problem.tex · project_config.yaml</text>
-  <text class="mono" x="378" y="180">human_help/   guía, reglas, brief</text>
-  <text class="mono" x="378" y="200">strategies/   mapa y estado</text>
-  <text class="mono" x="378" y="220">decomposition/attempt_N/…</text>
-  <text class="mono" x="378" y="240">lemmas/   banco de resultados</text>
-  <text class="mono" x="378" y="260">board/    mensajes entre agentes</text>
-  <text class="mono" x="378" y="280">ledger.jsonl · TOKEN_USAGE.md</text>
-  <text class="mono" x="378" y="300">proof.md · resúmenes</text>
+  <rect x="355" y="96" width="260" height="240" rx="14" fill="#1a1f29" stroke="#3a4150"/>
+  <text class="zt" x="371" y="120">CARPETA DEL PROYECTO</text>
+  <text class="mono" x="373" y="146">problem.tex · project_config.yaml</text>
+  <text class="mono" x="373" y="166">human_help/  guía, reglas, brief</text>
+  <text class="mono" x="373" y="186">strategies/  panel/, IDEAS.md, mapa</text>
+  <text class="mono" x="373" y="206">decomposition/  (intentos Tight)</text>
+  <text class="mono" x="373" y="226">loose/  workspace.db, hitos</text>
+  <text class="mono" x="373" y="246">lemmas/ · board/ · ledger.jsonl</text>
+  <text class="mono" x="373" y="266">proof_verified_raw.md · proof.tex</text>
+  <text class="mono" x="373" y="286">proof.md (pulida) · resúmenes</text>
+  <text class="mono" x="373" y="306">TOKEN_USAGE.md · heartbeat.json</text>
 
   <!-- pipeline -->
   <rect class="zone" x="660" y="10" width="310" height="410" rx="14"/>
   <text class="zt" x="676" y="34">PIPELINE · code/</text>
   <rect class="box" x="680" y="52" width="270" height="50" rx="10"/>
   <text class="lbl" x="696" y="74">run.sh → smoke_test.py</text><text class="sm" x="696" y="90">verifica prompts y CLIs antes de gastar</text>
-  <rect class="box" x="680" y="116" width="270" height="50" rx="10"/>
-  <text class="lbl" x="696" y="138">pipeline.py</text><text class="sm" x="696" y="154">etapas 0 · 1 · 2</text>
-  <rect class="box" x="680" y="180" width="270" height="62" rx="10"/>
-  <text class="lbl" x="696" y="202">decomposition_prover.py</text><text class="sm" x="696" y="218">orquestador: estrategias, plan,</text>
-  <text class="sm" x="696" y="232">pruebas, verificación, regulador</text>
+  <rect class="box" x="680" y="114" width="270" height="50" rx="10"/>
+  <text class="lbl" x="696" y="136">pipeline.py</text><text class="sm" x="696" y="152">etapas 0 · 1 (Tight/Loose) · 1.5 · 2</text>
+  <rect class="box" x="680" y="176" width="130" height="68" rx="10" style="stroke:#7aa2ff"/>
+  <text class="lbl" x="692" y="198">Modo Tight</text><text class="sm" x="692" y="216">decomp_prover</text><text class="sm" x="692" y="232">panel · cascada</text>
+  <rect class="box" x="820" y="176" width="130" height="68" rx="10" style="stroke:#4fd1c5"/>
+  <text class="lbl" x="832" y="198">Modo Loose</text><text class="sm" x="832" y="216">loose_prover</text><text class="sm" x="832" y="232">qed_tool · DB</text>
   <rect class="box" x="680" y="256" width="130" height="46" rx="10"/>
-  <text class="lbl" x="694" y="276">board · bank</text><text class="sm" x="694" y="292">ledger · branches</text>
+  <text class="lbl" x="694" y="276">proof_writeup</text><text class="sm" x="694" y="292">pule + verifica</text>
   <rect class="box" x="820" y="256" width="130" height="46" rx="10"/>
-  <text class="lbl" x="834" y="276">model_runner</text><text class="sm" x="834" y="292">una interfaz, 3 CLIs</text>
+  <text class="lbl" x="834" y="276">model_runner</text><text class="sm" x="834" y="292">resume · 3 CLIs</text>
   <rect class="box" x="680" y="330" width="84" height="44" rx="10" style="stroke:#b48cff"/>
   <text class="lbl" x="700" y="357">claude</text>
   <rect class="box" x="773" y="330" width="84" height="44" rx="10" style="stroke:#3ddc84"/>
@@ -160,51 +178,62 @@ que la interfaz lee para mostrar el avance. No hay base de datos ni servidor int
   <text class="lbl" x="887" y="357">codex</text>
   <text class="sm" x="700" y="396">Claude · Gemini · GPT (subprocesos)</text>
 
-  <path class="ar" d="M290 275 C 330 275, 330 220, 358 220" marker-end="url(#ah)"/>
-  <path class="ar" d="M358 160 C 320 160, 320 100, 292 92" marker-end="url(#ah)"/>
-  <path class="ar" d="M292 340 C 330 340, 330 280, 358 280" marker-end="url(#ah)"/>
-  <path class="ar" d="M680 77 C 640 77, 640 140, 612 150" marker-end="url(#ah)" style="stroke-dasharray:4 4"/>
-  <text class="sm" x="616" y="96">lanza</text>
-  <path class="ar" d="M680 210 C 645 210, 645 220, 612 222" marker-end="url(#ah)"/>
-  <text class="sm" x="620" y="200">escribe</text>
-  <path class="ar" d="M815 102 L815 114" marker-end="url(#ah)"/>
-  <path class="ar" d="M815 166 L815 178" marker-end="url(#ah)"/>
-  <path class="ar" d="M885 242 L885 254" marker-end="url(#ah)"/>
+  <path class="ar" d="M290 275 C 325 275, 325 220, 353 220" marker-end="url(#ah)"/>
+  <path class="ar" d="M353 155 C 320 155, 320 145, 292 145" marker-end="url(#ah)"/>
+  <path class="ar" d="M292 340 C 325 340, 325 280, 353 280" marker-end="url(#ah)"/>
+  <path class="ar" d="M680 77 C 640 77, 640 138, 617 148" marker-end="url(#ah)" style="stroke-dasharray:4 4"/>
+  <text class="sm" x="622" y="96">lanza</text>
+  <path class="ar" d="M680 210 C 648 210, 648 216, 617 216" marker-end="url(#ah)"/>
+  <text class="sm" x="622" y="200">escribe</text>
+  <path class="ar" d="M815 102 L815 112" marker-end="url(#ah)"/>
+  <path class="ar" d="M745 164 L745 174" marker-end="url(#ah)"/>
+  <path class="ar" d="M885 164 L885 174" marker-end="url(#ah)"/>
+  <path class="ar" d="M885 244 L885 254" marker-end="url(#ah)"/>
   <path class="ar" d="M885 302 C 885 316, 720 316, 722 328" marker-end="url(#ah)"/>
   <path class="ar" d="M885 302 L815 328" marker-end="url(#ah)"/>
   <path class="ar" d="M885 302 L905 328" marker-end="url(#ah)"/>
   <path class="ar" d="M290 75 C 470 20, 600 20, 680 70" marker-end="url(#ah)" style="stroke-dasharray:4 4"/>
   <text class="sm" x="380" y="22">Start / Continue / Stop (proceso, pid en .ui_pid)</text>
 </svg>
-<div class="cap">La carpeta del proyecto es el único canal entre interfaz y pipeline: app.py la lee; process_manager.py y guidance.py escriben ahí la config, la guía y el brief. Cerrar la página no detiene una corrida.</div>
+<div class="cap">La carpeta del proyecto sigue siendo el contrato entre interfaz y pipeline. Watchdog transmite cambios en vivo desde server.py por WebSocket a la UI en React 19; cerrar el navegador nunca detiene una corrida.</div>
 </div>
 
 <!-- ===================================================================== -->
-<h2 id="etapas">2 · Las tres etapas</h2>
-<p><code>run.sh</code> corre un smoke test (una llamada barata por modelo; <code>QED_SKIP_LIVE_SMOKE=1</code> la omite),
-copia la guía global a la carpeta y llama a <code>pipeline.py</code>, que ejecuta tres etapas. Cada una se puede reanudar:
-el pipeline detecta lo que ya existe en disco y sigue desde ahí.</p>
+<h2 id="etapas">2 · Etapas del pipeline y redacción final</h2>
+<p><code>run.sh</code> ejecuta un smoke test (<code>QED_SKIP_LIVE_SMOKE=1</code> lo omite), copia la guía y llama a
+<code>pipeline.py</code>. Según <code>prover.mode</code> (<code>tight</code> o <code>loose</code>), la Etapa 1 corre
+la fábrica de descomposición o una sesión libre de Modo Loose. Cuando la Etapa 1 verifica una prueba, la
+<b>Etapa 1.5 (Redacción y Simplificación)</b> elimina andamiaje, inserta lemas citados del banco, pule la exposición en
+<code>proof_polished.md</code> (+ <code>proof.tex</code>) y la verifica de forma independiente antes de promoverla a
+<code>proof.md</code>.</p>
 <div class="fig">
-<svg viewBox="0 0 960 150" width="960">
+<svg viewBox="0 0 980 164" width="980">
   <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker></defs>
-  <rect class="box" x="10" y="30" width="260" height="90" rx="12"/>
-  <text class="zt" x="26" y="54">ETAPA 0</text>
-  <text class="lbl" x="26" y="76">Revisión de literatura</text>
-  <text class="sm" x="26" y="96">related_info/ + un digest ≤ 400 palabras</text>
-  <text class="sm" x="26" y="111">que leen planner, provers y regulador</text>
-  <rect class="box" x="330" y="30" width="300" height="90" rx="12" style="stroke:#7aa2ff"/>
-  <text class="zt" x="346" y="54">ETAPA 1</text>
-  <text class="lbl" x="346" y="76">Prover por descomposición</text>
-  <text class="sm" x="346" y="96">estrategias → plan → prueba → verificación</text>
-  <text class="sm" x="346" y="111">→ regulador, con reintentos (secciones 3–6)</text>
-  <rect class="box" x="690" y="30" width="260" height="90" rx="12"/>
-  <text class="zt" x="706" y="54">ETAPA 2</text>
-  <text class="lbl" x="706" y="76">Resumen del esfuerzo</text>
-  <text class="sm" x="706" y="96">proof_effort_summary.md; se omite</text>
-  <text class="sm" x="706" y="111">si la corrida quedó en pausa</text>
-  <path class="ar" d="M270 75 L328 75" marker-end="url(#ah2)"/>
-  <path class="ar" d="M630 75 L688 75" marker-end="url(#ah2)"/>
+  <rect class="box" x="10" y="32" width="195" height="96" rx="12"/>
+  <text class="zt" x="24" y="54">ETAPA 0 (TIGHT)</text>
+  <text class="lbl" x="24" y="76">Literatura</text>
+  <text class="sm" x="24" y="96">related_info/ + digest</text>
+  <text class="sm" x="24" y="112">(omitida en Modo Loose)</text>
+  <rect class="box" x="235" y="32" width="245" height="96" rx="12" style="stroke:#7aa2ff"/>
+  <text class="zt" x="250" y="54">ETAPA 1 · TIGHT O LOOSE</text>
+  <text class="lbl" x="250" y="76">Búsqueda y verificación</text>
+  <text class="sm" x="250" y="96">Tight: panel → plan → cascada</text>
+  <text class="sm" x="250" y="112">Loose: herramientas + SQLite → árbitro</text>
+  <rect class="box" x="510" y="32" width="245" height="96" rx="12" style="stroke:#3ddc84"/>
+  <text class="zt" x="524" y="54">ETAPA 1.5 · SI PASS</text>
+  <text class="lbl" x="524" y="76">Redacción y simplificación</text>
+  <text class="sm" x="524" y="96">respaldo raw · inserta [[bank:Ln]]</text>
+  <text class="sm" x="524" y="112">pule → árbitro → proof.md</text>
+  <rect class="box" x="785" y="32" width="185" height="96" rx="12"/>
+  <text class="zt" x="799" y="54">ETAPA 2</text>
+  <text class="lbl" x="799" y="76">Resumen del esfuerzo</text>
+  <text class="sm" x="799" y="96">proof_effort_summary.md</text>
+  <text class="sm" x="799" y="112">omitido si pausa/límite</text>
+  <path class="ar" d="M205 80 L233 80" marker-end="url(#ah2)"/>
+  <path class="ar" d="M480 80 L508 80" marker-end="url(#ah2)"/>
+  <path class="ar" d="M755 80 L783 80" marker-end="url(#ah2)"/>
 </svg>
+<div class="cap">La Etapa 1.5 archiva la prueba cruda verificada en proof_verified_raw.md y sólo promueve proof_polished.md a proof.md si un árbitro independiente da PASS (con 1 pase de reparación automática si falla).</div>
 </div>
 
 <!-- ===================================================================== -->
@@ -318,6 +347,58 @@ Los límites por defecto siguen el paper: 3 pruebas por plan, 2 planes por inten
 </div>
 
 <!-- ===================================================================== -->
+<h2 id="loose">3b · Modo Loose y base de datos SQLite compartida (<code>prover.mode: loose</code>)</h2>
+<p>Inspirado en <i>Unhobbling Agent Harnesses</i> de Anthropic, el <b>Modo Loose</b> quita la descomposición
+obligatoria, los candados XML de split-prover y los reinicios fríos del regulador. Entrega a una sesión persistente (o
+<i>K</i> sesiones paralelas con <code>branches &gt; 1</code>) la guía matemática adaptada
+(<code>skill/loose_math_skill.md</code>), herramientas directas y una <b>base de datos SQLite concurrente</b>
+(<code>loose/workspace.db</code>, modo WAL) que el modelo y cualquier subagente que decida lanzar pueden leer y editar
+libremente.</p>
+<div class="fig">
+<svg viewBox="0 0 980 284" width="980">
+  <defs>
+    <marker id="al" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
+    <marker id="alg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3ddc84"/></marker>
+    <marker id="aly" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b33d"/></marker>
+  </defs>
+  <rect class="box" x="10" y="28" width="210" height="80" rx="12" style="stroke:#b48cff"/>
+  <text class="zt" x="24" y="49">ETAPA 0 OPCIONAL</text>
+  <text class="lbl" x="24" y="70">Panel de 3 estrategas</text>
+  <text class="sm" x="24" y="88">strategies/IDEAS.md</text>
+  <text class="sm" x="24" y="102">(inspiración de sólo lectura)</text>
+
+  <rect class="box" x="260" y="20" width="270" height="96" rx="12" style="stroke:#4fd1c5"/>
+  <text class="zt" x="276" y="42">ETAPA 1 · SESIÓN PERSISTENTE</text>
+  <text class="lbl" x="276" y="64">Prover frontera en caliente</text>
+  <text class="sm" x="276" y="84">1 sesión o K ramas paralelas</text>
+  <text class="sm" x="276" y="100">skill/loose_math_skill.md</text>
+
+  <rect class="box" x="575" y="24" width="225" height="88" rx="12" style="stroke:#3ddc84"/>
+  <text class="zt" x="590" y="46">ETAPA 1b · ÁRBITRO</text>
+  <text class="lbl" x="590" y="68">Verificador independiente</text>
+  <text class="sm" x="590" y="88">contexto fresco · chequeo riguroso</text>
+  <text class="sm" x="590" y="102">hasta max_verify_rounds</text>
+
+  <rect x="840" y="44" width="130" height="48" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
+  <text class="lbl" x="858" y="73" style="fill:#3ddc84">Etapa 1.5 → 2</text>
+
+  <rect class="box" x="165" y="188" width="380" height="78" rx="12" style="stroke:#7aa2ff"/>
+  <text class="zt" x="181" y="210">HERRAMIENTAS + SQLITE DB CONCURRENTE</text>
+  <text class="sm" x="181" y="230">Bash (Python/SymPy/Z3/Sage) · WebSearch · Archivos</text>
+  <text class="sm" x="181" y="248">qed_tool.py db (WAL workspace.db) · verify · ask-human · checkpoint</text>
+
+  <path class="ar" d="M220 68 L258 68" marker-end="url(#al)" style="stroke-dasharray:4 4"/>
+  <path class="ar" d="M530 68 L573 68" marker-end="url(#al)"/>
+  <path class="ar ar-ok" d="M800 68 L838 68" marker-end="url(#alg)"/>
+  <text class="sm" x="806" y="58" style="fill:#3ddc84">PASS</text>
+  <path class="ar ar-warn" d="M688 112 C 688 148, 495 148, 455 118" marker-end="url(#aly)"/>
+  <text class="sm" x="572" y="164" text-anchor="middle" style="fill:#f2b33d">FAIL → --resume misma sesión con crítica</text>
+  <path class="ar" d="M355 116 L355 186" marker-start="url(#al)" marker-end="url(#al)"/>
+</svg>
+<div class="cap">workspace.db se abre en SQLite modo WAL con tablas iniciales (kv, messages, notes, experiments) y SQL/DDL libre para que el prover y sus subagentes coordinen sin fricción.</div>
+</div>
+
+<!-- ===================================================================== -->
 <h2 id="verificacion">4 · Verificación</h2>
 <p>La verificación es donde se gasta y donde no se puede fallar, así que está escalonada: primero filtros baratos que
 sólo pueden <i>rechazar</i> por un defecto definido y localizado, luego una confirmación independiente a esfuerzo completo,
@@ -354,48 +435,50 @@ que es la única que puede aceptar.</p>
 </ul>
 
 <!-- ===================================================================== -->
-<h2 id="estrategias">5 · La capa de estrategias</h2>
-<p>Antes del primer plan, el <b>estratega</b> traza un mapa de rutas distintas al teorema: familias (viables o descartadas
-con razón), estrategias concretas con idea, obstáculo, criterios para abandonarlas, promesa y costo, y una ranking que
-cuida la diversidad. Cada intento persigue una estrategia; cuando termina sin prueba, un <b>juez</b> dictamina sobre la
-estrategia, no sobre el intento.</p>
+<h2 id="estrategias">5 · Panel de 3 estrategas y selección LLM</h2>
+<p>Antes de planear, un panel configurable de <b>3 estrategas</b> (<code>count: 3</code> por defecto, rango 1–5;
+<code>count: 1</code> corre una sola llamada) colabora en tres fases: ideación paralela independiente con lentes
+distintos (<i>Estructural/Algebraico</i>, <i>Analítico/Combinatorio</i>, <i>Obstrucción/Reducción</i>), una ronda
+paralela de crítica cruzada para desafiar supuestos y proponer híbridos, y una síntesis del Chair hacia
+<code>strategies.yaml</code> (con <code>proposed_by</code>, <code>endorsements</code>, <code>dissent</code>),
+<code>pitfalls.md</code> e <code>IDEAS.md</code>.</p>
 <div class="fig">
 <svg viewBox="0 0 980 400" width="980">
   <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
   <marker id="a5v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b48cff"/></marker></defs>
-  <rect class="box" x="20" y="40" width="200" height="74" rx="12" style="stroke:#b48cff"/>
-  <text class="lbl" x="36" y="66">Estratega · MAP</text><text class="sm" x="36" y="86">lee problema, brief, literatura</text><text class="sm" x="36" y="102">→ strategies.yaml</text>
-  <rect class="box" x="280" y="40" width="200" height="74" rx="12"/>
-  <text class="lbl" x="296" y="66">Selección aprendida</text><text class="sm" x="296" y="86">Thompson sampling por proyecto</text><text class="sm" x="296" y="102">(selection.json)</text>
-  <rect class="box" x="540" y="40" width="190" height="74" rx="12" style="stroke:#7aa2ff"/>
-  <text class="lbl" x="556" y="66">Intento N</text><text class="sm" x="556" y="86">composer → provers →</text><text class="sm" x="556" y="102">verificación → regulador</text>
-  <rect class="box" x="790" y="40" width="170" height="74" rx="12" style="stroke:#b48cff"/>
-  <text class="lbl" x="806" y="66">Juez de estrategia</text><text class="sm" x="806" y="86">REFUTED · BLOCKED</text><text class="sm" x="806" y="102">· VIABLE + nivel de gap</text>
-  <path class="ar" d="M220 77 L278 77" marker-end="url(#a5)"/><path class="ar" d="M480 77 L538 77" marker-end="url(#a5)"/>
-  <path class="ar" d="M730 77 L788 77" marker-end="url(#a5)"/>
-  <path class="ar" d="M875 114 C 875 190, 380 190, 380 116" marker-end="url(#a5)"/>
-  <text class="sm" x="470" y="202">recompensa (sólo de los verificadores) + contexto → actualiza el modelo</text>
+  <rect class="box" x="20" y="34" width="225" height="84" rx="12" style="stroke:#b48cff"/>
+  <text class="lbl" x="36" y="60">Panel de 3 Estrategas</text><text class="sm" x="36" y="80">ideación (∥) → crítica (∥)</text><text class="sm" x="36" y="96">→ Chair → strategies.yaml + IDEAS.md</text>
+  <rect class="box" x="290" y="34" width="200" height="84" rx="12"/>
+  <text class="lbl" x="306" y="60">Selección LLM</text><text class="sm" x="306" y="80">el juez mantiene VIABLE;</text><text class="sm" x="306" y="96">regulador / ranking elige la siguiente</text>
+  <rect class="box" x="535" y="34" width="195" height="84" rx="12" style="stroke:#7aa2ff"/>
+  <text class="lbl" x="551" y="60">Intento N</text><text class="sm" x="551" y="80">composer → provers →</text><text class="sm" x="551" y="96">verificación → regulador</text>
+  <rect class="box" x="775" y="34" width="185" height="84" rx="12" style="stroke:#b48cff"/>
+  <text class="lbl" x="791" y="60">Juez de estrategia</text><text class="sm" x="791" y="80">REFUTED · BLOCKED</text><text class="sm" x="791" y="96">· VIABLE + nivel de gap</text>
+  <path class="ar" d="M245 76 L288 76" marker-end="url(#a5)"/><path class="ar" d="M490 76 L533 76" marker-end="url(#a5)"/>
+  <path class="ar" d="M730 76 L773 76" marker-end="url(#a5)"/>
+  <path class="ar" d="M867 118 C 867 190, 390 190, 390 120" marker-end="url(#a5)"/>
+  <text class="sm" x="450" y="202">veredicto del juez + "Next strategy: STn" guían el siguiente intento</text>
   <!-- expand / reframe -->
   <rect class="box" x="20" y="240" width="270" height="80" rx="12" style="stroke:#b48cff"/>
-  <text class="lbl" x="36" y="266">EXPAND</text><text class="sm" x="36" y="286">se acabaron las estrategias: agrega nuevas,</text>
-  <text class="sm" x="36" y="300">justifica cada una (differs_from), lee el banco,</text><text class="sm" x="36" y="314">puede reabrir bloqueadas (reopen)</text>
+  <text class="lbl" x="36" y="266">EXPAND</text><text class="sm" x="36" y="286">se acabaron las estrategias: el panel agrega</text>
+  <text class="sm" x="36" y="300">nuevas (differs_from), lee el banco y puede</text><text class="sm" x="36" y="314">reabrir bloqueadas (reopen)</text>
   <rect class="box" x="320" y="240" width="270" height="80" rx="12" style="stroke:#b48cff"/>
   <text class="lbl" x="336" y="266">REFRAME</text><text class="sm" x="336" y="286">sin progreso en 3 intentos juzgados: nombra</text>
   <text class="sm" x="336" y="300">los supuestos compartidos y agrega rutas</text><text class="sm" x="336" y="314">que los abandonan o invierten</text>
   <rect class="box" x="620" y="240" width="340" height="80" rx="12" style="stroke:#f2b33d"/>
   <text class="lbl" x="636" y="266">Pausa (AWAITING_USER)</text><text class="sm" x="636" y="286">presupuesto agotado: EXHAUSTION_REPORT.md con el</text>
   <text class="sm" x="636" y="300">mejor resultado y el gap exacto por estrategia;</text><text class="sm" x="636" y="314">el humano da más estrategias o detiene</text>
-  <path class="ar ar-v" d="M155 238 L155 118" marker-end="url(#a5v)"/>
-  <path class="ar ar-v" d="M455 238 C 455 200, 200 200, 180 118" marker-end="url(#a5v)"/>
-  <text class="sm" x="20" y="360">El juez también escribe al banco el enfoque fallido (si REFUTED o BLOCKED) y el resultado parcial más fuerte.</text>
-  <text class="sm" x="20" y="378">VIABLE devuelve la estrategia al pool, hasta attempts_per_strategy intentos.</text>
+  <path class="ar ar-v" d="M155 238 L155 120" marker-end="url(#a5v)"/>
+  <path class="ar ar-v" d="M455 238 C 455 200, 200 200, 180 120" marker-end="url(#a5v)"/>
+  <text class="sm" x="20" y="360">El juez también guarda en el banco el enfoque fallido (REFUTED / BLOCKED) y el resultado parcial más fuerte.</text>
+  <text class="sm" x="20" y="378">VIABLE mantiene la estrategia hasta attempts_per_strategy intentos antes de pasar a la siguiente.</text>
 </svg>
 </div>
-<h3>Cómo se elige la siguiente estrategia (<code>selection: judge</code>)</h3>
+<h3>Cómo se elige la siguiente estrategia (<code>selection: llm</code>)</h3>
 <ul>
-  <li><b>Nivel del gap</b>, del juez con su evidencia: 1 reparación local · 2 lema preciso con soporte · 3 lema preciso sin probar · 4 idea aún no enunciable · 5 tan fuerte como el teorema · 6 afirmación falsa. Se agrupa en accionable (1–2), abierto (3–4), cerrado (5–6) o "primer intento".</li>
-  <li><b>Medidas sin preguntarle a nadie</b>: qué parte del plan depende de los pasos que fallan, cuántas veces ya falló la misma afirmación y qué parte pasó el verificador detallado (pasos clave cuentan doble).</li>
-  <li><b>Modelo</b>: regresión lineal bayesiana del contexto a la recompensa del siguiente intento; cada decisión muestrea pesos del posterior y toma la predicción más alta. Empates: la sugerencia del regulador, luego la ranking del estratega.</li>
+  <li><b>Decisión directa por LLM (sin bandido ruidoso):</b> Con 2–10 intentos por corrida, QED usa <code>selection: llm</code> directamente para evitar sobreajuste con muestras mínimas.</li>
+  <li><b>Regla:</b> Si el Juez dictamina <code>VIABLE</code> (con intentos disponibles), la ruta continúa; en <code>REFUTED</code>, <code>BLOCKED</code> o agotamiento, manda el <code>Next strategy: STn</code> del Regulador o el ranking consensuado del panel.</li>
+  <li><b>Seguimiento de avance:</b> <code>selection.py</code> conserva la contabilidad de progreso verificado (incluyendo <code>1.0</code> al verificar una prueba) para detectar estancamiento y alimentar la UI.</li>
 </ul>
 
 <!-- ===================================================================== -->
@@ -452,7 +535,7 @@ y se <b>jala</b> cuando hace falta en vez de pegarse en cada prompt.</p>
   <path class="ar" d="M290 250 L425 195" marker-end="url(#a7)"/>
   <path class="ar" d="M535 195 L670 250" marker-end="url(#a7)"/>
   <rect class="box" x="370" y="262" width="220" height="56" rx="12" style="stroke:#f2b33d"/>
-  <text class="lbl" x="386" y="285">Bibliotecario</text><text class="sm" x="386" y="303">responde "ask" y reparte el brief</text>
+  <text class="lbl" x="386" y="285">Índice y Router Python</text><text class="sm" x="386" y="303">BM25 del banco · reparto brief (0 tok)</text>
   <path class="ar" d="M590 280 C 640 280, 720 160, 720 122" marker-end="url(#a7)" style="stroke:#f2b33d"/>
   <path class="ar" d="M370 290 C 330 290, 300 270, 292 262" marker-end="url(#a7)" style="stroke:#f2b33d"/>
 </svg>
@@ -462,9 +545,9 @@ y se <b>jala</b> cuando hace falta en vez de pegarse en cada prompt.</p>
   avisan las entradas nuevas. Tras un REWRITE sólo quedan visibles las generales y verificadas. El detail prover sólo ve
   lo que el architect citó; los verificadores sólo lo que la prueba cita. Sólo lo verificado se cita como hecho
   (<code>[[bank:L3]]</code>).</p></div>
-  <div class="card"><b>Bibliotecario</b><p>Con más de <code>direct_max</code> (12) entradas, un modelo barato elige las
-  relevantes para la pregunta de un agente; con menos, búsqueda por palabras sin costo. Antes de cada llamada al estratega
-  y de cada plan del composer, reparte un brief que cambió: guía y reglas a sus archivos, el resto al estratega.</p></div>
+  <div class="card"><b>Búsqueda y reparto en Python (0 tokens)</b><p>Las consultas al banco (<code>ask</code> /
+  <code>search</code>) corren con un buscador determinista BM25 + tokens LaTeX en Python (&lt;2ms). Antes de cada
+  llamada del estratega, un router en Python mueve notas etiquetadas de guía y verificación a sus archivos.</p></div>
   <div class="card"><b>Refutación en cascada</b><p>Refutar una entrada degrada a <i>proposed</i> las verificadas que
   dependen de ella (transitivamente). Una propuesta citada sólo por pruebas fallidas (2) se archiva.</p></div>
 </div>
@@ -472,15 +555,14 @@ y se <b>jala</b> cuando hace falta en vez de pegarse en cada prompt.</p>
 <!-- ===================================================================== -->
 <h2 id="roles">8 · Roles, tiers y modelos</h2>
 <p>Cada rol puede nombrar un <b>tier</b> que le da modelo y esfuerzo; las claves del propio rol ganan. La rueda de la
-interfaz edita los tres tiers y al bibliotecario. El modelo decide el proveedor por su prefijo
+interfaz edita los tres tiers (y cada asiento del panel de estrategas si <code>count &gt; 1</code>). El modelo decide el proveedor por su prefijo
 (<code>claude-</code>, <code>gemini-</code>, <code>gpt-</code>) y el esfuerzo se traduce a cada CLI.</p>
 <table>
   <tr><th>Tier / rol</th><th>Agentes</th><th>Qué hacen</th></tr>
-  <tr><td><span class="tag t-s">strategist</span></td><td>strategist, strategy_judge</td><td>Trazan y juzgan rutas. El modelo más fuerte.</td></tr>
-  <tr><td><span class="tag t-a">architect</span></td><td>decomposer, key_prover, regulator; también single_prover y verificadores</td><td>Planean, prueban los pasos clave, deciden tras un fallo y verifican. El regulador conserva su propio esfuerzo (high).</td></tr>
+  <tr><td><span class="tag t-s">strategist</span></td><td>strategist (chair y asientos 1..N), strategy_judge, loose prover</td><td>Trazan y juzgan rutas (o ejecutan Modo Loose). Mezcla Claude, Gemini y Codex por asiento.</td></tr>
+  <tr><td><span class="tag t-a">architect</span></td><td>decomposer, key_prover, regulator; también single_prover, verificadores y writeup</td><td>Planean, prueban los pasos clave, deciden tras un fallo, verifican y pulen. El regulador conserva su propio esfuerzo (high).</td></tr>
   <tr><td><span class="tag t-w">worker</span></td><td>detail_prover</td><td>Pasos de rutina y ensamblado (modo split).</td></tr>
-  <tr><td><span class="tag t-l">librarian</span></td><td>librarian</td><td>Consultas al banco y reparto del brief. Haiku, esfuerzo bajo.</td></tr>
-  <tr><td>sin tier</td><td>literatura, resumen, veredicto de respaldo</td><td>Esfuerzos fijos por rol: literatura high, resumen medium, veredicto low.</td></tr>
+  <tr><td>sin tier</td><td>literatura, resumen, veredicto de respaldo</td><td>Esfuerzos fijos por rol: literatura high, resumen medium, veredicto low (búsqueda del banco y reparto del brief son Python puro).</td></tr>
 </table>
 <table>
   <tr><th>Proveedor</th><th>CLI</th><th>Esfuerzo</th><th>Notas</th></tr>
@@ -490,71 +572,64 @@ interfaz edita los tres tiers y al bibliotecario. El modelo decide el proveedor 
 </table>
 
 <!-- ===================================================================== -->
-<h2 id="humano">9 · El humano en el ciclo</h2>
+<h2 id="humano">9 · El humano en el ciclo y compuertas HITL</h2>
 <div class="grid">
-  <div class="card"><b>Brief</b><p>Cómo ves el problema y qué rutas probar o evitar, con archivos adjuntos. Editable
-  durante la corrida; el bibliotecario saca lo que es guía o regla antes del siguiente plan.</p></div>
-  <div class="card"><b>Guía y reglas</b><p>Se releen en cada llamada, así que un cambio aplica desde la siguiente.
-  Cada versión anterior queda en <code>human_help/history/</code> y el cambio se anuncia en el board.</p></div>
-  <div class="card"><b>Mensajes</b><p>Con <code>@agente</code> en la barra de abajo, el mensaje va al board y lo lee ese
-  agente en su próxima llamada; sin menciones, se agrega a la guía de los provers.</p></div>
-  <div class="card"><b>Pausa</b><p>Cuando se acaba el presupuesto de estrategias, el orquestador pregunta a
-  <code>@human</code>: más estrategias (Continue) o detener. Un toast fijo lo avisa.</p></div>
+  <div class="card"><b>Auto vs. compuertas HITL</b><p><b>Automático</b> (por defecto) corre de punta a punta; <b>HITL</b>
+  (<code>code/hitl.py</code>) pausa tras el mapa de estrategias y/o el plan para aprobar, editar o volver a Auto.</p></div>
+  <div class="card"><b>Brief y guía en vivo</b><p>Editable durante la corrida; un router determinista en Python
+  separa guía y reglas etiquetadas del brief y archiva versiones previas en <code>human_help/history/</code>.</p></div>
+  <div class="card"><b>Bandeja de atención y @menciones</b><p>Preguntas a <code>@human</code>, compuertas HITL, pausas
+  por presupuesto y avisos de cuota aparecen en el Inbox superior con respuesta directa.</p></div>
+  <div class="card"><b>Fork no destructivo desde checkpoints</b><p>Bifurca cualquier proyecto desde cualquier checkpoint
+  hacia una carpeta hermana sin tocar la corrida original.</p></div>
 </div>
 
 <!-- ===================================================================== -->
-<h2 id="ui">10 · La interfaz</h2>
-<p>Disposición de harness: proyectos a la izquierda, la vista elegida en el centro, una barra de entrada abajo.</p>
+<h2 id="ui">10 · La interfaz de escritorio en React 19</h2>
+<p>Harness de escritorio a 60fps sobre <b>Starlette + Watchdog WebSocket</b> (<code>ui/server.py</code>) y
+<b>React 19 + Vite + Motion + Sonner</b> (<code>ui/web/</code>) con temas Warm Dark / Warm Light, escala global
+<code>rem</code> y 4 vistas gráficas autocontenidas.</p>
 <div class="fig">
 <svg viewBox="0 0 960 430" width="960">
-  <rect x="10" y="10" width="940" height="410" rx="14" fill="#0f1117" stroke="#2a2f3a"/>
-  <rect x="10" y="10" width="200" height="410" rx="14" fill="#0c0e13" stroke="#2a2f3a"/>
+  <rect x="10" y="10" width="940" height="410" rx="14" fill="#141413" stroke="#2a2f3a"/>
+  <rect x="10" y="10" width="200" height="410" rx="14" fill="#111110" stroke="#2a2f3a"/>
   <text class="lbl" x="28" y="40">QED</text>
   <text class="sm" x="28" y="66">+ New project</text>
-  <rect x="26" y="78" width="168" height="24" rx="6" fill="#161a22"/><text class="sm" x="36" y="94">Search…</text>
-  <text class="mono" x="28" y="122" style="font-size:10px">All · Running · Open · Proved</text>
-  <text class="sm" x="28" y="150" style="fill:#e6e8ec">Sum of cubes</text><text class="mono" x="28" y="164">Complete · 2h ago</text>
-  <text class="sm" x="28" y="188" style="fill:#e6e8ec">Isosceles tiling</text><text class="mono" x="28" y="202">Stopped · 4h ago</text>
-  <text class="sm" x="28" y="404">⚙ Settings (defaults)</text>
-  <!-- views bar -->
-  <rect x="240" y="24" width="510" height="28" rx="8" fill="#161a22" stroke="#2a2f3a"/>
-  <text class="mono" x="252" y="42">Graph · Progress · Board · Strategies · Provenance · Pipeline · Agents · ⚙</text>
-  <rect x="820" y="26" width="110" height="24" rx="12" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/><text class="sm" x="842" y="42" style="fill:#3ddc84">Running</text>
-  <!-- graph -->
-  <circle cx="560" cy="170" r="7" fill="#fff"/><text class="sm" x="572" y="174">Theorem</text>
-  <g stroke="#4a5163"><line x1="560" y1="170" x2="460" y2="120"/><line x1="560" y1="170" x2="680" y2="130"/><line x1="560" y1="170" x2="620" y2="240"/></g>
-  <circle cx="460" cy="120" r="5" fill="#4fd1c5"/><circle cx="680" cy="130" r="5" fill="#f2b33d"/><circle cx="620" cy="240" r="5" fill="#b48cff"/>
-  <circle cx="420" cy="100" r="3" fill="#4fd1c5"/><circle cx="440" cy="150" r="3" fill="#4fd1c5"/>
-  <circle cx="720" cy="110" r="4" fill="none" stroke="#3ddc84" stroke-width="2"/><circle cx="715" cy="150" r="4" fill="none" stroke="#3ddc84" stroke-width="2"/>
-  <circle cx="650" cy="265" r="3" fill="#b48cff"/><circle cx="600" cy="270" r="3" fill="#b48cff"/>
-  <text class="sm" x="250" y="80">vista elegida (aquí: constelación del proyecto)</text>
-  <!-- toasts -->
-  <rect x="740" y="64" width="196" height="46" rx="10" fill="#1f2128" stroke="#3a4150"/>
-  <circle cx="756" cy="87" r="4" fill="#f2b33d"/><text class="lbl" x="768" y="84" style="font-size:12px">Provers are writing…</text><text class="sm" x="768" y="100">Attempt 2</text>
-  <rect x="744" y="114" width="188" height="6" rx="3" fill="#1a1c22"/>
-  <!-- input -->
-  <rect x="240" y="300" width="690" height="34" rx="8" fill="#161a22" stroke="#2a2f3a"/><text class="sm" x="254" y="321">THEOREM · For every integer n ≥ 1, 1³ + … + n³ = (n(n+1)/2)²</text>
-  <rect x="240" y="342" width="650" height="34" rx="8" fill="#161a22" stroke="#2a2f3a"/><text class="sm" x="254" y="363">Brief / guidance for the agents (@mention to address one)</text>
-  <circle cx="912" cy="359" r="13" fill="#7aa2ff"/>
-  <rect x="240" y="386" width="220" height="28" rx="8" fill="#161a22" stroke="#2a2f3a"/><text class="sm" x="252" y="404">⚙ Opus 5.5 ×3 · Haiku 5.5 ▾</text>
-  <rect x="470" y="386" width="110" height="28" rx="8" fill="#161a22" stroke="#2a2f3a"/><text class="sm" x="482" y="404">1 at a time ▾</text>
-  <rect x="830" y="386" width="100" height="28" rx="8" fill="#7aa2ff"/><text class="lbl" x="850" y="405" style="fill:#0f1117;font-size:12px">▶ Continue</text>
-  <text class="sm" x="470" y="290">barra de entrada fija (st.bottom)</text>
+  <rect x="26" y="78" width="168" height="24" rx="12" fill="#1c1c1a"/><text class="sm" x="36" y="94">Search… ( / )</text>
+  <text class="mono" x="28" y="122" style="font-size:10px">All · Run · Open · Proved</text>
+  <text class="sm" x="28" y="150" style="fill:#ecebe4">Sum of cubes</text><text class="mono" x="28" y="164">Complete · 2h ago</text>
+  <text class="sm" x="28" y="188" style="fill:#ecebe4">Isosceles tiling</text><text class="mono" x="28" y="202">Stopped · 4h ago</text>
+  <text class="sm" x="28" y="404">⚙ Preferences &amp; Defaults</text>
+  <text class="sm" x="228" y="42" style="fill:#ecebe4">Sum of cubes</text>
+  <rect x="318" y="26" width="76" height="22" rx="11" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/><text class="sm" x="330" y="41" style="fill:#3ddc84">Complete</text>
+  <rect x="440" y="22" width="286" height="30" rx="15" fill="#1c1c1a" stroke="#2a2f3a"/>
+  <rect x="444" y="25" width="76" height="24" rx="12" fill="#1d3549"/><text class="sm" x="456" y="41" style="fill:#9dd3f5">Overview</text>
+  <text class="sm" x="530" y="41">Routes · Proof · Activity</text>
+  <rect x="822" y="24" width="66" height="26" rx="13" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="838" y="41">Inbox</text>
+  <rect x="898" y="24" width="32" height="26" rx="13" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="909" y="41">⚙</text>
+  <rect x="230" y="64" width="700" height="32" rx="10" fill="#1c1c1a" stroke="#2a2f3a"/>
+  <text class="sm" x="248" y="84">✓ Survey — ✓ Map Routes — ✓ Plan — ✓ Prove — ✓ Verify — ✓ Proved</text>
+  <circle cx="560" cy="184" r="7" fill="#ecebe4"/><text class="sm" x="572" y="188">Theorem</text>
+  <g stroke="#4a5163"><line x1="560" y1="184" x2="460" y2="140"/><line x1="560" y1="184" x2="680" y2="146"/><line x1="560" y1="184" x2="620" y2="246"/></g>
+  <circle cx="460" cy="140" r="5" fill="#4fd1c5"/><circle cx="680" cy="146" r="5" fill="#f2b33d"/><circle cx="620" cy="246" r="5" fill="#b48cff"/>
+  <circle cx="720" cy="128" r="4" fill="none" stroke="#3ddc84" stroke-width="2"/><circle cx="715" cy="166" r="4" fill="none" stroke="#3ddc84" stroke-width="2"/>
+  <text class="sm" x="242" y="264">Constelación (Tight) o Timeline de Sesión + SQLite DB (Loose)</text>
+  <rect x="230" y="294" width="700" height="32" rx="10" fill="#161614" stroke="#2a2f3a"/><text class="sm" x="244" y="314">THEOREM · For every integer n ≥ 1, 1³ + … + n³ = (n(n+1)/2)²</text>
+  <rect x="230" y="334" width="660" height="36" rx="12" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="244" y="356">Type @ to message an agent, or write guidance for all provers… (Ctrl+Enter)</text>
+  <circle cx="914" cy="352" r="14" fill="#ecebe4"/>
+  <rect x="230" y="380" width="180" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="242" y="398">Opus 5.5 ×3 · Haiku 5.5</text>
+  <rect x="418" y="380" width="90" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="428" y="398">Tight | Loose</text>
+  <rect x="516" y="380" width="84" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="528" y="398">Auto | HITL</text>
+  <rect x="608" y="380" width="88" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="620" y="398">Context · 1</text>
+  <rect x="834" y="380" width="96" height="28" rx="14" fill="#ecebe4"/><text class="lbl" x="854" y="399" style="fill:#141413;font-size:12px">Continue</text>
 </svg>
-<div class="cap">Esquema, no captura. El botón de modelos abre la rueda Rol | Modelo | Intensidad.</div>
+<div class="cap">Shell de escritorio: 4 vistas centradas (atajos 1–4), interruptores Tight/Loose y Auto/HITL, notificaciones Sonner y vista previa KaTeX en vivo.</div>
 </div>
 <div class="grid">
-  <div class="card"><b>Vistas</b><p><b>Graph</b>: red de fuerzas (teorema, una estrella por estrategia, pasos y entradas del
-  banco). <b>Progress</b>, <b>Board</b> (con el banco), <b>Strategies</b> (mapa, juicios, selección), <b>Provenance</b>
-  (ledger), <b>Pipeline</b> y <b>Agents</b> (Graphviz) y los <b>ajustes del proyecto</b>.</p></div>
-  <div class="card"><b>Rueda de modelos</b><p>Tres columnas que se ajustan al centro, con desenfoque al girar rápido.
-  La columna de rol elige de quién son el modelo y la intensidad. Doble clic en el modelo para escribir cualquier ID.</p></div>
-  <div class="card"><b>Toasts</b><p>Pila de tarjetas arriba a la derecha (se despliega al pasar el mouse).
-  <code>events.py</code> compara una foto del proyecto en cada rerun y avisa lo importante: arranque, intentos, fase,
-  estrategias que se resuelven, preguntas, prueba verificada.</p></div>
-  <div class="card"><b>LaTeX</b><p><code>tex.py</code> convierte LaTeX de los agentes a Markdown con KaTeX, detecta
-  fórmulas escritas sin <code>$</code>, y da Unicode donde no se puede tipografiar (etiquetas del canvas). Las pills
-  muestran una vista previa mientras escribes.</p></div>
+  <div class="card"><b>Overview</b><p>Barra de 6 etapas + Constelación a 60fps con Inspector lateral en Modo Tight, o Timeline de hitos + resumen de SQLite DB en Modo Loose.</p></div>
+  <div class="card"><b>Routes</b><p>Tarjetas visuales de estrategias con votos del panel, puntos por paso, DAG interactivo SVG, Banco de Lemas y resumen del Panel.</p></div>
+  <div class="card"><b>Proof</b><p>Selector <code>Polished Proof | Verified Raw | Step-by-Step</code>, <code>Copy .tex</code>, navegación por intentos, Diff prueba-a-prueba y archivos crudos.</p></div>
+  <div class="card"><b>Activity</b><p>Swimlanes paralelos clicables por rama, cuadrícula de agentes, Mensajes + Grafo de Comunicación y búsqueda <code>qed:</code>.</p></div>
 </div>
 
 <!-- ===================================================================== -->
@@ -562,46 +637,35 @@ interfaz edita los tres tiers y al bibliotecario. El modelo decide el proveedor 
 <pre class="tree">ui/proof_runs/&lt;proyecto&gt;/
 ├── problem.tex                 <span class="c"># el teorema</span>
 ├── project.yaml                <span class="c"># nombre visible</span>
-├── project_config.yaml         <span class="c"># ajustes del proyecto (copia de los defaults)</span>
-├── human_help/
-│   ├── strategist_brief.md     <span class="c"># brief (+ lista de adjuntos)</span>
-│   ├── brief_files/            <span class="c"># adjuntos</span>
-│   ├── additional_prove_human_help_global.md   <span class="c"># guía: composer, provers, regulador</span>
-│   ├── additional_verify_rule_global.md        <span class="c"># reglas: verificadores</span>
-│   ├── brief_routed.json       <span class="c"># hash del último brief repartido</span>
-│   └── history/                <span class="c"># versiones anteriores</span>
-├── related_info/               <span class="c"># etapa 0: literatura y digest</span>
+├── project_config.yaml         <span class="c"># ajustes del proyecto (copia de defaults)</span>
+├── human_help/                 <span class="c"># strategist_brief.md, brief_files/, guía, reglas, history/</span>
+├── related_info/               <span class="c"># etapa 0 (Tight): related_work.md + digest</span>
 ├── strategies/
-│   ├── strategies.yaml         <span class="c"># mapa (strategies_v&lt;N&gt;.yaml: versiones)</span>
-│   ├── status.json             <span class="c"># estado por estrategia, asignación, corridas del estratega</span>
-│   ├── selection.json          <span class="c"># observaciones del modelo de selección</span>
-│   ├── judgments/              <span class="c"># un juicio por intento</span>
-│   ├── pitfalls.md · STRATEGIES.md · EXHAUSTION_REPORT.md · pause.json · continue.json
-├── decomposition/
-│   ├── STATUS.md · log.txt · branches.json · plan_history_b*.md
-│   └── attempt_N/revision_M/
-│       ├── decomposition.yaml  <span class="c"># el plan</span>
-│       └── proof_K/            <span class="c"># proof.md, key_steps.md, reportes, regulator_decision.md</span>
-├── lemmas/                     <span class="c"># lemmas.json, LEMMAS.md, settings.json, librarian_log.jsonl</span>
-├── board/                      <span class="c"># board.jsonl, BOARD.md, cursors.json</span>
-├── ledger.jsonl                <span class="c"># procedencia de cada llamada</span>
-├── TOKEN_USAGE.md · token_usage.json
-├── proof.md                    <span class="c"># la prueba más reciente</span>
+│   ├── panel/                  <span class="c"># ideaciones, críticas cruzadas y summary.json (3 estrategas)</span>
+│   ├── IDEAS.md                <span class="c"># resumen de 1 página (también usado en Modo Loose)</span>
+│   ├── strategies.yaml         <span class="c"># mapa canónico + status.json + judgments/ + pitfalls.md</span>
+├── decomposition/              <span class="c"># Modo Tight: STATUS.md, branches.json, attempt_N/revision_M/proof_K/</span>
+├── loose/
+│   ├── workspace.db            <span class="c"># Modo Loose: SQLite WAL (kv, messages, notes, experiments, tablas libres)</span>
+│   ├── milestones.jsonl        <span class="c"># hitos en vivo para Overview</span>
+│   └── main/ · b1/ · self_checks/  <span class="c"># borradores y reportes del árbitro</span>
+├── writeup_log/                <span class="c"># Etapa 1.5: writeup_status.json, bank_dependencies.md, reportes</span>
+├── lemmas/ · board/ · ledger.jsonl · TOKEN_USAGE.md · heartbeat.json
+├── proof_verified_raw.md       <span class="c"># respaldo inmutable previo a la Etapa 1.5</span>
+├── proof_polished.md · proof.tex  <span class="c"># versión simplificada de publicación y exportación LaTeX</span>
+├── proof.md                    <span class="c"># prueba final vigente (promovida tras PASS del árbitro)</span>
 └── proof_effort_summary.md     <span class="c"># etapa 2</span></pre>
 
 <!-- ===================================================================== -->
-<h2 id="economia">12 · Economía de tokens</h2>
-<p>Las decisiones de arquitectura que más ahorran, todas deterministas y apagables:</p>
+<h2 id="economia">12 · Economía de tokens y unhobbling de prompts</h2>
+<p>Ahorros deterministas más una poda de ~80% en los prompts de Modo Tight (de 4,053 líneas a ~600 líneas, eliminando
+mayúsculas innecesarias, refuerzos de cautela, XML/YAML no parseado e inyección del skill de prueba en roles que no
+prueban):</p>
 <ul>
   <li><b>Aislamiento de contexto</b> en cada llamada a Claude (≈ −38k tokens fijos por turno).</li>
-  <li><b>Pre-checks</b> en Python antes de cualquier verificador; un rechazo seguro no llama ni al regulador.</li>
-  <li><b>Cascada</b>: screens a bajo esfuerzo, y la confirmación cara sólo para pruebas que sobreviven.</li>
-  <li><b>Screens incrementales</b> en revisiones: se les dice qué secciones cambiaron y qué depende de ellas.</li>
-  <li><b>Parches</b>: REVISE_PROOF reescribe sólo los pasos señalados y reutiliza los pasos clave intactos.</li>
-  <li><b>Digest de literatura</b> (≤ 400 palabras) en lugar de la revisión completa.</li>
-  <li><b>Banco por demanda</b>, sólo lo nuevo; bibliotecario gratis por palabras clave en bancos chicos.</li>
-  <li><b>Veredicto en Python</b>; el agente de veredicto sólo si el reporte no se puede leer.</li>
-  <li><b>Nunca pagar dos veces</b> un mapa inutilizable o un EXPAND sin fruto; el brief sólo se reparte si cambió.</li>
+  <li><b>Opción de Modo Loose</b> que evita la ceremonia de descomposición/regulador y reanuda una sola sesión caliente ante críticas del árbitro.</li>
+  <li><b>Pre-checks y cascada (Tight)</b>: validación en Python a 0 tokens, screens incrementales y parches dirigidos.</li>
+  <li><b>Digest de literatura</b> (≤ 400 palabras), Banco por demanda, veredicto determinista en Python y <code>selection: llm</code>.</li>
 </ul>
 
 <!-- ===================================================================== -->
@@ -632,41 +696,32 @@ Por eso se trata aparte de los errores normales, que sí se reintentan (30 s, 60
 <h3>code/ — el pipeline</h3>
 <table>
   <tr><th>Módulo</th><th>Responsabilidad</th></tr>
-  <tr><td><code>pipeline.py</code></td><td>Etapas 0–2, resume de la literatura, arranque del prover.</td></tr>
-  <tr><td><code>decomposition_prover.py</code></td><td>El orquestador: estratega y juez, reparto del brief, composer, provers (single/split), cascada de verificación, veredicto, regulador, ramas y pausa.</td></tr>
-  <tr><td><code>strategies.py</code></td><td>Mapa, estado por estrategia, asignación idempotente por intento, snapshots, pausa y continuación.</td></tr>
-  <tr><td><code>selection.py</code></td><td>Contexto de cada estrategia y selección por Thompson sampling.</td></tr>
-  <tr><td><code>branches.py</code></td><td>Registro de ramas paralelas.</td></tr>
-  <tr><td><code>lemma_bank.py</code></td><td>Banco: tipos, estados, dependencias, visibilidad por rol y rama, CLI (<code>add</code>, <code>search</code>, <code>ask</code>, <code>show</code>) y el bibliotecario.</td></tr>
-  <tr><td><code>board.py</code></td><td>Board de mensajes: handles, grupos, menciones, cursores, CLI para agentes.</td></tr>
-  <tr><td><code>ledger.py</code></td><td>Procedencia: direcciones estables, hashes, consultas <code>who/resolve/list</code>.</td></tr>
-  <tr><td><code>prechecks.py</code></td><td>Chequeos deterministas y diff de secciones para screens incrementales.</td></tr>
-  <tr><td><code>model_runner.py</code></td><td>Interfaz única a los CLIs de Claude, Codex y Gemini; uso de tokens; cancelación con kill del árbol de procesos.</td></tr>
-  <tr><td><code>smoke_test.py</code></td><td>Carga de prompts y una llamada viva barata por modelo.</td></tr>
+  <tr><td><code>pipeline.py</code></td><td>Etapas 0–2, enrutado Tight vs. Loose, Etapa 1.5 de redacción final, paradas limpias en HITL / pausa / límite de uso.</td></tr>
+  <tr><td><code>decomposition_prover.py</code></td><td>Orquestador Modo Tight: panel de estrategas, juez, reparto del brief, composer, provers (single/split), cascada, regulador y ramas.</td></tr>
+  <tr><td><code>strategist_panel.py</code></td><td>Panel configurable de N estrategas (3 por defecto): ideación paralela → crítica cruzada → síntesis del Chair en <code>strategies.yaml</code> + <code>IDEAS.md</code>.</td></tr>
+  <tr><td><code>loose_prover.py</code></td><td>Orquestador Modo Loose: lluvia de ideas opcional, sesiones persistentes con <code>--resume</code> en caliente y ciclo de árbitro independiente.</td></tr>
+  <tr><td><code>qed_tool.py</code></td><td>CLI de Modo Loose y base SQLite WAL (<code>db</code>, <code>verify</code>, <code>ask-human</code>, <code>checkpoint</code>).</td></tr>
+  <tr><td><code>proof_writeup.py</code></td><td>Etapa 1.5 de redacción y simplificación: archiva prueba cruda, inserta lemas del banco, pule + exporta <code>.tex</code> y pasa por el árbitro.</td></tr>
+  <tr><td><code>hitl.py</code></td><td>Compuertas de aprobación Automático vs. HITL tras mapa de estrategias y plan.</td></tr>
+  <tr><td><code>strategies.py</code> · <code>selection.py</code></td><td>Mapa y estado de estrategias, selección <code>selection: llm</code>, seguimiento de progreso verificado, snapshots y pausa/continuar.</td></tr>
+  <tr><td><code>branches.py</code> · <code>lemma_bank.py</code> · <code>board.py</code> · <code>ledger.py</code></td><td>Registro de ramas paralelas, banco de lemas por demanda, tablero @menciones y ledger <code>qed:</code>.</td></tr>
+  <tr><td><code>prechecks.py</code> · <code>model_runner.py</code> · <code>smoke_test.py</code></td><td>Pre-checks sin tokens, runner unificado Claude/Codex/Gemini (<code>--resume</code>, cuota, heartbeat) y smoke test.</td></tr>
 </table>
-<h3>ui/ — la interfaz</h3>
+<h3>ui/ y ui/web/ — la interfaz React 19</h3>
 <table>
   <tr><th>Módulo</th><th>Responsabilidad</th></tr>
-  <tr><td><code>app.py</code></td><td>Página: sidebar, vistas, pills, rueda y botones, ajustes del proyecto, defaults.</td></tr>
-  <tr><td><code>projects.py</code></td><td>Proyectos como carpetas; estado; config; catálogo de modelos, roles y esfuerzos.</td></tr>
-  <tr><td><code>widgets.py</code></td><td>Componentes propios (components v2): rueda de modelos, botón Save, pila de toasts.</td></tr>
-  <tr><td><code>events.py</code></td><td>Detecta cambios importantes del proyecto y los convierte en toasts.</td></tr>
-  <tr><td><code>constellation.py</code></td><td>Vista Graph en canvas (sin scripts externos).</td></tr>
-  <tr><td><code>graphs.py</code></td><td>Graphviz: plan, pipeline, agentes; tabla y detalle de estrategias.</td></tr>
-  <tr><td><code>progress_monitor.py</code></td><td>Lee la carpeta y pinta el avance.</td></tr>
-  <tr><td><code>board_panel.py</code> · <code>ledger_panel.py</code></td><td>Vistas Board (con banco) y Provenance.</td></tr>
-  <tr><td><code>config_panel.py</code></td><td>Formulario completo de la configuración.</td></tr>
-  <tr><td><code>guidance.py</code></td><td>Guía en vivo con historial y aviso en el board.</td></tr>
-  <tr><td><code>process_manager.py</code></td><td>Lanzar, reanudar y limpiar corridas.</td></tr>
-  <tr><td><code>tex.py</code> · <code>utils.py</code></td><td>LaTeX → KaTeX/Unicode; utilidades y lectura de STATUS.md.</td></tr>
+  <tr><td><code>ui/server.py</code></td><td>API REST en Starlette + Uvicorn + Watchdog, push en vivo por <code>/ws</code>, fork no destructivo y servicio de la SPA.</td></tr>
+  <tr><td><code>ui/web/src/</code></td><td>SPA React 19 + Vite + TypeScript + Motion + Sonner: 4 vistas (Overview, Routes, Proof, Activity), Settings, ComposerDock, ModelWheel, KaTeX offline.</td></tr>
+  <tr><td><code>ui/projects.py</code> · <code>telemetry.py</code> · <code>diff_view.py</code></td><td>Carpetas de proyectos, controles rápidos, telemetría e Inbox de atención, Diffs por sección.</td></tr>
+  <tr><td><code>ui/constellation.py</code> · <code>agents_panel.py</code> · <code>graphs.py</code></td><td>Datos de Constelación, Swimlanes por rama, cuadrícula de agentes y DAGs de pasos.</td></tr>
+  <tr><td><code>ui/process_manager.py</code> · <code>guidance.py</code> · <code>tex.py</code></td><td>Arranque/pausa/resume, historial de guía y conversión LaTeX→KaTeX (<code>ui/app.py</code> legado disponible con <code>--legacy</code>).</td></tr>
 </table>
 <h3>Otros</h3>
 <table>
-  <tr><td><code>prompts/decomposition-prover/</code></td><td>Un prompt por rol: strategist, strategy_judge, decomposition, single_prover, key_prover, proof_verify_structural, proof_verify_detailed, regulator, verdict_proof, brief_router.</td></tr>
-  <tr><td><code>verify/verify.py</code></td><td>Verificador independiente: problema + prueba (1 o 3 agentes según dificultad) o sólo el problema.</td></tr>
-  <tr><td><code>skill/super_math_skill.md</code></td><td>Instrucciones matemáticas comunes que reciben los agentes.</td></tr>
-  <tr><td><code>config.yaml</code></td><td>Defaults de todo; cada proyecto guarda su copia en <code>project_config.yaml</code>.</td></tr>
-  <tr><td><code>FORK_NOTES.md</code></td><td>Historial detallado de cada cambio del fork respecto a proofQED/QED.</td></tr>
+  <tr><td><code>prompts/</code></td><td>Prompts podados (~80% más ligeros): prover Loose, redacción final, árbitro independiente, panel de 3 estrategas y roles Tight.</td></tr>
+  <tr><td><code>skill/</code></td><td><code>loose_math_skill.md</code> (Modo Loose), <code>super_math_skill.md</code> (provers Tight), <code>strategist_skill.md</code> (mapeo de estrategias).</td></tr>
+  <tr><td><code>verify/verify.py</code></td><td>Verificador independiente: problema + prueba (1 o 3 agentes según dificultad) o revisión del enunciado.</td></tr>
+  <tr><td><code>config.yaml</code> · <code>FORK_NOTES.md</code></td><td>Defaults (<code>prover.mode: tight|loose</code>, <code>strategist.count: 3</code>, <code>proof_writeup</code>) e historial completo del fork.</td></tr>
 </table>
 
 </main>

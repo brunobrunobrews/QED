@@ -244,50 +244,57 @@ _USE_GLOBAL = "(use global)"
 
 
 def _agent_block(name: str, agent_cfg: dict, gemini_cfg: dict, tiers: dict | None = None) -> dict:
-    """Render the per-agent override widgets for one agent.
-
-    Returns a dict with at least ``provider`` and the optional ``model``,
-    ``reasoning_effort``, ``thinking_level``, ``thinking_budget`` fields
-    when the user has set them.
+    """Render per-agent override controls as an understated borderless section
+    (no heavy card-in-card chrome inside expanders).
     """
-    container = st.container(border=True)
-    with container:
-        st.markdown(f"**{name.removeprefix('sv_').replace('_', ' ').title()}**")
-        tier = agent_cfg.get("tier")
-        if tiers is not None:
+    st.html(
+        f'<div style="border-top:1px solid var(--border-subtle,#222731);padding-top:0.6rem;margin-top:0.45rem;'
+        f'font-family:var(--font-ui,sans-serif);font-size:0.92rem;font-weight:600;color:var(--text,#E6E8EC)">'
+        f'{name.removeprefix("sv_").replace("_", " ").title()}</div>'
+    )
+    tier = agent_cfg.get("tier")
+    top_cols = st.columns(2) if tiers is not None else [st.container(), None]
+    if tiers is not None:
+        with top_cols[0]:
             tier_opts = ["(none)"] + list(tiers)
             cur = tier if tier in tiers else "(none)"
             picked = st.selectbox("Tier", tier_opts, index=tier_opts.index(cur),
                                   key=f"agent_{name}_tier")
             tier = None if picked == "(none)" else picked
-        tier_cfg = (tiers or {}).get(tier, {}) if tier else {}
-        if tier:
-            st.caption(f"Tier **{tier}** (config.yaml `tiers:`): "
-                       f"{tier_cfg.get('model', 'global model')}, "
-                       f"effort {tier_cfg.get('reasoning_effort', 'global')}. "
-                       "Blank fields below use the tier.")
-        cur_provider = agent_cfg.get("provider") or tier_cfg.get("provider", "claude" if tier else "codex")
-        if cur_provider not in MODEL_PROVIDERS:
-            cur_provider = "codex"
+    tier_cfg = (tiers or {}).get(tier, {}) if tier else {}
+    cur_provider = agent_cfg.get("provider") or tier_cfg.get("provider", "claude" if tier else "codex")
+    if cur_provider not in MODEL_PROVIDERS:
+        cur_provider = "codex"
+    prov_host = top_cols[1] if tiers is not None else top_cols[0]
+    with prov_host:
         provider = st.selectbox(
             "Provider",
             list(MODEL_PROVIDERS),
             index=MODEL_PROVIDERS.index(cur_provider),
             key=f"agent_{name}_provider",
         )
-        # Overrides belong to the provider that saved them, including a custom CLI path.
-        selected_cfg = agent_cfg if provider == cur_provider else {}
-        model_key = f"agent_{name}_model"
-        if provider != cur_provider:
-            model_key += f"_{provider}"
+    if tier:
+        st.caption(f"Tier **{tier}**: "
+                   f"{tier_cfg.get('model', 'global model')}, "
+                   f"effort {tier_cfg.get('reasoning_effort', 'global')}. "
+                   "Leave blank below to inherit the tier.")
+    # Overrides belong to the provider that saved them, including a custom CLI path.
+    selected_cfg = agent_cfg if provider == cur_provider else {}
+    model_key = f"agent_{name}_model"
+    if provider != cur_provider:
+        model_key += f"_{provider}"
+    row2_a, row2_b = st.columns(2)
+    with row2_a:
         model_value = st.text_input(
-            "Model override (blank = use global)",
+            "Model override",
             value=selected_cfg.get("model", ""),
+            placeholder="Use global / tier default",
             key=model_key,
         )
-        reasoning_value = None
-        thinking_value = None
-        thinking_budget = None
+    reasoning_value = None
+    thinking_value = None
+    thinking_budget = None
+    with row2_b:
         if provider == "codex":
             reasoning_value = _select_effort(
                 selected_cfg, CODEX_REASONING_LEVELS, _USE_GLOBAL, f"agent_{name}_reasoning",
@@ -309,9 +316,10 @@ def _agent_block(name: str, agent_cfg: dict, gemini_cfg: dict, tiers: dict | Non
             )
             if not is_antigravity_cli(cli) and thinking_value == _USE_GLOBAL:
                 thinking_budget = st.number_input(
-                    "Thinking budget (blank = use global)",
+                    "Thinking budget",
                     min_value=-1, value=selected_cfg.get("thinking_budget"),
                     step=1, key=f"agent_{name}_thinking_budget",
+                    help="Leave empty to use the global budget.",
                 )
 
     out = {k: v for k, v in selected_cfg.items()
@@ -391,6 +399,34 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
             "Verdict", ["deterministic", "llm"], horizontal=True,
             index=0 if decomp_cfg.get("verdict_mode", "deterministic") == "deterministic" else 1,
             key="arch_verdict_mode", help="deterministic: read the reports in Python (no tokens).")
+
+        st.markdown("**Execution mode (Automatic vs. Human-in-the-Loop)**")
+        hc = decomp_cfg.get("hitl", {}) or {}
+        cur_mode = "hitl" if str(hc.get("mode", "auto")).lower() == "hitl" else "auto"
+        hitl_mode = st.radio(
+            "Mode", ["auto", "hitl"], horizontal=True,
+            index=0 if cur_mode == "auto" else 1,
+            format_func=lambda m: "Automatic (uninterrupted)" if m == "auto" else "Human-in-the-Loop (approval gates)",
+            key="arch_hitl_mode",
+            help="Automatic runs end-to-end without pausing. HITL pauses cleanly at enabled gates for your approval.",
+        )
+        h1, h2 = st.columns(2)
+        out["hitl"] = {
+            **hc,
+            "mode": hitl_mode,
+            "pause_after_map": h1.checkbox(
+                "Pause after strategy map",
+                value=bool(hc.get("pause_after_map", hitl_mode == "hitl")),
+                key="arch_hitl_map", disabled=(hitl_mode != "hitl"),
+                help="Review candidate strategies and edit brief/guidance before planning starts.",
+            ),
+            "pause_after_plan": h2.checkbox(
+                "Pause after plan",
+                value=bool(hc.get("pause_after_plan", hitl_mode == "hitl")),
+                key="arch_hitl_plan", disabled=(hitl_mode != "hitl"),
+                help="Review the decomposer's step plan before launching provers.",
+            ),
+        }
 
         st.markdown("**Verification cascade**")
         vc = decomp_cfg.get("verification_cascade", {}) or {}
@@ -560,24 +596,28 @@ def render_config_panel(box=None, base: dict | None = None) -> dict:
     tiers = _render_tiers(cfg.get("tiers", {}) or {})
     arch = _render_architecture(decomp_cfg, tiers)
 
-    with _SB.expander("Decomposition Agents", expanded=False):
-        max_proof_attempts = st.number_input(
-            "max_proof_attempts (REVISE_PROOF)",
+    with _SB.expander("Decomposition agents", expanded=False):
+        c1, c2, c3 = st.columns(3)
+        max_proof_attempts = c1.number_input(
+            "Max proof attempts",
             min_value=1, max_value=20,
             value=int(decomp_cfg.get("max_proof_attempts", 4)),
             key="decomp_max_proof_attempts",
+            help="Maximum proof attempts per plan revision (REVISE_PROOF).",
         )
-        max_revisions = st.number_input(
-            "max_revisions (REVISE_PLAN)",
+        max_revisions = c2.number_input(
+            "Max plan revisions",
             min_value=1, max_value=20,
             value=int(decomp_cfg.get("max_revisions", 4)),
             key="decomp_max_revisions",
+            help="Maximum plan revisions per attempt (REVISE_PLAN).",
         )
-        max_decompositions = st.number_input(
-            "max_decompositions (REWRITE)",
+        max_decompositions = c3.number_input(
+            "Max rewrites",
             min_value=1, max_value=20,
             value=int(decomp_cfg.get("max_decompositions", 4)),
             key="decomp_max_decompositions",
+            help="Maximum full rewrites when the strategy map is disabled (REWRITE).",
         )
         decomp_agents = {
             name: _agent_block(name, models_cfg.get(name, {}), gemini_block, tiers)
@@ -586,7 +626,7 @@ def render_config_panel(box=None, base: dict | None = None) -> dict:
 
     # --- Pipeline (Stage 0 + Stage 2) agents ---
     pipeline_cfg = cfg.get("pipeline", {})
-    with _SB.expander("Pipeline Agents (Stage 0 & 2)", expanded=False):
+    with _SB.expander("Pipeline agents (Stage 0 & 2)", expanded=False):
         pipeline_agents = {
             name: _agent_block(name, pipeline_cfg.get(name, {}), gemini_block)
             for name in PIPELINE_AGENT_NAMES
@@ -594,7 +634,7 @@ def render_config_panel(box=None, base: dict | None = None) -> dict:
 
     # --- Standalone verifier (verify/verify.py) ---
     sv_cfg = cfg.get("standalone_verifier", {}) or {}
-    with _SB.expander("Standalone verifier (verify.py)", expanded=False):
+    with _SB.expander("Standalone verifier", expanded=False):
         standalone = {name: _agent_block(f"sv_{name}", sv_cfg.get(name, {}), gemini_block)
                       for name in sv_cfg}
 

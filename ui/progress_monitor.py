@@ -3,7 +3,14 @@
 import os
 import re
 
-import streamlit as st
+try:
+    import streamlit as st
+    import theme
+except ImportError:
+    st = None
+    theme = None
+import diff_view
+import telemetry
 import tex
 import yaml
 
@@ -268,7 +275,8 @@ def _show_file(
     if not content.strip():
         return
     rel = _file_link(path, output_dir)
-    with st.expander(f"{label}  `{rel}`", expanded=expanded):
+    with st.expander(label, expanded=expanded):
+        st.caption(f"`{rel}`")
         if as_code:
             st.code(content, language="text")
         else:
@@ -276,7 +284,7 @@ def _show_file(
 
 
 def _badge(done: bool, label: str) -> str:
-    return f":green[{label}: Yes]" if done else f":orange[{label}: No]"
+    return theme.status_badge_html(f"{label}: {'Done' if done else 'Pending'}", "ok" if done else "warn")
 
 
 def _render_run_config(output_dir: str) -> None:
@@ -286,7 +294,7 @@ def _render_run_config(output_dir: str) -> None:
     if not content.strip():
         return
     rel = _file_link(path, output_dir)
-    with st.expander(f"Configuration used  `{rel}`", expanded=False):
+    with st.expander("Configuration used", expanded=False):
         try:
             config = yaml.safe_load(content)
         except yaml.YAMLError:
@@ -294,7 +302,7 @@ def _render_run_config(output_dir: str) -> None:
         if not isinstance(config, dict):
             st.warning("The configuration snapshot must contain a YAML mapping.")
             return
-        st.caption("These settings applied when the pipeline started.")
+        st.caption(f"Settings applied when the pipeline started (`{rel}`).")
         st.code(yaml.safe_dump(redact_config(config), sort_keys=False), language="yaml")
 
 
@@ -303,45 +311,74 @@ def _render_run_config(output_dir: str) -> None:
 # ---------------------------------------------------------------------------
 
 def _render_stage_indicator(scan: dict) -> None:
-    """Three-column indicator: Survey | Decomp Loop | Summary."""
+    """Circular PROGRESS ring + compact 3-stage strip."""
     stage = scan["current_stage"]
-    cols = st.columns(3)
     stages = [
-        ("Survey",       "survey",      scan["survey_complete"]),
-        ("Decomp Loop",  "decomp_loop", bool(scan["attempts"]) or scan["proof_succeeded"]),
-        ("Summary",      "summary",     scan["summary_complete"]),
+        ("Literature Survey", "survey", scan["survey_complete"]),
+        ("Decomposition Loop", "decomp_loop", bool(scan["attempts"]) or scan["proof_succeeded"]),
+        ("Summary", "summary", scan["summary_complete"]),
     ]
-    for col, (label, key, done) in zip(cols, stages):
-        with col:
-            if stage == "complete":
-                st.success(f"**{label}** — Done")
-            elif stage == "failed" and key == "decomp_loop":
-                st.error(f"**{label}** — Failed")
-            elif stage == key:
-                st.info(f"**{label}** — Running...")
-            elif done or (stage in ("summary", "complete") and key != "summary"):
-                st.success(f"**{label}** — Done")
-            else:
-                st.markdown(f"**{label}** — Pending")
-
-
-def _render_metrics(scan: dict) -> None:
-    token = scan["token_usage"]
-    cols = st.columns(4)
-    cols[0].metric("Attempts", len(scan["attempts"]))
-    cols[1].metric("Difficulty", scan["difficulty"].capitalize())
-    if token:
-        cols[2].metric(
-            "Input Tokens",
-            f"{token.get('total_input_tokens', 0):,}",
-        )
-        cols[3].metric(
-            "Output Tokens",
-            f"{token.get('total_output_tokens', 0):,}",
-        )
+    if stage == "complete":
+        pct, ring_title, ring_sub, ring_done = 100, "Complete", "Verified & summarized", True
+    elif scan["proof_succeeded"]:
+        pct, ring_title, ring_sub, ring_done = 85, "Proof verified", "Writing summary", True
+    elif stage == "failed":
+        pct, ring_title, ring_sub, ring_done = 100, "Stopped", "No verified proof", False
+    elif scan["attempts"]:
+        pct, ring_title, ring_sub, ring_done = 55, "Proving", f"{len(scan['attempts'])} attempt(s)", False
+    elif scan["survey_complete"]:
+        pct, ring_title, ring_sub, ring_done = 30, "Survey done", "Starting decomposition", False
     else:
-        cols[2].metric("Input Tokens", "--")
-        cols[3].metric("Output Tokens", "--")
+        pct, ring_title, ring_sub, ring_done = 12, "Surveying", "Literature & difficulty", False
+
+    cells = []
+    for label, key, done in stages:
+        if stage == "complete":
+            cls, state_txt = "done", "Done"
+        elif stage == "failed" and key == "decomp_loop":
+            cls, state_txt = "failed", "Failed"
+        elif stage == key:
+            cls, state_txt = "active", "Running…"
+        elif done or (stage in ("summary", "complete") and key != "summary"):
+            cls, state_txt = "done", "Done"
+        else:
+            cls, state_txt = "", "Pending"
+        dot = theme.spinner_html() if cls == "active" else '<span class="qed-stage-dot"></span>'
+        cells.append(
+            f'<div class="qed-stage {cls}">'
+            f'{dot}'
+            f'<span>{label}</span>'
+            f'<span class="qed-stage-state">{state_txt}</span>'
+            f'</div>'
+        )
+    st.html(
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.75rem;margin:0.45rem 0 0.85rem">'
+        + theme.progress_ring_html(pct, ring_title, ring_sub, done=ring_done)
+        + '<div class="qed-stages" style="flex:1;min-width:18rem;margin:0">' + "".join(cells) + "</div>"
+        + "</div>"
+    )
+
+
+def _render_metrics(scan: dict, output_dir: str) -> None:
+    u = telemetry.usage_summary(output_dir)
+    cols = st.columns(4)
+    cols[0].metric("Attempts", len(scan["attempts"]),
+                   delta=scan["difficulty"].capitalize() if scan["difficulty"] != "unknown" else None,
+                   delta_color="off")
+    if u["has_data"] and (u["output_tokens"] or u["cache_read"] or u["cost_usd"]):
+        think_note = f"{telemetry.fmt_tokens(u['thinking_tokens'])} thinking" if u["thinking_tokens"] else None
+        cols[1].metric("Output Tokens", telemetry.fmt_tokens(u["output_tokens"]),
+                       delta=think_note, delta_color="off")
+        cols[2].metric("Cache Hit", f"{u['cache_hit_pct']}%" if u["cache_read"] else "—",
+                       delta=f"{telemetry.fmt_tokens(u['cache_read'])} read" if u["cache_read"] else None,
+                       delta_color="off")
+        cols[3].metric("Est. Cost", f"${u['cost_usd']:.2f}",
+                       delta=f"{u['calls']} calls · {telemetry.fmt_duration(u['elapsed_s'])}" if u["calls"] else None,
+                       delta_color="off")
+    else:
+        cols[1].metric("Difficulty", scan["difficulty"].capitalize())
+        cols[2].metric("Output Tokens", "—")
+        cols[3].metric("Est. Cost", "—")
 
 
 # ---------------------------------------------------------------------------
@@ -353,7 +390,8 @@ def _render_status_and_history(output_dir: str) -> None:
     decomp_status = read_file(decomp_status_path).strip()
     if decomp_status:
         rel = _file_link(decomp_status_path, output_dir)
-        with st.expander(f"Decomposition Current State  `{rel}`", expanded=True):
+        with st.expander("Decomposition current state", expanded=True):
+            st.caption(f"`{rel}`")
             st.markdown(tex.md(decomp_status))
 
     for sf in (
@@ -363,7 +401,9 @@ def _render_status_and_history(output_dir: str) -> None:
         content = read_file(sf).strip()
         if content:
             rel = _file_link(sf, output_dir)
-            with st.expander(f"Stage Status  `{rel}`", expanded=False):
+            stage_name = "Literature survey status" if "literature_survey" in sf else "Summary status"
+            with st.expander(stage_name, expanded=False):
+                st.caption(f"`{rel}`")
                 st.markdown(tex.md(content))
 
     history_files = [
@@ -419,14 +459,42 @@ def _proof_label(proof: dict, is_current: bool) -> str:
     return f"Proof {proof['num']} — empty"
 
 
-def _render_proof(proof: dict, output_dir: str, is_current: bool) -> None:
+def _render_proof(
+    proof: dict,
+    output_dir: str,
+    is_current: bool,
+    prev_proof: tuple[str, str] | None = None,
+    proof_tag: str = "",
+) -> None:
     label = _proof_label(proof, is_current)
     rel = _file_link(proof["dir"], output_dir)
-    with st.expander(f"{label}  `{rel}/`", expanded=is_current):
-        c1, c2, c3 = st.columns(3)
-        c1.markdown(_badge(proof["proof_md"], "Proof"))
-        c2.markdown(_badge(proof["structural_verification"], "Structural"))
-        c3.markdown(_badge(proof["detailed_verification"], "Detailed"))
+    with st.expander(label, expanded=is_current):
+        checks = theme.checklist_html(
+            [
+                ("Proof", proof["proof_md"]),
+                ("Structural", proof["structural_verification"]),
+                ("Detailed", proof["detailed_verification"]),
+            ],
+            all_done_label="All checks complete",
+        )
+        c_left, c_right = st.columns([3, 1], vertical_alignment="center")
+        c_left.html(
+            '<div style="display:flex;flex-wrap:wrap;gap:0.55rem;align-items:center">'
+            + checks
+            + f'<span class="qed-mono" style="font-size:0.72rem;color:var(--text-dim)">{rel}/</span>'
+            + "</div>"
+        )
+        show_diff = False
+        if prev_proof and proof["proof_md"]:
+            prev_dir, prev_lbl = prev_proof
+            show_diff = c_right.toggle(
+                f"Diff vs. {prev_lbl}",
+                value=False,
+                key=f"diff_tog_{rel}",
+                help="Compare changed sections against the previous proof, paired with verifier findings.",
+            )
+        if show_diff and prev_proof:
+            diff_view.render_proof_diff(prev_proof[0], proof["dir"], prev_proof[1], proof_tag or label, key=rel)
 
         _show_file("Proof",
                    os.path.join(proof["dir"], "proof.md"), output_dir)
@@ -448,7 +516,9 @@ def _render_proof(proof: dict, output_dir: str, is_current: bool) -> None:
 
 def _render_revision(revision: dict, output_dir: str,
                      current_revision: int | None,
-                     current_proof: int | None) -> None:
+                     current_proof: int | None,
+                     prev_map: dict[str, tuple[str, str]],
+                     attempt_num: int) -> None:
     is_current_rev = (current_revision is not None
                       and current_revision == revision["num"])
     rel = _file_link(revision["dir"], output_dir)
@@ -459,7 +529,8 @@ def _render_revision(revision: dict, output_dir: str,
     elif revision["proofs"]:
         label += f" — {len(revision['proofs'])} proof(s)"
 
-    with st.expander(f"{label}  `{rel}/`", expanded=is_current_rev):
+    with st.expander(label, expanded=is_current_rev):
+        st.caption(f"`{rel}/`")
         if revision["decomposition_yaml"]:
             _show_file("Decomposition YAML",
                        revision["decomposition_yaml"], output_dir,
@@ -476,11 +547,13 @@ def _render_revision(revision: dict, output_dir: str,
                 and current_proof is not None
                 and current_proof == proof["num"]
             )
-            _render_proof(proof, output_dir, is_current_proof)
+            tag = f"A{attempt_num}·R{revision['num']}·P{proof['num']}"
+            _render_proof(proof, output_dir, is_current_proof, prev_map.get(proof["dir"]), tag)
 
 
 def _render_attempt(attempt: dict, output_dir: str,
-                    state: dict) -> None:
+                    state: dict,
+                    prev_map: dict[str, tuple[str, str]]) -> None:
     is_current = (state["current_attempt"] is not None
                   and state["current_attempt"] == attempt["num"])
 
@@ -492,7 +565,8 @@ def _render_attempt(attempt: dict, output_dir: str,
         label += f" — {n_rev} revision(s)"
 
     rel = _file_link(attempt["dir"], output_dir)
-    with st.expander(f"{label}  `{rel}/`", expanded=is_current):
+    with st.expander(label, expanded=is_current):
+        st.caption(f"`{rel}/`")
         if not attempt["revisions"]:
             st.caption("No revisions yet.")
             return
@@ -501,7 +575,25 @@ def _render_attempt(attempt: dict, output_dir: str,
                 revision, output_dir,
                 state["current_revision"] if is_current else None,
                 state["current_proof"] if is_current else None,
+                prev_map,
+                attempt["num"],
             )
+
+
+def _build_prev_proof_map(attempts: list[dict]) -> dict[str, tuple[str, str]]:
+    """Map each proof directory to its immediate chronological predecessor ``(dir, short_label)``."""
+    prev_map: dict[str, tuple[str, str]] = {}
+    last: tuple[str, str] | None = None
+    for att in attempts:
+        for rev in att["revisions"]:
+            for prf in rev["proofs"]:
+                if not prf["proof_md"]:
+                    continue
+                lbl = f"A{att['num']}·R{rev['num']}·P{prf['num']}"
+                if last is not None:
+                    prev_map[prf["dir"]] = last
+                last = (prf["dir"], lbl)
+    return prev_map
 
 
 def _render_decomposition_tree(scan: dict, output_dir: str) -> None:
@@ -515,8 +607,9 @@ def _render_decomposition_tree(scan: dict, output_dir: str) -> None:
     if not scan["attempts"]:
         st.caption("Decomposition directory exists but no attempts have been written yet.")
     else:
+        prev_map = _build_prev_proof_map(scan["attempts"])
         for attempt in scan["attempts"]:
-            _render_attempt(attempt, output_dir, state)
+            _render_attempt(attempt, output_dir, state, prev_map)
 
     decomp_dir = decomp_root(output_dir)
     _show_file("Decomposition Log (tail)",
@@ -535,7 +628,8 @@ def _render_final(output_dir: str, scan: dict) -> None:
     if scan["final_proof"].strip():
         proof_path = os.path.join(output_dir, "proof.md")
         rel = _file_link(proof_path, output_dir)
-        with st.expander(f"Final Proof  `{rel}`", expanded=scan["pipeline_complete"]):
+        with st.expander("Final Proof", expanded=scan["pipeline_complete"]):
+            st.caption(f"`{rel}`")
             st.markdown(tex.md(scan["final_proof"]))
     _show_file("Proof Effort Summary",
                os.path.join(output_dir, "proof_effort_summary.md"),
@@ -548,7 +642,8 @@ def _render_final(output_dir: str, scan: dict) -> None:
             os.path.join(decomp_root(output_dir), "failure_analysis.md"),
             output_dir,
         )
-        with st.expander(f"Failure Analysis  `{rel}`", expanded=True):
+        with st.expander("Failure Analysis", expanded=True):
+            st.caption(f"`{rel}`")
             st.markdown(tex.md(scan["failure_analysis"]))
     _show_file("Summary Log (tail)",
                os.path.join(output_dir, "summary_log", "AUTO_RUN_LOG.txt"),
@@ -564,13 +659,14 @@ def _render_final(output_dir: str, scan: dict) -> None:
 
 def render_progress(output_dir: str, run_active: bool = False) -> dict:
     """Render the full progress view and return the scan dict."""
+    theme.section_header("Progress", "Stages, token usage, proof attempts, and verification reports.")
     scan = scan_progress(output_dir)
 
     if not scan["exists"]:
         if run_active:
-            st.info("Starting pipeline...")
+            theme.empty_state("Starting pipeline…", "Initializing the run directory and checking models.")
         else:
-            st.info("Output directory does not exist yet. Click **Run** to start.")
+            theme.empty_state("Not started yet", "Press Start below to begin the proof search.")
         return scan
 
     smoke = render_smoke_test(output_dir, run_active)
@@ -582,7 +678,7 @@ def render_progress(output_dir: str, run_active: bool = False) -> dict:
 
     _render_run_config(output_dir)
     _render_stage_indicator(scan)
-    _render_metrics(scan)
+    _render_metrics(scan, output_dir)
     _render_status_and_history(output_dir)
     _render_survey(output_dir, scan)
     _render_decomposition_tree(scan, output_dir)

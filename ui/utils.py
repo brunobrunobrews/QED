@@ -107,22 +107,23 @@ def is_survey_complete(output_dir: str) -> bool:
     return file_nonempty(os.path.join(ri, "related_work.md"))
 
 
+_DIFFICULTY_RE = re.compile(
+    r"^\s*(?:#{1,4}\s*)?\*{0,2}(?:classification|difficulty)\*{0,2}\s*:\*{0,2}\s*\*{0,2}(easy|medium|hard)\b",
+    re.IGNORECASE,
+)
+
+
 def parse_difficulty(output_dir: str) -> str:
     """Parse difficulty classification. Returns easy/medium/hard/unknown."""
     path = os.path.join(output_dir, "related_info", "difficulty_evaluation.md")
     if not os.path.exists(path):
         return "unknown"
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
-                if "classification" in line.lower():
-                    upper = line.upper()
-                    if "EASY" in upper:
-                        return "easy"
-                    if "MEDIUM" in upper:
-                        return "medium"
-                    if "HARD" in upper:
-                        return "hard"
+                m = _DIFFICULTY_RE.match(line)
+                if m:
+                    return m.group(1).lower()
     except OSError:
         pass
     return "unknown"
@@ -258,32 +259,53 @@ def is_pipeline_complete(output_dir: str) -> bool:
     return is_summary_complete(output_dir)
 
 
-def proof_succeeded(output_dir: str) -> bool:
-    """True if the decomposition loop has produced a verified ``proof.md``.
+def _loose_state(output_dir: str) -> dict | None:
+    path = os.path.join(output_dir, "loose", "state.json")
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
 
-    A non-empty ``proof.md`` alone is NOT sufficient: the file can be a
-    fallback write, an intermediate per-revision write, or a stale leftover
-    from a prior run. The decomposition loop is only "done" when its
-    ``STATUS.md`` reaches ``COMPLETED``. The Easy short-circuit (survey agent
-    writes ``proof.md`` and the pipeline exits before invoking the
-    decomposition prover) is also treated as success — recognized by a
-    non-empty ``proof.md`` together with the absence of any decomposition
-    directory.
-    """
+
+def proof_succeeded(output_dir: str) -> bool:
+    """True iff a verified ``proof.md`` was produced (Tight Mode, Loose Mode, or verified Easy path)."""
     if not file_nonempty(os.path.join(output_dir, "proof.md")):
+        return False
+    lst = _loose_state(output_dir)
+    if lst is not None:
+        if "verified" in lst:
+            return bool(lst["verified"])
+        return str(lst.get("status", "")).lower() == "completed"
+    if os.path.isdir(os.path.join(output_dir, "loose")):
+        # Loose directory exists without verified state.json: check milestones for explicit PASS
+        mpath = os.path.join(output_dir, "loose", "milestones.jsonl")
+        if os.path.isfile(mpath):
+            try:
+                for line in open(mpath, encoding="utf-8", errors="replace"):
+                    if '"verified"' in line or '"verify_pass"' in line:
+                        return True
+            except OSError:
+                pass
         return False
     decomp_status_path = os.path.join(decomp_root(output_dir), "STATUS.md")
     if not os.path.exists(decomp_status_path):
-        # No decomposition stage at all — Easy short-circuit.
-        return True
+        # No decomposition stage: only treat as Easy short-circuit if difficulty is Easy.
+        return parse_difficulty(output_dir) == "easy"
     return parse_status_md(output_dir).get("state", "").upper() == "COMPLETED"
 
 
 def decomp_failed(output_dir: str) -> bool:
-    """True if the decomposition prover wrote a failure analysis."""
-    return os.path.exists(
-        os.path.join(decomp_root(output_dir), "failure_analysis.md")
-    )
+    """True if Tight Mode wrote failure_analysis.md or Loose Mode finished unverified."""
+    if os.path.exists(os.path.join(decomp_root(output_dir), "failure_analysis.md")):
+        return True
+    lst = _loose_state(output_dir)
+    if lst is not None and str(lst.get("status", "")).lower() == "failed" and not lst.get("verified"):
+        return True
+    return False
 
 
 # ---------------------------------------------------------------------------

@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import board
+import hitl
 import lemma_bank
 import branches
 import contextvars
@@ -66,8 +67,6 @@ DEFAULT_MODELS = {
     # Strategy map (decomposition.strategist.enabled)
     "strategist": {"provider": "codex"},
     "strategy_judge": {"provider": "codex"},
-    # Cheap bank librarian (decomposition.lemma_bank.librarian)
-    "librarian": {"provider": "claude", "model": "claude-haiku-5-5"},
 }
 
 # Branch of the proof line running in this asyncio task (None: single line).
@@ -82,7 +81,7 @@ _CALL_ROLES = (("proof_verify_structural", "structural_verifier"), ("proof_verif
                ("single_prover", "single_prover"), ("regulator", "regulator"), ("verdict", "verdict"),
                ("librarian", "librarian"))
 _ORCHESTRATOR_FILES = ("status.json", "STRATEGIES.md", "STATUS.md", "log.txt", "branches.json",
-                       "pause.json", "continue.json", ".writing", ".key_done")
+                       "pause.json", "continue.json", "hitl_gate.json", "hitl_approved.json", ".writing", ".key_done")
 
 
 def role_of_call(call_name: str) -> str:
@@ -174,14 +173,29 @@ def parse_report_verdict(report: str) -> str | None:
         return None
     if overall != "PASS":
         return "FAIL"
-    summary = re.split(r"^#+\s*Summary\s*$", report, flags=re.IGNORECASE | re.MULTILINE)
-    if len(summary) > 1:
-        for line in summary[-1].splitlines():
-            if line.startswith("|") and re.search(r"phase", line, re.IGNORECASE):
-                status = line.rstrip(" |").split("|")[-1].upper()
-                words = set(_VERDICT_WORD.findall(status))
-                if words and words != {"PASS"}:
-                    return "FAIL"
+    # Check legacy "## Summary" phase rows AND slimmed "| Step | Verdict | ... |" tables
+    # so any per-step/per-phase FAIL/UNCERTAIN/ERROR overrides a contradictory Overall PASS.
+    for line in report.splitlines():
+        s = line.strip()
+        if not s.startswith("|") or set(s.replace("|", "").replace("-", "").replace(":", "").strip()) == set():
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if len(cells) < 2:
+            continue
+        header_low = " ".join(c.lower() for c in cells[:2])
+        if "step" in header_low and "verdict" in header_low:
+            continue
+        if "phase" in header_low and ("status" in header_low or "verdict" in header_low):
+            continue
+        # Legacy summary table puts verdict in last column; slimmed step table puts verdict in col 2.
+        if re.search(r"\bphase\b", cells[0], re.IGNORECASE):
+            words = set(_VERDICT_WORD.findall(cells[-1].upper()))
+            if words and words != {"PASS"}:
+                return "FAIL"
+        elif re.match(r"^(?:STEP|LEMMA|CLAIM|GOAL|S)\w*$", cells[0], re.IGNORECASE):
+            words = set(_VERDICT_WORD.findall(cells[1].upper()))
+            if words and words != {"PASS"}:
+                return "FAIL"
     return "PASS"
 
 
@@ -215,24 +229,14 @@ def parallel_settings(config: dict) -> dict:
 
 
 def configure_bank(output_dir: str, config: dict) -> None:
-    """Settings the bank CLI reads (agents call it from Bash). Secrets are not
-    written: the librarian's CLI call takes credentials from the environment."""
+    """Settings the bank CLI reads (agents call it from Bash; search/ask are pure Python)."""
     b = bank_settings(config)
-    lib = ((config.get("decomposition", {}) or {}).get("lemma_bank", {}) or {}).get("librarian", {}) or {}
     cross = parallel_settings(config)["cross_pollinate_after"]
-
-    def scrub(x):
-        if isinstance(x, dict):
-            return {k: scrub(v) for k, v in x.items()
-                    if not any(w in k.lower() for w in ("key", "token", "secret", "password"))}
-        return x
     try:
         lemma_bank.configure(
             output_dir, hide_on_rewrite=b["hide_on_rewrite"],
             cross_after=None if cross in (None, "", "off") else int(cross),
-            librarian={"enabled": bool(lib.get("enabled", False)),
-                       "direct_max": int(lib.get("direct_max", 12)),
-                       "role": get_agent_role_cfg(config, "librarian"), "config": scrub(config)})
+        )
     except Exception as exc:  # the bank must never break a run
         print(f"[DecompProver] bank settings not written: {exc}")
 
@@ -241,12 +245,13 @@ def strategist_settings(config: dict) -> dict:
     cfg = (config.get("decomposition", {}) or {}).get("strategist", {}) or {}
     return {"enabled": bool(cfg.get("enabled", False)),
             "min_strategies": int(cfg.get("min_strategies", 6)),
+            "count": max(1, min(5, int(cfg.get("count", 3)))),
             "max_strategies": int(cfg.get("max_strategies", 15)),
             "expand_when_exhausted": bool(cfg.get("expand_when_exhausted", True)),
             "max_expansions": int(cfg.get("max_expansions", 1)),
             "attempts_per_strategy": max(1, int(cfg.get("attempts_per_strategy", 2))),
             "max_strategies_tried": int(cfg.get("max_strategies_tried", 0)),
-            "selection": str(cfg.get("selection", "judge")),
+            "selection": str(cfg.get("selection", "llm")),
             "selection_seed": str(cfg.get("selection_seed", "") or ""),
             "stagnation_after": int(cfg.get("stagnation_after", 3)),
             "max_reframes": int(cfg.get("max_reframes", 1))}
@@ -256,6 +261,10 @@ class StrategiesExhausted(Exception):
     """The strategy budget ran out: pause and ask the user."""
 
 
+class _HitlGatePause(Exception):
+    """Paused at a Human-in-the-Loop approval gate before proving."""
+
+
 _STRATEGY_LOCK = asyncio.Lock()   # branches assign / expand one at a time
 
 
@@ -263,28 +272,62 @@ BRIEF_FILES = "## Attached files"   # same marker as the UI (ui/app.py)
 _BRIEF_PARTS = ("STRATEGIST", "PROVE_GUIDANCE", "VERIFY_RULES")
 
 
-def split_brief_reply(reply: str) -> dict | None:
-    """The three parts of the librarian's reply, or None when a marker is missing."""
-    pos = {k: (reply or "").find(f"<<<{k}>>>") for k in _BRIEF_PARTS}
-    if min(pos.values()) < 0:
-        return None
-    order = sorted(_BRIEF_PARTS, key=pos.get)
-    parts = {}
-    for i, k in enumerate(order):
-        start = pos[k] + len(f"<<<{k}>>>")
-        end = pos[order[i + 1]] if i + 1 < len(order) else len(reply)
-        parts[k] = reply[start:end].strip().strip("`").strip()
-    return parts
+_BRIEF_HEADING_VERIFY = re.compile(
+    r"^\s*(?:#{1,4}\s*)?(?:\*{1,2})?(?:verify(?:ing)?|verifiers?|verification)(?:\s*rules?)?(?:\*{1,2})?\s*:?\s*$",
+    re.IGNORECASE,
+)
+_BRIEF_HEADING_PROVE = re.compile(
+    r"^\s*(?:#{1,4}\s*)?(?:\*{1,2})?(?:prov(?:e|er|ers)\s*(?:guidance|notes|hints)?|decomposer\s*guidance|guidance)(?:\*{1,2})?\s*:?\s*$",
+    re.IGNORECASE,
+)
+_BRIEF_HEADING_STRAT = re.compile(
+    r"^\s*(?:#{1,4}\s*)?(?:\*{1,2})?(?:strategist|strategies|routes?|brief)(?:\*{1,2})?\s*:?\s*$",
+    re.IGNORECASE,
+)
+_BRIEF_LINE_VERIFY = re.compile(
+    r"^\s*(?:[-*]\s*)?(?:@verifiers?\b|(?:verify(?:\s+rule)?|verifiers?)\s*:)\s*(.+)$",
+    re.IGNORECASE,
+)
+_BRIEF_LINE_PROVE = re.compile(
+    r"^\s*(?:[-*]\s*)?(?:@(?:provers?|decomposer|regulator)\b|(?:prove(?:rs?)?|guidance)\s*:)\s*(.+)$",
+    re.IGNORECASE,
+)
+
+
+def split_brief_deterministic(text: str) -> dict[str, str]:
+    """Deterministically route explicit verifier-rule and prover-guidance blocks/lines
+    out of ``strategist_brief.md`` in pure Python (0 tokens)."""
+    buckets: dict[str, list[str]] = {"STRATEGIST": [], "PROVE_GUIDANCE": [], "VERIFY_RULES": []}
+    section = "STRATEGIST"
+    for line in (text or "").splitlines():
+        if _BRIEF_HEADING_VERIFY.match(line):
+            section = "VERIFY_RULES"
+            continue
+        if _BRIEF_HEADING_PROVE.match(line):
+            section = "PROVE_GUIDANCE"
+            continue
+        if _BRIEF_HEADING_STRAT.match(line):
+            section = "STRATEGIST"
+            continue
+        mv = _BRIEF_LINE_VERIFY.match(line)
+        if mv:
+            buckets["VERIFY_RULES"].append(mv.group(1).strip())
+            continue
+        mp = _BRIEF_LINE_PROVE.match(line)
+        if mp:
+            buckets["PROVE_GUIDANCE"].append(mp.group(1).strip())
+            continue
+        buckets[section].append(line)
+    return {k: "\n".join(v).strip() for k, v in buckets.items()}
 
 
 async def route_brief(out: str, prompts_dir: str, config: dict, decomp_logger=None, tracker=None) -> None:
-    """The brief pill is written for the strategist, but the human may also put guidance for
-    the composer, provers and regulator, or rules for the verifiers, in it. A cheap librarian
-    call moves those notes to the guidance files and leaves the core for the strategist.
+    """Deterministically route explicit prover guidance and verifier rules out of
+    ``strategist_brief.md`` in pure Python (0 tokens, no LLM call).
 
     Runs before each strategist call and does nothing unless the brief changed since it was
     last routed (``human_help/brief_routed.json``). Each routing keeps the brief as written
-    in ``human_help/history/``. On any failure the brief stays whole: nothing is lost."""
+    in ``human_help/history/``."""
     if not (((config.get("decomposition", {}) or {}).get("strategist", {}) or {}).get("route_brief", True)):
         return
     hh = os.path.join(out, "human_help")
@@ -300,23 +343,8 @@ async def route_brief(out: str, prompts_dir: str, config: dict, decomp_logger=No
     text, _, files = raw.partition(BRIEF_FILES)
     if not text.strip() or digest == done:
         return
-    role_cfg = get_agent_role_cfg(config, "librarian")
-    try:
-        reply = await run_model_for_agent(
-            agent_role_cfg=role_cfg, working_dir=out, config=config,
-            prompt=load_prompt(prompts_dir, "decomposition-prover/brief_router.md", brief=text.strip()),
-            claude_opts=get_claude_opts_for_role(config, role_cfg) if role_cfg["provider"] == "claude" else {},
-            tracker=tracker, call_name="librarian_brief")
-    except UsageLimitError:
-        raise                 # out of usage: stop the run, do not carry on without the librarian
-    except Exception as exc:  # the brief stays whole
-        if decomp_logger:
-            decomp_logger.log(f"Brief not routed ({type(exc).__name__}); the strategist reads all of it")
-        return
-    parts = split_brief_reply(reply)
-    if parts is None or not parts["STRATEGIST"] and not files:
-        if decomp_logger:
-            decomp_logger.log("Brief not routed (unreadable reply); the strategist reads all of it")
+    parts = split_brief_deterministic(text)
+    if not parts["PROVE_GUIDANCE"] and not parts["VERIFY_RULES"]:
         write_file(marker, json.dumps({"sha256": digest}))
         return
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -334,15 +362,15 @@ async def route_brief(out: str, prompts_dir: str, config: dict, decomp_logger=No
             write_file(os.path.join(hh, "history", f"{'prove' if part == 'PROVE_GUIDANCE' else 'verify'}_{stamp}.md"), old)
         write_file(path, (old.rstrip() + "\n\n" if old.strip() else "") + note + "\n")
         moved.append(kind)
-        board.post(out, "librarian", f"From the human's brief, added to the {kind} ({fname}):\n\n{note}",
+        board.post(out, "orchestrator", f"From the human's brief, routed to {kind} ({fname}):\n\n{note}",
                    to=to, type="info", parse_mentions=False)
     core = parts["STRATEGIST"]
     new = (core + ("\n\n" if core and files else "") + (BRIEF_FILES + files if files else "")).rstrip() + "\n"
     write_file(brief_path, new)
     write_file(marker, json.dumps({"sha256": hashlib.sha256(new.encode("utf-8")).hexdigest()}))
     if decomp_logger:
-        decomp_logger.log("Brief routed: " + (", ".join(moved) + " moved out; the rest goes to the strategist"
-                                               if moved else "all of it is for the strategist"))
+        decomp_logger.log("Brief routed (Python): " + (", ".join(moved) + " moved out; the rest goes to the strategist"
+                          if moved else "all of it is for the strategist"))
 
 
 async def run_strategist(state, mode: str, problem_file: str, related_work_file: str,
@@ -357,33 +385,58 @@ async def run_strategist(state, mode: str, problem_file: str, related_work_file:
     if mode in ("EXPAND", "REFRAME"):
         strategies.snapshot(out)
         strategies.render(out)
-    prompt = load_prompt(
-        prompts_dir, "decomposition-prover/strategist.md",
-        mode=mode, problem_file=problem_file, related_work_file=related_work_file,
-        human_help_file=os.path.join(out, "human_help", "additional_prove_human_help_global.md"),
-        brief_file=os.path.join(out, "human_help", "strategist_brief.md"),
-        plan_history_file=state.get_plan_history_file(),
-        strategies_file=strategies.map_file(out) if mode != "MAP" else "",
-        status_file=os.path.join(out, "strategies", "STRATEGIES.md") if mode != "MAP" else "",
-        bank_file=os.path.join(out, "lemmas", "LEMMAS.md") if mode in ("EXPAND", "REFRAME") else "",
-        output_file=strategies.map_file(out),
-        min_strategies=settings["min_strategies"], max_strategies=settings["max_strategies"],
-    )
-    if decomp_logger:
-        decomp_logger.log_agent_call("strategist", f"{mode} mode", role_cfg["provider"],
-                                     {"attempt": state.attempt})
-        decomp_logger.update_status(state="STRATEGIZING", recent_activity=f"Strategist ({mode})")
-    response = await run_model_for_agent(
-        agent_role_cfg=role_cfg, prompt=prompt, working_dir=out, config=config,
-        claude_opts=get_claude_opts_for_role(config, role_cfg) if role_cfg["provider"] == "claude" else claude_opts,
-        tracker=tracker, call_name=f"strategist_{mode.lower()}",
-        instructions=agent_instructions(out, "strategist", read_file(STRATEGIST_SKILL_PATH)),
-    )
-    if decomp_logger:
-        decomp_logger.save_agent_output(
-            response, os.path.join(out, "strategies", f"strategist_{mode.lower()}_response.md"))
-    if not strategies.load_map(out).get("strategies") and "strategies:" in (response or ""):
-        write_file(strategies.map_file(out), response)   # fall back to the reply text
+
+    panel_count = settings["count"]
+    if panel_count >= 2:
+        import strategist_panel
+        await strategist_panel.run_panel(
+            out=out,
+            mode=mode,
+            count=panel_count,
+            attempt=state.attempt,
+            problem_file=problem_file,
+            related_work_file=related_work_file,
+            prompts_dir=prompts_dir,
+            config=config,
+            claude_opts=claude_opts,
+            role_cfg=role_cfg,
+            min_strategies=settings["min_strategies"],
+            max_strategies=settings["max_strategies"],
+            run_agent_fn=run_model_for_agent,
+            load_prompt_fn=load_prompt,
+            instructions_fn=lambda o, role: agent_instructions(o, role, read_file(STRATEGIST_SKILL_PATH)),
+            claude_opts_for_role_fn=get_claude_opts_for_role,
+            decomp_logger=decomp_logger,
+            tracker=tracker,
+        )
+    else:
+        prompt = load_prompt(
+            prompts_dir, "decomposition-prover/strategist.md",
+            mode=mode, problem_file=problem_file, related_work_file=related_work_file,
+            human_help_file=os.path.join(out, "human_help", "additional_prove_human_help_global.md"),
+            brief_file=os.path.join(out, "human_help", "strategist_brief.md"),
+            plan_history_file=state.get_plan_history_file(),
+            strategies_file=strategies.map_file(out) if mode != "MAP" else "",
+            status_file=os.path.join(out, "strategies", "STRATEGIES.md") if mode != "MAP" else "",
+            bank_file=os.path.join(out, "lemmas", "LEMMAS.md") if mode in ("EXPAND", "REFRAME") else "",
+            output_file=strategies.map_file(out),
+            min_strategies=settings["min_strategies"], max_strategies=settings["max_strategies"],
+        )
+        if decomp_logger:
+            decomp_logger.log_agent_call("strategist", f"{mode} mode", role_cfg["provider"],
+                                         {"attempt": state.attempt})
+            decomp_logger.update_status(state="STRATEGIZING", recent_activity=f"Strategist ({mode})")
+        response = await run_model_for_agent(
+            agent_role_cfg=role_cfg, prompt=prompt, working_dir=out, config=config,
+            claude_opts=get_claude_opts_for_role(config, role_cfg) if role_cfg["provider"] == "claude" else claude_opts,
+            tracker=tracker, call_name=f"strategist_{mode.lower()}",
+            instructions=agent_instructions(out, "strategist", read_file(STRATEGIST_SKILL_PATH)),
+        )
+        if decomp_logger:
+            decomp_logger.save_agent_output(
+                response, os.path.join(out, "strategies", f"strategist_{mode.lower()}_response.md"))
+        if not strategies.load_map(out).get("strategies") and "strategies:" in (response or ""):
+            write_file(strategies.map_file(out), response)   # fall back to the reply text
     new = strategies.merge_back(out) if mode in ("EXPAND", "REFRAME") else \
         [s["id"] for s in strategies.load_map(out).get("strategies", [])]
     smap = strategies.load_map(out)
@@ -431,7 +484,7 @@ async def run_strategy_judge(state, sid: str, attempt: int, problem_file: str, p
             agent_role_cfg=role_cfg, prompt=prompt, working_dir=out, config=config,
             claude_opts=get_claude_opts_for_role(config, role_cfg) if role_cfg["provider"] == "claude" else claude_opts,
             tracker=tracker, call_name=f"strategy_judge_a{attempt}_{sid}",
-            instructions=agent_instructions(out, "strategy_judge", read_file(MATH_SKILL_PATH)))
+            instructions=agent_instructions(out, "strategy_judge"))
         if not read_file(out_file).strip() and response:
             write_file(out_file, response)
     j = strategies.parse_judgment(read_file(out_file))
@@ -500,6 +553,12 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
             if decomp_logger:
                 decomp_logger.log("Warning: no usable strategy map; decomposer chooses freely")
             return ""
+        smap_after = strategies.load_map(out)
+        if smap_after.get("strategies") and hitl.should_pause(out, config, "map", "map"):
+            n_st = len(smap_after["strategies"])
+            hitl.trigger_gate(out, "map", "map", f"Strategy map ready ({n_st} routes). Review or approve to begin planning.",
+                              attempt=state.attempt)
+            raise _HitlGatePause(f"Strategy map ready ({n_st} routes)")
     if strategies.assigned(out, state.attempt) is None:
         preferred = keep = None
         prev_attempt = branches.previous(out, state.attempt)
@@ -513,10 +572,7 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
             r = selection.observe(out, prev, prev_attempt, earlier, j.get("level"))
             strategies.record_reward(out, prev, prev_attempt, r)
             if j["verdict"] in ("VIABLE", "UNKNOWN") and used < settings["attempts_per_strategy"]:
-                if settings["selection"] == "judge":   # back to the pool; the learned rule decides
-                    strategies.mark(out, prev, "viable", f"attempt {prev_attempt}: {j['verdict']}")
-                else:
-                    keep = prev
+                keep = prev
             else:
                 status = {"REFUTED": "failed", "BLOCKED": "blocked"}.get(j["verdict"], "exhausted")
                 strategies.mark(out, prev, status, f"attempt {prev_attempt}: {j['verdict']}")
@@ -544,20 +600,8 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
             if keep is None and settings["max_strategies_tried"] > 0:
                 limit = settings["max_strategies_tried"] + strategies.budget(out)["extra_strategies"]
                 allow_new = len(strategies.tried(out)) < limit
-            learned = settings["selection"] == "judge" and keep is None
 
             def choose():
-                if learned:
-                    untried = [s["id"] for s in strategies.ordered_untried(out)]
-                    rank = untried + [s["id"] for s in strategies.load_map(out).get("strategies", [])]
-                    cands = (untried if allow_new else []) + [
-                        sid for sid, v in strategies.statuses(out).items()
-                        if v["status"] == "viable" and len(v["attempts"]) < settings["attempts_per_strategy"]]
-                    sid, scores = selection.choose(out, cands, rank, preferred, settings["selection_seed"])
-                    if sid and decomp_logger and len(cands) > 1:
-                        decomp_logger.log("Strategy draw (predicted reward): " + ", ".join(
-                            f"{k} {v:.2f}" for k, v in sorted(scores.items(), key=lambda t: -t[1])))
-                    return strategies.assign(out, state.attempt, choose=sid) if sid else None
                 if not allow_new and keep is None:
                     return None
                 return strategies.assign(out, state.attempt, preferred, keep)
@@ -801,18 +845,26 @@ class DecompositionLogger:
         proof: int = None,
         recent_activity: str = None,
     ) -> None:
-        """Update the status file with current state."""
-        # Read existing status
-        existing = {}
+        """Update the status file with current state (preserving unset fields)."""
+        existing = {
+            "state": "UNKNOWN",
+            "attempt": 1,
+            "revision": 1,
+            "proof": 1,
+            "recent_activity": "",
+        }
         if os.path.exists(self.status_file):
-            # Parse existing values (simple approach)
-            existing = {
-                "state": "UNKNOWN",
-                "attempt": 1,
-                "revision": 1,
-                "proof": 1,
-                "recent_activity": "",
-            }
+            raw = read_file(self.status_file)
+            m_st = re.search(r"^\|\s*State\s*\|\s*(.+?)\s*\|$", raw, re.MULTILINE | re.IGNORECASE)
+            if m_st:
+                existing["state"] = m_st.group(1).strip()
+            for k in ("Attempt", "Revision", "Proof"):
+                m_num = re.search(rf"^\|\s*{k}\s*\|\s*(\d+)\s*\|$", raw, re.MULTILINE | re.IGNORECASE)
+                if m_num:
+                    existing[k.lower()] = int(m_num.group(1))
+            m_act = re.search(r"##\s*Recent Activity\s*\n+(.+)", raw, re.IGNORECASE)
+            if m_act:
+                existing["recent_activity"] = m_act.group(1).strip()
 
         # Update with new values
         if state is not None:
@@ -895,19 +947,21 @@ class DecompositionLogger:
 def parse_regulator_decision(response: str) -> str:
     """Extract decision from regulator response.
 
-    Returns one of: REVISE_PROOF, REVISE_PLAN, REWRITE
+    Returns one of: REVISE_PROOF, REVISE_PLAN, REWRITE, GIVE_UP
     """
-    response_upper = response.upper()
-    # Check for new 3-option decisions first
-    for decision in ["REVISE_PROOF", "REVISE_PLAN", "REWRITE"]:
+    m = re.search(
+        r"(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*{1,2})?DECISION(?:\*{1,2})?\s*:\s*(?:\*{1,2})?(REVISE_PROOF|REVISE_PLAN|REWRITE|GIVE_UP|REVISE)\b",
+        response or "",
+        re.IGNORECASE,
+    )
+    if m:
+        dec = m.group(1).upper()
+        return "REVISE_PROOF" if dec == "REVISE" else dec
+    # Fallback substring check
+    response_upper = (response or "").upper()
+    for decision in ("GIVE_UP", "REVISE_PLAN", "REWRITE", "REVISE_PROOF"):
         if f"DECISION: {decision}" in response_upper:
             return decision
-        if f"## DECISION: {decision}" in response_upper:
-            return decision
-    # Legacy support: map old REVISE to REVISE_PROOF
-    if "DECISION: REVISE" in response_upper or "## DECISION: REVISE" in response_upper:
-        return "REVISE_PROOF"
-    # Default to REVISE_PROOF if unclear (cheapest retry option)
     return "REVISE_PROOF"
 
 
@@ -950,7 +1004,7 @@ def parse_failing_steps(text: str) -> list[str] | None:
     return ids
 
 
-_KEY_BLOCK = re.compile(r"<key-original-step>(.*?)</key-original-step>", re.DOTALL)
+_KEY_BLOCK = re.compile(r"<key-original-step\b[^>]*>(.*?)</key-original-step>", re.DOTALL)
 
 
 def _normalize(text: str) -> str:
@@ -1350,19 +1404,40 @@ def detect_decomposition_resume(output_dir: str, attempt: int | None = None) -> 
     proof_path = os.path.join(proof_dir, "proof.md")
     regulator_path = os.path.join(proof_dir, "regulator_decision.md")
 
-    # Check if detailed verification exists and passed
-    if _file_nonempty(detailed_path):
-        content = read_file(detailed_path)
-        if parse_report_verdict(content) == "PASS":
-            result["resume_point"] = "done"
-            return result
-        # Detailed failed - check if regulator was called
-        if _file_nonempty(regulator_path):
-            # Regulator was called, need to start new proof attempt
+    def _apply_reg_resume(reg_path: str) -> dict:
+        dec = parse_regulator_decision(read_file(reg_path))
+        if dec == "GIVE_UP":
+            result["resume_point"] = "give_up"
+        elif dec == "REWRITE":
+            result["attempt"] = latest_attempt + 1
+            result["revision"] = 1
+            result["proof"] = 1
+            result["resume_point"] = "decompose"
+        elif dec == "REVISE_PLAN":
+            result["revision"] = latest_revision + 1
+            result["proof"] = 1
+            result["resume_point"] = "decompose_revise"
+        else:
             result["proof"] = latest_proof + 1
             result["resume_point"] = "prove"
+        return result
+
+    # Check if detailed verification (and any extra confirmation passes) exist and passed
+    if _file_nonempty(detailed_path):
+        content = read_file(detailed_path)
+        confirm_files = sorted(
+            os.path.join(proof_dir, fn)
+            for fn in os.listdir(proof_dir)
+            if fn.startswith("detailed_verification_confirm_") and fn.endswith(".md")
+        )
+        all_passed = parse_report_verdict(content) == "PASS" and all(
+            parse_report_verdict(read_file(cf)) == "PASS" for cf in confirm_files if _file_nonempty(cf)
+        )
+        if all_passed:
+            result["resume_point"] = "done"
             return result
-        # No regulator decision yet - need to call regulator
+        if _file_nonempty(regulator_path):
+            return _apply_reg_resume(regulator_path)
         result["resume_point"] = "regulator"
         return result
 
@@ -1373,11 +1448,8 @@ def detect_decomposition_resume(output_dir: str, attempt: int | None = None) -> 
             # Structural passed, need detailed
             result["resume_point"] = "verify_detailed"
             return result
-        # Structural failed - check if regulator was called
         if _file_nonempty(regulator_path):
-            result["proof"] = latest_proof + 1
-            result["resume_point"] = "prove"
-            return result
+            return _apply_reg_resume(regulator_path)
         result["resume_point"] = "regulator"
         return result
 
@@ -1731,8 +1803,13 @@ async def run_single_prover(
     )
 
     if decomp_logger:
+        # Preserve prover_response.md if the agent wrote structured FIXED/DISAGREE notes;
+        # always log the raw final chat output separately to prover_raw_output.md.
+        raw_path = os.path.join(proof_dir, "prover_raw_output.md")
+        decomp_logger.save_agent_output(response, raw_path)
         resp_path = os.path.join(proof_dir, "prover_response.md")
-        decomp_logger.save_agent_output(response, resp_path)
+        if not _file_nonempty(resp_path) and re.search(r"\b(FIXED|DISAGREE)\s*:", response or ""):
+            decomp_logger.save_agent_output(response, resp_path)
         decomp_logger.log_agent_result(role, "Proof written")
 
     # Read the file the agent wrote via tool call
@@ -2178,6 +2255,12 @@ async def run_detailed_verification(
     output_file = os.path.join(proof_dir, output_name)
     error_file = os.path.join(proof_dir, "error_" + output_name)
     decomposition_file = os.path.join(state.get_revision_dir(), "decomposition.yaml")
+    additional_verify_rule_global_file = os.path.join(
+        state.output_dir, "human_help", "additional_verify_rule_global.md"
+    )
+    os.makedirs(os.path.dirname(additional_verify_rule_global_file), exist_ok=True)
+    if not os.path.exists(additional_verify_rule_global_file):
+        write_file(additional_verify_rule_global_file, "")
 
     prompt = load_prompt(
         prompts_dir,
@@ -2186,6 +2269,7 @@ async def run_detailed_verification(
         proof_file=proof_file,
         structural_report_file=structural_report_file,
         decomposition_file=decomposition_file,
+        additional_verify_rule_global_file=additional_verify_rule_global_file,
         output_file=output_file,
         error_file=error_file,
         output_dir=state.output_dir,
@@ -2376,7 +2460,7 @@ def escalation_override(config: dict) -> dict | None:
     tiers = config.get("tiers", {}) or {}
     if not tier or tier not in tiers:
         return None
-    return {k: v for k, v in (tiers[tier] or {}).items() if k != "provider"} | {"tier_name": tier}
+    return dict(tiers[tier] or {}) | {"tier_name": tier}
 
 
 async def run_verification_cascade(
@@ -2453,11 +2537,13 @@ async def run_verification_cascade(
     def _same_as_verifier(handle: str) -> bool:
         """Escalating to the model/effort the verifier already uses is pointless."""
         role_cfg = get_agent_role_cfg(config, handle)
-        if role_cfg.get("provider") != "claude":
+        esc_prov = escalate.get("provider", role_cfg.get("provider"))
+        if role_cfg.get("provider") != esc_prov:
             return False
-        opts = get_claude_opts_for_role(config, role_cfg)
-        return all(opts.get(k) == escalate.get(k) for k in ("model", "reasoning_effort")
-                   if k in escalate)
+        if role_cfg.get("provider") == "claude":
+            opts = get_claude_opts_for_role(config, role_cfg)
+            return all(opts.get(k) == escalate.get(k) for k in ("model", "reasoning_effort") if k in escalate)
+        return all(role_cfg.get(k) == escalate.get(k) for k in ("model", "reasoning_effort", "thinking_level") if k in escalate)
 
     async def confirm(kind: str, name: str, *args, extra: str = "") -> str:
         """Full-effort pass; if its verifier posts ``cannot_follow`` on the board,
@@ -2491,7 +2577,10 @@ async def run_verification_cascade(
     cascade = (config.get("decomposition", {}) or {}).get("verification_cascade", {}) or {}
     if cascade.get("enabled", False):
         screen_effort = cascade.get("screen_effort", "medium")
-        override = {"reasoning_effort": screen_effort}
+        gem_level = {"low": "LOW", "medium": "MEDIUM", "high": "HIGH", "xhigh": "HIGH", "max": "HIGH"}.get(
+            str(screen_effort).lower(), "MEDIUM"
+        )
+        override = {"reasoning_effort": screen_effort, "thinking_level": gem_level}
         if cascade.get("screen_model"):
             override["model"] = cascade["screen_model"]
         screen = dict(role_override=override,
@@ -2558,8 +2647,18 @@ async def run_verification_cascade(
             if decomp_logger:
                 decomp_logger.board_event(f"Confirmation pass {i}/{passes} rejected a proof that passed "
                                           "the first detailed verification.", type="info")
+            # Preserve pass 1 and update canonical detailed_verification.md so resume & UI
+            # never mistakenly treat the rejected proof as accepted.
+            pass1_backup = os.path.join(proof_dir, "detailed_verification_pass1.md")
+            if not os.path.exists(pass1_backup) and os.path.exists(d_path):
+                write_file(pass1_backup, read_file(d_path))
+            write_file(
+                d_path,
+                f"> **Rejected by Confirmation Pass {i}/{passes}** (Pass 1 saved to `detailed_verification_pass1.md`).\n\n"
+                + read_file(extra_path),
+            )
             return {"verdict": "CONTINUE", "phase": "detailed",
-                    "feedback": _combined_feedback(s_path, extra_path)}
+                    "feedback": _combined_feedback(s_path, d_path)}
     return {"verdict": verdict, "phase": "detailed",
             "feedback": _combined_feedback(s_path, d_path)}
 
@@ -2609,7 +2708,16 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
     if not strategies.load_map(out).get("strategies") and \
             not any(r["mode"] == "MAP" for r in strategies.runs(out)):
         await run_strategist(seed, "MAP", problem_file, related, prompts_dir, config, claude_opts, log, tracker)
-    if not strategies.load_map(out).get("strategies"):
+    smap_now = strategies.load_map(out)
+    if smap_now.get("strategies") and hitl.should_pause(out, config, "map", "map"):
+        n_st = len(smap_now["strategies"])
+        hitl.trigger_gate(out, "map", "map", f"Strategy map ready ({n_st} routes). Review or approve to start parallel branches.")
+        log.log(f"HITL gate: strategy map ready ({n_st} routes); awaiting user approval")
+        log.board_event(f"Strategy map ready ({n_st} routes). Review Strategies and approve to begin proving.",
+                        to=["human"], type="question")
+        log.update_status(state="AWAITING_USER", recent_activity="Awaiting approval of strategy map (HITL gate)")
+        return ""
+    if not smap_now.get("strategies"):
         log.log("No usable strategy map: running a single proof line instead of branches")
         return await _run_line(problem_file, related_work_file, out, config, prompts_dir,
                                claude_opts, logger, tracker)
@@ -2762,6 +2870,10 @@ async def _run_line(
         proof_file = os.path.join(output_dir, "proof.md")
         return read_file(proof_file)
 
+    if resume_point == "give_up":
+        decomp_logger.log("RESUMING: Regulator previously decided GIVE_UP; returning without retrying.")
+        return ""
+
     # Restore state from disk
     if resume_info["has_progress"]:
         state.attempt = resume_info["attempt"]
@@ -2911,6 +3023,11 @@ async def _run_line(
             try:
                 await strategy_for_attempt(state, problem_file, related_work_file, prompts_dir,
                                            config, claude_opts, decomp_logger, tracker)
+            except _HitlGatePause as exc:
+                decomp_logger.log(f"HITL gate triggered ({exc}); awaiting user approval")
+                decomp_logger.board_event(f"{exc}. Review and approve to continue.", to=["human"], type="question")
+                decomp_logger.update_status(state="AWAITING_USER", recent_activity=f"Awaiting approval: {exc}")
+                return ""
             except StrategiesExhausted as exc:
                 os.makedirs(state.get_attempt_dir(), exist_ok=True)   # resume returns here
                 if branch:   # the coordinator pauses once every branch is out
@@ -2948,6 +3065,22 @@ async def _run_line(
                 tracker=tracker,
             )
             regulator_guidance = ""  # Clear after use
+            if decomposition and not branch:
+                gid = f"plan:a{state.attempt}:r{state.revision}"
+                if hitl.should_pause(output_dir, config, "plan", gid):
+                    n_steps = len(decomposition.get("steps") or [])
+                    hitl.trigger_gate(
+                        output_dir, "plan", gid,
+                        f"Plan ready for Attempt {state.attempt} · Revision {state.revision} ({n_steps} steps). Approve to launch provers.",
+                        attempt=state.attempt, revision=state.revision,
+                    )
+                    decomp_logger.log(f"HITL gate: plan ready ({gid}); awaiting user approval")
+                    decomp_logger.board_event(
+                        f"Plan ready for Attempt {state.attempt}, Revision {state.revision} ({n_steps} steps). "
+                        "Approve to begin proving.", to=["human"], type="question",
+                    )
+                    decomp_logger.update_status(state="AWAITING_USER", recent_activity=f"Awaiting approval of plan ({gid})")
+                    return ""
 
         elif resume_point == "decompose_revise":
             decomp_logger.log(f"Running decomposer in REVISE mode (attempt {state.attempt})")
@@ -3093,6 +3226,9 @@ async def _run_line(
                 # === Success! ===
                 sid = strategies.assigned(state.output_dir, state.attempt)
                 if sid:
+                    earlier = [a for a in strategies.statuses(state.output_dir).get(sid, {}).get("attempts", []) if a < state.attempt]
+                    r = selection.observe(state.output_dir, sid, state.attempt, earlier, 1)
+                    strategies.record_reward(state.output_dir, sid, state.attempt, r)
                     strategies.mark(state.output_dir, sid, "succeeded", f"attempt {state.attempt}")
                 if branch:
                     branches.set_status(output_dir, branch, "done")
@@ -3144,7 +3280,12 @@ async def _run_line(
 
             regulator_guidance = read_file(regulator_decision_file)
 
-            if decision == "REVISE_PROOF":
+            if decision == "GIVE_UP":
+                decomp_logger.log("Regulator: GIVE_UP — stopping proof search (counterexample or limits exhausted)")
+                resume_point = "give_up"
+                break
+
+            elif decision == "REVISE_PROOF":
                 decomp_logger.log("Regulator: REVISE_PROOF - trying new proof with same plan")
                 state.new_proof()
                 resume_point = "prove"
@@ -3161,6 +3302,9 @@ async def _run_line(
                 state.new_attempt()
                 resume_point = "decompose"
                 break  # Break to outer loop for new attempt
+
+        if resume_point == "give_up":
+            break
 
         # Check if we exhausted proof attempts without breaking for revision/rewrite
         if state.proof > max_proof_attempts:

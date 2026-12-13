@@ -1,43 +1,15 @@
-"""Choosing the next strategy from the strategy judge's verdicts, learned
-per project (linear Thompson sampling).
+"""Strategy selection & attempt progress tracking (`selection: llm`).
 
-Each candidate strategy is described by a context vector:
-
-- the judge's **gap level** for its last attempt, grouped as
-  actionable (1-2), open (3-4) or closed (5-6), or "first attempt" for a
-  strategy not tried yet (unparseable levels count as open);
-- three measures taken from the plan graph and the verifiers, with no one
-  asked:
-  - ``dependents``: share of the plan's steps that depend, directly or not,
-    on a failing step (a gap at the root weighs more than one at a leaf);
-  - ``recurrence``: how often the same failing claim already failed in
-    earlier attempts of this strategy (0, 1/3, 2/3, 1);
-  - ``verified``: share of the plan the detailed verifier passed, key steps
-    counting double.
-
-The model predicts the **reward of the next attempt** as a linear function
-of the context. The reward comes from the verifiers, never from the judge
-(a judge that also scored success would be learning to agree with itself):
-1 for a verified proof; otherwise up to 0.8 for verified material, i.e. the
-verified share of the attempt's plan plus a little for a verified bank entry.
-
-Learning is Bayesian linear regression with a weak prior (worth about one
-observation; its means encode "actionable gaps resolve more often than open
-ones"). Each decision draws one weight vector from the posterior and picks
-the candidate with the highest predicted reward: well-known contexts give
-stable draws (exploit), little-known ones give spread-out draws and are
-sometimes chosen (explore). Ties go to the regulator's pick, then to the
-strategist's ranking.
-
-Memory is per project (``<out>/strategies/selection.json``); a project may
-start from another project's observations (``selection_seed``).
+Strategy selection is driven directly by the LLM strategist ranking and
+regulator/judge recommendations (`choose_llm`), with verifier-derived progress
+metrics (`reward`, `context_after`) persisted per project in
+``<out>/strategies/selection.json`` for the UI and attempt history.
 """
 
 from __future__ import annotations
 
 import difflib
 import json
-import math
 import os
 import random
 import re
@@ -47,10 +19,6 @@ import yaml
 from board import _Lock
 
 FEATURES = ("first", "actionable", "open", "closed", "dependents", "recurrence", "verified")
-PRIOR_MEAN = (0.4, 0.6, 0.35, 0.05, 0.0, 0.0, 0.0)
-PRIOR_VAR = 0.1      # per weight; about one observation's worth against NOISE_VAR
-NOISE_VAR = 0.1
-_RNG = random.Random()   # tests may seed it
 GROUP = {1: "actionable", 2: "actionable", 3: "open", 4: "open", 5: "closed", 6: "closed"}
 
 
@@ -115,7 +83,7 @@ def _plan(rev_dir: str) -> dict[str, dict]:
     return steps
 
 
-_ROW = re.compile(r"^\|\s*(STEP[\w.-]*|GOAL)\s*\|(.*)$", re.M)
+_ROW = re.compile(r"^\|\s*([A-Za-z][\w.-]{0,24})\s*\|(.*)$", re.M)
 
 
 def _step_verdicts(proof_dir: str) -> dict[str, str]:
@@ -125,6 +93,8 @@ def _step_verdicts(proof_dir: str) -> dict[str, str]:
         text = _read(os.path.join(proof_dir, name))
         out = {}
         for sid, rest in _ROW.findall(text):
+            if sid.lower() in ("step", "id", "section", "claim", "verdict", "status"):
+                continue
             v = re.search(r"\b(PASS|FAIL|UNCERTAIN)\b", rest)
             if v and sid not in out:
                 out[sid] = v.group(1)
@@ -157,24 +127,54 @@ def _dependents_share(steps: dict, failing: list[str]) -> float:
         if len(steps) > len(failing) else 1.0
 
 
+def _all_numbered(dirpath: str, prefix: str) -> list[str]:
+    try:
+        nums = sorted(int(n[len(prefix):]) for n in os.listdir(dirpath)
+                      if n.startswith(prefix) and n[len(prefix):].isdigit())
+    except OSError:
+        return []
+    return [os.path.join(dirpath, f"{prefix}{n}") for n in nums]
+
+
 def attempt_facts(out: str, attempt: int) -> dict:
-    """What the plan graph and the verifiers say about an attempt."""
+    """What the plan graph and the verifiers say about an attempt.
+
+    Scans all revisions/proofs in the attempt so structural/precheck aborts on
+    the final proof do not wipe out earlier verified progress.
+    """
     att = os.path.join(out, "decomposition", f"attempt_{attempt}")
-    rev = _latest(att, "revision_")
-    if not rev:
+    revs = _all_numbered(att, "revision_")
+    if not revs:
         return {"accepted": False, "verified": 0.0, "dependents": 0.0, "failing": []}
-    steps = _plan(rev)
-    prf = _latest(rev, "proof_")
-    verdicts = _step_verdicts(prf) if prf else {}
-    final = _read(os.path.join(prf, "detailed_verification.md")) if prf else ""
-    accepted = bool(re.search(r"Overall Verdict:?\**\s*:?\s*\**\s*PASS", final, re.I))
-    weight = {s: (2 if v["key"] else 1) for s, v in steps.items()}
-    total = sum(weight.values()) or 1
-    verified = sum(weight[s] for s, v in verdicts.items() if v == "PASS" and s in weight) / total
-    failing = [] if accepted else _failing(prf, verdicts, steps) if prf else []
-    return {"accepted": accepted, "verified": round(min(1.0, verified), 3),
-            "dependents": _dependents_share(steps, failing),
-            "failing": [steps[s]["statement"] for s in failing if s in steps]}
+
+    best_verified = 0.0
+    accepted = False
+    latest_rev = revs[-1]
+    latest_steps = _plan(latest_rev)
+    latest_prf = _latest(latest_rev, "proof_")
+    latest_verdicts = _step_verdicts(latest_prf) if latest_prf else {}
+
+    for rev in revs:
+        steps = _plan(rev)
+        weight = {s: (2 if v["key"] else 1) for s, v in steps.items()}
+        total = sum(weight.values()) or 1
+        for prf in _all_numbered(rev, "proof_"):
+            final = _read(os.path.join(prf, "detailed_verification.md"))
+            if re.search(r"Overall Verdict:?\**\s*:?\s*\**\s*PASS", final, re.I):
+                accepted = True
+                best_verified = 1.0
+            verdicts = _step_verdicts(prf)
+            if verdicts:
+                v_share = sum(weight[s] for s, v in verdicts.items() if v == "PASS" and s in weight) / total
+                best_verified = max(best_verified, min(1.0, v_share))
+
+    failing = [] if accepted else (_failing(latest_prf, latest_verdicts, latest_steps) if latest_prf else [])
+    return {
+        "accepted": accepted,
+        "verified": round(best_verified, 3),
+        "dependents": _dependents_share(latest_steps, failing),
+        "failing": [latest_steps[s]["statement"] for s in failing if s in latest_steps],
+    }
 
 
 def _recurrence(out: str, attempts: list[int], failing: list[str]) -> float:
@@ -227,36 +227,7 @@ def vector(ctx: dict) -> list[float]:
     return [float(ctx.get(k, 0) or 0) for k in FEATURES]
 
 
-# --- learning --------------------------------------------------------------------
-
-def _solve(a: list[list[float]], b: list[float]) -> list[float]:
-    n = len(b)
-    m = [row[:] + [b[i]] for i, row in enumerate(a)]
-    for c in range(n):
-        p = max(range(c, n), key=lambda r: abs(m[r][c]))
-        m[c], m[p] = m[p], m[c]
-        for r in range(n):
-            if r != c and m[c][c]:
-                f = m[r][c] / m[c][c]
-                m[r] = [x - f * y for x, y in zip(m[r], m[c])]
-    return [m[i][n] / m[i][i] for i in range(n)]
-
-
-def _inverse(a: list[list[float]]) -> list[list[float]]:
-    n = len(a)
-    cols = [_solve(a, [1.0 if i == j else 0.0 for i in range(n)]) for j in range(n)]
-    return [[cols[j][i] for j in range(n)] for i in range(n)]
-
-
-def _cholesky(a: list[list[float]]) -> list[list[float]]:
-    n = len(a)
-    l = [[0.0] * n for _ in range(n)]
-    for i in range(n):
-        for j in range(i + 1):
-            s = sum(l[i][k] * l[j][k] for k in range(j))
-            l[i][j] = math.sqrt(max(a[i][i] - s, 1e-12)) if i == j else (a[i][j] - s) / l[j][j]
-    return l
-
+# --- selection & bookkeeping -----------------------------------------------------
 
 def observations(out: str, seed: str = "") -> list[dict]:
     obs = list(load(out)["observations"])
@@ -265,46 +236,28 @@ def observations(out: str, seed: str = "") -> list[dict]:
     return obs
 
 
-def posterior(obs: list[dict]) -> tuple[list[float], list[list[float]]]:
-    """Mean and covariance of the weights given the observations."""
-    n = len(FEATURES)
-    prec = [[(1 / PRIOR_VAR if i == j else 0.0) for j in range(n)] for i in range(n)]
-    rhs = [m / PRIOR_VAR for m in PRIOR_MEAN]
-    for o in obs:
-        x = o["x"]
-        for i in range(n):
-            rhs[i] += x[i] * o["reward"] / NOISE_VAR
-            for j in range(n):
-                prec[i][j] += x[i] * x[j] / NOISE_VAR
-    cov = _inverse(prec)
-    return _solve(prec, rhs), cov
-
-
-def predicted(ctx: dict, mean: list[float]) -> float:
-    return sum(w * x for w, x in zip(mean, vector(ctx)))
+def choose_llm(candidates: list[str], rank: list[str], preferred: str | None = None) -> tuple[str | None, dict]:
+    """LLM-driven selection: honor the LLM regulator/judge pick (`preferred`) when eligible,
+    otherwise pick the top strategist-ranked candidate. Zero random bandit drift."""
+    if not candidates:
+        return None, {}
+    order: dict[str, int] = {}
+    for i, sid in enumerate(rank):
+        order.setdefault(sid, i)
+    if preferred and preferred in candidates:
+        best = preferred
+    else:
+        best = min(candidates, key=lambda s: order.get(s, 999))
+    scores = {sid: (1.0 if sid == best else round(max(0.1, 0.9 - 0.05 * order.get(sid, 20)), 3))
+              for sid in candidates}
+    return best, scores
 
 
 def choose(out: str, candidates: list[str], rank: list[str], preferred: str | None = None,
            seed: str = "", rng: random.Random | None = None) -> tuple[str | None, dict]:
-    """Thompson draw over the candidates; returns (strategy, scores)."""
-    if not candidates:
-        return None, {}
-    rng = rng or _RNG
-    mean, cov = posterior(observations(out, seed))
-    chol = _cholesky(cov)
-    z = [rng.gauss(0, 1) for _ in FEATURES]
-    w = [m + sum(chol[i][k] * z[k] for k in range(len(z))) for i, m in enumerate(mean)]
-    ctxs = load(out)["contexts"]
-    scores = {sid: round(sum(a * b for a, b in zip(w, vector(ctxs.get(sid) or first_context()))), 4)
-              for sid in candidates}
-    order: dict[str, int] = {}
-    for i, sid in enumerate(rank):
-        order.setdefault(sid, i)
-    best = max(candidates, key=lambda s: (scores[s], s == preferred, -order.get(s, 999)))
-    return best, scores
+    """Strategy selection (delegates to clean LLM-driven choice)."""
+    return choose_llm(candidates, rank, preferred)
 
-
-# --- bookkeeping called by the orchestrator --------------------------------------
 
 def note_choice(out: str, attempt: int, sid: str) -> None:
     def fn(d):
@@ -314,8 +267,7 @@ def note_choice(out: str, attempt: int, sid: str) -> None:
 
 
 def observe(out: str, sid: str, attempt: int, earlier: list[int], level: int | None) -> float:
-    """After the judge: credit the attempt's reward to the context it was
-    chosen with, and compute the strategy's new context."""
+    """After the judge: credit the attempt's verified progress and update the strategy's context."""
     r = reward(out, attempt)
     ctx = context_after(out, attempt, earlier, level)
 
@@ -330,6 +282,4 @@ def observe(out: str, sid: str, attempt: int, earlier: list[int], level: int | N
 
 def summary(out: str, seed: str = "") -> dict:
     obs = observations(out, seed)
-    mean, cov = posterior(obs)
-    return {"n": len(obs), "weights": {f: (round(m, 3), round(math.sqrt(max(cov[i][i], 0)), 3))
-                                       for i, (f, m) in enumerate(zip(FEATURES, mean))}}
+    return {"mode": "llm", "n": len(obs), "weights": {}}

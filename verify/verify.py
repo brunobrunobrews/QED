@@ -119,12 +119,11 @@ def run_claude(prompt: str, claude_opts: dict, model_override: str | None = None
         "--permission-mode", claude_opts.get("permission_mode", "bypassPermissions"),
         "--model", model,
         *claude_cli_flags(claude_opts),
-        "--", prompt,
     ]
 
     env = claude_environment(claude_opts)
 
-    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    result = subprocess.run(cmd, input=prompt, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, encoding="utf-8", errors="replace", env=env)
 
     if result.returncode != 0:
@@ -184,32 +183,26 @@ def run_model_for_role(role_cfg: dict, prompt: str, config: dict) -> str:
 
 def parse_difficulty(judge_output: str) -> str:
     """Extract 'Easy' or 'Hard' from the judge output."""
-    match = re.search(r'\*\*Difficulty:\*\*\s*(Easy|Hard)', judge_output, re.IGNORECASE)
+    match = re.search(
+        r'^\s*(?:#{1,4}\s*)?\*{0,2}(?:Difficulty|Classification)\*{0,2}\s*:\*{0,2}\s*\*{0,2}(Easy|Hard)\b',
+        judge_output or "",
+        re.IGNORECASE | re.MULTILINE,
+    )
     if match:
         return match.group(1).capitalize()
-    # Fallback: look for the word in the first few lines
-    for line in judge_output.split("\n")[:20]:
-        if "easy" in line.lower() and "difficult" in line.lower():
-            continue
-        if re.search(r'\bEasy\b', line):
-            return "Easy"
-        if re.search(r'\bHard\b', line):
-            return "Hard"
     # Default to Hard (safer — triggers full pipeline)
     return "Hard"
 
 
 def parse_structural_verdict(structural_output: str) -> str:
     """Extract PASS/FAIL from structural verification output."""
-    match = re.search(r'Overall Structural Verdict:\s*(PASS|FAIL)',
-                      structural_output, re.IGNORECASE)
-    if match:
-        return match.group(1).upper()
-    # Fallback: look for any Overall Verdict
-    match = re.search(r'Overall\s+Verdict:\s*(PASS|FAIL)',
-                      structural_output, re.IGNORECASE)
-    if match:
-        return match.group(1).upper()
+    matches = re.findall(
+        r'\*{0,2}Overall(?:\s+Structural)?\s+Verdict\*{0,2}\s*:\*{0,2}\s*\*{0,2}(PASS|FAIL)\b',
+        structural_output or "",
+        re.IGNORECASE,
+    )
+    if matches:
+        return matches[-1].upper()
     # Default to FAIL (safer)
     return "FAIL"
 
