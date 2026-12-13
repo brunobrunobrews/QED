@@ -105,7 +105,7 @@ function compileHtml(raw: string, block: boolean): string {
 export const MathText = memo(function MathText({ text = '', block = false }: MathTextProps) {
   const html = useMemo(() => compileHtml(String(text || ''), block), [text, block]);
   if (block) {
-    return <div className="math-block selectable" dangerouslySetInnerHTML={{ __html: html }} />;
+    return <div className="math-block typeset-eva selectable" dangerouslySetInnerHTML={{ __html: html }} />;
   }
   return <span className="math-inline selectable" dangerouslySetInnerHTML={{ __html: html }} />;
 });

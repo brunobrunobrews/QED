@@ -151,6 +151,7 @@ def quota_countdown(out_dir: str, alive: bool) -> dict | None:
             note = projects.usage_limit(out_dir) or {}
             return {
                 "waiting": True,
+                "until_ts": float(until),
                 "until_hm": time.strftime("%H:%M", time.localtime(until)),
                 "remaining_s": rem,
                 "remaining_text": fmt_duration(rem),
@@ -159,11 +160,25 @@ def quota_countdown(out_dir: str, alive: bool) -> dict | None:
             }
     note = projects.usage_limit(out_dir)
     if note:
+        until_str = note.get("until") or ""
+        until_ts = 0.0
+        rem = 0
+        if until_str:
+            try:
+                from datetime import datetime
+                until_ts = datetime.fromisoformat(until_str).timestamp()
+                rem = max(0, int(until_ts - time.time()))
+            except ValueError:
+                until_ts = 0.0
         return {
             "waiting": bool(note.get("waiting")),
-            "until_hm": (note.get("until") or "")[11:16],
+            "until": until_str,
+            "until_ts": until_ts,
+            "until_hm": until_str[11:16],
+            "remaining_s": rem,
+            "remaining_text": fmt_duration(rem) if until_ts else "",
             "provider": note.get("provider", ""),
-            "message": (note.get("message") or "")[:140],
+            "message": (note.get("message") or "")[:180],
         }
     return None
 

@@ -16,6 +16,7 @@ import { ActivityView } from './lib/views/ActivityView';
 import { SettingsView, type Prefs } from './lib/views/SettingsView';
 import { EvaStatusPlate } from './lib/eva/EvaStatusPlate';
 import { EvaTicker } from './lib/eva/EvaTicker';
+import { EvaQuotaReestablishment } from './lib/eva/EvaQuotaReestablishment';
 import { magiDisplayText } from './lib/magi';
 
 const LENSES = [
@@ -603,21 +604,10 @@ export default function App() {
 
               <div className={`scroll-body${screen === 'workspace' && (lens === 'overview' || lens === 'magi' || lens === 'board') ? ' full-h' : ''}`} ref={scrollBodyRef}>
                 {project.telemetry?.quota?.waiting ? (
-                  <div className="banner warn">
-                    <div className="b-top">
-                      <div>
-                        <strong>
-                          QUOTA WAIT — {project.telemetry.quota.provider ? `${project.telemetry.quota.provider.toUpperCase()} ` : ''}limit reached
-                          {project.telemetry.quota.until_hm ? ` (auto-resumes at ${project.telemetry.quota.until_hm})` : ''}
-                        </strong>
-                        <div className="b-sub">
-                          Agents are paused and will resume automatically once quota refills
-                          {project.telemetry.quota.remaining_text ? ` (~${project.telemetry.quota.remaining_text} remaining)` : ''}.
-                          {project.telemetry.quota.message ? ` ${project.telemetry.quota.message}` : ''}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                  <EvaQuotaReestablishment
+                    quota={project.telemetry.quota}
+                    waitingUntilTs={project.activity?.heartbeat?.waiting_until}
+                  />
                 ) : null}
 
                 {project.controls.crash ? (

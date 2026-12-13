@@ -1,4 +1,6 @@
-import { HexProgress, matchesNode, ProofCircuit, RouteRails } from '../eva/ProofInstruments';
+import { HexProgress, RouteRails } from '../eva/ProofInstruments';
+import { ProofFlowBoard } from '../eva/ProofFlowBoard';
+import { EvaHexField } from '../evangelion/hex-field';
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ProgressRing } from '../components/ProgressRing';
@@ -20,7 +22,6 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
   const [search,setSearch] = useState('');
   const [selectedId,setSelectedId] = useState<string|null>(null);
   const [copiedSteer,setCopiedSteer] = useState(false);
-  const [zoom,setZoom] = useState(1);
 
   const stageFlow = project.stage_flow;
   const graph = project.graph;
@@ -31,15 +32,6 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
     project.loose?.db ?? { exists: false, tables: [], total_rows: 0 };
 
   const selected = graph.nodes?.find((node:any)=>node.id===selectedId);
-  const onSearchKey = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key==='Escape') {
-      setSearch('');
-      event.currentTarget.blur();
-    } else if (event.key==='Enter') {
-      const node=graph.nodes?.find((n:any)=>matchesNode(graph,n,search));
-      if (node) setSelectedId(node.id);
-    }
-  };
 
   const displayStages = isLoose
     ? (() => {
@@ -160,8 +152,28 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
           </span>
         </div>
       <div className="canvas-card eva-hex-bg">
-        {instrument==='Circuit' && graph.clusters?.length>0 &&
-          <ProofCircuit graph={graph} selected={selectedId} pick={setSelectedId} query={search} zoom={zoom} changeZoom={setZoom}/>}
+        {instrument==='Circuit' && !graph.clusters?.length ? (
+          <div className="eva-canvas-hex-bg">
+            <EvaHexField
+              mode={project.telemetry?.quota?.waiting ? 'spread' : project.meta?.status === 'Failed' ? 'breach' : 'operation'}
+              intensity={project.meta?.running ? 68 : 42}
+              label={false}
+              bands={false}
+              frame={false}
+              interactive={false}
+              spreadLoop
+            />
+          </div>
+        ) : null}
+        {instrument==='Circuit' && graph.clusters?.length > 0 && (
+          <ProofFlowBoard
+            project={project}
+            graph={graph}
+            search={search}
+            onSearchChange={setSearch}
+            onPick={setSelectedId}
+          />
+        )}
         {instrument==='Compare' && (() => {
           const running = !!project.meta?.running;
           const started = !!project.meta?.started;
@@ -208,18 +220,6 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
             />
           );
         })()}
-        {instrument!=='Compare' && <div className="map-bar">
-          <input
-            className="ov-search-pill"
-            value={search}
-            onChange={(e) => setSearch(e.currentTarget.value)}
-            placeholder="Find node or strategy…"
-            onKeyDown={onSearchKey}
-          />
-          <button type="button" title="Zoom out" className="btn-pill" onClick={()=>setZoom(Math.max(.25,zoom-.25))}>&minus;</button>
-          <button type="button" className="btn-pill" onClick={()=>setZoom(zoom===0?1:0)}>{zoom===0?'1:1':'Fit'}</button>
-          <button type="button" title="Zoom in" className="btn-pill" onClick={()=>setZoom(Math.min(3,(zoom||1)+.25))}>+</button>
-        </div>}
 
         {instrument!=='Compare' && !graph.clusters?.length ? (() => {
           const running = !!project.meta?.running;
@@ -229,7 +229,7 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
           const stt = project.meta?.status || '';
           const liveDet = stageFlow?.live_detail || '';
           return (
-            <div className="empty-hint">
+            <div className="empty-hint" style={{ zIndex: 2 }}>
               <div className="empty-hint-card">
                 <div className="eh-title">
                   {quotaWaiting

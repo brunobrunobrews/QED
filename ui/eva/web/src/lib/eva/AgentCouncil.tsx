@@ -36,11 +36,13 @@ export function AgentChannels({ agents, calls, onConnect }: {
   onConnect: (role: string) => void;
 }) {
   if (!agents.length) return null;
+  const liveCount = agents.filter(a => a.active.length && !a.waiting).length;
+
   return (
     <section className="council card">
       <div className="eva-tab-bar">
         <span className="eva-tab-head">AGENT CHANNELS</span>
-        <span className="eva-tab-meta">{agents.filter(a => a.active.length && !a.waiting).length} LIVE / {agents.length} &nbsp; NEWEST AT TOP / RED = FAILED CALL</span>
+        <span className="eva-tab-meta">{liveCount} LIVE / {agents.length} &nbsp; NEWEST AT TOP · BLUE = OK · RED = FAILED</span>
       </div>
       <div className="agent-lines">
         {agents.map((a,i) => {
@@ -57,13 +59,25 @@ export function AgentChannels({ agents, calls, onConnect }: {
                   <path d="M0 0L10 5V14L0 9Z M84 5L94 0V9L84 14Z" fill="currentColor"/>
                 </g>)}
               {Array.from({length:60},(_,k)=>{
-                const row=Math.floor(k/4), col=k%4, call=history[k];
+                const row=Math.floor(k/4), col=k%4;
+                const isLiveSlot = live && k === 0;
+                const call = live ? history[k - 1] : history[k];
+                const fill = isLiveSlot
+                  ? '#ffb02e'
+                  : call
+                    ? (call.ok ? '#44bbff' : '#ff1733')
+                    : '#090614';
+                const stroke = isLiveSlot
+                  ? '#ffe39a'
+                  : call
+                    ? (call.ok ? '#8ecaff' : '#ff6545')
+                    : '#2e3e8a';
                 return <path key={k} className="scanner-cell"
                   transform={`translate(${21+col*15+(row%2)*7.5} ${10+row*12.2})`}
                   d="M0 -7L6.5 -3.5V3.5L0 7L-6.5 3.5V-3.5Z"
-                  fill={call ? call.ok?'#44bbff':'#ff1733':'#070518'}
-                  stroke={call ? call.ok?'#8ecaff':'#ff6545':'#3448a5'}>
-                  {call && <title>{call.call+' / '+call.seconds+'s / '+(call.ok?'OK':'FAILED')}</title>}
+                  fill={fill}
+                  stroke={stroke}>
+                  {isLiveSlot ? <title>LIVE: {a.now_text || 'running'}</title> : call && <title>{call.call+' / '+call.seconds+'s / '+(call.ok?'OK':'FAILED')}</title>}
                 </path>;
               })}
               <path d="M12 190H82V195H12Z" fill="currentColor"/>
@@ -193,45 +207,57 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
   );
 }
 
-export function AgentTree({agents,onConnect}: {agents:Agent[];onConnect:(role:string)=>void}) {
+export function AgentTree({
+  agents,
+  onConnect,
+}: {
+  agents: Agent[];
+  calls?: { role: string; ok: boolean }[];
+  onConnect: (role: string) => void;
+}) {
   if (!agents.length) return null;
-  const rows = Math.ceil(agents.length/4);
-  const height = rows*84+100;
-  return <section className="agent-tree card">
-    <div className="eva-tab-bar">
-      <span className="eva-tab-head">AGENT TREE</span>
-      <span className="eva-tab-meta">BLUE / ACTIVE &nbsp; RED / IDLE &nbsp; SELECT TO CONNECT</span>
-    </div>
-    <div className="tree-scroll">
-      <svg viewBox={`0 0 1040 ${height}`} aria-label="Agent connections">
-        <g className="tree-wires">
-          <path d={`M520 12V${height-26}`}/>
-          {[135,390,650,905].map((x,col)=>{
-            const end = height-60-Math.abs(x-520)*.06;
-            return col<agents.length && <path key={x} d={`M${x} 10V${end-24}l${x<520?24:-24} 24H520`}/>;
+  const liveCount = agents.filter((a) => a.active.length > 0 && !a.waiting).length;
+
+  return (
+    <section className="nerve-spine card" aria-label="Agent nerve spine">
+      <div className="eva-tab-bar">
+        <span className="eva-tab-head">
+          NERVE SPINE <span className="jp">神経軸</span>
+        </span>
+        <span className="eva-tab-meta">{liveCount}/{agents.length} BLUE</span>
+      </div>
+      <div className="nerve-spine-body">
+        <div className="nerve-spine-bus" aria-hidden />
+        <div className="nerve-spine-list">
+          {agents.map((a, i) => {
+            const active = a.active.length > 0 && !a.waiting;
+            const name = magiDisplayText(a.name);
+            return (
+              <button
+                key={a.role}
+                type="button"
+                className="nerve-row"
+                data-active={active ? 'true' : 'false'}
+                onClick={() => onConnect(a.role)}
+                title={`${name} · ${active ? 'ACTIVE' : a.waiting ? 'QUOTA WAIT (INACTIVE)' : 'INACTIVE'} · ${a.calls} calls`}
+              >
+                <span className="nerve-code">A-{number(i)}</span>
+                <span className="nerve-trace" aria-hidden>
+                  <i className="nerve-node" />
+                </span>
+                <span className="nerve-slab">
+                  <i className="nerve-tab" aria-hidden />
+                  <span className="nerve-lbl">{name}</span>
+                </span>
+              </button>
+            );
           })}
-        </g>
-        {agents.map((a,i)=>{
-          const col=i%4, x=[135,390,650,905][col], y=56+84*Math.floor(i/4);
-          const live=a.active.length > 0 && !a.waiting;
-          const name=magiDisplayText(a.name).toUpperCase();
-          const slope=col%2===0?1:-1;
-          return <g key={a.role} className="tree-agent" data-live={live}
-            role="button" tabIndex={0} aria-label={name+' / '+(live?'active':'idle')}
-            transform={`translate(${x} ${y})`} onClick={()=>onConnect(a.role)}
-            onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onConnect(a.role)}}}>
-            <title>{name} / {live?'ACTIVE':'IDLE'} / {a.calls} calls</title>
-            <g transform={`skewY(${slope*13})`}>
-              <rect x="-106" y="-14" width="212" height="28"/>
-              <path d="M-106 -14h24v5h-24Z" fill="#ff9825"/>
-              <text transform={`skewY(${-slope*13}) rotate(${slope*13})`} y="5" textAnchor="middle"
-                textLength={Math.min(name.length*8.3,185)} lengthAdjust="spacingAndGlyphs">{name}</text>
-            </g>
-            <text x={slope*76} y={-14} textAnchor="middle" className="tree-code">A-{number(i)}</text>
-          </g>;
-        })}
-        <text x="520" y={height-9} textAnchor="middle" className="tree-code">QED // DISPATCH</text>
-      </svg>
-    </div>
-  </section>;
+        </div>
+      </div>
+      <div className="nerve-spine-foot">
+        <span className="ns-key"><i className="ns-dot blue" /> ACTIVE</span>
+        <span className="ns-key"><i className="ns-dot red" /> INACTIVE</span>
+      </div>
+    </section>
+  );
 }

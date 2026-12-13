@@ -182,9 +182,10 @@ export function ActivityView({ projectId, activity, onConnect }: ActivityViewPro
         </div>
       </div>
 
-      <AgentChannels agents={agents} calls={calls} onConnect={onConnect} />
-
-      <AgentTree agents={agents} onConnect={onConnect} />
+      <div className="channels-spine-grid">
+        <AgentChannels agents={agents} calls={calls} onConnect={onConnect} />
+        <AgentTree agents={agents} calls={calls} onConnect={onConnect} />
+      </div>
 
       <div className="sub-bar">
         <div className="seg-track" ref={subRef}>
