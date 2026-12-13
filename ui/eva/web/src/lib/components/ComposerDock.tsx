@@ -6,6 +6,7 @@ import { ModelWheel } from './ModelWheel';
 import { useSlidingPill } from '../useSlidingPill';
 import { api } from '../api';
 import { magiDisplayText, magiRoleLabel } from '../magi';
+import { EvaAlertFlash, type AlertFlashVariant } from '../eva/AlertFlash';
 
 export interface ComposerDockHandle {
   focusWith: (prefix: string) => void;
@@ -20,6 +21,7 @@ interface ComposerDockProps {
   onCreated: (id: string) => void;
   onRefresh: () => void;
   onOpenSettings: () => void;
+  onTriggerAlert?: (opts: { variant: AlertFlashVariant; word?: string; jp?: string; tag?: string; speed?: number; rate?: number; duration?: number }) => void;
 }
 
 const POP_MOTION = {
@@ -36,7 +38,7 @@ function fmtTok(n: number): string {
 }
 
 export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(function ComposerDock(
-  { mode, project, defaultsQuick, draftText, onDraftChange, onCreated, onRefresh, onOpenSettings },
+  { mode, project, defaultsQuick, draftText, onDraftChange, onCreated, onRefresh, onOpenSettings, onTriggerAlert },
   ref,
 ) {
   const [newTheorem, setNewTheorem] = useState('');
@@ -60,6 +62,11 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   const ctx = project?.telemetry?.context ?? { items: [], count: 0 };
   const usage = project?.telemetry?.usage ?? { has_data: false };
   const quota = project?.telemetry?.quota ?? null;
+  const quotaExhausted =
+    mode === 'project' &&
+    (!!quota?.waiting ||
+      project?.meta?.status === 'Usage limit' ||
+      project?.meta?.status === 'Waiting for quota');
 
   const activeInput = mode === 'new' ? newTheorem : draftText;
   const hasTex = /\$|\\[a-zA-Z]|\\\(|\\\[/.test(activeInput);
@@ -236,6 +243,14 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
     setOpenPop('none');
     try {
       await api.stop(project.meta.id);
+      onTriggerAlert?.({
+        variant: 'emergency',
+        word: 'EMERGENCY',
+        jp: '緊急停止',
+        speed: 0.55,
+        rate: 2.4,
+        duration: 2000,
+      });
       toast('Run stopped', { description: 'Finished work is kept; Continue picks up from here.' });
       onRefresh();
     } catch (e: any) {
@@ -244,7 +259,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   };
 
   return (
-    <div className="dock">
+    <div className="dock" data-transmitting={sending}>
       <div className="dock-inner">
         <AnimatePresence>
           {previewFocused && hasTex && !mentionItems.length ? (
@@ -342,7 +357,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 <input type="file" multiple hidden onChange={uploadFiles} />
               </label>
             ) : null}
-            <button type="button" className="send-btn" disabled={sending} onClick={submit} title="Send (Ctrl+Enter)">
+            <button type="button" className="send-btn" aria-busy={sending} disabled={sending} onClick={submit} title="Send (Ctrl+Enter)">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 19V5M5 12l7-7 7 7" />
               </svg>
@@ -543,7 +558,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
 
               <div className="spacer" />
 
-              {running ? (
+              {running || quotaExhausted ? (
                 <div className="pop-anchor">
                   <button
                     type="button"
@@ -554,9 +569,14 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                   </button>
                   <AnimatePresence>
                     {openPop === 'stop' ? (
-                      <motion.div key="stop-pop" className="pop-card right" style={{ width: '18rem' }} {...POP_MOTION}>
+                      <motion.div key="stop-pop" className="pop-card right" style={{ width: '19.5rem' }} {...POP_MOTION}>
+                        <div className="eva-pop-af">
+                          <EvaAlertFlash variant="danger" word="DANGER" jp="危険" tag="ALERT" contained />
+                        </div>
                         <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.45, marginBottom: '0.6rem' }}>
-                          Stop the active run? Finished work is kept and Continue resumes from here.
+                          {quotaExhausted && !running
+                            ? 'Stop waiting for quota reset? Finished work is kept; you can switch models or resume anytime.'
+                            : 'Stop the active run? Finished work is kept and Continue resumes from here.'}
                         </div>
                         <button
                           type="button"

@@ -121,6 +121,7 @@ export interface EvaFlowListingNode {
 export type EvaFlowNodeSpec = EvaFlowStackNode | EvaFlowListingNode;
 
 export interface EvaFlowLink {
+  verifiedCount?: number;
   id: string;
   /** "nodeId.cellId" */
   from: string;
@@ -221,7 +222,7 @@ function useCellBreached(cell: { id: string; state?: EvaFlowCellState }) {
 
 type StackRF = Node<{ spec: EvaFlowStackNode }, "evaStack">;
 type ListingRF = Node<{ spec: EvaFlowListingNode }, "evaListing">;
-type LinkRF = Edge<{ cells: [string, string]; double: boolean; weight: 1 | 2 | 3 }, "evaLink">;
+type LinkRF = Edge<{ verifiedCount?: number; cells: [string, string]; double: boolean; weight: 1 | 2 | 3 }, "evaLink">;
 
 function CellHandles({ id, side }: { id: string; side: "l" | "r" }) {
   const position = side === "l" ? Position.Left : Position.Right;
@@ -419,7 +420,7 @@ function LinkEdge({ sourceX, sourceY, targetX, targetY, data, selected }: EdgePr
   // the far cell falls (both use evaFlowLinkTravel), and it runs once
   const hitA = breached.has(a);
   const hitB = breached.has(b);
-  const packet =
+  const packet = data?.verifiedCount && !breach ? <path key={data.verifiedCount} d={path} pathLength={1} className="signal-packet" fill="none"/> :
     hitA !== hitB ? (
       <path
         key={hitA ? "fwd" : "rev"}
@@ -495,7 +496,7 @@ export function toReactFlow(graph: EvaFlowGraph): { nodes: (StackRF | ListingRF)
       target: t,
       sourceHandle: `${sc}:${(l.fromSide ?? "right") === "right" ? "r" : "l"}`,
       targetHandle: `${tc}:${(l.toSide ?? "left") === "left" ? "l" : "r"}`,
-      data: { cells: [sc, tc], double: !!l.double, weight: l.weight ?? 1 },
+      data: { verifiedCount:l.verifiedCount, cells: [sc, tc], double: !!l.double, weight: l.weight ?? 1 },
     } as LinkRF;
   });
   return { nodes, edges };

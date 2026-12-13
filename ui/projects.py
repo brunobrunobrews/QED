@@ -185,8 +185,19 @@ def pid(out: str) -> int | None:
 
 def _alive(p: int) -> bool:
     if os.name == "nt":
-        r = subprocess.run(["tasklist", "/FI", f"PID eq {p}", "/NH"], capture_output=True, text=True)
-        return str(p) in r.stdout
+        # Avoid a blocking tasklist subprocess on every UI poll.
+        import _winapi
+        if not 0 < p <= 0xffffffff:
+            return False
+        try:
+            handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, p)
+        except OSError as exc:
+            # Only discard the PID file when Windows says the PID is invalid.
+            return exc.winerror != 87
+        try:
+            return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+        finally:
+            _winapi.CloseHandle(handle)
     try:
         # Check /proc/<pid>/stat on Linux to avoid treating zombie children as alive
         stat_p = f"/proc/{p}/stat"
@@ -255,33 +266,33 @@ def heartbeat(out: str, alive: bool | None = None) -> dict:
 
 def kill(out: str) -> None:
     p = pid(out)
-    if p is None:
-        return
-    if os.name == "nt":
-        # Verify the PID still belongs to a Python/bash/QED process before force-killing
-        r = subprocess.run(
-            ["tasklist", "/FI", f"PID eq {p}", "/FO", "CSV", "/NH"],
-            capture_output=True, text=True,
-        )
-        line = (r.stdout or "").lower()
-        if any(tok in line for tok in ("python", "bash", "sh.exe", "claude", "node", "codex", "agy")):
-            subprocess.run(["taskkill", "/PID", str(p), "/T", "/F"], capture_output=True)
-    else:
-        import signal
+    if p is not None:
+        if os.name == "nt":
+            # Verify the PID still belongs to a Python/bash/QED process before force-killing
+            r = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {p}", "/FO", "CSV", "/NH"],
+                capture_output=True, text=True,
+            )
+            line = (r.stdout or "").lower()
+            if any(tok in line for tok in ("python", "bash", "sh.exe", "claude", "node", "codex", "agy")):
+                subprocess.run(["taskkill", "/PID", str(p), "/T", "/F"], capture_output=True)
+        else:
+            import signal
+            try:
+                pgid = os.getpgid(p)
+                os.killpg(pgid, signal.SIGTERM)
+                deadline = time.time() + 3.0
+                while time.time() < deadline and _alive(p):
+                    time.sleep(0.15)
+                if _alive(p):
+                    os.killpg(pgid, signal.SIGKILL)
+            except OSError:
+                pass
+    for fname in (PID_FILE, "usage_limit.json"):
         try:
-            pgid = os.getpgid(p)
-            os.killpg(pgid, signal.SIGTERM)
-            deadline = time.time() + 3.0
-            while time.time() < deadline and _alive(p):
-                time.sleep(0.15)
-            if _alive(p):
-                os.killpg(pgid, signal.SIGKILL)
+            os.remove(os.path.join(out, fname))
         except OSError:
             pass
-    try:
-        os.remove(os.path.join(out, PID_FILE))
-    except OSError:
-        pass
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" color="#ff513c" viewBox="0 0 228 132" role="img" aria-label="QED — Proof Operations">
+    <g fill="currentColor" fill-rule="evenodd">
+      <!-- The Q tail sweeps into the central vein. -->
+      <path d="M38 6C-9 6-9 79 38 79S85 6 38 6ZM38 10C16 10 16 75 38 75S60 10 38 10Z"/>
+      <path d="M27 66Q35 54 53 70Q73 88 98 78L151 47Q123 68 99 85Q70 103 49 79Q34 61 27 70Z"/>
+      <path d="M69 21H121L123 41H120Q116 25 101 25H92V50H99Q109 50 110 39H113V65H110Q109 54 99 54H92V76H101L93 81H69V78L77 76V26L69 24Z"/>
+      <path d="M103 78L128 61H141C188 61 188 111 141 111H103V108L112 106V76L103 81ZM127 66V107H136C162 107 162 65 136 65Z"/>
+      <path d="M125 59L130 32L144 19L142 34L158 11L176 6L169 19L190 6L225 2L209 23L188 31L202 32L181 46L163 45L174 51L151 57L135 55Z"/>
+    </g>
+    <path d="M124 60L157 36L188 22L219 6M157 36L158 19M157 36L180 38M188 22L190 13M188 22L204 21M142 47L139 36" stroke="#0e0c0b" stroke-width="3" fill="none"/>
+    <text x="4" y="129" fill="currentColor" font-family="Consolas,monospace" font-size="13" letter-spacing="5">PROOF OPERATIONS</text>
+  </svg>

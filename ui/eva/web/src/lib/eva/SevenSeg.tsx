@@ -92,7 +92,7 @@ export function EvaSevenSeg({
       role="img"
       preserveAspectRatio="xMidYMid meet"
     >
-      <g transform="translate(8, 2) skewX(-6)">
+      <g key={value} className="digit-roll" transform="translate(8, 2) skewX(-6)">
         {items.map((it, idx) => (
           <SevenSegChar key={idx} ch={it.ch} x={it.x} />
         ))}

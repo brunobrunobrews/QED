@@ -269,7 +269,7 @@ export function ProofView({ projectId, proof }: ProofViewProps) {
                           <MathText text={st.title} />
                         </span>
                         {st.is_key ? <span className="badge accent">Key step</span> : null}
-                        <span className={`badge ${stepTone(st.status)}`}>
+                        <span key={st.status} className={`badge ${stepTone(st.status)}`}>
                           <i />
                           {st.verifier_kind || st.status}
                         </span>

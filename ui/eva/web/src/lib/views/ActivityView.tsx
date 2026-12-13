@@ -74,6 +74,7 @@ export function ActivityView({ projectId, activity, onConnect }: ActivityViewPro
     const drawn = edges
       .filter((e) => pos[e.from] && pos[e.to])
       .map((e) => ({
+        from:e.from, to:e.to,
         x1: pos[e.from].x,
         y1: pos[e.from].y,
         x2: pos[e.to].x,
@@ -219,7 +220,7 @@ export function ActivityView({ projectId, activity, onConnect }: ActivityViewPro
               </div>
             ) : (
               messages.map((m: any) => (
-                <div key={m.id} data-type={m.type} className="mcard card" style={{ borderLeftColor: m.color }}>
+                <div key={m.id} data-type={m.type} className={m === messages[0] ? "mcard card received" : "mcard card"} style={{ borderLeftColor: m.color }}>
                   <div className="mhead">
                     <strong>
                       #{m.id} @{magiDisplayText(m.from)}
@@ -260,7 +261,8 @@ export function ActivityView({ projectId, activity, onConnect }: ActivityViewPro
               <svg viewBox={`0 0 ${commSvg.W} ${commSvg.H}`} className="comm-svg">
                 {commSvg.edges.map((e, i) => (
                   <line
-                    key={i}
+                    key={e.from+'-'+e.to+'-'+e.count+'-'+i}
+                    className="comm-link"
                     x1={e.x1}
                     y1={e.y1}
                     x2={e.x2}
@@ -280,7 +282,7 @@ export function ActivityView({ projectId, activity, onConnect }: ActivityViewPro
                 ))}
                 {commSvg.nodes.map((n) => (
                   <g key={n.id} transform={`translate(${n.x}, ${n.y})`}>
-                    <circle r="17" fill="var(--surface-2)" stroke={n.color} strokeWidth="2.2" />
+                    <circle key={commSvg.edges.reduce((sum,e)=>sum+((e.from===n.id||e.to===n.id)?e.count:0),0)} className="comm-hit" r="17" fill="var(--surface-2)" stroke={n.color} strokeWidth="2.2" />
                     <text y="4" textAnchor="middle" fill="var(--text)" fontSize="11" fontWeight="700">
                       {n.id.slice(0, 3)}
                     </text>

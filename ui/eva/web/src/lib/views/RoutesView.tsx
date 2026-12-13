@@ -81,7 +81,7 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
       .map(([a, b]) => {
         const p1 = pos[a];
         const p2 = pos[b];
-        return { d: tracePath(p1.x+71,p1.y,p2.x-71,p2.y) };
+        return { verified:p1.n.status === "verified", d: tracePath(p1.x+71,p1.y,p2.x-71,p2.y) };
       });
     return { width, height, nodes: Object.values(pos), edges: drawnEdges };
   }, [picked]);
@@ -219,7 +219,10 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
                     <div className="sub-cap">Proof Step Dependency Graph (click a step to inspect)</div>
                     <svg viewBox={`0 0 ${dagLayout.width} ${dagLayout.height}`} className="dag-svg">
                       {dagLayout.edges.map((e, i) => (
-                        <path key={i} d={e.d} fill="none" stroke="var(--border)" strokeWidth="1.6" />
+                        <g key={i}>
+                          <path d={e.d} fill="none" stroke="var(--border)" strokeWidth="1.6" />
+                          {e.verified && <path d={e.d} fill="none" pathLength="1" className="signal-packet"/>}
+                        </g>
                       ))}
                       {dagLayout.nodes.map((item) => (
                         <g

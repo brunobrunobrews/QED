@@ -2,8 +2,9 @@ import { HexProgress, RouteRails } from '../eva/ProofInstruments';
 import { ProofFlowBoard } from '../eva/ProofFlowBoard';
 import { EvaHexField } from '../evangelion/hex-field';
 import { useState } from 'react';
+import { Gauge } from '../eva/Atmosphere';
 import { AnimatePresence, motion } from 'motion/react';
-import { ProgressRing } from '../components/ProgressRing';
+
 import { MathText } from '../components/MathText';
 import { LooseDbPanel } from '../components/LooseDbPanel';
 import { EvaLevelBars } from '../eva/EvaLevelBars';
@@ -68,7 +69,7 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
     <div className="ov">
       <div className="stage-bar card">
         <HexProgress key={project.meta.id} percent={stageFlow.percent} />
-        <ProgressRing percent={stageFlow.percent} done={stageFlow.proved} size={40} />
+        <Gauge percent={stageFlow.percent} heartbeat={project.activity?.heartbeat} running={project.meta.running}/>
         <div className="stages">
           {displayStages.map((st: any, i: number) => (
             <div key={st.id || st.label} style={{ display: 'contents' }}>

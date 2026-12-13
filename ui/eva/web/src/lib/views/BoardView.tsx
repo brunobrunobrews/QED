@@ -5,12 +5,37 @@ import { magiDisplayText } from '../magi';
 import { MathText } from '../components/MathText';
 import { Switch } from '../components/Switch';
 
+interface AgentEntry {
+  role: string;
+  name: string;
+  active: unknown[];
+  waiting?: boolean;
+  waiting_until?: string;
+  calls: number;
+  now_text: string;
+  now_elapsed: string;
+  elapsed_text: string;
+  model: string;
+}
+
 interface BoardViewProps {
   projectId: string;
   activity: any;
   mentions: { name: string; desc: string }[];
+  channel?: string;
+  onSelectChannel?: (ch: string) => void;
   onRefresh: () => void;
 }
+
+const ROLE_TO_HANDLE: Record<string, string> = {
+  literature: 'literature_survey',
+  summary: 'proof_summary',
+};
+
+const HANDLE_TO_ROLE: Record<string, string> = {
+  literature_survey: 'literature',
+  proof_summary: 'summary',
+};
 
 const QUICK_TARGETS = [
   { handle: 'strategist', label: '@strategist', desc: 'Chair / route planner' },
@@ -26,9 +51,19 @@ const QUICK_TARGETS = [
   { handle: 'all', label: '@all', desc: 'Broadcast to all' },
 ];
 
-export function BoardView({ projectId, activity, mentions, onRefresh }: BoardViewProps) {
-  const [channel, setChannel] = useState<string>('all');
+const padNum = (i: number) => String(i + 1).padStart(2, '0');
+
+export function BoardView({
+  projectId,
+  activity,
+  mentions,
+  channel: externalChannel,
+  onSelectChannel,
+  onRefresh,
+}: BoardViewProps) {
+  const [localChannel, setLocalChannel] = useState<string>('all');
   const [target, setTarget] = useState<string>('strategist');
+  const [paused, setPaused] = useState<boolean>(false);
   const [showEvents, setShowEvents] = useState<boolean>(false);
   const [draft, setDraft] = useState<string>('');
   const [replyTo, setReplyTo] = useState<{ id: number; from: string } | null>(null);
@@ -37,9 +72,42 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const channel = externalChannel || localChannel;
+  const setChannel = (ch: string) => {
+    setLocalChannel(ch);
+    onSelectChannel?.(ch);
+  };
+
   const rawMessages: any[] = activity?.messages ?? [];
   const pendingReplies: { id: number; role: string; started: number }[] = activity?.pending_replies ?? [];
-  const agents: any[] = activity?.agents ?? [];
+  const rawAgents: AgentEntry[] = activity?.agents ?? [];
+
+  // Keep the 3D monolith chamber populated even before the first run creates agent stats
+  const agents: AgentEntry[] = useMemo(() => {
+    if (rawAgents.length) return rawAgents;
+    return QUICK_TARGETS.filter((t) => t.handle !== 'all').map((t) => ({
+      role: t.handle,
+      name: t.handle,
+      active: [],
+      calls: 0,
+      now_text: '',
+      now_elapsed: '',
+      elapsed_text: '',
+      model: '',
+    }));
+  }, [rawAgents]);
+
+  // Normalize channel to board handle for message filtering and compose targeting
+  const channelHandle = ROLE_TO_HANDLE[channel] ?? channel;
+
+  useEffect(() => {
+    if (externalChannel) {
+      const h = ROLE_TO_HANDLE[externalChannel] ?? externalChannel;
+      if (h !== 'all' && h !== 'human' && h !== 'orchestrator') {
+        setTarget(h);
+      }
+    }
+  }, [externalChannel]);
 
   const chronological = useMemo(() => [...rawMessages].reverse(), [rawMessages]);
 
@@ -59,10 +127,14 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
   const visibleMessages = useMemo(() => {
     return chronological.filter((m) => {
       if (!showEvents && m.type === 'event') return false;
-      if (channel === 'all') return true;
-      return m.from === channel || (m.to || []).includes(channel) || (m.to || []).includes('all');
+      if (channelHandle === 'all') return true;
+      return (
+        m.from === channelHandle ||
+        (m.to || []).includes(channelHandle) ||
+        (m.to || []).includes('all')
+      );
     });
-  }, [chronological, showEvents, channel]);
+  }, [chronological, showEvents, channelHandle]);
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -84,11 +156,30 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
     return out;
   }, [mentions]);
 
-  const selectChannel = (ch: string) => {
+  const selectedAgent = useMemo(() => {
+    if (channel === 'all' || channel === 'human') return null;
+    const mappedRole = HANDLE_TO_ROLE[channel] ?? channel;
+    return agents.find((a) => a.role === channel || a.role === mappedRole || (ROLE_TO_HANDLE[a.role] ?? a.role) === channelHandle) ?? null;
+  }, [agents, channel, channelHandle]);
+
+  const selectFilter = (ch: string) => {
     setChannel(ch);
-    if (ch !== 'all' && ch !== 'human' && ch !== 'orchestrator') {
-      setTarget(ch);
+    const h = ROLE_TO_HANDLE[ch] ?? ch;
+    if (h !== 'all' && h !== 'human' && h !== 'orchestrator') {
+      setTarget(h);
     }
+  };
+
+  const connectMonolith = (a: AgentEntry) => {
+    const h = ROLE_TO_HANDLE[a.role] ?? a.role;
+    if (channel === a.role || channelHandle === h) {
+      // Clicking the active monolith toggles back to ALL DISPATCHES
+      setChannel('all');
+      return;
+    }
+    setChannel(a.role);
+    setTarget(h);
+    requestAnimationFrame(() => inputRef.current?.focus());
   };
 
   const handleReplyClick = (msg: any) => {
@@ -132,224 +223,275 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
     }
   };
 
-  const activeRoles = useMemo(() => {
-    const s = new Set<string>();
-    for (const a of agents) {
-      if (a.active?.length && !a.waiting) s.add(a.role);
-    }
-    return s;
-  }, [agents]);
-
   return (
-    <div className="board-page">
-      <aside className="board-rail card">
-        <div className="board-rail-head">
-          <span className="sub-cap" style={{ margin: 0 }}>COMM CHANNELS // 通信</span>
-          <span className="mono dim">{roleCounts.all || 0}</span>
+    <section className="committee committee-board" aria-label="Proof committee and agent board">
+      <header>
+        <strong>TEXT ONLY</strong>
+        <span>PROOF COMMITTEE // {agents.length} CHANNELS</span>
+        <div className="committee-filters" role="tablist" aria-label="Board channel filter">
+          <button
+            type="button"
+            className={`cf-pill${channelHandle === 'all' ? ' on' : ''}`}
+            onClick={() => selectFilter('all')}
+          >
+            ALL ({roleCounts.all || 0})
+          </button>
+          <button
+            type="button"
+            className={`cf-pill${channelHandle === 'human' ? ' on' : ''}`}
+            onClick={() => selectFilter('human')}
+          >
+            @HUMAN ({roleCounts.human || 0})
+          </button>
         </div>
         <button
           type="button"
-          className={`board-ch${channel === 'all' ? ' on' : ''}`}
-          onClick={() => selectChannel('all')}
+          className="orbit-toggle"
+          aria-pressed={paused}
+          onClick={() => setPaused((p) => !p)}
         >
-          <span className="board-ch-dot" style={{ background: 'var(--accent-text)' }} />
-          <span className="board-ch-name">ALL DISPATCHES</span>
-          <span className="mono dim">{roleCounts.all || 0}</span>
+          {paused ? 'RESUME ORBIT' : 'PAUSE ORBIT'}
         </button>
-        <button
-          type="button"
-          className={`board-ch${channel === 'human' ? ' on' : ''}`}
-          onClick={() => selectChannel('human')}
-        >
-          <span className="board-ch-dot" style={{ background: 'var(--ok)' }} />
-          <span className="board-ch-name">@HUMAN THREAD</span>
-          <span className="mono dim">{roleCounts.human || 0}</span>
-        </button>
+      </header>
 
-        <div className="board-rail-sep">AGENTS</div>
-        <div className="board-rail-list">
-          {QUICK_TARGETS.filter((t) => t.handle !== 'all').map((t) => {
-            const live = activeRoles.has(t.handle) || pendingReplies.some((p) => p.role === t.handle);
-            const cnt = roleCounts[t.handle] || 0;
-            return (
-              <button
-                key={t.handle}
-                type="button"
-                className={`board-ch${channel === t.handle ? ' on' : ''}`}
-                onClick={() => selectChannel(t.handle)}
-                title={t.desc}
-              >
-                <span className={`board-ch-dot${live ? ' live' : ''}`} />
-                <span className="board-ch-name">@{magiDisplayText(t.handle)}</span>
-                {cnt > 0 ? <span className="mono dim">{cnt}</span> : null}
-              </button>
-            );
-          })}
-        </div>
-      </aside>
-
-      <section className="board-main card">
-        <div className="board-head">
-          <div>
-            <strong>
-              {channel === 'all' ? 'AGENT BOARD // ALL CHANNELS' : `CHANNEL // @${magiDisplayText(channel)}`}
-            </strong>
-            <div className="dim" style={{ fontSize: '0.78rem' }}>
-              Direct two-way comms · Ask &amp; Reply Now for immediate response, or Queue for next pipeline turn.
+      <div className="committee-body committee-board-body">
+        <div className="chamber">
+          <div className="camera">
+            <div className="table-plane" aria-hidden />
+            <div className="orbit" data-paused={paused}>
+              {agents.map((a, i) => {
+                const h = ROLE_TO_HANDLE[a.role] ?? a.role;
+                const isSelected = channel === a.role || channelHandle === h;
+                const isLive = (a.active?.length > 0 && !a.waiting) || pendingReplies.some((p) => p.role === h || p.role === a.role);
+                const msgCount = roleCounts[h] || roleCounts[a.role] || 0;
+                const statusTxt = a.waiting
+                  ? 'QUOTA WAIT'
+                  : isLive
+                    ? 'LIVE'
+                    : msgCount > 0
+                      ? `${msgCount} MSG`
+                      : 'STANDBY';
+                return (
+                  <button
+                    key={a.role}
+                    type="button"
+                    className={`monolith${isLive ? ' is-live' : ''}`}
+                    aria-pressed={isSelected}
+                    aria-label={magiDisplayText(a.name)}
+                    title={`${magiDisplayText(a.name)} — click to filter & message (${statusTxt})`}
+                    onClick={() => connectMonolith(a)}
+                    style={{
+                      transform: `rotateY(${(360 * i) / agents.length}deg) translateZ(calc(-1 * var(--radius)))`,
+                    }}
+                  >
+                    <span className="slab-front">
+                      {msgCount > 0 && <i key={msgCount} className="slab-signal" aria-hidden/>}
+                      <strong>{padNum(i)}</strong>
+                      <b>{magiDisplayText(a.name)}</b>
+                      <small>{statusTxt}</small>
+                    </span>
+                    <span className="slab-back">
+                      <strong>{padNum(i)}</strong>
+                      <small>Q.E.D.</small>
+                    </span>
+                    <i className="edge-left" />
+                    <i className="edge-right" />
+                    <i className="edge-top" />
+                    <i className="edge-bottom" />
+                  </button>
+                );
+              })}
             </div>
           </div>
-          <label className="ev-tog">
-            <span>System events</span>
-            <Switch checked={showEvents} label="Show system events" onChange={setShowEvents} />
-          </label>
+          <div className="chamber-caption">
+            {selectedAgent ? (
+              <>
+                <span className="cc-focus">LOCKED: @{magiDisplayText(selectedAgent.name)}</span>
+                <span className="cc-meta">
+                  {selectedAgent.model || 'DEFAULT'} · {selectedAgent.calls} CALLS
+                  {selectedAgent.elapsed_text ? ` · ${selectedAgent.elapsed_text}` : ''}
+                </span>
+                <button type="button" className="cc-clear" onClick={() => selectFilter('all')}>
+                  SHOW ALL
+                </button>
+              </>
+            ) : (
+              <span className="cc-meta">CLICK A MONOLITH TO FILTER CHANNEL &amp; TARGET AGENT</span>
+            )}
+          </div>
         </div>
 
-        <div className="board-stream selectable">
-          {!visibleMessages.length && !pendingReplies.length ? (
-            <div className="board-empty">
-              <p className="muted" style={{ margin: 0 }}>
-                No dispatches on this channel yet. Select a target below and press <b>Ask &amp; Reply Now</b> to speak
-                directly with an agent, or <b>Queue for Run</b> to steer its next turn.
-              </p>
-            </div>
-          ) : (
-            visibleMessages.map((m) => {
-              const isHuman = m.from === 'human';
-              const isAuto = Boolean(m.context?.auto_summary);
-              const isLive = Boolean(m.context?.live_chat);
-              return (
-                <article
-                  key={m.id}
-                  data-type={m.type}
-                  className={`bmsg${isHuman ? ' me' : ''}${m.type === 'event' ? ' ev' : ''}`}
-                  style={!isHuman ? { borderLeftColor: m.color } : undefined}
-                >
-                  <div className="mhead">
-                    <strong>
-                      #{m.id} @{magiDisplayText(m.from)}
-                    </strong>
-                    <span className="dim">→</span>
-                    <span className="mono acc">
-                      {m.to?.length ? m.to.map((x: string) => `@${magiDisplayText(x)}`).join(' ') : 'board'}
-                    </span>
-                    <span
-                      className={`badge ${
-                        m.type === 'escalation'
-                          ? 'bad'
-                          : m.type === 'cannot_follow'
-                            ? 'warn'
-                            : m.type === 'question'
-                              ? 'accent'
-                              : m.type === 'answer'
-                                ? 'ok'
-                                : ''
-                      }`}
-                    >
-                      <i />
-                      {isLive ? 'live reply' : isAuto ? 'agent update' : m.type.replace('_', ' ')}
-                    </span>
-                    {m.reply_to ? <span className="mono dim">re #{m.reply_to}</span> : null}
-                    <span className="mono dim" style={{ marginLeft: 'auto' }}>
-                      {m.ts}
-                    </span>
-                    {!isHuman && m.type !== 'event' ? (
-                      <button
-                        type="button"
-                        className="btn-link"
-                        style={{ fontSize: '0.74rem' }}
-                        onClick={() => handleReplyClick(m)}
-                      >
-                        Reply
-                      </button>
-                    ) : null}
-                  </div>
-                  {m.text ? <MathText text={m.text} block /> : null}
-                </article>
-              );
-            })
-          )}
-
-          {pendingReplies.map((p) => (
-            <div key={`pending-${p.id}-${p.role}`} className="bmsg pending">
-              <div className="mhead">
-                <span className="spin" style={{ width: '0.7rem', height: '0.7rem' }} />
-                <strong>@{magiDisplayText(p.role)}</strong>
-                <span className="muted">is composing a reply to #{p.id}…</span>
+        <div className="committee-board-pane">
+          <div className="board-head committee-board-head">
+            <div style={{ minWidth: 0 }}>
+              <strong>
+                {channelHandle === 'all'
+                  ? 'AGENT BOARD // ALL DISPATCHES'
+                  : `CHANNEL // @${magiDisplayText(channelHandle)}`}
+              </strong>
+              <div className="cb-sub">
+                {selectedAgent?.now_text
+                  ? `${selectedAgent.now_text}${selectedAgent.now_elapsed ? ` (${selectedAgent.now_elapsed})` : ''}`
+                  : 'Ask & Reply Now for immediate response, or Queue for next pipeline turn.'}
               </div>
             </div>
-          ))}
-          <div ref={feedEndRef} />
-        </div>
-
-        <div className="board-compose">
-          <div className="board-compose-bar">
-            <label className="board-to-lbl">
-              <span className="dim">TO</span>
-              <select
-                aria-label="Recipient agent"
-                value={target}
-                onChange={(e) => setTarget(e.currentTarget.value)}
-              >
-                {targetOptions.map((o) => (
-                  <option key={o.handle} value={o.handle}>
-                    @{magiDisplayText(o.handle)} — {o.desc}
-                  </option>
-                ))}
-              </select>
+            <label className="ev-tog">
+              <span>System events</span>
+              <Switch checked={showEvents} label="Show system events" onChange={setShowEvents} />
             </label>
-            {replyTo ? (
-              <span className="badge accent">
-                Replying to #{replyTo.id} (@{magiDisplayText(replyTo.from)})
-                <button
-                  type="button"
-                  className="btn-link"
-                  style={{ marginLeft: '0.35rem' }}
-                  onClick={() => setReplyTo(null)}
-                >
-                  ×
-                </button>
-              </span>
-            ) : null}
           </div>
 
-          <div className="board-compose-row">
-            <textarea
-              ref={inputRef}
-              rows={2}
-              value={draft}
-              disabled={sending !== 'none'}
-              placeholder={`Transmit to @${magiDisplayText(target)}… (Ctrl+Enter to Ask & Reply Now)`}
-              onChange={(e) => setDraft(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault();
-                  void sendMessage('ask');
-                }
-              }}
-            />
-            <div className="board-compose-acts">
-              <button
-                type="button"
-                className="btn-pill primary"
-                disabled={!draft.trim() || sending !== 'none'}
-                onClick={() => void sendMessage('ask')}
-                title="Transmit and invoke the agent immediately for a live reply"
-              >
-                {sending === 'ask' ? 'TRANSMITTING…' : 'Ask & Reply Now'}
-              </button>
-              <button
-                type="button"
-                className="btn-pill"
-                disabled={!draft.trim() || sending !== 'none'}
-                onClick={() => void sendMessage('queue')}
-                title="Queue on the board for the agent's next pipeline turn"
-              >
-                {sending === 'queue' ? 'QUEUING…' : 'Queue for Run'}
-              </button>
+          <div className="board-stream committee-board-stream selectable">
+            {!visibleMessages.length && !pendingReplies.length ? (
+              <div className="board-empty">
+                <p className="muted" style={{ margin: 0 }}>
+                  No dispatches on this channel yet. Click a monolith or choose a recipient below and press{' '}
+                  <b>Ask &amp; Reply Now</b> to speak directly with an agent, or <b>Queue for Run</b> to steer its next turn.
+                </p>
+              </div>
+            ) : (
+              visibleMessages.map((m) => {
+                const isHuman = m.from === 'human';
+                const isAuto = Boolean(m.context?.auto_summary);
+                const isLive = Boolean(m.context?.live_chat);
+                return (
+                  <article
+                    key={m.id}
+                    data-type={m.type}
+                    className={`bmsg${isHuman ? ' me' : ''}${m.type === 'event' ? ' ev' : ''}`}
+                    style={!isHuman ? { borderLeftColor: m.color } : undefined}
+                  >
+                    {m.reply_to && <svg className="reply-link" viewBox="0 0 90 18" aria-hidden>
+                      <path d="M1 2H28L42 16H89" fill="none" stroke="currentColor"/>
+                      <path d="M1 2H28L42 16H89" pathLength="1" fill="none" className="signal-packet"/>
+                    </svg>}
+                    <div className="mhead">
+                      <strong>
+                        #{m.id} @{magiDisplayText(m.from)}
+                      </strong>
+                      <span className="dim">→</span>
+                      <span className="mono acc">
+                        {m.to?.length ? m.to.map((x: string) => `@${magiDisplayText(x)}`).join(' ') : 'board'}
+                      </span>
+                      <span
+                        className={`badge ${
+                          m.type === 'escalation'
+                            ? 'bad'
+                            : m.type === 'cannot_follow'
+                              ? 'warn'
+                              : m.type === 'question'
+                                ? 'accent'
+                                : m.type === 'answer'
+                                  ? 'ok'
+                                  : ''
+                        }`}
+                      >
+                        <i />
+                        {isLive ? 'live reply' : isAuto ? 'agent update' : m.type.replace('_', ' ')}
+                      </span>
+                      {m.reply_to ? <span className="mono dim">re #{m.reply_to}</span> : null}
+                      <span className="mono dim" style={{ marginLeft: 'auto' }}>
+                        {m.ts}
+                      </span>
+                      {!isHuman && m.type !== 'event' ? (
+                        <button
+                          type="button"
+                          className="btn-link"
+                          style={{ fontSize: '0.74rem' }}
+                          onClick={() => handleReplyClick(m)}
+                        >
+                          Reply
+                        </button>
+                      ) : null}
+                    </div>
+                    {m.text ? <MathText text={m.text} block /> : null}
+                  </article>
+                );
+              })
+            )}
+
+            {pendingReplies.map((p) => (
+              <div key={`pending-${p.id}-${p.role}`} className="bmsg pending">
+                <div className="mhead">
+                  <span className="spin" style={{ width: '0.7rem', height: '0.7rem' }} />
+                  <strong>@{magiDisplayText(p.role)}</strong>
+                  <span className="muted">is composing a reply to #{p.id}…</span>
+                </div>
+              </div>
+            ))}
+            <div ref={feedEndRef} />
+          </div>
+
+          <div className="board-compose committee-board-compose">
+            <div className="board-compose-bar">
+              <label className="board-to-lbl">
+                <span className="dim">TO</span>
+                <select
+                  aria-label="Recipient agent"
+                  value={target}
+                  onChange={(e) => setTarget(e.currentTarget.value)}
+                >
+                  {targetOptions.map((o) => (
+                    <option key={o.handle} value={o.handle}>
+                      @{magiDisplayText(o.handle)} — {o.desc}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {replyTo ? (
+                <span className="badge accent">
+                  Replying to #{replyTo.id} (@{magiDisplayText(replyTo.from)})
+                  <button
+                    type="button"
+                    className="btn-link"
+                    style={{ marginLeft: '0.35rem' }}
+                    onClick={() => setReplyTo(null)}
+                  >
+                    ×
+                  </button>
+                </span>
+              ) : null}
+            </div>
+
+            <div className="board-compose-row">
+              <textarea
+                ref={inputRef}
+                rows={2}
+                value={draft}
+                disabled={sending !== 'none'}
+                placeholder={`Transmit to @${magiDisplayText(target)}… (Ctrl+Enter to Ask & Reply Now)`}
+                onChange={(e) => setDraft(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    void sendMessage('ask');
+                  }
+                }}
+              />
+              <div className="board-compose-acts">
+                <button
+                  type="button"
+                  className="btn-pill primary"
+                  disabled={!draft.trim() || sending !== 'none'}
+                  onClick={() => void sendMessage('ask')}
+                  title="Transmit and invoke the agent immediately for a live reply"
+                >
+                  {sending === 'ask' ? 'TRANSMITTING…' : 'Ask & Reply Now'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-pill"
+                  disabled={!draft.trim() || sending !== 'none'}
+                  onClick={() => void sendMessage('queue')}
+                  title="Queue on the board for the agent's next pipeline turn"
+                >
+                  {sending === 'queue' ? 'QUEUING…' : 'Queue for Run'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      </section>
-    </div>
+      </div>
+    </section>
   );
 }

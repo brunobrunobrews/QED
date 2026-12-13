@@ -60,8 +60,10 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8501)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--no-auto-resume", action="store_true", help="Leave quota resumption to another running server")
     args = parser.parse_args()
-    url = f"http://localhost:{args.port}"
+    app.state.disable_auto_resume = args.no_auto_resume
+    url = f"http://127.0.0.1:{args.port}"
     if not args.no_browser:
         threading.Timer(0.9, lambda: webbrowser.open(url)).start()
     import uvicorn

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QED / AT Field design study</title>
+<link rel="stylesheet" href="assets/alert-preview.css">
+<style>
+:root{color-scheme:dark;--bg:#100e0c;--panel:#17120f;--line:#493025;--amber:#ffac55;--ink:#fff0dc;--muted:#c5a88f;--mint:#8ceac1;--red:#ff5944}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,sans-serif}button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:2px solid white;outline-offset:4px}h1,h2,p{margin:0}h1,h2{line-height:1}.mono,.eyebrow,.word,.number,.routes,.status{font-family:Consolas,'Courier New',monospace}.eyebrow{font-size:11px;letter-spacing:.17em;text-transform:uppercase;color:var(--amber)}.wrap{max-width:1320px;margin:auto;padding:24px clamp(16px,4vw,62px) 52px}.mast,.section-head,.foot{display:flex;justify-content:space-between;align-items:center;gap:20px}.mast{border-bottom:1px solid var(--line);padding-bottom:18px}.brand{display:flex;align-items:center;gap:12px}.brand svg{width:63px;color:var(--red)}.word{font-family:Georgia,serif;font-weight:bold;font-size:32px;letter-spacing:.04em;line-height:1}.status{color:var(--mint);font-size:12px}.intro{padding:35px 0 22px}.intro h1{font-family:Georgia,serif;font-weight:normal;font-size:clamp(37px,6vw,75px);margin:6px 0 10px}.muted{color:var(--muted)}.board{display:grid;grid-template-columns:205px minmax(0,1fr);border:1px solid var(--line);background:var(--panel)}.routes{padding:18px 12px;border-right:1px solid var(--line);display:grid;align-content:start;gap:7px}.routes>.eyebrow{padding:0 8px 8px}.route{border:1px solid transparent;text-align:left;background:transparent;padding:12px 9px;display:grid;gap:3px}.route small{color:var(--muted)}.route[aria-pressed=true]{border-color:#ad5331;background:#2b1911;color:var(--amber);box-shadow:inset 3px 0 var(--amber)}.route:hover{background:#302015}.field{position:relative;isolation:isolate;min-height:335px;overflow:hidden;display:grid;grid-template-columns:minmax(185px, .8fr) minmax(0,1.6fr);align-items:center;background:radial-gradient(ellipse at 72% 47%,#34120a 0,transparent 68%),repeating-linear-gradient(0deg,#fff1 0 1px,transparent 1px 4px),#130c09}.field::after{content:"";position:absolute;inset:12px;border:1px solid #a04b2f66;pointer-events:none}.readout{padding:32px 0 32px 28px;z-index:1}.readout h2{margin:8px 0 17px;font:bold clamp(35px,5vw,66px)/.9 Impact,'Arial Narrow',sans-serif;letter-spacing:.04em}.number{color:var(--amber);font-size:clamp(22px,3vw,45px);white-space:nowrap}.field svg{width:100%;height:auto;display:block;overflow:visible}.field[data-state=clear]{--signal:#8ceac1}.field[data-state=hold]{--signal:#ffae53}.field[data-state=blocked]{--signal:#ff5944}.shell{fill:none;stroke:var(--signal);stroke-width:1.4}.shell.faint{opacity:.42}.hit{fill:var(--signal);filter:drop-shadow(0 0 8px var(--signal))}.pulse{transform-origin:364px 165px;animation:impact 730ms ease-out both;fill:none;stroke:var(--signal);stroke-width:2}.field[data-state=clear] .pulse{display:none}@keyframes impact{from{transform:scale(.7);opacity:1}to{transform:scale(1.23);opacity:0}}.foot{border:1px solid var(--line);border-top:0;padding:11px 15px;flex-wrap:wrap}.section-head{margin:30px 0 11px;flex-wrap:wrap}.section-head h2{font:normal 28px Georgia,serif}.alerts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.alert{--tone:#ffb361;position:relative;overflow:hidden;min-height:146px;text-align:left;border:1px solid var(--tone);background:#20150f;padding:21px 13px 15px;color:var(--tone);display:grid;align-content:space-between}.alert[data-severity=danger]{--tone:#ff6549;background:#220f0c}.alert[data-severity=emergency]{--tone:#ff503e;background:#2b0b09}.alert::before,.alarm-screen::before,.alarm-screen::after{content:"";position:absolute;inset:0 0 auto;height:7px;background:repeating-linear-gradient(-48deg,var(--tone) 0 7px,transparent 7px 14px)}.alert b{font:clamp(24px,4vw,52px)/1 Impact,'Arial Narrow',sans-serif;letter-spacing:.035em}.alert span{font:11px Consolas,monospace;letter-spacing:.07em}.alert:hover{background:#442117}.ideas{display:grid;grid-template-columns:repeat(3,1fr);gap:17px}.ideas article{border-top:1px solid var(--line);padding-top:10px}.ideas p{margin-top:5px}.alarm{border:1px solid var(--tone);background:#140a08;color:var(--ink);width:min(740px,94vw);max-height:90vh;padding:0;--tone:#ffb361}.alarm[data-severity=danger]{--tone:#ff6549}.alarm[data-severity=emergency]{--tone:#ff503e}.alarm::backdrop{background:#090505b8}.alarm-screen{position:relative;overflow:hidden;padding:30px clamp(16px,5vw,47px);background:repeating-linear-gradient(0deg,transparent 0 3px,#0004 3px 4px),radial-gradient(ellipse at center,#781f186e,transparent 75%);animation:enter 220ms ease-out}.alarm-screen::after{inset:auto 0 0}.alarm header{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--tone)}.alarm button{background:#21120e;border:1px solid var(--tone);padding:5px 10px}.alarm h2{color:var(--tone);font:clamp(32px,9vw,110px)/1 Impact,'Arial Narrow',sans-serif;overflow-wrap:anywhere;letter-spacing:.02em;margin:25px 0 11px}.alarm[data-severity=emergency] h2{background:var(--tone);color:#1b0907;padding:.03em .1em}.alarm[data-severity=danger] h2{border-block:2px solid var(--tone)}.alarm h3{margin:0 0 5px}.alarm .jp{color:var(--tone)}@keyframes enter{from{transform:translateY(8px);opacity:.3}to{transform:none;opacity:1}}@media(max-width:720px){.board,.field{grid-template-columns:1fr}.routes{border-right:0;border-bottom:1px solid var(--line);grid-template-columns:repeat(3,minmax(0,1fr))}.routes>.eyebrow{grid-column:1/-1}.route{font-size:12px;overflow-wrap:anywhere}.readout{padding:27px 25px 0}.field svg{max-height:285px}.ideas{grid-template-columns:1fr}.alerts{gap:5px}.alert{min-height:115px;padding:15px 6px 8px}.alert b{font-size:clamp(14px,4.1vw,30px)}.alert span{font-size:9px}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
+
+.brand svg{width:clamp(117px,18vw,183px);color:#ff4937}.brand svg:hover{filter:drop-shadow(0 0 8px #ff493766)}
+.route,.alert,.test-heartbeat,.brand svg{transition:background-color 150ms,border-color 150ms,filter 150ms,transform 130ms}
+.route:active,.alert:active,.test-heartbeat:active{transform:translateY(2px)}
+.test-heartbeat,.replay{border:1px solid #9a5832;background:#21140e;padding:5px 11px;color:var(--amber);font:12px Consolas,monospace}
+.test-heartbeat:hover,.replay:hover{background:#593019}
+.alert-canvas{position:relative;aspect-ratio: 16/9;display:grid;place-items:center;overflow:hidden;border:1px solid var(--tone);background:#100907;margin:13px 0}
+.alarm header h2{margin:0;padding:0;background:none;border:0;color:var(--tone);font:700 13px Consolas,monospace}
+.alarm[data-severity] header h2{padding:0;background:none;border:0;color:var(--tone)}
+.alarm-screen{padding:20px clamp(12px,4vw,30px)}
+.alert-canvas .eu-af{--font-ui:Impact,'Arial Narrow',sans-serif;--af-red:#ff4734;--af-word:#ffa24f;--af-rule:#ff7f34;--af-field:#fa4b37;--af-field-alert:#ff9a43;animation:alert-lock 230ms cubic-bezier(.2,.8,.2,1)}
+@keyframes alert-lock{from{clip-path:inset(35% 0)}to{clip-path:inset(0)}}
+.heartbeat .shell:not(.pulse)>path{animation:field-echo 770ms ease-out both}
+.heartbeat .shell>path:nth-child(2){animation-delay:65ms}
+.heartbeat .shell>path:nth-child(3){animation-delay:130ms}
+.heartbeat .shell>path:nth-child(4){animation-delay:195ms}
+@keyframes field-echo{0%,100%{stroke-width:1.4;opacity:1}24%{stroke-width:3;stroke:#fff1ce}60%{opacity:.3}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="mast">
+  <div class="brand">
+    <svg viewBox="0 0 260 146" role="img" aria-label="QED Proof Operations. Oversized red serif letters under a fractured geometric crest.">
+      <path d="M100 22 154 7 186 19 203 14 240 37 220 50 233 58 210 74 251 120 183 98Z" fill="currentColor"/>
+      <path d="m147 21 53 57-27-9-54-44Z" fill="#100e0c"/>
+      <path d="m170 23 40 23-21 8Z" fill="#100e0c"/>
+      <path d="M103 15 228 128" stroke="currentColor" stroke-width="3"/>
+      <g fill="currentColor" font-family="Georgia, serif" font-weight="bold">
+        <text x="9" y="86" font-size="79" letter-spacing="-10">QE</text>
+        <text x="107" y="122" font-size="77">D</text>
+      </g>
+      <text x="12" y="143" fill="currentColor" font-family="Consolas, monospace" font-size="10" letter-spacing="4">PROOF OPERATIONS</text>
+    </svg>
+  </div>
+  <span class="eyebrow">EVA design mockup</span>
+</header>
+
+<div class="intro">
+  <div class="eyebrow">Routes / theorem defense</div>
+  <h1>Absolute Terror Field</h1>
+  <p class="muted">Select a sample route to see where its proof attempt meets the first unresolved step.</p>
+</div>
+<section class="board" aria-label="Routes mockup">
+  <nav class="routes" aria-label="Sample routes">
+    <span class="eyebrow">Routes</span>
+    <button class="route" data-route="hold" aria-pressed="true">01 / REDUCTION<small>Next step open</small></button>
+    <button class="route" data-route="blocked" aria-pressed="false">02 / CONTRADICTION<small>Blocked</small></button>
+    <button class="route" data-route="clear" aria-pressed="false">03 / INDUCTION<small>Verified</small></button>
+  </nav>
+  <div class="field" id="field" data-state="hold">
+    <div class="readout" aria-live="polite">
+      <p class="eyebrow">Theorem / <span id="route-id">Route 01</span></p>
+      <h2>AT FIELD</h2>
+      <p class="number"><span id="count">03 / 06</span></p>
+      <p class="eyebrow">Steps verified</p>
+      <p class="muted" id="obstacle">Next / telescoping lemma</p>
+    </div>
+    <svg viewBox="0 0 650 330" role="img" aria-label="A proof trace meets concentric octagonal field contours">
+      <defs>
+        <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#c67c52" stroke-opacity=".19"/></pattern>
+        <linearGradient id="beam"><stop stop-color="#e64524" stop-opacity="0"/><stop offset="1" stop-color="#ff733c"/></linearGradient>
+      </defs>
+      <path d="M16 18H624V310H16Z" fill="url(#grid)"/>
+      <path d="M16 31V18H32M609 18h15v13M624 296v14h-15M32 310H16v-14" fill="none" stroke="#f6a06c" opacity=".6"/>
+      <g class="shell faint"><path d="M272 30H456L562 92V238L456 300H272L166 238V92Z"/><path d="M290 52H438L524 103V227L438 278H290L204 227V103Z"/></g>
+      <g class="shell"><path d="M305 75H423L488 116V214L423 255H305L240 214V116Z"/><path d="M319 96H409L456 129V201L409 234H319L272 201V129Z"/><path d="M333 116H395L426 140V190L395 214H333L302 190V140Z"/><path d="M347 137H381L396 149V181L381 193H347L332 181V149Z"/></g>
+      <path d="M364 22V306M29 165H610" stroke="#faa970" stroke-opacity=".28" stroke-dasharray="2 8"/>
+      <path d="M40 165H240" id="beam-glow" stroke="url(#beam)" stroke-width="13" opacity=".55"/>
+      <path d="M40 165H240" id="beam-line" stroke="#ffdfad" stroke-width="2"/>
+      <circle id="impact" class="hit" cx="240" cy="165" r="5"/>
+      <path id="pulse" class="shell" d="M305 75H423L488 116V214L423 255H305L240 214V116Z"/>
+    </svg>
+  </div>
+</section>
+<div class="foot">
+  <span class="status" id="state">FIELD ACTIVE / OPEN STEP</span>
+  <button type="button" id="heartbeat" class="test-heartbeat">Send test heartbeat</button>
+</div>
+
+<div class="section-head"><h2>Alert previews</h2><span class="muted">Animated previews use the harness alert component.</span></div>
+<section class="alerts" aria-label="Alert previews">
+  <button class="alert" data-severity="alert"><span>Gate lock / 警報</span><b>ALERT</b><span>Review required ↗</span></button>
+  <button class="alert" data-severity="danger"><span>Route refuted / 危険</span><b>DANGER</b><span>Inspect affected route ↗</span></button>
+  <button class="alert" data-severity="emergency"><span>Run interrupted / 非常事態</span><b>EMERGENCY</b><span>Review interruption ↗</span></button>
+</section>
+
+<div class="section-head"><h2>More atmosphere, tied to proof events</h2></div>
+<section class="ideas" aria-label="Design suggestions">
+  <article><strong>Trace replay</strong><p class="muted">Scrub through actual tool calls. Light each branch at the moment its result arrives.</p></article>
+  <article><strong>MAGI vote reveal</strong><p class="muted">Latch each vote into its unit’s plate as it arrives. Hold the resulting verdict in view.</p></article>
+  <article><strong>Quiet standby</strong><p class="muted">Let the phosphor traces settle when idle. Bring the console back to full intensity on the next heartbeat.</p></article>
+</section>
+</main>
+
+<dialog class="alarm" id="alarm" aria-labelledby="alarm-title" aria-describedby="alarm-detail">
+  <div class="alarm-screen">
+    <header><h2 class="eyebrow" id="alarm-title"></h2><form method="dialog"><button>Close</button></form></header>
+    <div id="alert-canvas" class="alert-canvas"></div>
+    <p id="alarm-detail"></p>
+  </div>
+</dialog>
+
+<script>
+const routes = {
+  hold: ['01', '03 / 06', 'Next / telescoping lemma', 'FIELD ACTIVE / OPEN STEP', 240],
+  blocked: ['02', '01 / 05', 'Blocked / bound admits a counterexample', 'FIELD HOLDING / BLOCKED STEP', 204],
+  clear: ['03', '04 / 04', 'All plan steps verified', 'FIELD CLEARED', 610]
+};
+const get = (id) => document.getElementById(id);
+const routeButtons = document.querySelectorAll('.route');
+let pulseFrame = 0;
+for (const button of routeButtons) {
+  button.addEventListener('click', () => {
+    const key = button.dataset.route;
+    const [id, count, obstacle, state, stop] = routes[key];
+    for (const item of routeButtons) item.setAttribute('aria-pressed', String(item === button));
+    get('field').dataset.state = key;
+    get('route-id').textContent = 'Route ' + id;
+    get('count').textContent = count;
+    get('obstacle').textContent = obstacle;
+    get('state').textContent = state;
+    for (const beam of ['beam-glow', 'beam-line']) get(beam).setAttribute('d', 'M40 165H' + stop);
+    get('impact').setAttribute('cx', stop);
+    const pulse = get('pulse');
+    pulse.setAttribute('d', key === 'blocked'
+      ? 'M290 52H438L524 103V227L438 278H290L204 227V103Z'
+      : 'M305 75H423L488 116V214L423 255H305L240 214V116Z');
+    pulse.classList.remove('pulse');
+    cancelAnimationFrame(pulseFrame);
+    pulseFrame = requestAnimationFrame(() => requestAnimationFrame(() => pulse.classList.add('pulse')));
+  });
+}
+const heartbeat = get('heartbeat');
+let heartTimer;
+heartbeat.addEventListener('click', () => {
+  const field = get('field');
+  field.classList.remove('heartbeat');
+  void field.offsetWidth;
+  field.classList.add('heartbeat');
+  heartbeat.textContent = 'Heartbeat received';
+  clearTimeout(heartTimer);
+  heartTimer = setTimeout(() => {
+    field.classList.remove('heartbeat');
+    heartbeat.textContent = 'Send test heartbeat';
+  }, 1150);
+});
+</script>
+<script defer src="assets/alert-preview.js"></script>
+</body>
+</html>

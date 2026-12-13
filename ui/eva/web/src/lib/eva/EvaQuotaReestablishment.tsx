@@ -19,6 +19,7 @@ interface EvaQuotaReestablishmentProps {
     message?: string;
   };
   waitingUntilTs?: number;
+  onStop?: () => void;
 }
 
 function resolveTargetMs(quota: EvaQuotaReestablishmentProps['quota'], waitingUntilTs?: number): number {
@@ -41,7 +42,7 @@ function resolveTargetMs(quota: EvaQuotaReestablishmentProps['quota'], waitingUn
   return Date.now();
 }
 
-export function EvaQuotaReestablishment({ quota, waitingUntilTs }: EvaQuotaReestablishmentProps) {
+export function EvaQuotaReestablishment({ quota, waitingUntilTs, onStop }: EvaQuotaReestablishmentProps) {
   const [targetMs, setTargetMs] = useState<number>(() => resolveTargetMs(quota, waitingUntilTs));
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [compact, setCompact] = useState(false);
@@ -108,9 +109,16 @@ export function EvaQuotaReestablishment({ quota, waitingUntilTs }: EvaQuotaReest
               {quota.until_hm ? ` (AUTO-RESUME ${quota.until_hm})` : ''}
             </span>
           </div>
-          <button type="button" className="eu-btn" onClick={() => setCompact(false)}>
-            EXPAND CHASSIS
-          </button>
+          <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+            {onStop ? (
+              <button type="button" className="eu-btn" data-variant="emergency" onClick={onStop}>
+                STOP HARNESS
+              </button>
+            ) : null}
+            <button type="button" className="eu-btn" onClick={() => setCompact(false)}>
+              EXPAND CHASSIS
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -151,7 +159,12 @@ export function EvaQuotaReestablishment({ quota, waitingUntilTs }: EvaQuotaReest
             </small>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.45rem', flexWrap: 'wrap' }}>
+            {onStop ? (
+              <button type="button" className="eu-btn" data-variant="emergency" onClick={onStop}>
+                STOP HARNESS
+              </button>
+            ) : null}
             <button type="button" className="eu-btn" onClick={() => setCompact(true)}>
               MINIMIZE
             </button>

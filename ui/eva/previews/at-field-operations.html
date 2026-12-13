@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QED — A.T. Field / Proof Operations</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--paper:#f5e6d1;--dim:#b99d88;--rule:#593728;--gold:#ffac52;--mint:#85e7bb;--red:#ff513c}
+body{margin:0;background:#0e0c0b;color:var(--paper);font:14px/1.45 "Segoe UI",sans-serif}
+main{max-width:1440px;margin:auto;padding:20px 4vw 36px;--signal:var(--gold)}
+main[data-state=blocked]{--signal:var(--red)}
+main[data-state=clear]{--signal:var(--mint)}
+header,footer,.bar,.line,.goal{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{border-bottom:1px solid var(--rule);padding-bottom:15px}
+.seal{width:158px;color:var(--red)}
+.division{margin-right:auto;border-left:1px solid var(--rule);padding-left:20px}
+em{font:italic 17px Georgia;color:var(--dim)}
+small,button,a,.mono,footer,.bar{font:12px/1.45 Consolas,monospace;letter-spacing:.09em;text-transform:uppercase}
+small,footer{color:var(--dim)}
+.online{color:var(--mint)}
+.goal{padding:22px 0}
+h1,h2,p{margin:0}
+h1{font:clamp(40px,5vw,72px)/1 Impact,"Arial Narrow",sans-serif;letter-spacing:.02em}
+.formula{font:clamp(19px,2.1vw,31px) Georgia,serif;margin-top:5px}
+.goal>div:last-child{text-align:right}
+.console{display:grid;grid-template-columns:252px minmax(0,1fr);border:1px solid var(--rule);background:#15100e}
+aside{border-right:1px solid var(--rule)}
+.bar{min-height:44px;padding:10px 16px;border-bottom:1px solid var(--rule);color:var(--dim)}
+button,a{color:inherit;cursor:pointer;background:none;border:0}
+button:hover,a:hover{color:#fff;background:#352118}
+:focus-visible{outline:2px solid white;outline-offset:-3px}
+.route{width:100%;display:block;text-align:left;padding:20px 16px;border-bottom:1px solid var(--rule);color:var(--dim)}
+.route[aria-pressed=true]{box-shadow:inset 4px 0 var(--signal);background:linear-gradient(100deg,color-mix(in srgb,var(--signal) 13%,transparent),transparent)}
+.route strong{display:block;font:600 19px "Segoe UI",sans-serif;text-transform:none;letter-spacing:0;color:var(--paper);margin:6px 0 12px}
+.track{display:flex;gap:4px}
+.track i{height:4px;background:#48342a;flex:1}
+.track .done{background:currentColor}
+.legend{padding:18px 16px;color:var(--dim);font-size:13px}
+.signal{color:var(--signal)}
+.scope{background:radial-gradient(ellipse at 61% 50%,color-mix(in srgb,var(--signal) 10%,transparent),transparent 65%),#100b09;position:relative}
+.scope:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(transparent 0 3px,#0002 3px 4px);pointer-events:none}
+.scope svg{width:100%;display:block}
+.scope text{font:13px Consolas,monospace;letter-spacing:1px;fill:currentColor}
+.scan{stroke:var(--signal);fill:none}
+.echo{animation:echo .85s ease-out;transform-box:fill-box;transform-origin:center}
+@keyframes echo{from{transform:scale(.35);opacity:1}to{transform:scale(1.7);opacity:0}}
+.detail{display:grid;grid-template-columns:155px 1fr auto;gap:22px;align-items:center;padding:20px;border:1px solid var(--rule);border-top:0;background:#19120e}
+#count{font:30px Consolas,monospace}
+h2{font-size:20px;font-weight:600;margin:3px 0}
+#reason{color:#d6beaa}
+#replay{padding:11px 16px;border:1px solid currentColor}
+footer{padding:16px 0;flex-wrap:wrap}
+@media(max-width:850px){
+.console{grid-template-columns:1fr}aside{border:0}nav{display:grid;grid-template-columns:repeat(3,1fr)}
+.route{padding:12px 8px;letter-spacing:0;font-size:11px}.route strong{font-size:clamp(12px,3vw,18px)}
+.legend,.division{display:none}.detail{grid-template-columns:1fr auto;gap:10px}.detail article{grid-row:2;grid-column:1/-1}
+.goal{align-items:start;flex-direction:column}.goal>div:last-child{text-align:left}.seal{width:129px}
+.bar,small,footer,a{font-size:10px}.bar{padding:8px}.scope text{font-size:19px}
+}
+@media(prefers-reduced-motion:reduce){.echo{animation:none}}
+</style>
+<main id="panel" data-state="hold">
+<header>
+  <svg class="seal" viewBox="0 0 228 132" role="img" aria-label="QED — Proof Operations">
+    <g fill="currentColor" fill-rule="evenodd">
+      <!-- The Q tail sweeps into the central vein. -->
+      <path d="M38 6C-9 6-9 79 38 79S85 6 38 6ZM38 10C16 10 16 75 38 75S60 10 38 10Z"/>
+      <path d="M27 66Q35 54 53 70Q73 88 98 78L151 47Q123 68 99 85Q70 103 49 79Q34 61 27 70Z"/>
+      <path d="M69 21H121L123 41H120Q116 25 101 25H92V50H99Q109 50 110 39H113V65H110Q109 54 99 54H92V76H101L93 81H69V78L77 76V26L69 24Z"/>
+      <path d="M103 78L128 61H141C188 61 188 111 141 111H103V108L112 106V76L103 81ZM127 66V107H136C162 107 162 65 136 65Z"/>
+      <path d="M125 59L130 32L144 19L142 34L158 11L176 6L169 19L190 6L225 2L209 23L188 31L202 32L181 46L163 45L174 51L151 57L135 55Z"/>
+    </g>
+    <path d="M124 60L157 36L188 22L219 6M157 36L158 19M157 36L180 38M188 22L190 13M188 22L204 21M142 47L139 36" stroke="#0e0c0b" stroke-width="3" fill="none"/>
+    <text x="4" y="129" fill="currentColor" font-family="Consolas,monospace" font-size="13" letter-spacing="5">PROOF OPERATIONS</text>
+  </svg>
+  <div class="division"><div class="mono">Theorem defense system</div><em>Quod erat demonstrandum.</em></div>
+  <div class="mono online">● &nbsp;Simulation ready</div>
+</header>
+<div class="goal">
+  <div><small>01 &nbsp; / &nbsp; Field analysis</small><h1>A.T. FIELD</h1></div>
+  <div><small>Target theorem &nbsp; / &nbsp; Sum of consecutive integers</small>
+  <p class="formula">1 + 2 + ⋯ + n = n(n + 1) / 2</p></div>
+</div>
+<section class="console">
+  <aside>
+    <div class="bar">Proof routes <span>03</span></div>
+    <nav id="routes" aria-label="Proof routes"></nav>
+    <p class="legend">Select a route to locate its first unresolved step. Each contour represents one proof step.</p>
+  </aside>
+  <div>
+    <div class="bar"><span id="label"></span><span class="signal" id="status"></span></div>
+    <div class="scope">
+      <svg viewBox="0 0 900 420" role="img" aria-labelledby="description" class="signal">
+        <title id="description"></title>
+        <defs>
+          <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="#d18a60" opacity=".24"/></pattern>
+          <pattern id="ticks" width="15" height="10" patternUnits="userSpaceOnUse"><path d="M0 0V6" stroke="currentColor"/></pattern>
+          <filter id="glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>
+          <radialGradient id="flare"><stop stop-color="#fff5d1"/><stop offset=".2" stop-color="currentColor"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></radialGradient>
+        </defs>
+        <rect width="900" height="420" fill="url(#grid)"/>
+        <rect x="15" y="10" width="870" height="10" fill="url(#ticks)" opacity=".6"/>
+        <path class="scan" opacity=".45" stroke-dasharray="4 7" d="M20 210H880M554 20V400"/>
+        <path class="scan" d="M16 55V25H46M854 25H884V55M16 365V395H46M854 395H884V365"/>
+        <text x="36" y="53">AXIAL VIEW</text><text x="36" y="190">PROOF TRACE</text>
+        <g id="rings" class="scan"></g>
+        <g id="trace"></g>
+        <text id="annotation" x="36" y="374"></text>
+      </svg>
+    </div>
+  </div>
+</section>
+<section class="detail" aria-live="polite">
+  <div><small>Steps verified</small><div class="signal" id="count"></div></div>
+  <article><small class="signal" id="step"></small><h2 id="title"></h2><p id="reason"></p></article>
+  <button id="replay" class="signal">↻ Replay trace</button>
+</section>
+<footer><span>QED &nbsp; / &nbsp; Sample proof data</span><a href="at-field-mockup.html#:~:text=Alert%20previews">Alert previews ↗</a></footer>
+</main>
+<script>
+const samples = [
+  {name:'Reduction',state:'hold',status:'Open',color:'gold',done:3,total:6,
+   title:'Establish the telescoping identity',reason:'Show that k(k + 1) − (k − 1)k = 2k before summing over k = 1, …, n.'},
+  {name:'Contradiction',state:'blocked',status:'Blocked',color:'red',done:1,total:5,
+   title:'The proposed upper bound fails',reason:'The route assumes 1 + ⋯ + n ≤ n²/2. At n = 2 this gives 3 ≤ 2. Revise the bound.'},
+  {name:'Induction',state:'clear',status:'Verified',color:'mint',done:4,total:4,
+   title:'Base case and induction step verified',reason:'The identity holds at n = 1. Adding n + 1 to n(n + 1)/2 gives (n + 1)(n + 2)/2.'}
+];
+const el = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,'0');
+const buttons = samples.map((r,i)=>{
+  const button = document.createElement('button');
+  button.className='route';
+  button.style.color='var(--'+r.color+')';
+  button.innerHTML='<span class="line"><span>R / '+pad(i+1)+'</span><span>'+r.status+'</span></span><strong>'+r.name+'</strong><span class="track">'+
+    Array.from({length:r.total},(_,j)=>'<i class="'+(j<r.done?'done':'')+'"></i>').join('')+'</span>';
+  button.onclick=()=>show(i);
+  el('routes').append(button);
+  return button;
+});
+function show(index){
+  const r=samples[index], clear=r.done===r.total;
+  buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+  el('panel').dataset.state=r.state;
+  el('label').textContent='Route '+pad(index+1)+' / '+r.name;
+  el('status').textContent='◆ '+r.status;
+  el('count').textContent=pad(r.done)+' / '+pad(r.total);
+  el('step').textContent=clear?'Field cleared':'Step '+pad(r.done+1)+' / '+r.status;
+  for(const key of ['title','reason']) el(key).textContent=r[key];
+  el('description').textContent=r.name+' — '+r.done+' of '+r.total+' steps verified. '+r.title;
+  el('annotation').textContent=clear?'EXIT  /  PROOF COMPLETE':'CONTACT  /  LAYER '+pad(r.done+1);
+  let stop=833, rings='', nodes='';
+  for(let j=0;j<r.total;j++){
+    const t=j/(r.total-1), x=270-215*t, y=180-144*t, cx=514+40*t;
+    const left=cx-x, active=j===r.done;
+    if(active) stop=left;
+    if(j<r.done) nodes+='<circle cx="'+left+'" cy="210" r="5" fill="#12100e" stroke="var(--mint)" stroke-width="2"/>';
+    const points=[[-.44,-1],[.44,-1],[1,-.43],[1,.43],[.44,1],[-.44,1],[-1,.43],[-1,-.43]];
+    const path='M'+points.map(([a,b])=>[cx+a*x,210+b*y].join(',')).join('L')+'Z';
+    if(active) rings+='<path d="'+path+'" stroke-width="9" filter="url(#glow)" opacity=".55"/>';
+    rings+='<path d="'+path+'" stroke-width="'+(active?3:j%2?1:2)+'" opacity="'+(active?1:j<r.done?.44:.74)+'" '+(j<r.done?'stroke-dasharray="9 4"':'')+'/>';
+  }
+  el('rings').innerHTML=rings;
+  el('trace').innerHTML='<rect x="28" y="205" width="'+(stop-28)+'" height="10" fill="currentColor" filter="url(#glow)"/>'+
+    '<path d="M28 210H'+stop+'" stroke="#fff3cb" stroke-width="2"/>'+nodes+
+    '<g transform="translate('+stop+' 210)"><circle r="29" fill="url(#flare)"/><circle r="5" fill="white"/>'+
+    '<circle class="scan echo" r="38" opacity="0"/><path class="scan" d="M-8 -12L-69 -78H-190"/>'+
+    '<text x="-73" y="-87" text-anchor="end">'+(clear?'VERIFIED':'STEP '+pad(r.done+1))+'</text></g>';
+  el('replay').onclick=()=>{
+    show(index);
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    el('trace').animate([{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0 0 0 0)'}],850);
+    el('trace').querySelector('.echo').style.animationDelay=(stop/900*850)+'ms';
+  };
+}
+show(0);
+</script>
+</html>

@@ -1,3 +1,4 @@
+import { Atmosphere, phaseFor } from './lib/eva/Atmosphere';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Toaster, toast } from 'sonner';
@@ -10,19 +11,19 @@ import { OverviewView } from './lib/views/OverviewView';
 import { MagiView } from './lib/views/MagiView';
 import { RoutesView } from './lib/views/RoutesView';
 import { ProofView } from './lib/views/ProofView';
-import { AgentCouncil } from './lib/eva/AgentCouncil';
 import { BoardView } from './lib/views/BoardView';
 import { ActivityView } from './lib/views/ActivityView';
 import { SettingsView, type Prefs } from './lib/views/SettingsView';
 import { EvaStatusPlate } from './lib/eva/EvaStatusPlate';
 import { EvaTicker } from './lib/eva/EvaTicker';
 import { EvaQuotaReestablishment } from './lib/eva/EvaQuotaReestablishment';
+import { EvaAlertFlash, type AlertFlashVariant } from './lib/eva/AlertFlash';
 import { magiDisplayText } from './lib/magi';
 
+const seal = new URL('./qed.svg', import.meta.url).href;
 const LENSES = [
   { id: 'overview', label: 'Overview' },
   { id: 'magi', label: 'MAGI' },
-  { id: 'committee', label: 'Committee' },
   { id: 'routes', label: 'Routes' },
   { id: 'proof', label: 'Proof' },
   { id: 'board', label: 'Board' },
@@ -62,6 +63,34 @@ export default function App() {
   const [pauseExtra, setPauseExtra] = useState(3);
   const [inboxReplies, setInboxReplies] = useState<Record<number, string>>({});
   const [draftPrompt, setDraftPrompt] = useState('');
+  const [alertFlash, setAlertFlash] = useState<{
+    key: number;
+    variant: AlertFlashVariant;
+    word?: string;
+    jp?: string;
+    tag?: string;
+    speed?: number;
+    rate?: number;
+    duration?: number;
+  } | null>(null);
+
+  const fireAlert = useCallback(
+    (opts: { variant: AlertFlashVariant; word?: string; jp?: string; tag?: string; speed?: number; rate?: number; duration?: number }) => {
+      setAlertFlash({ key: Date.now(), duration: 2200, ...opts });
+    },
+    [],
+  );
+
+  const prevAlertSigRef = useRef<{
+    id: string;
+    crashed: boolean;
+    failed: boolean;
+    maxEscId: number;
+    refuted: number;
+    gateId: string;
+    paused: boolean;
+    quotaWait: boolean;
+  } | null>(null);
 
   const searchRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<ComposerDockHandle | null>(null);
@@ -71,8 +100,10 @@ export default function App() {
 
   const filterPillRef = useSlidingPill(filter);
 
+  const [ready, setReady] = useState(false);
   const applyPrefs = useCallback((p: Prefs) => {
     setPrefs(p);
+    setReady(true);
     document.documentElement.style.setProperty('--ui', String(p.ui_scale));
     document.documentElement.dataset.theme = p.theme;
     document.documentElement.dataset.motion = p.motion;
@@ -165,6 +196,43 @@ export default function App() {
   useEffect(() => {
     scrollBodyRef.current?.scrollTo({ top: 0 });
   }, [lens, screen, activeId]);
+
+  // Edge-triggered dramatic EVA alerts on live state transitions (never fires on project switch)
+  useEffect(() => {
+    if (!project?.meta?.id) {
+      prevAlertSigRef.current = null;
+      return;
+    }
+    const id = String(project.meta.id);
+    const crashed = !!project.controls?.crash;
+    const failed = project.meta.status === 'Failed';
+    const escIds = (project.activity?.messages ?? [])
+      .filter((m: any) => m.type === 'escalation')
+      .map((m: any) => Number(m.id || 0));
+    const maxEscId = escIds.length ? Math.max(...escIds) : 0;
+    const refuted = (project.routes?.cards ?? []).filter((c: any) => c.status === 'refuted').length;
+    const gateId = project.controls?.gate ? String(project.controls.gate.gate_id || project.controls.gate.kind || '1') : '';
+    const paused = !!project.controls?.pause;
+    const quotaWait = !!(project.telemetry?.quota?.waiting || project.meta.status === 'Usage limit');
+
+    const prev = prevAlertSigRef.current;
+    prevAlertSigRef.current = { id, crashed, failed, maxEscId, refuted, gateId, paused, quotaWait };
+    if (!prev || prev.id !== id) return;
+
+    if ((crashed && !prev.crashed) || (failed && !prev.failed)) {
+      fireAlert({ variant: 'emergency', word: 'EMERGENCY', jp: '非常事態', speed: 0.55, rate: 2.4, duration: 2400 });
+    } else if (maxEscId > prev.maxEscId) {
+      fireAlert({ variant: 'danger', word: 'DANGER', jp: '危険', tag: 'ESCALATION', speed: 0.22, rate: 2.0, duration: 2200 });
+    } else if (refuted > prev.refuted) {
+      fireAlert({ variant: 'danger', word: 'DANGER', jp: '危険', tag: 'REFUTED', speed: 0.22, rate: 2.0, duration: 2200 });
+    } else if (gateId && gateId !== prev.gateId) {
+      fireAlert({ variant: 'alert', word: 'ALERT', jp: '警報', tag: 'GATE LOCK', speed: 0.32, rate: 1.4, duration: 2200 });
+    } else if (paused && !prev.paused) {
+      fireAlert({ variant: 'alert', word: 'ALERT', jp: '警報', tag: 'BUDGET CAP', speed: 0.32, rate: 1.4, duration: 2200 });
+    } else if (quotaWait && !prev.quotaWait) {
+      fireAlert({ variant: 'alert', word: 'ALERT', jp: '警報', tag: 'QUOTA LIMIT', speed: 0.32, rate: 1.4, duration: 2200 });
+    }
+  }, [project, fireAlert]);
 
   // Global keyboard shortcuts & outside click close
   useEffect(() => {
@@ -281,13 +349,14 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion={prefs.motion === 'off' ? 'always' : 'user'}>
-      <div className="shell" data-hide-projects={hideProjects} data-hide-dock={hideDock}>
+      <Atmosphere ready={ready} project={project} motion={prefs.motion} seal={seal}/>
+      <div className="shell" data-phase={phaseFor(project)} data-hide-projects={hideProjects} data-hide-dock={hideDock}>
         <aside className="sidebar">
           <div className="sb-top">
             <div className="eva-brand-block">
-              <div className="eva-brand-eyebrow">NERV // MAGI-01</div>
+              <div className="eva-brand-eyebrow">QED // MAGI-01</div>
               <div className="eva-brand-row">
-                <div className="brand">QED</div>
+                <img className="qed-seal" src={seal} alt="QED Proof Operations" />
                 <span className="eva-brand-jp">第一発令所</span>
               </div>
             </div>
@@ -382,8 +451,8 @@ export default function App() {
             <>
               <div className="hero-wrap">
                 <div className="hero">
-                  <div className="hero-eyebrow">NERV CENTRAL DOGMA // THEOREM HARNESS</div>
-                  <h1>QED</h1>
+                  <div className="hero-eyebrow">THEOREM DEFENSE SYSTEM</div>
+                  <h1><img className="qed-seal" src={seal} alt="QED Proof Operations" /></h1>
                   <div className="hero-jp">自動証明探索システム · MAGI-01</div>
                   <p>State a theorem below to launch an autonomous or human-guided proof search.</p>
                   <div style={{ marginTop: '1.1rem', position: 'relative', display: 'inline-block' }}>
@@ -603,142 +672,179 @@ export default function App() {
               </header>
 
               <div className={`scroll-body${screen === 'workspace' && (lens === 'overview' || lens === 'magi' || lens === 'board') ? ' full-h' : ''}`} ref={scrollBodyRef}>
-                {project.telemetry?.quota?.waiting ? (
+                {project.telemetry?.quota && (project.telemetry.quota.waiting || project.meta.status === 'Usage limit') ? (
                   <EvaQuotaReestablishment
                     quota={project.telemetry.quota}
                     waitingUntilTs={project.activity?.heartbeat?.waiting_until}
+                    onStop={async () => {
+                      try {
+                        await api.stop(project.meta.id);
+                        toast('Run stopped', { description: 'Quota wait cleared; you can switch models or resume anytime.' });
+                        refreshProject();
+                        refreshList();
+                      } catch (e: any) {
+                        toast.error('Could not stop', { description: e.message });
+                      }
+                    }}
                   />
                 ) : null}
 
                 {project.controls.crash ? (
                   <div className="banner bad">
-                    <div className="b-top">
-                      <div>
-                        <strong>Run crashed{project.controls.crash.stage ? ` during ${project.controls.crash.stage}` : ''}</strong>
-                        <div className="b-sub">{project.controls.crash.reason}</div>
+                    <div className="eva-banner-row">
+                      <div className="eva-banner-af">
+                        <EvaAlertFlash variant="emergency" word="EMERGENCY" jp="非常事態" speed={0.55} rate={2.4} contained />
                       </div>
-                      <div className="b-acts">
-                        <button
-                          type="button"
-                          className="btn-pill"
-                          onClick={() => {
-                            setScreen('workspace');
-                            setLens('activity');
-                          }}
-                        >
-                          Inspect Activity
-                        </button>
+                      <div className="eva-banner-content">
+                        <div className="b-top">
+                          <div>
+                            <strong>Run crashed{project.controls.crash.stage ? ` during ${project.controls.crash.stage}` : ''}</strong>
+                            <div className="b-sub">{project.controls.crash.reason}</div>
+                          </div>
+                          <div className="b-acts">
+                            <button
+                              type="button"
+                              className="btn-pill"
+                              onClick={() => {
+                                setScreen('workspace');
+                                setLens('activity');
+                              }}
+                            >
+                              Inspect Activity
+                            </button>
+                          </div>
+                        </div>
+                        {project.controls.crash.tail ? (
+                          <Accordion title="Pipeline log tail">
+                            <pre className="mini-pre selectable">{project.controls.crash.tail}</pre>
+                          </Accordion>
+                        ) : null}
                       </div>
                     </div>
-                    {project.controls.crash.tail ? (
-                      <Accordion title="Pipeline log tail">
-                        <pre className="mini-pre selectable">{project.controls.crash.tail}</pre>
-                      </Accordion>
-                    ) : null}
                   </div>
                 ) : null}
 
                 {project.controls.gate ? (
                   <div className="banner accent">
-                    <div className="b-top">
-                      <div>
-                        <strong>
-                          {project.controls.gate.kind === 'map'
-                            ? 'Approval gate — strategy map ready'
-                            : 'Approval gate — proof plan ready'}
-                        </strong>
-                        <div className="b-sub">{project.controls.gate.summary}</div>
+                    <div className="eva-banner-row">
+                      <div className="eva-banner-af">
+                        <EvaAlertFlash
+                          variant="alert"
+                          word="ALERT"
+                          jp="警報"
+                          tag={project.controls.gate.kind === 'map' ? 'MAP GATE' : 'PLAN GATE'}
+                          contained
+                        />
                       </div>
-                      <div className="b-acts">
-                        <button
-                          type="button"
-                          className="btn-pill primary"
-                          onClick={async () => {
-                            await api.gateAction(project.meta.id, 'approve');
-                            toast.success('Approved', { description: 'Resuming pipeline.' });
-                            refreshProject();
-                          }}
-                        >
-                          Approve & Continue
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-pill accent"
-                          onClick={async () => {
-                            await api.gateAction(project.meta.id, 'auto');
-                            toast.success('Automatic mode enabled', { description: 'Resuming uninterrupted.' });
-                            refreshProject();
-                          }}
-                        >
-                          Switch to Auto & Continue
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-pill"
-                          onClick={async () => {
-                            await api.gateAction(project.meta.id, 'dismiss');
-                            refreshProject();
-                          }}
-                        >
-                          Dismiss
-                        </button>
+                      <div className="eva-banner-content">
+                        <div className="b-top">
+                          <div>
+                            <strong>
+                              {project.controls.gate.kind === 'map'
+                                ? 'Approval gate — strategy map ready'
+                                : 'Approval gate — proof plan ready'}
+                            </strong>
+                            <div className="b-sub">{project.controls.gate.summary}</div>
+                          </div>
+                          <div className="b-acts">
+                            <button
+                              type="button"
+                              className="btn-pill primary"
+                              onClick={async () => {
+                                await api.gateAction(project.meta.id, 'approve');
+                                toast.success('Approved', { description: 'Resuming pipeline.' });
+                                refreshProject();
+                              }}
+                            >
+                              Approve & Continue
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-pill accent"
+                              onClick={async () => {
+                                await api.gateAction(project.meta.id, 'auto');
+                                toast.success('Automatic mode enabled', { description: 'Resuming uninterrupted.' });
+                                refreshProject();
+                              }}
+                            >
+                              Switch to Auto & Continue
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-pill"
+                              onClick={async () => {
+                                await api.gateAction(project.meta.id, 'dismiss');
+                                refreshProject();
+                              }}
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        </div>
+                        {project.controls.gate.plan_yaml ? (
+                          <Accordion title="Preview proposed plan YAML">
+                            <pre className="mini-pre selectable">{project.controls.gate.plan_yaml}</pre>
+                          </Accordion>
+                        ) : null}
                       </div>
                     </div>
-                    {project.controls.gate.plan_yaml ? (
-                      <Accordion title="Preview proposed plan YAML">
-                        <pre className="mini-pre selectable">{project.controls.gate.plan_yaml}</pre>
-                      </Accordion>
-                    ) : null}
                   </div>
                 ) : null}
 
                 {project.controls.pause ? (
                   <div className="banner warn">
-                    <div className="b-top">
-                      <div>
-                        <strong>Paused — strategy budget exhausted</strong>
-                        <div className="b-sub">
-                          <MathText text={project.controls.pause.reason || 'Grant more strategies, add guidance, or stop.'} />
-                        </div>
+                    <div className="eva-banner-row">
+                      <div className="eva-banner-af">
+                        <EvaAlertFlash variant="alert" word="ALERT" jp="警報" tag="CAUTION" contained />
                       </div>
-                      <div className="b-acts">
-                        <label className="mini-num">
-                          <span>+Strategies</span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={50}
-                            value={pauseExtra}
-                            onChange={(e) => setPauseExtra(Number(e.currentTarget.value))}
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          className="btn-pill primary"
-                          onClick={async () => {
-                            await api.pauseAction(project.meta.id, 'continue', pauseExtra, true);
-                            refreshProject();
-                          }}
-                        >
-                          Continue Run
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-pill"
-                          onClick={async () => {
-                            await api.pauseAction(project.meta.id, 'stop');
-                            refreshProject();
-                          }}
-                        >
-                          Stop Here
-                        </button>
+                      <div className="eva-banner-content">
+                        <div className="b-top">
+                          <div>
+                            <strong>Paused — strategy budget exhausted</strong>
+                            <div className="b-sub">
+                              <MathText text={project.controls.pause.reason || 'Grant more strategies, add guidance, or stop.'} />
+                            </div>
+                          </div>
+                          <div className="b-acts">
+                            <label className="mini-num">
+                              <span>+Strategies</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={50}
+                                value={pauseExtra}
+                                onChange={(e) => setPauseExtra(Number(e.currentTarget.value))}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              className="btn-pill primary"
+                              onClick={async () => {
+                                await api.pauseAction(project.meta.id, 'continue', pauseExtra, true);
+                                refreshProject();
+                              }}
+                            >
+                              Continue Run
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-pill"
+                              onClick={async () => {
+                                await api.pauseAction(project.meta.id, 'stop');
+                                refreshProject();
+                              }}
+                            >
+                              Stop Here
+                            </button>
+                          </div>
+                        </div>
+                        {project.controls.pause.report_text ? (
+                          <Accordion title="Exhaustion report">
+                            <MathText text={project.controls.pause.report_text} block />
+                          </Accordion>
+                        ) : null}
                       </div>
                     </div>
-                    {project.controls.pause.report_text ? (
-                      <Accordion title="Exhaustion report">
-                        <MathText text={project.controls.pause.report_text} block />
-                      </Accordion>
-                    ) : null}
                   </div>
                 ) : null}
 
@@ -754,6 +860,7 @@ export default function App() {
                       refreshList();
                     }}
                     onOpenProject={openProject}
+                    onTriggerAlert={fireAlert}
                   />
                 ) : lens === 'overview' ? (
                   <OverviewView project={project} onOpenProof={() => setLens('proof')} onOpenMagi={() => setLens('magi')} onSteer={steer} />
@@ -766,27 +873,24 @@ export default function App() {
                     }}
                     onOpenRoutes={() => setLens('routes')}
                   />
-                ) : lens === 'committee' ? (
-                  <AgentCouncil key={project.meta.id} projectId={project.meta.id}
-                    agents={project.activity?.agents ?? []} messages={project.activity?.messages ?? []}
-                    pendingReplies={project.activity?.pending_replies ?? []}
-                    mentions={project.controls.mentions} channel={channel} select={setChannel}
-                    onRefresh={refreshProject} />
                 ) : lens === 'routes' ? (
                   <RoutesView routes={project.routes} onSteer={steer} />
                 ) : lens === 'proof' ? (
                   <ProofView projectId={project.meta.id} proof={project.proof} />
                 ) : lens === 'board' ? (
                   <BoardView
+                    key={project.meta.id}
                     projectId={project.meta.id}
                     activity={project.activity}
                     mentions={project.controls.mentions}
+                    channel={channel}
+                    onSelectChannel={setChannel}
                     onRefresh={refreshProject}
                   />
                 ) : (
                   <ActivityView key={project.meta.id} onConnect={role => {
                     setChannel(role);
-                    setLens('committee');
+                    setLens('board');
                   }} projectId={project.meta.id} activity={project.activity} />
                 )}
               </div>
@@ -804,6 +908,7 @@ export default function App() {
                   refreshList();
                 }}
                 onOpenSettings={() => setScreen('settings')}
+                onTriggerAlert={fireAlert}
               />
 
               <EvaTicker project={project} running={!!project.meta.running} />
@@ -826,6 +931,20 @@ export default function App() {
           },
         }}
       />
+      {alertFlash ? (
+        <EvaAlertFlash
+          key={alertFlash.key}
+          variant={alertFlash.variant}
+          word={alertFlash.word}
+          jp={alertFlash.jp}
+          tag={alertFlash.tag}
+          speed={alertFlash.speed}
+          rate={alertFlash.rate}
+          duration={alertFlash.duration}
+          open
+          onDone={() => setAlertFlash(null)}
+        />
+      ) : null}
     </MotionConfig>
   );
 }

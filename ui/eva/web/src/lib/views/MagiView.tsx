@@ -69,7 +69,7 @@ function CircuitField({ beat, live }: { beat: number; live: boolean }) {
         </linearGradient>
         <mask id="magi-ripple" maskUnits="userSpaceOnUse" x="-600" y="-350" width="1200" height="700">
           <rect x="-600" y="-350" width="1200" height="700" fill="white" />
-          {beat > 0 && <rect key={beat} className="magi-trough" x="-960" y="-350"
+          {(!live || beat > 0) && <rect key={live ? beat : 'idle'} className={live ? 'magi-trough' : 'magi-idle-wave'} x="-960" y="-350"
             width="360" height="700" fill="url(#magi-trough)" />}
         </mask>
       </defs>
@@ -97,7 +97,8 @@ const commands = [
   ['OBSTRUCTION', 'Check for counterexamples or missing hypotheses in '],
 ];
 
-function CommandRotor({ units, active, open }: {
+function CommandRotor({ units, active, open, reports }: {
+  reports: Record<number, any>;
   units: MagiUnitMeta[];
   active: Set<number>;
   open: (unit: MagiUnitMeta, prompt: string) => void;
@@ -118,7 +119,9 @@ function CommandRotor({ units, active, open }: {
         <g key={unit.index} transform={`rotate(${i*360/n}) translate(0 ${-r})`}
           className={active.has(unit.index) ? 'is-live' : ''}>
           <g transform="skewX(30)">
-            <rect x="-60" y="-30" width="120" height="30" />
+            <rect key={reports[unit.index]?.critique_rel || reports[unit.index]?.ideation_rel || 'idle'}
+              className={reports[unit.index]?.critique_rel || reports[unit.index]?.ideation_rel ? 'unit-report' : ''}
+              style={{animationDelay: i*90+'ms'}} x="-60" y="-30" width="120" height="30" />
           </g>
           <text className="magi-name" style={{ animationDelay: `-${i*.83}s` }} x="-9" y="-8" fontSize="20" textLength="103" lengthAdjust="spacingAndGlyphs">{unit.code}</text>
           {commands.map(([label,prompt],j) => (
@@ -408,7 +411,7 @@ export function MagiView({ project, onRefresh, onOpenRoutes }: MagiViewProps) {
       <div className="magi-stage">
         <div className="magi-instrument">
           <CircuitField beat={sweepCount} live={activeStratCalls.length > 0} />
-          <CommandRotor units={units} active={activeIndices} open={(unit,prompt) => {
+          <CommandRotor reports={panelistByIdx} units={units} active={activeIndices} open={(unit,prompt) => {
             setSelected(unit.index);
             const key = unit.handle + prompt;
             setDraftKey(key);

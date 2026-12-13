@@ -171,6 +171,7 @@ function buildEvaFlowFromProofGraph(
         id: `link-main-${stackId}`,
         from: `main.${mainCellId}`,
         to: `${stackId}.${targetCellId}`,
+        verifiedCount: cSteps.filter((s:any)=>s.status === "verified").length + Number(c.status === "succeeded"),
         double: c.status === 'succeeded' || c.status === 'active',
         weight: c.status === 'succeeded' ? 3 : isRouteBad ? 2 : 1,
       });

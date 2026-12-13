@@ -200,6 +200,10 @@ def _reap_finished_procs() -> None:
 
 def _start_run(path: str) -> int:
     _reap_finished_procs()
+    try:
+        os.remove(os.path.join(path, "usage_limit.json"))
+    except OSError:
+        pass
     cfg = projects.config(path)
     proc = start_pipeline(os.path.join(path, "problem.tex"), path, cfg)
     _PROCS[os.path.abspath(path)] = proc
@@ -978,12 +982,58 @@ async def _shutdown() -> None:
         _OBSERVER.join(timeout=2)
 
 
+_AUTO_RESUMED_UNTIL: dict[str, str] = {}
+
+
+async def _check_quota_auto_resume() -> bool:
+    """Auto-resume orphaned quota-waiting runs once their reset time has passed."""
+    resumed_any = False
+    now = time.time()
+    for d in projects.all_dirs():
+        key = os.path.abspath(d)
+        if projects.running(d):
+            continue
+        note = projects.usage_limit(d)
+        if not note or not note.get("waiting") or not note.get("until"):
+            _AUTO_RESUMED_UNTIL.pop(key, None)
+            continue
+        until_str = str(note.get("until") or "")
+        try:
+            until_ts = datetime.datetime.fromisoformat(until_str).timestamp()
+        except ValueError:
+            continue
+        if now < until_ts:
+            continue
+        if _AUTO_RESUMED_UNTIL.get(key) == until_str:
+            continue
+        _AUTO_RESUMED_UNTIL[key] = until_str
+        async with _launch_lock(d):
+            if projects.running(d):
+                continue
+            latest = projects.usage_limit(d)
+            if not latest or not latest.get("waiting"):
+                continue
+            try:
+                _start_run(d)
+                resumed_any = True
+                print(f"[quota-watchdog] Auto-resumed {os.path.basename(d)} (reset {until_str} passed)", flush=True)
+            except Exception as exc:
+                print(f"[quota-watchdog] Failed to auto-resume {os.path.basename(d)}: {exc}", flush=True)
+    return resumed_any
+
+
 async def _ticker() -> None:
     """Gentle 2s ticker while any project is running so timers stay live and children are reaped."""
     while True:
         await asyncio.sleep(2.0)
         _reap_finished_procs()
-        if HUB.clients and any(projects.running(d) for d in projects.all_dirs()):
+        try:
+            resumed = not getattr(app.state, "disable_auto_resume", False) and await _check_quota_auto_resume()
+        except Exception:
+            resumed = False
+        if resumed:
+            await HUB.broadcast({"type": "changed", "ts": time.time()})
+        elif HUB.clients and any(projects.running(d) for d in projects.all_dirs()):
             await HUB.broadcast({"type": "tick", "ts": time.time()})
 
 

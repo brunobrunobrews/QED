@@ -1,3 +1,4 @@
+import { MotionPicker } from '../eva/Atmosphere';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Accordion } from '../components/Accordion';
@@ -7,6 +8,7 @@ import { Switch } from '../components/Switch';
 import { MathText } from '../components/MathText';
 import { useSlidingPill } from '../useSlidingPill';
 import { api } from '../api';
+import { EvaAlertFlash, type AlertFlashVariant } from '../eva/AlertFlash';
 
 export interface Prefs {
   ui_scale: number;
@@ -22,6 +24,7 @@ interface SettingsViewProps {
   onPrefChange: (patch: Partial<Prefs>) => void;
   onRefresh: () => void;
   onOpenProject: (id: string) => void;
+  onTriggerAlert?: (opts: { variant: AlertFlashVariant; word?: string; jp?: string; tag?: string; speed?: number; rate?: number; duration?: number }) => void;
 }
 
 function deepClone<T>(x: T): T {
@@ -36,6 +39,7 @@ export function SettingsView({
   onPrefChange,
   onRefresh,
   onOpenProject,
+  onTriggerAlert,
 }: SettingsViewProps) {
   const [query, setQuery] = useState('');
   const [brief, setBrief] = useState('');
@@ -166,6 +170,15 @@ export function SettingsView({
     setConfirmDestructive(false);
     try {
       await api.resume(project.meta.id, opt, true);
+      onTriggerAlert?.({
+        variant: 'danger',
+        word: 'DANGER',
+        jp: '危険',
+        tag: 'PURGE',
+        speed: 0.22,
+        rate: 2.0,
+        duration: 2000,
+      });
       toast.success('Resuming from checkpoint', { description: opt.label });
       onRefresh();
     } catch (e: any) {
@@ -221,10 +234,10 @@ export function SettingsView({
             </div>
             <div className="field inline-sw">
               <div>
-                <div className="flbl">Reduce motion</div>
-                <div className="fhelp">Disable transitions and spring animations across the harness.</div>
+                <div className="flbl">Motion preset</div>
+                <div className="fhelp">Minimal reduces movement. Operational follows live events. Cinematic adds startup and milestone sequences on this device.</div>
               </div>
-              <Switch checked={prefs.motion === 'off'} label="Reduce motion" onChange={(off) => onPrefChange({ motion: off ? 'off' : 'on' })} />
+              <MotionPicker motion={prefs.motion} change={motion => onPrefChange({motion})}/>
             </div>
           </div>
 
@@ -347,6 +360,11 @@ export function SettingsView({
                       ))}
                     </select>
                   </div>
+                  {confirmDestructive ? (
+                    <div className="eva-set-af">
+                      <EvaAlertFlash variant="danger" word="DANGER" jp="危険" tag="ALERT" contained />
+                    </div>
+                  ) : null}
                   <div className="act-row">
                     <button
                       type="button"
