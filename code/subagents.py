@@ -155,7 +155,18 @@ async def call(runner, args, kwargs) -> str:
         return await runner(*args, **kwargs)
     hint = INSTRUCTIONS.format(n=cfg["max_per_call"])
     base = named.get("instructions") or ""
-    response = await runner(**dict(named, instructions=base + hint))
+    # A resumed Claude conversation skips system instructions. Put the
+    # delegation protocol in the task itself on every Loose prover turn.
+    async def ask(prompt, allow_helpers):
+        instructions = base
+        if allow_helpers:
+            if named.get("loose_session") is not None:
+                prompt += hint
+            else:
+                instructions += hint
+        return await runner(**dict(named, prompt=prompt, instructions=instructions or None))
+
+    response = await ask(named["prompt"], True)
     out = named.get("working_dir") or ""
     parent = re.sub(r"_(screen|escalated)$", "", named.get("call_name") or "agent")
     for round_no in range(cfg["max_rounds"]):
@@ -168,12 +179,11 @@ async def call(runner, args, kwargs) -> str:
         report = "\n\n".join(f"### Subagent {i}: {t['task']}\n\n{r}"
                              for i, (t, r) in enumerate(zip(tasks, results), 1))
         last = round_no == cfg["max_rounds"] - 1
-        # A warm session already holds the prompt; a fresh call needs it again.
-        lead = "" if named.get("loose_session") else (named.get("prompt") or "")
+        # Codex, Gemini and model switches may start a fresh context.
+        lead = named.get("prompt") or ""
         follow = (f"{lead}\n\n## Your subagents' results\n\n{report}\n\n"
                   "Using these results, give your complete final answer now, in the format this "
                   "prompt asks for." + (" Do not request more subagents." if last else ""))
-        response = await runner(**dict(named, prompt=follow,
-                                       instructions=(base if last else base + hint) or None))
+        response = await ask(follow, not last)
     # Out of rounds: a stray request block is not part of the answer.
     return BLOCK.sub("", response).rstrip()

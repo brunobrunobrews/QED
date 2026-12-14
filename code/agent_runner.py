@@ -43,8 +43,18 @@ async def call(*args, **kwargs) -> str:
     for them, they run through the same runner and the agent is asked again
     with their results; the answer returned is that final one.
     """
+    return await with_tools(current(), args, kwargs)
+
+
+async def with_tools(runner, args, kwargs, *, read_only=False):
+    """Apply workspace tools to the caller, its helpers and the final follow-up."""
+    import agent_workspace
     import subagents
-    return await subagents.call(current(), args, kwargs)
+
+    async def equipped(*a, **kw):
+        return await agent_workspace.call(runner, *a, read_only=read_only, **kw)
+
+    return await subagents.call(equipped, args, kwargs)
 
 
 def install(runner: Runner) -> contextvars.Token:

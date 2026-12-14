@@ -536,6 +536,12 @@ For Codex, update with `npm install -g @openai/codex@latest` if your CLI does no
 
 After completing either track, run the [Runtime Checks](#runtime-checks), then use the shared [UI](#quick-start-ui-mode--recommended), [terminal](#quick-start-terminal--alternative), or [standalone verifier](#standalone-proof-verifier) instructions above. The live check consumes usage under the authentication method you selected.
 
+### Shared research tools
+
+Tight and Loose agents, including their helpers, can run Python and share findings through SQLite. Each project has its own database. The Overview shows the tables and rows. Tight creates `workspace/workspace.db` and Loose keeps `loose/workspace.db`. The database survives Continue. Record the branch and assumptions behind an experiment so another agent can reproduce it. Database entries are research notes and still need verification.
+
+Agents with shell access can use Python and `sqlite3` directly. For providers without a shell, install `ui/requirements.txt` in the pipeline environment. An agent can return one fenced `qed-python` or `qed-sql` block as its entire intermediate answer. QED runs Python in an isolated Monty interpreter with a five-second limit and no project files, network, or third-party packages. SQL accepts one statement against the current project. Board replies have read-only SQL access. Each request adds a model turn, up to three per call. Helper delegation has its own settings.
+
 ### Subagents
 
 Every agent can hand independent side tasks to subagents (checking a special case, computing an example, looking for a counterexample). It ends its answer with a `qed-subagents` block; the harness runs the tasks in parallel, records them in `<run>/subagents/`, posts a board event and asks the agent again with the results. The Overview lens lists each subagent with its caller, state, model and result. Configure it in `config.yaml`:

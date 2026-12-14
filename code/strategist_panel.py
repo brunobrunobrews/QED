@@ -138,8 +138,8 @@ def critique_packet(problem_file: str, proposals: list[str]) -> str:
 def _brief_access(brief_file: str) -> str:
     if "## Attached files" in _read(brief_file):
         return ("Read the user attachments listed in strategist_brief.md from human_help/brief_files "
-                "before answering. They are separate from the inline material. Do not edit files.")
-    return "Do not use the shell or file editor."
+                "before answering. They are separate from the inline material. Keep source files intact.")
+    return "No shell is needed to retrieve inputs. Python, workspace SQL and helper requests are optional."
 
 
 def _inline(prompt: str, sources: str, brief_file: str = "") -> str:

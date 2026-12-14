@@ -553,7 +553,7 @@ async def run_literature_survey(
     response = await run_auxiliary_agent(
         agent_role_cfg=agent_role_cfg,
         prompt=survey_prompt,
-        working_dir=claude_opts.get("cwd", output_dir),
+        working_dir=output_dir,
         config=config,
         claude_opts=claude_opts,
         logger=logger,
@@ -922,7 +922,7 @@ async def main():
         response = await run_auxiliary_agent(
             agent_role_cfg=summary_role_cfg,
             prompt=summary_prompt,
-            working_dir=claude_opts.get("cwd", output_dir),
+            working_dir=output_dir,
             config=config,
             claude_opts=claude_opts,
             logger=summary_logger,

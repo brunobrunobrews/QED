@@ -196,7 +196,7 @@ async def _run_branch(
 
     work_dir = os.path.join(_loose_dir(output_dir), branch)
     os.makedirs(work_dir, exist_ok=True)
-    workspace_db = qed_tool.init_db(output_dir)
+    workspace_db = qed_tool.init_db(output_dir, "loose")
     proof_file = os.path.join(output_dir, "proof.md") if branch == "main" else os.path.join(work_dir, "proof.md")
     qed_tool_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qed_tool.py")
     loose_skill = _read(LOOSE_SKILL_PATH)

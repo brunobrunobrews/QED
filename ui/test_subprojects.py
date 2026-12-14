@@ -789,7 +789,12 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, QED_HARNESS="1"), patch.object(
                 model_runner, "run_model_for_agent", AsyncMock(return_value=self.reply)) as call:
             task = asyncio.create_task(choose())
-            await asyncio.sleep(0)
+            # First use opens the per-project SQLite database off the event loop.
+            async def wait_for_request():
+                while not task.done() and not sp.requests(self.root):
+                    await asyncio.sleep(0.01)
+
+            await asyncio.wait_for(wait_for_request(), 3)
             self.assertEqual(sp.requests(self.root)[0]["state"], "pending")
             self.assertIsNone(strategies.assigned(self.root, 3))
             self.assertFalse(dp._STRATEGY_LOCK.locked())

@@ -1902,6 +1902,22 @@ async def _perform_override_give_up(
     }
 
 
+async def _board_agent(out_dir, cfg, role, prompt, call_name):
+    """Give Board replies research tools without joining the pipeline heartbeat."""
+    import agent_runner
+    import model_runner as mr
+
+    async def answer(agent_role_cfg, prompt, call_name, instructions=None, **kwargs):
+        provider, merged = mr.resolve_agent_provider_config(cfg, agent_role_cfg)
+        merged = dict(merged, call_timeout_seconds=600)
+        opts = mr.make_claude_options(merged, out_dir) if provider == "claude" else None
+        return await mr.run_model(provider, prompt, out_dir, {**cfg, provider: merged},
+                                  claude_opts=opts, call_name=call_name, instructions=instructions)
+
+    named = dict(agent_role_cfg=role, prompt=prompt, working_dir=out_dir, config=cfg, call_name=call_name)
+    return await agent_runner.with_tools(answer, (), named, read_only=True)
+
+
 async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text: str, *, pid=None, review=False) -> None:
     key = os.path.abspath(out_dir)
     entry = {"id": msg_id, "role": target, "started": time.time()}
@@ -1912,13 +1928,6 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
         cfg = projects.config(out_dir)
         role_cfg = _resolve_chat_role_cfg(cfg, target)
         provider, merged = mr.resolve_agent_provider_config(cfg, role_cfg)
-        merged["call_timeout_seconds"] = 600
-        eff_cfg = dict(cfg)
-        eff_cfg[provider] = merged
-        claude_opts = mr.make_claude_options(merged, out_dir) if provider == "claude" else None
-        if claude_opts:
-            claude_opts["call_timeout_seconds"] = 600
-
         command = subprojects.COMMAND.match(question_text)
         delegation = ""
         expected, direct = None, False
@@ -1951,14 +1960,7 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
             "\n\n"
             f"{ctx_text}\n{delegation}" + chair_actions.instructions(out_dir, choices, chat=True)
         )
-        reply = await mr.run_model(
-            provider,
-            prompt,
-            out_dir,
-            eff_cfg,
-            claude_opts=claude_opts,
-            call_name=f"board_chat_{target}_{msg_id}",
-        )
+        reply = await _board_agent(out_dir, cfg, role_cfg, prompt, f"board_chat_{target}_{msg_id}")
         reply_text = (reply or "").strip() or "(empty response)"
         proposals = subprojects.BLOCK.findall(reply_text)
         if chair_actions.BLOCK.search(reply_text):
@@ -2294,16 +2296,13 @@ async def _review_obstruction(root, rid):
     async def ask(child, prompt, report_id):
         import model_runner as mr
         cfg = projects.config(child)
-        provider, opts = mr.resolve_agent_provider_config(cfg, _resolve_chat_role_cfg(cfg, "strategist", review=True))
-        opts = dict(opts, call_timeout_seconds=600)
+        role = _resolve_chat_role_cfg(cfg, "strategist", review=True)
         key = os.path.abspath(child)
         entry = {"id": report_id, "role": "strategist", "started": time.time()}
         _PENDING_BOARD_CHATS.setdefault(key, []).append(entry)
         try:
-            return await asyncio.wait_for(mr.run_model(
-                provider, prompt, child, {**cfg, provider: opts},
-                claude_opts=mr.make_claude_options(opts, child) if provider == "claude" else None,
-                call_name=f"strategist_refutation_{report_id}"), timeout=610)
+            return await asyncio.wait_for(
+                _board_agent(child, cfg, role, prompt, f"strategist_refutation_{report_id}"), timeout=610)
         finally:
             _PENDING_BOARD_CHATS[key].remove(entry)
             if not _PENDING_BOARD_CHATS[key]:

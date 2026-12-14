@@ -264,6 +264,8 @@ def _prepare_resume_files(output_dir: str, option: dict) -> None:
         for name in (
             "decomposition",
             "loose",
+            "workspace",
+            "subagents",
             "related_info",
             "literature_survey_log",
             ".qed-handoffs",

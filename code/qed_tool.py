@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lightweight CLI helpers & shared SQLite workspace database for Loose Mode.
+"""Lightweight CLI helpers & shared SQLite workspace database for both Harness modes.
 
 Subcommands:
   checkpoint <run_dir> <note>          Record a progress milestone for the UI.
@@ -19,6 +19,7 @@ import os
 import sqlite3
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 CODE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -114,13 +115,20 @@ CREATE TABLE IF NOT EXISTS experiments (
 """
 
 
-def db_path(run_dir: str) -> str:
-    return os.path.join(run_dir, "loose", "workspace.db")
+def db_path(run_dir: str, mode: str | None = None) -> str:
+    """Keep one database per project and preserve existing Loose workspaces."""
+    tight = os.path.join(run_dir, "workspace", "workspace.db")
+    loose = os.path.join(run_dir, "loose", "workspace.db")
+    if os.path.isfile(tight):
+        return tight
+    if os.path.isfile(loose) or mode == "loose":
+        return loose
+    return tight
 
 
 @contextlib.contextmanager
-def _connect(run_dir: str):
-    path = db_path(run_dir)
+def _connect(run_dir: str, mode=None):
+    path = db_path(run_dir, mode)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     conn = sqlite3.connect(path, timeout=15.0)
     conn.row_factory = sqlite3.Row
@@ -137,10 +145,13 @@ def _connect(run_dir: str):
         conn.close()
 
 
-def init_db(run_dir: str) -> str:
+def init_db(run_dir: str, mode: str | None = None) -> str:
     """Create the WAL-mode SQLite workspace DB and starter tables (idempotent)."""
-    with _connect(run_dir) as conn:
-        conn.executescript(_STARTER_SCHEMA)
+    os.makedirs(run_dir, exist_ok=True)
+    # Serialize first-time WAL setup across parallel survey/panel calls.
+    with locks.FileLock(os.path.join(run_dir, ".workspace-init.lock")):
+        with _connect(run_dir, mode) as conn:
+            conn.executescript(_STARTER_SCHEMA)
     return db_path(run_dir)
 
 
@@ -180,7 +191,7 @@ def _db_stats(path: str) -> tuple[float, int]:
 @contextlib.contextmanager
 def _connect_ro(path: str):
     """Read-only SQLite connection safe alongside active WAL writers."""
-    uri = "file:" + os.path.abspath(path).replace("\\", "/") + "?mode=ro"
+    uri = Path(path).absolute().as_uri() + "?mode=ro"
     conn = sqlite3.connect(uri, uri=True, timeout=5.0)
     conn.row_factory = sqlite3.Row
     try:
@@ -525,7 +536,7 @@ def _cmd_sandbox_run(args) -> int:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="QED Loose Mode helper CLI & SQLite workspace DB")
+    p = argparse.ArgumentParser(description="QED helper CLI & SQLite workspace DB")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     p_ck = sub.add_parser("checkpoint")
