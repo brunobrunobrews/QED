@@ -35,7 +35,12 @@ and verify it before anything is accepted.
 | Interface | React desktop Harness with five views, two themes, live updates |
 | Cost | Context isolation, Python pre-checks, a literature digest, slimmer prompts |
 
-[FORK_NOTES](FORK_NOTES.md) explains each change and why it was made.
+[FORK_NOTES](FORK_NOTES.md) explains each change and why it was made. The
+architecture is also loosely based on OpenAI's
+[prompt for its proof of the Cycle Double Cover Conjecture](https://cdn.openai.com/pdf/04d1d1e4-bc75-476a-97cf-49055cd98d31/cdc_prompt.pdf): diverse
+routes explored independently, a registry of approach families, blocked routes
+reopened only with a new mechanism, adversarial verification, and a root agent
+that keeps synthesising and redirecting.
 
 ## Quick start
 
@@ -86,6 +91,9 @@ QED was created by Chenyang An, Qihao Ye, Minghao Pan and Jiayun Zhang. Their
 geometry, probability and inverse problems, were produced with upstream QED and
 are theirs. This fork is maintained by
 [brunobrunobrews](https://github.com/brunobrunobrews) and builds on their work.
+Its multi-route architecture also draws loosely on OpenAI's
+[Cycle Double Cover prompt](https://cdn.openai.com/pdf/04d1d1e4-bc75-476a-97cf-49055cd98d31/cdc_prompt.pdf); see the
+[credits in FORK_NOTES](FORK_NOTES.md#credits).
 
 <details>
 <summary><b>Citations</b></summary>

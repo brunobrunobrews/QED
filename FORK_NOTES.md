@@ -501,6 +501,17 @@ through the scripted runner, with no model.
 
 The fork borrows from published work:
 
+- **OpenAI, [prompt used for "A Proof of the Cycle Double Cover
+  Conjecture"](https://cdn.openai.com/pdf/04d1d1e4-bc75-476a-97cf-49055cd98d31/cdc_prompt.pdf)**: the architecture is loosely based on it. Its search
+  heuristics map onto the fork's structure: a diverse portfolio of approaches
+  developed independently before ideas are shared (the strategist panel), an
+  explicit registry of approach families (the strategy map), routes stalled at
+  a theorem-strength lemma marked blocked and reopened only with a new
+  mechanism, several incompatible routes kept alive at once (parallel
+  branches), adversarial checking of every candidate proof (the verification
+  cascade), and a root agent that synthesises, challenges and redirects (the
+  Chair).
+
 - **Huang and Yang**, IMO 2025 pipeline (arXiv 2507.15855): classified findings,
   the FIXED/DISAGREE dialogue, no bluffing, several clean confirmation passes.
 - **FunSearch and AlphaEvolve**: showing the best earlier attempts to the
