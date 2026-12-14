@@ -8,6 +8,9 @@ export function statusToEvaPlate(status: string): { word: string; jp: string; to
   if (s === 'complete' || s === 'proof verified' || s === 'proved') {
     return { word: 'SYNCHRONIZED', jp: '証明完了', tone: 'ok' };
   }
+  if (s === 'waiting') {
+    return { word: 'WAITING', jp: '待機中', tone: 'standby' };
+  }
   if (s === 'running') {
     return { word: 'EXECUTING', jp: '演算中', tone: 'active' };
   }

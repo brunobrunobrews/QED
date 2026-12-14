@@ -154,6 +154,7 @@ pipeline:
 # probe_minutes: how often to retry when the provider does not say when it resets.
 # "stop": end the run at the limit (finished work is kept either way).
 usage_limit:
+  weekly_brakes: {}  # Optional remaining percentages by provider/model, e.g. {"codex/gpt-6.3-astra": 40}
   on_limit: "wait"
   max_wait_hours: 24
   probe_minutes: 30
@@ -194,7 +195,8 @@ decomposition:
   # 2 plans / 3 revisions / 6 proofs; raise only after reading failure_analysis.md.
   max_proof_attempts: 3    # REVISE_PROOF limit: proof attempts per revision
   max_revisions: 2         # REVISE_PLAN limit: total revisions per attempt (including original)
-  max_decompositions: 3    # REWRITE limit: total decomposition attempts
+  max_decompositions: 3    # Manual fresh-plan budget
+  auto_plan_budget: true   # Tight Auto reserves at least ceil(1.5 x mapped strategies) fresh plans
 
   # Verification cascade: cheap screening passes run first and can only REJECT,
   # and only for a definite, located defect. A proof that survives both screens
@@ -233,8 +235,8 @@ decomposition:
   # Strategy map: before the first plan, an architect-level agent lists the
   # distinct routes to the theorem (families, obstacles, known failures,
   # ranking). Each attempt (REWRITE) pursues a different one; the regulator
-  # may pick the next with "Next strategy: STn". max_decompositions bounds
-  # how many are tried. See <output>/strategies/STRATEGIES.md.
+  # may pick the next with "Next strategy: STn". Auto coverage reserves a first
+  # attempt for each mapped strategy even when max_strategies_tried is smaller.
   strategist:
     enabled: true
     count: 3                   # number of strategists brainstorming together (1..5; 1 = single call)

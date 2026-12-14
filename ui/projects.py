@@ -260,6 +260,8 @@ def heartbeat(out: str, alive: bool | None = None) -> dict:
             "live_agents": alive and (hb or {}).get("live_agents", False),
             "live_effort": alive and (hb or {}).get("live_effort", False),
             "live_timing": alive and (hb or {}).get("live_timing", False),
+            "live_strategy_controls": alive and (hb or {}).get("live_strategy_controls", False),
+            "live_plan_budget": alive and (hb or {}).get("live_plan_budget", False),
             "live_branches": alive and (hb or {}).get("live_branches", False),
             "switch_run": (hb or {}).get("switch_run") if alive else None,
             "state": state, "age": age, "stage": (hb or {}).get("stage", ""),
@@ -307,7 +309,7 @@ def kill(out: str, *, expected_pid: int | None = None) -> None:
 # Status
 # ---------------------------------------------------------------------------
 
-STATUS_GROUP = {"Running": "running", "Waiting for quota": "running", "Awaiting approval": "open",
+STATUS_GROUP = {"Running": "running", "Waiting": "running", "Waiting for quota": "running", "Awaiting approval": "open",
                 "Paused": "open", "Stopped": "open", "Not started": "open",
                 "Failed": "open", "Usage limit": "open", "No proof": "open",
                 "Proof verified": "proved", "Complete": "proved"}
@@ -328,7 +330,22 @@ def status(out: str) -> str:
     from utils import decomp_failed, is_pipeline_complete, proof_succeeded
     if running(out):
         note = usage_limit(out)
-        return "Waiting for quota" if note and note.get("waiting") else "Running"
+        if note and note.get("waiting"):
+            return "Waiting for quota"
+        if os.path.isdir(os.path.join(out, "subprojects")):
+            import branches
+            import safe_stop
+            import subprojects
+            occupied = {subprojects.slot(r) for r in subprojects.requests(out) if r["state"] == "started"}
+            if occupied:
+                beat = heartbeat(out, alive=True)
+                run = beat.get("switch_run")
+                if (run and not beat.get("active") and beat.get("stage") == "proof search"
+                        and not safe_stop.requested(out, run)):
+                    slots = branches.names(quick(config(out))["branches"])
+                    if all(b in occupied and not subprojects.busy(out, b, run) for b in slots):
+                        return "Waiting"
+        return "Running"
     if (
         not os.path.isdir(os.path.join(out, "decomposition"))
         and not os.path.isdir(os.path.join(out, "related_info"))
@@ -351,12 +368,11 @@ def status(out: str) -> str:
     # retry limits ran out without one.
     if proof_succeeded(out):
         return "Complete" if is_pipeline_complete(out) else "Proof verified"
+    if str(heartbeat(out, alive=False).get("ended") or "").startswith("crashed"):
+        return "Stopped"
     if is_pipeline_complete(out):
         return "No proof"
     if decomp_failed(out):
-        return "Failed"
-    hb = heartbeat(out, alive=False)
-    if str(hb.get("ended") or "").startswith("crashed"):
         return "Failed"
     return "Stopped"
 
@@ -417,7 +433,10 @@ def config(out: str) -> dict:
 
 
 def save_config(out: str, cfg: dict) -> None:
-    yaml.safe_dump(cfg, open(config_path(out), "w", encoding="utf-8"), sort_keys=False, allow_unicode=True)
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", dir=out, encoding="utf-8", delete=False) as stream:
+        yaml.safe_dump(cfg, stream, sort_keys=False, allow_unicode=True)
+    os.replace(stream.name, config_path(out))
 
 
 # ---------------------------------------------------------------------------
@@ -680,6 +699,7 @@ def quick(cfg: dict) -> dict:
         out[f"{k}_effort"] = _effort_of(cfg, tc)
     decomp_cfg = cfg.get("decomposition") or {}
     out["branches"] = int((decomp_cfg.get("parallel") or {}).get("branches", 1) or 1)
+    out["auto_plan_budget"] = decomp_cfg.get("auto_plan_budget", True) is not False
     out["max_decompositions"] = max(1, min(50, int(decomp_cfg.get("max_decompositions", 3) or 3)))
     out["max_revisions"] = max(1, min(10, int(decomp_cfg.get("max_revisions", 2) or 2)))
     out["max_proof_attempts"] = max(1, min(10, int(decomp_cfg.get("max_proof_attempts", 3) or 3)))
@@ -733,6 +753,8 @@ def apply_quick(
     hitl_mode: str | None = None,
     harness_mode: str | None = None,
     strategist_count: int | None = None,
+    weekly_brakes: dict | None = None,
+    auto_plan_budget: bool | None = None,
     max_decompositions: int | None = None,
     max_revisions: int | None = None,
     max_proof_attempts: int | None = None,
@@ -813,6 +835,12 @@ def apply_quick(
         cfg.setdefault("prover", {})["mode"] = harness_mode
     if strategist_count is not None:
         cfg.setdefault("decomposition", {}).setdefault("strategist", {})["count"] = max(1, min(5, int(strategist_count)))
+    if weekly_brakes is not None:
+        cfg.setdefault("usage_limit", {})["weekly_brakes"] = weekly_brakes
+    if auto_plan_budget is not None:
+        if not isinstance(auto_plan_budget, bool):
+            raise ValueError("Auto plan budget must be enabled or disabled.")
+        cfg.setdefault("decomposition", {})["auto_plan_budget"] = auto_plan_budget
     if max_decompositions is not None:
         cfg.setdefault("decomposition", {})["max_decompositions"] = max(1, min(50, int(max_decompositions)))
     if max_revisions is not None:

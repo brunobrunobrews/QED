@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../api';
 import { BoardMessage } from '../components/BoardMessage';
+import { QueuedAsks } from '../components/QueuedAsks';
 import { Switch } from '../components/Switch';
 
 interface BoardViewProps {
@@ -32,6 +33,9 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const queued = activity?.queued_asks ?? [];
+  const live = Boolean(activity?.can_ask_now);
+  const askLabel = live ? 'Ask & Reply Now' : 'Ask on Continue';
   const rawMessages: any[] = activity?.messages ?? [];
   const pendingReplies: { id: number; role: string; started: number }[] = activity?.pending_replies ?? [];
   const agents: any[] = activity?.agents ?? [];
@@ -64,7 +68,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
     // Leave the reader in place when a new update arrives during expansion.
     if (feedEndRef.current?.parentElement?.querySelector('.board-expand[aria-expanded="true"]')) return;
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [visibleMessages.length, pendingReplies.length]);
+  }, [visibleMessages.length, pendingReplies.length, queued.length]);
 
   const targetOptions = useMemo(() => {
     const seen = new Set<string>();
@@ -106,7 +110,11 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
         const res = await api.askBoard(projectId, text, { to, reply_to: replyTo?.id });
         setDraft('');
         setReplyTo(null);
-        toast.success(`Asked @${res.target}`, { description: 'Waiting for live reply on the board…' });
+        if (res.mode === 'queued') {
+          toast.success('Request queued', { description: 'The agent will reply when you start or continue this project.' });
+        } else {
+          toast.success('Asked @' + res.target, { description: 'Waiting for a live reply on the Board.' });
+        }
       } else {
         await api.postBoard(projectId, text, {
           to,
@@ -199,10 +207,10 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
         </div>
 
         <div className="board-stream selectable">
-          {!visibleMessages.length && !pendingReplies.length ? (
+          {!visibleMessages.length && !pendingReplies.length && !queued.length ? (
             <div className="board-empty">
               <p className="muted" style={{ margin: 0 }}>
-                No messages in this channel yet. Pick an agent below and click <b>Ask &amp; Reply Now</b> to talk
+                No messages in this channel yet. Pick an agent below and click <b>{askLabel}</b> to talk
                 directly, or <b>Queue for Run</b> to steer its next turn.
               </p>
             </div>
@@ -271,6 +279,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
               </div>
             </div>
           ))}
+          <QueuedAsks items={queued} projectId={projectId} channel={channel} refresh={onRefresh} />
           <div ref={feedEndRef} />
         </div>
 
@@ -311,7 +320,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
               rows={2}
               value={draft}
               disabled={sending !== 'none'}
-              placeholder={`Message @${target}… (Ctrl+Enter to Ask & Reply Now)`}
+              placeholder={`Message @${target}… (Ctrl+Enter to ${askLabel})`}
               onChange={(e) => setDraft(e.currentTarget.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -326,9 +335,9 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
                 className="btn-pill primary"
                 disabled={!draft.trim() || sending !== 'none'}
                 onClick={() => void sendMessage('ask')}
-                title="Send message and invoke the agent right now for a live reply"
+                title={live ? 'Ask for a live reply' : 'The agent will reply when you start or continue the project. No quota is used now.'}
               >
-                {sending === 'ask' ? 'Asking…' : 'Ask & Reply Now'}
+                {sending === 'ask' ? 'Asking…' : askLabel}
               </button>
               <button
                 type="button"

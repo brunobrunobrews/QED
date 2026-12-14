@@ -120,9 +120,10 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
     setError('');
     try {
       if (mode === 'ask') {
-        await api.askBoard(projectId, draft.trim(), { to: [handle] });
+        const res = await api.askBoard(projectId, draft.trim(), { to: [handle] });
         setDrafts(prev => ({ ...prev, [role]: '' }));
-        toast.success('Asked @' + magiDisplayText(handle), { description: 'Awaiting live reply…' });
+        if (res.mode === 'queued') toast.success('Request queued until you continue this project');
+        else toast.success('Asked @' + magiDisplayText(handle), { description: 'Awaiting live reply…' });
       } else {
         await api.postBoard(projectId, draft.trim(), { to: [handle], type: 'info', force_board: true });
         setDrafts(prev => ({ ...prev, [role]: '' }));
@@ -194,7 +195,7 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
                 }} />
               <div style={{ display: 'flex', gap: '0.4rem' }}>
                 <button style={{ flex: 1 }} disabled={!!pending || !draft.trim()} onClick={() => void send('ask')}>
-                  {pending === `${role}:ask` ? 'ASKING...' : 'ASK & REPLY NOW / CTRL + ENTER'}
+                  {pending === `${role}:ask` ? 'ASKING...' : 'ASK / CTRL + ENTER'}
                 </button>
                 <button disabled={!!pending || !draft.trim()} onClick={() => void send('queue')}>
                   {pending === `${role}:queue` ? 'QUEUING...' : 'QUEUE'}

@@ -63,7 +63,7 @@ def pending_tree(leader, run, runs):
     return token if count == _state(leader, run).get("members", 1) else None
 
 
-def request_tree(leader, runs, *, immediate=False):
+def request_tree(leader, runs, *, immediate=False, crash=False):
     """An ancestor owns the entire stop, including any earlier child requests."""
     with ExitStack() as locks:
         for path in sorted(runs):
@@ -72,11 +72,11 @@ def request_tree(leader, runs, *, immediate=False):
         previous = {path: _state(path, run) for path, run in ids.items() if requested(path, run)}
         if previous.get(leader, {}).get("inherited") and not immediate:
             raise ValueError("An ancestor already controls this Safe Stop.")
-        if not immediate and previous and pending_tree(leader, ids.get(leader), ids):
+        if not immediate and not crash and previous and pending_tree(leader, ids.get(leader), ids):
             if len(previous) == len(ids) and len(ids) == previous[leader].get("members", 1):
                 return  # Repeated request. Keep the original deadline and abort token.
         # Once any runner commits, no subsequent request can reopen its abort window.
-        reversible = (not immediate and leader in ids
+        reversible = (not immediate and not crash and leader in ids
                       and all(b.get("abort_safe_stop") for b in runs.values())
                       and all(state.get("token") for state in previous.values()))
         token = uuid.uuid4().hex if reversible else None
@@ -181,6 +181,19 @@ async def delay(seconds):
         await asyncio.sleep(min(1, remaining))
 
 
+def crash_stop(error):
+    """Stop taking new work while other calls reach their save points."""
+    from model_runner import _HB
+    root, run = _HB.get("dir"), _HB.get("switch_run")
+    if not root or not run:
+        return
+    _write(Path(root, ".qed-crash.json"), json.dumps({
+        "run": run, "reason": f"{type(error).__name__}: {str(error)[:300]}"}))
+    token = request(root, run)
+    if token:
+        commit(root, run, token)
+
+
 async def gather(*calls):
     """A queued panelist hitting a checkpoint must not cancel active siblings."""
     tasks = [asyncio.create_task(call) for call in calls]
@@ -188,6 +201,12 @@ async def gather(*calls):
         return await asyncio.gather(*tasks)
     except SafeStop:
         await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+    except Exception as exc:
+        from model_runner import UsageLimitError
+        if not isinstance(exc, UsageLimitError):
+            crash_stop(exc)
+            await asyncio.gather(*tasks, return_exceptions=True)
         raise
 
 

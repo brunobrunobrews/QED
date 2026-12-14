@@ -29,6 +29,26 @@ Classify the missing piece by **how much is known about it**. Each level require
 
 Level 1 is closest to a proof, level 6 rules the route out as conceived. A level-6 gap usually means REFUTED; level 5 usually means BLOCKED.
 
+## Does this strategy depend on the missing theorem?
+
+Assess this separately from difficulty. For a BLOCKED route, grant the exact missing
+statement temporarily, with all hypotheses. Trace the deductions from that step to
+GOAL, including the other inputs those deductions need. Distinguish established
+facts from planned or unchecked arguments.
+
+- DOMINANT means this one theorem carries nearly all remaining mathematical
+  difficulty. The reduction to it is concrete. Only routine deductions, assembly
+  or independent checking of existing arguments would remain.
+- PARTIAL means the step is incidental, replaceable, or only one of several
+  independent problems. A hard lemma on a dependency path can still be partial.
+- UNCLEAR means the evidence does not establish the reduction. Use this for
+  incomplete plans, unaccounted cases or uncertainty.
+
+Do not infer dominance from the number of attempts, key-step labels, or the
+gap level alone. For a stalled strategy with multiple unresolved major obstacles,
+record BLOCKED and explain what would justify returning after trying other routes.
+Never request a subproject yourself.
+
 ## Evidence
 
 Problem: `{problem_file}`
@@ -57,6 +77,12 @@ VERDICT: REFUTED | BLOCKED | VIABLE
 **Exact gap:** [For BLOCKED, begin with the exact step ID from the last plan, such as STEP8, when one exists. Give the precise statement that is missing or false. Explain failed repairs. Do not invent an ID or delegate work.]
 
 **Theorem-strength:** yes | no — [one line: why the gap is or is not as hard as the theorem]
+
+**Strategy dependence:** DOMINANT | PARTIAL | UNCLEAR [choose one word only]
+
+**If proved:** [name the blocked STEP and show how it leads to GOAL. Account for other inputs and identify what remains]
+
+**Other major gaps:** [write exactly NONE if no independent substantial gap remains, otherwise list the gaps or write UNKNOWN]
 
 **Gap level:** 1 | 2 | 3 | 4 | 5 | 6 — [one line]
 

@@ -36,6 +36,20 @@ class AgentRoles(unittest.TestCase):
         self.assertEqual(len(q["roles"]), 4)
         self.assertEqual({r["model_id"] for r in q["agents"]}, {"gpt-6.3-astra"})
 
+    def test_activity_distinguishes_panel_seats_from_chair(self):
+        cfg = projects.apply_quick(self.cfg, strategist_count=3, strategist="gpt-test",
+                                   strategist_2="gpt-custom")
+        cfg["decomposition"]["strategist"]["enabled"] = True
+        beat = {"active": [{"call": "strategist_1_map"}, {"call": "strategist_3_map_critique"}]}
+        with tempfile.TemporaryDirectory() as root:
+            rows = {r["role"]: r for r in server.agents_panel.agent_rows(root, beat, cfg)}
+        self.assertFalse(rows["strategist"]["active"])
+        self.assertTrue(rows["strategist_1"]["active"])
+        self.assertTrue(rows["strategist_3"]["active"])
+        self.assertNotIn("strategist_4", rows)
+        self.assertIn("gpt-custom", rows["strategist_2"]["model"])
+        self.assertEqual(server.agents_panel.role_of("strategist_chair_map"), "strategist")
+
     def test_live_role_and_direct_override(self):
         with tempfile.TemporaryDirectory() as root:
             model_handoff.publish(root, "run", "librarian", "codex", "gpt-new", "high")

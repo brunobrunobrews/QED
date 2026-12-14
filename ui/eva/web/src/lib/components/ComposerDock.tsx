@@ -57,6 +57,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   const mentionStartRef = useRef(-1);
 
   const quick = mode === 'project' ? project?.controls?.quick : defaultsQuick;
+  const freshPlans = quick?.plan_budget?.limit ?? quick?.max_decompositions ?? 3;
   const running = mode === 'project' && !!project?.meta?.running;
   const started = mode === 'project' && !!project?.meta?.started;
   const hasMap = mode === 'project' && !!project?.meta?.has_map;
@@ -161,9 +162,11 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
         } else {
           const res = await api.postBoard(project.meta.id, [text, references].filter(Boolean).join('\n\n'));
           onDraftChange('');
-          if (res.mode === 'ask') {
+          if (res.mode === 'queued') {
+            toast.success('Request queued', { description: 'The agent will reply when you start or continue this project.' });
+          } else if (res.mode === 'ask') {
             toast.success(`Sent to @${res.target || 'strategist'}`, {
-              description: 'Strategist is reviewing (and can override Give Up) — check Board for live reply.',
+              description: 'Check the Board for a live reply.',
             });
           } else if (res.mode === 'board') {
             toast.success('Posted to board', {
@@ -214,6 +217,10 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
     try {
       if (mode === 'project' && project) {
         const result = await api.updateConfig(project.meta.id, { quick: patch });
+        if (Object.keys(patch).some(k => ['max_decompositions', 'max_revisions', 'max_proof_attempts', 'auto_plan_budget'].includes(k))) {
+          toast.success(!running ? 'Limits saved' : project.meta.live_strategy_controls
+            ? 'Limits updated for the next decision' : 'Limits saved. The older runner will reload at a checkpoint.');
+        }
         if (result.effortTiming) toast.success(result.effortTiming === 'next'
           ? 'Effort updated for the next call' : 'Effort saved for the next start or resume');
         if (running && patch.branches) {
@@ -404,7 +411,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                   type="button"
                   className="btn-pill chip-drop"
                   onClick={() => setOpenPop((p) => (p === 'branches' ? 'none' : 'branches'))}
-                  title="Parallel strategy branches"
+                  title="Parallel strategy slots, including attached subprojects"
                 >
                   <span>{quick.branches === 1 ? '1 strat' : `${quick.branches}× par`}</span>
                   <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
@@ -415,6 +422,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                   {openPop === 'branches' ? (
                     <motion.div key="br-pop" className="pop-card br-pop" {...POP_MOTION}>
                       <div className="pop-cap">Parallel Branches</div>
+                      <div className="muted">Each attached subproject uses one parent slot.</div>
                       {[
                         { v: 1, lbl: '1 strategy (serial)' },
                         { v: 2, lbl: '2 parallel branches' },
@@ -427,13 +435,6 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                           className={`br-opt${quick.branches === opt.v ? ' on' : ''}`}
                           onClick={() => {
                             setOpenPop('none');
-                            if (opt.v === quick.branches) return;
-                            if (running && project.meta.live_branches) {
-                              const warning = opt.v < quick.branches
-                                ? 'Extra branches will stop. Unsaved progress in those branches will be lost. Saved checkpoints will remain.'
-                                : 'Additional branches may increase token usage.';
-                              if (!window.confirm(`Change to ${opt.v} concurrent strategies? ${warning}`)) return;
-                            }
                             if (opt.v === quick.branches) return;
                             if (running && project.meta.live_branches) {
                               const warning = opt.v < quick.branches
@@ -460,13 +461,13 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                   title={
                     quick.harness_mode === 'loose'
                       ? `Loose Mode referee rounds: ${quick.loose_verify_rounds ?? 5}`
-                      : `Retry limits — Fresh plans: ${quick.max_decompositions ?? 3} · Plan edits: ${quick.max_revisions ?? 2} · Proof retries: ${quick.max_proof_attempts ?? 3}`
+                      : `Retry limits — Fresh plans: ${freshPlans} · Plan edits: ${quick.max_revisions ?? 2} · Proof retries: ${quick.max_proof_attempts ?? 3}`
                   }
                 >
                   <span>
                     {quick.harness_mode === 'loose'
                       ? `max ${quick.loose_verify_rounds ?? 5} rounds`
-                      : `limits ${quick.max_decompositions ?? 3}·${quick.max_revisions ?? 2}·${quick.max_proof_attempts ?? 3}`}
+                      : `limits ${freshPlans}·${quick.max_revisions ?? 2}·${quick.max_proof_attempts ?? 3}`}
                   </span>
                   <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M6 9l6 6 6-6" />
@@ -478,6 +479,10 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                       <LimitWheel
                         harnessMode={quick.harness_mode === 'loose' ? 'loose' : 'tight'}
                         maxDecompositions={quick.max_decompositions ?? 3}
+                        autoPlanBudget={quick.auto_plan_budget !== false}
+                        planBudget={quick.plan_budget}
+                        pendingResume={running && !project.meta.live_strategy_controls}
+                        onAutoPlanBudget={value => pickQuick({ auto_plan_budget: value })}
                         maxRevisions={quick.max_revisions ?? 2}
                         maxProofAttempts={quick.max_proof_attempts ?? 3}
                         looseVerifyRounds={quick.loose_verify_rounds ?? 5}

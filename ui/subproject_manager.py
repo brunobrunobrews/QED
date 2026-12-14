@@ -6,8 +6,10 @@ import time
 import yaml
 
 import board
+import branches
 import hitl
 import projects
+import run_watch
 import safe_stop
 import strategies
 import subprojects as sp
@@ -172,6 +174,70 @@ def can_revisit(root, row):
             and sp.current_handoff(root, row))
 
 
+def priority_checkpoint(root, cfg, row):
+    """Only switch a stopped, historical assignment on its own branch."""
+    branch = sp.slot(row)
+    if (row["state"] != "started" or row.get("resume") or row.get("refutation")
+            or not sp.enabled(root, cfg) or not linked(row, root)
+            or not (cfg.get("decomposition", {}).get("strategist") or {}).get("enabled")
+            or branch not in branches.names(projects.quick(cfg)["branches"])
+            or branches.status(root, branch) not in ("running", "stopped")):
+        return None
+    current = branches.current(root, branch)
+    if current and current > row["attempt"] and branches.branch_of(root, row["attempt"]) == branch:
+        sid = strategies.assigned(root, current)
+        stat = strategies.statuses(root).get(sid, {})
+        if (sid and sid != row["strategy"] and stat.get("status") == "active"
+                and max(stat.get("attempts") or [0]) == current):
+            return current
+
+
+def prioritize_return(root, request_id):
+    with sp.lock(root):
+        row = next((r for r in sp.requests(root) if r["id"] == request_id), None)
+        cfg = projects.config(root)
+        current = row and priority_checkpoint(root, cfg, row)
+        if not current or projects.status(root) != "Stopped":
+            raise ValueError("The parent checkpoint or delegation changed. Refresh the project.")
+        sp.validate_launch(root, row)
+        row["priority_from"] = current
+        sp.save(root, row)
+
+
+def current_strategy(root, head):
+    """The next cursor is reserved before the judge finishes the previous route."""
+    sid = strategies.assigned(root, head)
+    if sid or not head:
+        return sid
+    previous = branches.previous(root, head)
+    prior = strategies.assigned(root, previous) if previous else None
+    if prior and strategies.statuses(root).get(prior, {}).get("status") == "active":
+        return prior
+
+
+def steering_controls(root, cfg):
+    if not ((cfg.get("prover") or {}).get("mode", "tight") in ("tight", "decomposition")
+            and (cfg.get("decomposition", {}).get("strategist") or {}).get("enabled")
+            and Path(root, "strategies/status.json").is_file()):
+        return None
+    rows = sp.requests(root)
+    busy = {sp.slot(r) for r in rows if r["state"] in sp.SLOT_STATES}
+    pending = strategies.steering(root)
+    states = strategies.statuses(root)
+    choices = [{"id": s["id"], "name": s.get("name", ""), "status": v["status"],
+                "owner": v.get("parked_branch")}
+               for s in strategies.load_map(root).get("strategies", [])
+               if (v := states.get(s["id"])) and v["status"] not in ("failed", "succeeded")
+               and not sp.holds(root, s["id"])]
+    slots = []
+    for branch in branches.names(projects.quick(cfg)["branches"]):
+        head = branches.current(root, branch)
+        if head and branches.status(root, branch) != "done":
+            slots.append(dict(branch=branch, attempt=head, strategy=current_strategy(root, head),
+                              reserved=branch in busy, pending=pending.get(branch, {}).get("strategy")))
+    return dict(routes=choices, slots=slots) if slots else None
+
+
 def snapshot(root, cfg):
     result = {"items": [], "targets": []}
     parent, _ = parent_request(root, waiting_only=False)
@@ -179,16 +245,31 @@ def snapshot(root, cfg):
         result["parent"] = parent
     if sp.enabled(root, cfg) and Path(root, "strategies/status.json").exists():
         for sid, stat in strategies.statuses(root).items():
-            step = sp.blocker(stat)
+            step = sp.delegable_step(stat)
             if step:
                 result["targets"].append(f"{sid} {step}")
     for r in sp.requests(root):
-        item = dict(r)
+        item = dict(r, slot=sp.slot(r))
+        item.pop("chair_review", None)
+        if r.get("budget_report") in {r["id"] + suffix for suffix in ("-progress.md", "-exhaustion.md")}:
+            item["budget_evidence"] = sp.read(Path(root, "subprojects", r["budget_report"]))
+        if r["state"] == "started":
+            if not projects.running(root) and projects.status(root) == "Stopped":
+                item["can_prioritize"] = bool(priority_checkpoint(root, cfg, r))
+            if r.get("refutation"):
+                item["review_status"] = "Chair confirmed a refutation. Waiting for Safe Stop."
+            elif r.get("chair_review", {}).get("expires", 0) > time.time():
+                item["review_status"] = "Child Chair is checking a possible refutation."
         if r["state"] in ("returned", "stopped") and not r.get("resume"):
             item["can_revisit"] = can_revisit(root, r)
         if linked(r, root):
             item["child"] = str(child_path(r))
             item["status"] = projects.status(item["child"])
+            if r["state"] in ("unproved", "started") and not r.get("refutation"):
+                child = item["child"]
+                if (item["status"] in ("Running", "Paused", "No proof", "Stopped")
+                        and not stopping(child) and not projects.usage_limit(child)):
+                    item["retry"] = steering_controls(child, projects.config(child))
         result["items"].append(item)
     return result
 
@@ -198,11 +279,15 @@ def create_child(root, cfg, row):
     child = child_path(row)
     child.mkdir()
     config = copy.deepcopy(cfg)
+    # The watchdog reads linked projects together. Never pin an inherited
+    # brake in a child after its parent disables it.
+    (config.get("usage_limit") or {}).pop("weekly_brakes", None)
     config.setdefault("prover", {})["mode"] = "tight"
     dec = config.setdefault("decomposition", {})
     dec.setdefault("parallel", {})["branches"] = 1
     setup = dec.setdefault("strategist", {})
-    setup.update(count=1, max_strategies_tried=min(3, int(setup.get("max_strategies_tried") or 3)))
+    # A single proof branch still uses the full inherited panel, including seat overrides.
+    setup["max_strategies_tried"] = min(3, int(setup.get("max_strategies_tried") or 3))
     dec["max_decompositions"] = min(3, int(dec.get("max_decompositions", 3)))
     projects.save_config(str(child), config)
     label = " ".join(filter(None, [row["strategy"], row["step"]])) or row["actor"]
@@ -239,17 +324,41 @@ def notify(root, row, message):
 
 
 def _start(root, cfg, row, start):
+    # sync owns sp.lock. Publishing the reservation makes subsequent calls on
+    # this branch wait, including on Continue with a newer strategy assigned.
     try:
-        sp.validate_launch(root, row)
+        retry = row.get("retry_child")
+        sp.validate_launch(root, row, new_child=not retry)
     except (ValueError, yaml.YAMLError) as exc:
         row.update(state="failed", error=str(exc))
         sp.save(root, row)
         notify(root, row, "Launch cancelled. " + row["error"])
         return
+    rows = sp.requests(root)
+    limit = projects.quick(cfg)["branches"]
+    if sp.slot(row) not in {f"b{i + 1}" for i in range(limit)}:
+        row["slot"] = "b1"
+    slot = sp.slot(row)
+    beat = projects.heartbeat(root)
+    if (sp.busy(root, slot, beat.get("switch_run"))
+            or any((call.get("branch") or "b1") == slot for call in beat.get("active", []))
+            or any(other["id"] != row["id"] and sp.slot(other) == slot
+                   and other["state"] in ("launching", "started") for other in rows)):
+        row.update(state="queued", waiting_slot=True)
+        sp.save(root, row)
+        return
+    row.pop("waiting_slot", None)
+    if not row.pop("approved", False):
+        row["automatic"] = True
     row["state"] = "launching"
     sp.save(root, row)
     try:
-        child = create_child(root, cfg, row)
+        if retry:
+            child = child_path(row)
+            _retry(root, row, retry)
+            row.pop("retry_child", None)
+        else:
+            child = create_child(root, cfg, row)
         start(str(child))
     except Exception as exc:
         row.update(state="failed", error=str(exc)[:320])
@@ -258,7 +367,66 @@ def _start(root, cfg, row, start):
         return
     row.update(state="started", started=time.time())
     sp.save(root, row)
-    notify(root, row, f"Started {child.name}. Only the originating strategy waits.")
+    notify(root, row, f"Started {child.name}. The child occupies parent slot {slot} until evaluation or release.")
+
+
+def _retry(root, row, retry):
+    child = str(child_path(row))
+    if (not linked(row, root) or projects.running(child) or stopping(child)
+            or projects.usage_limit(child) or hitl.active_gate(child) or busy_descendant(child)
+            or sp.canonical(sp.read(Path(child, "problem.tex"))) != sp.canonical(row["theorem"])
+            or Path(child, "subproject_result.json").exists()):
+        raise ValueError("The child or its checkpoint changed. Refresh first.")
+    cfg = projects.config(child)
+    sid, extra = retry["strategy"], retry["extra"]
+    if branches.current(child, "b1") != retry["attempt"]:
+        raise ValueError("The child assignment changed.")
+    from decomposition_prover import detect_decomposition_resume
+    if detect_decomposition_resume(child, retry["attempt"])["resume_point"] == "give_up":
+        strategies.close_active_attempt(child, retry["attempt"], "Operator requested another attempt")
+    if strategies.assigned(child, retry["attempt"]) == sid and strategies.statuses(child)[sid]["status"] == "active":
+        strategies.grant_active(child, cfg, sid, extra)
+    else:
+        strategies.steer(child, "b1", sid, retry["attempt"], extra=extra, config=cfg)
+    strategies.request_continue(child, 0, False)
+    from process_manager import clear_completion_markers
+    clear_completion_markers(child)
+    for key in ("budget_seen", "coverage_retry", "manual_stop_run", "error"):
+        row.pop(key, None)
+
+
+def grant_child(root, request, sid, attempt, extra, start):
+    with sp.lock(root):
+        row = next((r for r in sp.requests(root) if r["id"] == request), None)
+        if (not row or row["state"] not in ("started", "unproved") or not linked(row, root)
+                or row.get("refutation") or stopping(root)):
+            raise ValueError("This child is no longer eligible for more attempts.")
+        child = str(child_path(row))
+        if (stopping(child) or projects.usage_limit(child) or hitl.active_gate(child)
+                or branches.current(child, "b1") != attempt or (sid and not strategies.get(child, sid))):
+            raise ValueError("Check the child's active strategy, approval and quota first.")
+        if projects.running(child):
+            if row["state"] != "started" or (current_strategy(child, attempt) or "") != sid:
+                raise ValueError("Only the current child strategy can receive live attempts.")
+            strategies.grant_active(child, projects.config(child), sid, extra)
+            run_watch.upgrade(child, projects.heartbeat(child))
+        else:
+            if not sid:
+                raise ValueError("Choose a strategy before retrying a stopped child.")
+            sp.validate_launch(root, row)
+            if any(other["id"] != request and other["state"] in sp.WAITING
+                   and (sp.slot(other) == sp.slot(row) or other["strategy"] == row["strategy"])
+                   for other in sp.requests(root)):
+                raise ValueError("Another delegation already owns this slot.")
+            row.update(approved=True, retry_child=dict(strategy=sid, attempt=attempt, extra=extra),
+                       parent_pid=projects.pid(root), state="queued")
+            if projects.running(root):
+                _start(root, projects.config(root), row, start)
+                if row["state"] == "failed":
+                    raise ValueError(row["error"])
+            else:
+                defer(root, row)
+        notify(root, row, f"Operator authorized {extra} more plans for {sid or 'the strategy map'} in the child.")
 
 
 def outcome(root, row):
@@ -276,6 +444,24 @@ def outcome(root, row):
     run = row.get("manual_stop_run")
     if run and safe_stop.direct_request(child, run) and not projects.running(str(child)):
         return "manual stop"
+    finding = row.get("refutation")
+    if finding:
+        if not safe_stop.requested(child, finding["run"]):
+            return "review stop cancelled"
+        if projects.running(str(child)) or busy_descendant(str(child)):
+            return None
+        return "refuted"
+    # A strategy pause ends the child process without producing a result file.
+    # Ignore in-flight writes and never confuse quota waits or approvals with it.
+    pause = child / "strategies" / "pause.json"
+    if pause.is_file() and not projects.running(str(child)):
+        try:
+            changed = pause.stat().st_mtime_ns != row.get("budget_seen")
+        except FileNotFoundError:
+            return None
+        if (changed and not hitl.active_gate(child) and not projects.usage_limit(str(child))
+                and not busy_descendant(str(child)) and strategies.paused(child)):
+            return "budget"
     if time.time() - row.get("started", row["created"]) > 15:
         status = projects.status(str(child))
         if status in ("No proof", "Failed"):
@@ -285,17 +471,117 @@ def outcome(root, row):
 
 def needs_sync(root):
     return any(r["state"] in ("queued", "launching") or
+               (r["state"] in ("pending", "deferred") and not r.get("justification")) or
                (r["state"] == "started" and outcome(root, r)) for r in sp.requests(root))
 
 
-def _return_result(root, row):
+def report_budget(root, row, message, *, final=False):
+    """Save the child's evidence separately from verified proofs and refutations."""
+    child = child_path(row)
+    report = sp.read(child / "strategies" / "EXHAUSTION_REPORT.md")
+    if not report:
+        report = strategies.exhaustion_report(child, "Strategy budget reached")
+    name = row["id"] + ("-exhaustion.md" if final else "-progress.md")
+    Path(root, "subprojects", name).write_text(
+        f"# {row['strategy']} {row['step']} child report\n\n{message}\n\n"
+        + report.split("\n## Options\n")[0], "utf8")
+    row["budget_report"] = name
+    row["budget_message"] = message
+    if final:
+        row.update(state="unproved", error=message)
+    sp.save(root, row)
+    notify(root, row, f"{message} Evidence saved in subprojects/{name}.")
+
+
+def _budget_outcome(root, row, start):
+    child = str(child_path(row))
+    pause = Path(child, "strategies", "pause.json")
+    if projects.running(child):
+        return
+    try:
+        stamp = pause.stat().st_mtime_ns
+    except FileNotFoundError:
+        return
+    if row.get("budget_seen") == stamp:
+        return
+    cfg = projects.config(child)
+    plans = strategies.plan_budget(child, cfg)
+    tried = len(strategies.tried(child))
+    message = f"Child tried {tried} of {plans['count']} strategies without a verified proof."
+    row["budget_seen"] = stamp
+    if any(hitl.settings(c)["mode"] == "hitl" for c in (cfg, projects.config(root))):
+        report_budget(root, row, message + " Awaiting your decision on the child's budget.")
+        return
+    if not (plans["active"] and plans["fresh"]):
+        report_budget(root, row, message + " Strategy budget exhausted. The branch is released. "
+                      "Do not assume the theorem or treat it as refuted.", final=True)
+        return
+
+    # Recover an obsolete cap once per distinct assignment history. Never keep
+    # restarting a child that makes no progress or start one for a stopped parent.
+    cursor = [plans["used"], plans["count"]]
+    message += f" {plans['fresh']} first attempts remain under Auto coverage."
+    if (not start or not projects.running(root) or stopping(root) or projects.usage_limit(root)
+            or row.get("coverage_retry") == cursor or hitl.active_gate(root)
+            or any(r["state"] in sp.WAITING for r in sp.requests(child))):
+        if not projects.running(root) or stopping(root):
+            row["retry_on_continue"] = True
+        report_budget(root, row, message + " Child remains paused. Review its checkpoint before continuing.")
+        return
+    row["coverage_retry"] = cursor
+    sp.save(root, row)
+    try:
+        # The runner clears the stale pause only after startup. The regular
+        # launch path checks the quota brake and tree stop before spending.
+        start(child)
+    except (OSError, RuntimeError, ValueError) as exc:
+        message += f" Could not continue the child. {exc}"
+    else:
+        message += " Continuing from the saved checkpoint without an additional grant."
+    report_budget(root, row, message)
+
+
+def _return_result(root, row, start=None):
     status = outcome(root, row)
     if not status:
+        return
+    if status == "budget":
+        _budget_outcome(root, row, start)
+        return
+    if status == "review stop cancelled":
+        row.pop("refutation", None)
+        sp.save(root, row)
+        notify(root, row, "The Chair's stop was cancelled. No strategy was retired.")
+        return
+    if status == "refuted":
+        # Only retire the exact blocked attempt. An independently verified child
+        # result, a changed handoff or a newer assignment must never be overwritten.
+        finding = row["refutation"]
+        filename = row["id"] + "-refutation.md"
+        try:
+            sp.validate_launch(root, row)
+            Path(root, "subprojects", filename).write_text(
+                f"# Child Chair finding for {row['strategy']} {row['step']}\n\n"
+                f"Child Board report #{finding['report']}\n\n{finding['reason']}\n", "utf8")
+            if not strategies.retire_refuted(root, row["strategy"], row["attempt"],
+                                             f"Child Chair refutation in subprojects/{filename}"):
+                raise ValueError("The blocked attempt changed.")
+        except (ValueError, yaml.YAMLError) as exc:
+            row.update(state="unproved", error=str(exc))
+            sp.save(root, row)
+            notify(root, row, f"Stale Chair finding ignored. {exc}")
+            return
+        row.update(state="refuted")
+        sp.save(root, row)
+        notify(root, row, "The child Chair refuted this strategy and stopped the subproject. "
+               "Use another route. This finding does not refute the parent theorem.\n\n"
+               + finding["reason"] + f"\n\nSaved in subprojects/{filename}")
         return
     if status == "manual stop":
         manual_stop(root, row)
         return
     if status == "result":
+        row.pop("refutation", None)
         data = sp.read_object(child_path(row) / "subproject_result.json")
         if (data.get("request") != row["id"] or not isinstance(data.get("proof"), str)
                 or not data["proof"].strip() or not isinstance(data.get("theorem"), str) or
@@ -314,6 +600,29 @@ def _return_result(root, row):
     notify(root, row, f"Child verified its statement. Check the hypotheses and proof before reuse in subprojects/{name}.")
 
 
+def defer(root, row):
+    row.update(state="deferred")
+    for field in ("reason", "parent_pid", "launch_requested", "waiting_slot", "automatic"):
+        row.pop(field, None)
+    sp.save(root, row)
+
+
+def continued(root, pid):
+    """Recheck Auto rules on the next tick, counting delay only since Continue."""
+    if not Path(root, "subprojects").is_dir():
+        return
+    with sp.lock(root):
+        for row in sp.requests(root):
+            if row["state"] == "started" and row.pop("retry_on_continue", False):
+                row.pop("budget_seen", None)
+                sp.save(root, row)
+            if row["state"] == "deferred":
+                if sp.slot(row) not in {f"b{i+1}" for i in range(projects.quick(projects.config(root))["branches"])}:
+                    row["slot"] = "b1"
+                row.update(state="queued", parent_pid=pid, launch_requested=time.time())
+                sp.save(root, row)
+
+
 def sync(root, start, *, request_id=None, action=None):
     """Claim each launch once across UI processes. Never silently retry a failed launch."""
     with sp.lock(root):
@@ -326,7 +635,7 @@ def sync(root, start, *, request_id=None, action=None):
             r = next((r for r in rows if r["id"] == request_id), None)
             if not r:
                 raise ValueError("Request no longer exists.")
-            if action == "release" and r["state"] == "started":
+            if action == "release" and r["state"] in ("started", "unproved"):
                 r["state"] = "released"
                 sp.save(root, r)
                 notify(root, r, "Released without using the theorem. The child remains independent.")
@@ -342,6 +651,11 @@ def sync(root, start, *, request_id=None, action=None):
                 sp.save(root, r)
                 notify(root, r, "Prioritized for the next free strategy assignment.")
                 return
+            if (r["state"] == "deferred" or (r["state"] == "queued" and r.get("waiting_slot"))) and action == "decline":
+                r.update(state="declined", reason="Cancelled before launch")
+                r.pop("waiting_slot", None)
+                sp.save(root, r)
+                return
             if r["state"] != "pending" or action not in ("approve", "decline"):
                 raise ValueError("Request has already changed. Refresh first.")
             if action == "decline":
@@ -351,9 +665,22 @@ def sync(root, start, *, request_id=None, action=None):
                 return
             if not sp.enabled(root, cfg):
                 raise ValueError("Subprojects require an enabled tight-mode parent.")
-            _start(root, cfg, r, start)
+            r["approved"] = True
+            if not projects.running(root):
+                defer(root, r)
+            else:
+                _start(root, cfg, r, start)
             return
         for r in rows:
+            # An older runner can still emit the former request format. Release
+            # that slot without launching a child or blocking for approval.
+            if (r["state"] in {"queued", "deferred", "pending"} and not r.get("justification")
+                    and not r.get("retry_child")):
+                r.update(state="declined", reason="No documented reduction from the Chair.")
+                sp.save(root, r)
+                notify(root, r, "Skipped a legacy request without a documented reduction. "
+                       "Move on and revisit the strategy if new evidence emerges.")
+                continue
             if r["state"] == "launching":
                 # A prior server lost the lock before recording completion.
                 if linked(r, root):
@@ -362,8 +689,15 @@ def sync(root, start, *, request_id=None, action=None):
                     r.update(state="failed", error="Interrupted while preparing the project.")
                 sp.save(root, r)
             if r["state"] == "started":
-                _return_result(root, r)
+                _return_result(root, r, start)
             if r["state"] != "queued":
+                continue
+            parent_changed = r.get("parent_pid") and r["parent_pid"] != projects.pid(root)
+            if (r["direct"] or r.get("approved")) and (draining or not projects.running(root) or parent_changed):
+                defer(root, r)
+                continue
+            if r.get("approved") and sp.enabled(root, cfg):
+                _start(root, cfg, r, start)
                 continue
             # Keep missed requests, extra spend and mode changes visible to the user.
             reasons = []
@@ -373,7 +707,8 @@ def sync(root, start, *, request_id=None, action=None):
                 reasons.append("Operator approval required")
             if not r["direct"] and not projects.running(root):
                 reasons.append("Parent is no longer running")
-            if projects.usage_limit(root) or time.time() - r["created"] > 120:
+            if projects.usage_limit(root) or (not r.get("waiting_slot")
+                                              and time.time() - r.get("launch_requested", r["created"]) > 120):
                 reasons.append("Check quota or delayed request")
             if Path(root).resolve().parent != Path(projects.ROOT).resolve():
                 reasons.append("External project")
@@ -382,8 +717,9 @@ def sync(root, start, *, request_id=None, action=None):
             if any(x["state"] == "started" and linked(x, root) and projects.running(str(child_path(x))) for x in rows):
                 reasons.append("Another child is running")
             if reasons:
+                r.pop("approved", None)
+                r.pop("waiting_slot", None)
                 r.update(state="pending", reason=". ".join(reasons))
                 sp.save(root, r)
             else:
-                r["automatic"] = True
                 _start(root, cfg, r, start)

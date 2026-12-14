@@ -46,6 +46,7 @@ from watchdog.observers import Observer
 
 import agents_panel
 import board
+import board_queue
 import branches
 import constellation
 import diff_view
@@ -56,10 +57,14 @@ import ledger
 import lemma_bank
 import projects
 import safe_stop
+import quota_brakes
 import selection
 import strategies
+import live_branches
+import run_watch
 import subprojects
 import subproject_manager
+import refutation_review
 import telemetry
 import tex
 from model_runner import redact_config
@@ -203,7 +208,14 @@ def _reap_finished_procs() -> None:
             _PROCS.pop(key, None)
 
 
-def _project_conflict(path, *, destructive=False):
+def _project_conflict(path, *, destructive=False, launching=True):
+    if launching and Path(path, "subproject_origin.json").is_file():
+        parent, row = subproject_manager.parent_request(path, waiting_only=False)
+        if parent and row["state"] in ("unproved", "deferred", "queued", "launching"):
+            return JSONResponse({"error": "Use Grant child more plans in the parent to reserve its slot, "
+                                  "or release the child before continuing independently."}, status_code=409)
+    if launching and (reason := quota_brakes.reason(path)):
+        return JSONResponse({"error": reason}, status_code=409)
     if subproject_manager.stopping(path):
         return JSONResponse({"error": "The project tree is stopping. Wait for it to finish or abort at the initiating project."},
                             status_code=409)
@@ -218,6 +230,8 @@ def _project_conflict(path, *, destructive=False):
 
 
 def _start_run(path: str) -> int:
+    if reason := quota_brakes.reason(path):
+        raise RuntimeError(reason)
     if subproject_manager.stopping(path):
         raise RuntimeError("The project tree is stopping.")
     _reap_finished_procs()
@@ -229,6 +243,7 @@ def _start_run(path: str) -> int:
     proc = start_pipeline(os.path.join(path, "problem.tex"), path, cfg)
     _PROCS[os.path.abspath(path)] = proc
     projects.save_pid(path, proc.pid)
+    run_watch.track(path)
     return proc.pid
 
 
@@ -755,13 +770,15 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
         "agents": rows,
         "messages": list(reversed(messages[-160:])),
         "total_messages": len(raw_msgs),
+        "queued_asks": board_queue.pending(out_dir),
+        "can_ask_now": board_queue.active(out_dir),
         "pending_replies": list(_PENDING_BOARD_CHATS.get(os.path.abspath(out_dir), [])),
         "comm": {"nodes": [{"id": n, "color": graphs._role_color(n)} for n in comm_nodes], "edges": comm_edges},
         "calls": calls[:200],
     }
 
 
-def _quick_controls(cfg: dict) -> dict:
+def _quick_controls(cfg: dict, out_dir=None) -> dict:
     q = projects.quick(cfg)
     models = list(projects.CATALOG)
     roles = []
@@ -817,6 +834,9 @@ def _quick_controls(cfg: dict) -> dict:
         "summary": summary,
         "branches": q["branches"],
         "max_decompositions": q.get("max_decompositions", 3),
+        "auto_plan_budget": q["auto_plan_budget"],
+        "plan_budget": strategies.plan_budget(out_dir, cfg),
+        "quota_brakes": quota_brakes.snapshot(cfg, out_dir),
         "max_revisions": q.get("max_revisions", 2),
         "max_proof_attempts": q.get("max_proof_attempts", 3),
         "loose_verify_rounds": q.get("loose_verify_rounds", 5),
@@ -882,7 +902,7 @@ def build_project_snapshot(out_dir: str) -> dict:
     if not running and not pause and not crash and status in ("No proof", "Failed") and harness_mode != "loose":
         attempts = list_attempt_dirs(out_dir)
         fa_path = os.path.join(out_dir, "decomposition", "failure_analysis.md")
-        max_decomp = int(((cfg.get("decomposition") or {}).get("max_decompositions")) or 3)
+        max_decomp = strategies.plan_budget(out_dir, cfg)["limit"]
         try:
             untried = strategies.untried_count(out_dir)
         except Exception:
@@ -913,6 +933,8 @@ def build_project_snapshot(out_dir: str) -> dict:
             "stop_run": hb.get("switch_run") if hb.get("safe_stop") else None,
             "stopping": safe_stop.requested(out_dir, hb.get("switch_run")),
             "live_models": bool(hb.get("switch_run")),
+            "live_plan_budget": bool(hb.get("live_plan_budget")),
+            "live_strategy_controls": bool(hb.get("live_strategy_controls")),
             "live_agents": bool(hb.get("live_agents")),
             "live_timing": bool(hb.get("live_timing") and hb.get("switch_run")),
             "live_branches": bool(hb.get("live_branches")) and (
@@ -939,7 +961,9 @@ def build_project_snapshot(out_dir: str) -> dict:
         },
         "controls": {
             "subprojects": subproject_manager.snapshot(out_dir, cfg),
-            "quick": _quick_controls(cfg),
+            "steering": (subproject_manager.steering_controls(out_dir, cfg)
+                         if has_map and status not in ("Complete", "Proof verified") else None),
+            "quick": _quick_controls(cfg, out_dir),
             "config": redact_config(cfg),
             "brief": _brief_text(brief_raw),
             "attachments": _attachments(out_dir),
@@ -1074,7 +1098,7 @@ async def _check_quota_auto_resume() -> bool:
             continue
         if now < until_ts:
             continue
-        if subproject_manager.stopping(d) or _AUTO_RESUMED_UNTIL.get(key) == until_str:
+        if quota_brakes.reason(d) or subproject_manager.stopping(d) or _AUTO_RESUMED_UNTIL.get(key) == until_str:
             continue
         _AUTO_RESUMED_UNTIL[key] = until_str
         async with _launch_lock(d):
@@ -1092,15 +1116,54 @@ async def _check_quota_auto_resume() -> bool:
     return resumed_any
 
 
+async def _check_brakes():
+    """Runs without a connected browser, including when only a child is active."""
+    seen = set()
+    for path in projects.all_dirs():
+        try:
+            if not projects.running(path):
+                continue
+            root = quota_brakes.tree_root(path)
+            if root in seen:
+                continue
+            seen.add(root)
+            if not await asyncio.to_thread(quota_brakes.reason, root):
+                continue
+            async with contextlib.AsyncExitStack() as locks:
+                for member in [root, *subproject_manager.descendants(root)]:
+                    await locks.enter_async_context(_launch_lock(member))
+                if await asyncio.to_thread(_stop_tree, root, {}, "safe", brake=True):
+                    await HUB.broadcast({"type": "changed"})
+        except Exception as exc:
+            print(f"[quota brake] {path}: {exc}", flush=True)
+
+
+def _crash_stop(path, reason):
+    root = quota_brakes.tree_root(path)
+    _stop_tree(root, {}, "safe", crash=True)
+    for member in dict.fromkeys([path, root]):
+        board.post(member, "orchestrator", f"Crash in {projects.name(path)}. Safe Stop requested "
+                   f"for the project tree. Continue from saved work after review. {reason}",
+                   to=["human", "strategist"], type="event", parse_mentions=False)
+
+
 async def _ticker() -> None:
     """Gentle 2s ticker while any project is running so timers stay live and children are reaped."""
     while True:
         await asyncio.sleep(2.0)
         _reap_finished_procs()
+        for path in projects.all_dirs():
+            try:
+                async with _launch_lock(path):
+                    run_watch.inspect_launch(path, _crash_stop, _continue_project)
+            except Exception as exc:
+                print(f"[run watcher] {path}: {exc}", flush=True)
+        await _check_brakes()
         for root in projects.all_dirs():
             if not Path(root, "subprojects").is_dir():
                 continue
             try:
+                refutation_review.schedule(root, _review_obstruction)
                 if not subproject_manager.needs_sync(root):
                     continue
                 async with _launch_lock(root):
@@ -1151,6 +1214,10 @@ async def api_create_project(request: Request) -> JSONResponse:
     if not thm:
         return JSONResponse({"error": "Write the theorem first."}, status_code=400)
     cfg = body.get("config") or projects.defaults()
+    try:
+        quota_brakes.rules(cfg)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     new_dir = projects.create(thm, title=body.get("title") or "", cfg=cfg)
     if (body.get("brief") or "").strip():
         _save_brief(new_dir, body["brief"])
@@ -1187,6 +1254,10 @@ async def api_put_defaults(request: Request) -> JSONResponse:
         cfg = projects.apply_quick(existing, **body["quick"])
     else:
         cfg = _merge_preserved_secrets(existing, body.get("config") or {})
+    try:
+        quota_brakes.rules(cfg)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     projects.save_defaults(cfg)
     return JSONResponse({"config": redact_config(cfg), "quick": _quick_controls(cfg)})
 
@@ -1266,7 +1337,7 @@ async def api_delete_project(request: Request) -> JSONResponse:
     if not path:
         return JSONResponse({"error": "Project not found."}, status_code=404)
     async with _launch_lock(path):
-        if (blocked := _project_conflict(path, destructive=True)):
+        if (blocked := _project_conflict(path, destructive=True, launching=False)):
             return blocked
         if not _resolve_project(path) or body.get("confirmed") is not True or body.get("name") != projects.name(path):
             return JSONResponse({"error": "Confirm the current project before deleting."}, status_code=409)
@@ -1448,6 +1519,8 @@ async def api_switch_model(request: Request) -> JSONResponse:
         if limited and note.get("until"):
             with contextlib.suppress(ValueError, TypeError):
                 limited = datetime.datetime.fromisoformat(note["until"]).timestamp() > time.time()
+        if reason := quota_brakes.snapshot(updated, path, monitor=True).get("hit"):
+            return conflict(reason)
         if timing == "immediate" and not limited and body.get("skip") is not True:
             try:
                 summary = await _summarize_run(path, cfg, role, provider, model)
@@ -1488,6 +1561,15 @@ async def api_update_config(request: Request) -> JSONResponse:
         return JSONResponse({"error": "Project not found."}, status_code=404)
     if _launch_lock(out_dir).locked():
         return JSONResponse({"error": "Use the model picker to switch during a run."}, status_code=409)
+    with board._Lock(str(Path(out_dir, ".qed-config.lock"))):
+        response = _save_settings(out_dir, body)
+    if response.status_code == 200:
+        await HUB.broadcast({"type": "changed"})
+    return response
+
+
+def _save_settings(out_dir, body):
+    """Serialize read/modify/publish across the default and EVA listeners."""
     try:
         existing = projects.config(out_dir)
         before = projects.quick(existing)
@@ -1495,7 +1577,19 @@ async def api_update_config(request: Request) -> JSONResponse:
             cfg = projects.apply_quick(copy.deepcopy(existing), **body["quick"])
         else:
             cfg = _merge_preserved_secrets(existing, body.get("config") or {})
+        quota_brakes.rules(cfg)
         after = projects.quick(cfg)
+        if before["branches"] != after["branches"]:
+            parent, linked = subproject_manager.parent_request(out_dir)
+            if linked and after["branches"] > 1:
+                return JSONResponse({"error": "An attached subproject shares one parent slot. "
+                                     "Increase parallelism on the parent instead."}, status_code=409)
+            permitted = branches.names(after["branches"])
+            for row in subprojects.requests(out_dir):
+                if row["state"] in subprojects.SLOT_STATES and subprojects.slot(row) not in permitted:
+                    return JSONResponse({"error": f"{subprojects.slot(row)} is reserved for "
+                                         f"{row['strategy']} {row['step']}. Finish or release the delegation "
+                                         "before removing that slot."}, status_code=409)
         beat = projects.heartbeat(out_dir)
         deferred = (body.get("deferModel") is True and "quick" in body and
                     (not beat.get("switch_run") or (not beat.get("live_agents")
@@ -1514,16 +1608,21 @@ async def api_update_config(request: Request) -> JSONResponse:
             except OSError:
                 projects.save_config(out_dir, existing)
                 return JSONResponse({"error": "Could not send effort settings to the runner."}, status_code=409)
-        if any(after[k] != before[k] for k in ("branches", "strategist_count", "hitl_mode")):
-            import live_branches
+        limits = {k: after[k] for k in live_branches.PLAN_KEYS}
+        if any(after[k] != before[k] for k in ("branches", "strategist_count", "hitl_mode", *limits)):
             beat = projects.heartbeat(out_dir)
             if beat.get("live_branches") and beat.get("switch_run"):
-                live_branches.publish(out_dir, beat["switch_run"], after["branches"],
-                                      after["strategist_count"], hitl.settings(cfg))
+                try:
+                    live_branches.publish(out_dir, beat["switch_run"], after["branches"],
+                                          after["strategist_count"], hitl.settings(cfg), plans=limits)
+                except OSError:
+                    projects.save_config(out_dir, existing)
+                    return JSONResponse({"error": "Could not publish the new limits."}, status_code=409)
+                if any(after[k] != before[k] for k in limits):
+                    run_watch.upgrade(out_dir, beat)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
-    await HUB.broadcast({"type": "changed"})
-    return JSONResponse({"ok": True, "quick": _quick_controls(cfg), "effortTiming": effort_timing})
+    return JSONResponse({"ok": True, "quick": _quick_controls(cfg, out_dir), "effortTiming": effort_timing})
 
 
 async def api_update_guidance(request: Request) -> JSONResponse:
@@ -1576,7 +1675,7 @@ async def api_upload_attachments(request: Request) -> JSONResponse:
 _PENDING_BOARD_CHATS: dict[str, list[dict]] = {}
 
 
-def _resolve_chat_role_cfg(cfg: dict, target: str) -> dict:
+def _resolve_chat_role_cfg(cfg: dict, target: str, *, review=False) -> dict:
     """Resolve a board handle to a read-only, responsive model role config."""
     tiers = cfg.get("tiers") or {}
     decomp_models = (cfg.get("decomposition") or {}).get("models") or {}
@@ -1616,13 +1715,14 @@ def _resolve_chat_role_cfg(cfg: dict, target: str) -> dict:
     prov = resolved["provider"]
     if prov == "claude":
         resolved["permission_mode"] = "plan"
-        resolved["reasoning_effort"] = "medium"
         resolved["tools"] = ["Read", "Glob", "Grep"]
-    elif prov == "codex":
-        resolved["reasoning_effort"] = "medium"
     elif prov == "gemini":
         resolved["approval_mode"] = "plan"
-        resolved["thinking_level"] = "LOW"
+    if not review:
+        if prov in ("claude", "codex"):
+            resolved["reasoning_effort"] = "medium"
+        elif prov == "gemini":
+            resolved["thinking_level"] = "LOW"
     return resolved
 
 
@@ -1660,31 +1760,19 @@ def _chat_context_snapshot(out_dir: str, target: str) -> str:
     return "\n\n".join(parts)
 
 
-_OVERRIDE_FENCE_RE = re.compile(
-    r"```override[-_]give[-_]up\s*\r?\n(.*?)\r?\n```", re.I | re.S
-)
+def _continue_project(root):
+    """Only a successful, explicit continuation may release work from a stopped project."""
+    pid = _start_run(root)
+    subproject_manager.continued(root, pid)
+    if board_queue.pending(root):
+        asyncio.create_task(_dispatch_queued_asks(root, pid))
 
 
-def _is_strategist_target(target: str) -> bool:
-    return target == "strategist" or target.startswith("strategist_")
-
-
-def _parse_override_give_up(text: str) -> tuple[str, dict | None]:
-    """Extract an optional ```override-give-up JSON block from a Strategist reply."""
-    if not text:
-        return "", None
-    m = _OVERRIDE_FENCE_RE.search(text)
-    if not m:
-        return text, None
-    raw = m.group(1).strip()
-    try:
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            return text, None
-    except ValueError:
-        return text, None
-    cleaned = (_OVERRIDE_FENCE_RE.sub("", text)).strip()
-    return cleaned, data
+async def _dispatch_queued_asks(root, pid):
+    while (claimed := board_queue.claim(root, pid)):
+        item, msg = claimed
+        await _run_board_chat(root, item["target"], msg["id"], msg["text"],
+                              pid=pid, review=item["review"])
 
 
 async def _perform_override_give_up(
@@ -1699,6 +1787,8 @@ async def _perform_override_give_up(
     """Override a GIVE_UP / failed-proof state, preserve prior attempts, grant +extra attempts, and launch."""
     extra = max(1, min(50, int(extra)))
     async with _launch_lock(out_dir):
+        if reason := quota_brakes.reason(out_dir):
+            raise RuntimeError(reason)
         if subproject_manager.stopping(out_dir):
             raise RuntimeError("The project tree is stopping.")
         if projects.running(out_dir):
@@ -1728,7 +1818,7 @@ async def _perform_override_give_up(
                 fresh = [branches.restart_attempt(out_dir, name, latest) for _, name in targets]
                 next_attempt = fresh[0]
 
-        cur_max = int(decomp_cfg.get("max_decompositions") or 3)
+        cur_max = strategies.plan_budget(out_dir, cfg)["limit"]
         new_max = max(cur_max, latest, next_attempt - 1) + extra
         decomp_cfg["max_decompositions"] = new_max
         cfg["decomposition"] = decomp_cfg
@@ -1775,7 +1865,7 @@ async def _perform_override_give_up(
             board.post(out_dir, actor, note, type="event", parse_mentions=False)
         except Exception:
             pass
-        _start_run(out_dir)
+        _continue_project(out_dir)
     await HUB.broadcast({"type": "changed"})
     return {
         "ok": True,
@@ -1786,7 +1876,7 @@ async def _perform_override_give_up(
     }
 
 
-async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text: str) -> None:
+async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text: str, *, pid=None, review=False) -> None:
     key = os.path.abspath(out_dir)
     entry = {"id": msg_id, "role": target, "started": time.time()}
     _PENDING_BOARD_CHATS.setdefault(key, []).append(entry)
@@ -1803,57 +1893,25 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
         if claude_opts:
             claude_opts["call_timeout_seconds"] = 600
 
-        cur_running = projects.running(out_dir)
-        cur_status = projects.status(out_dir)
-        harness_mode = projects.quick(cfg).get("harness_mode", "tight")
-        can_override = (
-            _is_strategist_target(target)
-            and not cur_running
-            and cur_status in ("No proof", "Failed")
-            and harness_mode != "loose"
-        )
         command = subprojects.COMMAND.match(question_text)
         delegation = ""
-        expected = None
-        if command:
-            if target != "strategist" or not subprojects.enabled(out_dir, cfg):
-                raise ValueError("Ask the Top Strategist (@strategist) in a tight-mode parent project.")
-            expected = command[1].upper(), command[2].upper()
-        elif target == "strategist" and subprojects.enabled(out_dir, cfg) and re.search(
-                r"\bsub[- ]?project\b", question_text, re.I):
-            route = re.search(r"\bST\d+\b", question_text, re.I)
-            if route:
-                sid = route.group().upper()
-                step = subprojects.blocker(strategies.statuses(out_dir).get(sid, {}))
-                if step:
-                    expected = sid, step
+        expected, direct = None, False
+        if target == "strategist" and subprojects.enabled(out_dir, cfg):
+            expected, direct = subprojects.delegation_target(out_dir, question_text)
+        elif command:
+            raise ValueError("Ask the Top Strategist (@strategist) in a tight-mode parent project.")
         if expected:
-            can_override = False
-            delegation = (subprojects.review_prompt(out_dir, *expected)
-                          + "\nOnly request a child if the human explicitly asks. Do not override GIVE_UP.")
-        override_instructions = ""
-        if can_override:
-            attempts_used = len(list_attempt_dirs(out_dir))
-            cur_max = int(((cfg.get("decomposition") or {}).get("max_decompositions")) or 3)
-            untried = strategies.ordered_untried(out_dir)
-            untried_desc = ", ".join(f"{s['id']} ({s.get('name', '')[:50]})" for s in untried[:10]) or "none (will expand map)"
-            override_instructions = (
-                "\n\n## Strategist Override Authority (Failed Proof / GIVE_UP)\n"
-                f"The proof run is currently stopped with status `{cur_status}` after {attempts_used} attempt(s) "
-                f"(current `max_decompositions`: {cur_max}). Untried mapped strategies: {untried_desc}.\n"
-                "You have the authority to **override `GIVE_UP` and resume the harness with additional attempts** "
-                "(preserving all prior attempts) if the human asks you to continue, grants more tries, or suggests a "
-                "direction worth pursuing. To execute the override immediately after your reply, end your response with "
-                "a fenced JSON block using the exact tag `override-give-up`:\n"
-                "```override-give-up\n"
-                "{\"extra_attempts\": 3, \"strategy\": \"ST3\", \"reason\": \"concise rationale\", \"guidance\": \"optional concrete guidance for the decomposer/prover\"}\n"
-                "```\n"
-                "- `extra_attempts`: integer 1–50 (default 3; honor any count the human requests).\n"
-                "- `strategy`: optional strategy ID (e.g. `ST3`, or a previously blocked ID to reopen it); omit to let normal ranking choose.\n"
-                "- `guidance`: optional concrete mathematical instructions saved for the decomposer/provers.\n"
-                "- ONLY emit this block if you actually decide to override and resume the harness now. If the human is just asking a question or you conclude the theorem is false/unrecoverable, reply normally without the block."
-            )
-
+            try:
+                delegation = (subprojects.review_prompt(out_dir, *expected)
+                              + "\nOnly request a child if explicitly asked. The Harness reports approval "
+                                "and launch status. Do not ask for approval or claim the child has started.")
+            except (ValueError, yaml.YAMLError) as exc:
+                if direct:
+                    board.post(out_dir, "orchestrator", f"No child launched. {exc}", to=["human"],
+                               type="answer", reply_to=msg_id, parse_mentions=False)
+                    return
+                # Still answer questions about a route that cannot be delegated.
+                delegation = ""
         ctx_text = _chat_context_snapshot(out_dir, target)
         prompt = (
             f"You are `@{target}` on the QED Mathematical Proof Harness Agent Board.\n"
@@ -1862,7 +1920,7 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
             f"Reply directly, clearly, and concisely in plain Markdown/LaTeX (1-3 short paragraphs or "
             f"a focused bullet list). Stay grounded in the current workspace files and conversation below. "
             f"Do NOT modify or write any project files — just reply with your answer text."
-            f"{override_instructions}\n\n"
+            "\n\n"
             f"{ctx_text}\n{delegation}"
         )
         reply = await mr.run_model(
@@ -1876,7 +1934,6 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
         reply_text = (reply or "").strip() or "(empty response)"
         proposals = subprojects.BLOCK.findall(reply_text)
         if proposals and delegation:
-            can_override = False
             reply_text = subprojects.BLOCK.sub("", reply_text).strip()
             try:
                 if len(proposals) != 1:
@@ -1884,10 +1941,12 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
                 payload = json.loads(proposals[0])
                 latest = projects.config(out_dir)
                 row, created = subprojects.propose(
-                    out_dir, latest, target, payload, expected=expected, direct=bool(command),
-                    review=not command or hitl.settings(cfg)["mode"] == "hitl")
+                    out_dir, latest, target, payload, expected=expected, direct=direct,
+                    parent_pid=pid, review=review or not direct or hitl.settings(cfg)["mode"] == "hitl",
+                    defer=not board_queue.active(out_dir, pid))
                 if created:
-                    note = "Awaiting your approval." if row["state"] == "pending" else "Submitted for launch."
+                    note = {"pending": "Awaiting your approval.", "deferred": "Queued until you continue this project."}.get(
+                        row["state"], "Submitted for launch.")
                 else:
                     note = "Already requested. See the existing subproject."
                 reply_text += f"\n\n**{row['strategy']} {row['step']} subproject.** {note}"
@@ -1895,32 +1954,6 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
                 reply_text += f"\n\n**No child launched.** {exc}"
         elif command:
             reply_text += "\n\nNo subproject request was returned. No child was launched."
-        override_meta = None
-        if can_override:
-            cleaned, payload = _parse_override_give_up(reply_text)
-            if payload is not None:
-                try:
-                    extra_n = int(payload.get("extra_attempts") or payload.get("extra") or 3)
-                except (TypeError, ValueError):
-                    extra_n = 3
-                try:
-                    override_meta = await _perform_override_give_up(
-                        out_dir,
-                        extra=extra_n,
-                        actor=target,
-                        reason=str(payload.get("reason") or ""),
-                        strategy=str(payload.get("strategy") or ""),
-                        guidance_note=str(payload.get("guidance") or ""),
-                    )
-                    strat_txt = f" · strategy `{override_meta['strategy']}`" if override_meta.get("strategy") else ""
-                    banner_note = (
-                        f"\n\n> **GIVE_UP overridden by `@{target}`:** granted **+{override_meta['extra']} attempts** "
-                        f"(budget now **{override_meta['max_decompositions']}**){strat_txt} — resuming at **Attempt {override_meta['next_attempt']}**."
-                    )
-                    reply_text = (cleaned or "Overriding GIVE_UP and resuming proof search.") + banner_note
-                except Exception as ov_exc:
-                    reply_text = (cleaned or reply_text) + f"\n\n> *Could not execute override: {ov_exc}*"
-
         board.post(
             out_dir,
             target,
@@ -1932,7 +1965,6 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
                 "live_chat": True,
                 "provider": provider,
                 "model": merged.get("model", ""),
-                **({"override_give_up": override_meta} if override_meta else {}),
             },
             parse_mentions=False,
         )
@@ -1970,6 +2002,28 @@ def api_board_message(request: Request) -> JSONResponse:
     return JSONResponse({"text": tex.md(text)})
 
 
+async def _submit_ask(root, target, text, recipients, reply_to):
+    async with _launch_lock(root):
+        review = hitl.settings(projects.config(root))["mode"] == "hitl"
+        msg, pid = board_queue.submit(root, target, text, recipients, reply_to, review)
+        if msg:
+            asyncio.create_task(_run_board_chat(root, target, msg["id"], text, pid=pid, review=review))
+    await HUB.broadcast({"type": "changed"})
+    return JSONResponse({"ok": True, "mode": "ask" if msg else "queued",
+                         "id": msg["id"] if msg else None, "target": target, "to": recipients})
+
+
+async def api_cancel_ask(request: Request) -> JSONResponse:
+    body = await request.json()
+    root = _resolve_project(body.get("id"))
+    if not root:
+        return JSONResponse({"error": "Project not found."}, status_code=404)
+    if not board_queue.cancel(root, body.get("key")):
+        return JSONResponse({"error": "Request is no longer queued."}, status_code=409)
+    await HUB.broadcast({"type": "changed"})
+    return JSONResponse({"ok": True})
+
+
 async def api_board_post(request: Request) -> JSONResponse:
     body = await request.json()
     out_dir = _resolve_project(body.get("id"))
@@ -1981,35 +2035,19 @@ async def api_board_post(request: Request) -> JSONResponse:
     to = body.get("to")
     mtype = body.get("type") or "info"
     reply_to = body.get("reply_to")
-    if subprojects.COMMAND.match(text) and not body.get("force_board"):
-        recipients = [to] if isinstance(to, str) else list(to or [])
-        resolved = board.resolve_handles(recipients) or board.mentions(text)
-        target = resolved[0] if resolved else "strategist"
-        msg = board.post(out_dir, "human", text, to=[target], type="question", parse_mentions=False)
-        asyncio.create_task(_run_board_chat(out_dir, target, msg["id"], text))
-        return JSONResponse({"ok": True, "mode": "ask", "id": msg["id"], "target": target})
-    if to or board.mentions(text) or body.get("force_board"):
-        msg = board.post(out_dir, "human", text, to=to, type=mtype, reply_to=reply_to)
-        # If the run is stopped in a Failed / No proof state and the human explicitly
-        # prompts a strategist from the dock, invoke that strategist live so it can
-        # discuss or override GIVE_UP immediately.
-        if (
-            not body.get("force_board")
-            and not projects.running(out_dir)
-            and projects.status(out_dir) in ("No proof", "Failed")
-        ):
-            raw_to = [to] if isinstance(to, str) else list(to or [])
-            resolved = board.resolve_handles(raw_to) or board.mentions(text)
-            strat_target = next((r for r in resolved if _is_strategist_target(r)), None)
-            if strat_target:
-                asyncio.create_task(_run_board_chat(out_dir, strat_target, msg["id"], text))
-                return JSONResponse({
-                    "ok": True,
-                    "mode": "ask",
-                    "id": msg["id"],
-                    "target": strat_target,
-                    "to": msg.get("to") or [strat_target],
-                })
+    recipients = [to] if isinstance(to, str) else list(to or [])
+    resolved = board.resolve_handles(recipients) or board.mentions(text)
+    if not body.get("force_board"):
+        if subprojects.COMMAND.match(text):
+            target = resolved[0] if resolved else "strategist"
+            return await _submit_ask(out_dir, target, text, [target], reply_to)
+        if resolved[:1] == ["strategist"] and subprojects.DIRECT_REQUEST.search(text):
+            return await _submit_ask(out_dir, "strategist", text, resolved, reply_to)
+        strategist = next((r for r in resolved if r == "strategist" or r.startswith("strategist_")), None)
+        if strategist and not projects.running(out_dir) and projects.status(out_dir) in ("No proof", "Failed"):
+            return await _submit_ask(out_dir, strategist, text, resolved, reply_to)
+    if to or resolved or body.get("force_board"):
+        msg = board.post(out_dir, "human", text, to=recipients, type=mtype, reply_to=reply_to)
         await HUB.broadcast({"type": "changed"})
         return JSONResponse({"ok": True, "mode": "board", "id": msg["id"], "to": msg.get("to") or []})
     old = guidance.read(out_dir, "prove")
@@ -2019,7 +2057,7 @@ async def api_board_post(request: Request) -> JSONResponse:
 
 
 async def api_board_ask(request: Request) -> JSONResponse:
-    """Post a human message to the board and immediately invoke the target agent to reply."""
+    """Ask a live agent or hold the request until an explicit start."""
     body = await request.json()
     out_dir = _resolve_project(body.get("id"))
     if not out_dir:
@@ -2033,9 +2071,52 @@ async def api_board_ask(request: Request) -> JSONResponse:
     # Pick one concrete responder role (default to strategist for @all or untargeted asks)
     target = next((r for r in resolved if r not in ("all", "human", "orchestrator")), "strategist")
     reply_to = body.get("reply_to")
-    msg = board.post(out_dir, "human", text, to=to_list or [target], type="question", reply_to=reply_to)
-    asyncio.create_task(_run_board_chat(out_dir, target, msg["id"], text))
-    return JSONResponse({"ok": True, "mode": "ask", "id": msg["id"], "target": target, "to": msg.get("to") or [target]})
+    return await _submit_ask(out_dir, target, text, resolved or [target], reply_to)
+
+
+async def api_steer(request: Request) -> JSONResponse:
+    body = await request.json()
+    root = _resolve_project(body.get("id"))
+    if not root:
+        return JSONResponse({"error": "Project not found."}, status_code=404)
+    sid, branch = body.get("strategy"), body.get("branch")
+    attempt, extra = body.get("attempt"), body.get("extra", 0)
+    child_request = body.get("request")
+    if (not isinstance(sid, str) or type(attempt) is not int or type(extra) is not int
+            or not 0 <= extra <= 50 or (child_request and not extra)):
+        return JSONResponse({"error": "Check the assignment and number of attempts."}, status_code=400)
+    async with _launch_lock(root):
+        try:
+            if blocked := _project_conflict(root, launching=bool(child_request)):
+                return blocked
+            if projects.status(root) in ("Complete", "Proof verified") or hitl.active_gate(root):
+                raise ValueError("Finish the active approval or select an unfinished project.")
+            if child_request:
+                subproject_manager.grant_child(root, child_request, sid, attempt, extra, _start_run)
+            else:
+                cfg = projects.config(root)
+                choices = subproject_manager.steering_controls(root, cfg)
+                if not choices or not any(s["branch"] == branch and s["attempt"] == attempt
+                                          for s in choices["slots"]):
+                    raise ValueError("Refresh the active branch before steering.")
+                beat = projects.heartbeat(root)
+                if projects.running(root) and beat["stage"] != "proof search":
+                    raise ValueError("Wait for proof search before steering.")
+                with subprojects.lock(root):
+                    strategies.steer(root, branch, sid, attempt, extra=extra, config=cfg)
+                if not projects.running(root):
+                    if strategies.paused(root):
+                        strategies.request_continue(root, 0, False)
+                    if projects.status(root) in ("No proof", "Failed"):
+                        clear_completion_markers(root)
+                else:
+                    run_watch.upgrade(root, beat)
+                board.post(root, "orchestrator", f"Operator selected {sid} for {branch} at the next checkpoint.",
+                           to=["human", "strategist", "decomposer"], type="event", parse_mentions=False)
+        except (RuntimeError, ValueError, OSError, yaml.YAMLError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=409)
+    await HUB.broadcast({"type": "changed"})
+    return JSONResponse({"ok": True})
 
 
 async def api_subproject(request: Request) -> JSONResponse:
@@ -2062,8 +2143,13 @@ async def api_start(request: Request) -> JSONResponse:
     async with _launch_lock(out_dir):
         if (blocked := _project_conflict(out_dir)):
             return blocked
+        if body.get("prioritize"):
+            try:
+                subproject_manager.prioritize_return(out_dir, body["prioritize"])
+            except (ValueError, yaml.YAMLError) as exc:
+                return JSONResponse({"error": str(exc)}, status_code=409)
         if not projects.running(out_dir):
-            _start_run(out_dir)
+            _continue_project(out_dir)
     await HUB.broadcast({"type": "changed"})
     return JSONResponse({"ok": True})
 
@@ -2095,7 +2181,7 @@ async def api_retry_quota(request: Request) -> JSONResponse:
             note = projects.usage_limit(path)
             if not note or not note.get("at") or note["at"] != body.get("at"):
                 return stale
-            _start_run(path)
+            _continue_project(path)
     await HUB.broadcast({"type": "changed"})
     return JSONResponse({"ok": True})
 
@@ -2108,6 +2194,8 @@ async def api_abort_safe_stop(request: Request) -> JSONResponse:
     async with _launch_lock(path):
         beat = projects.heartbeat(path)
         run = beat.get("switch_run")
+        if reason := quota_brakes.reason(path):
+            return JSONResponse({"error": reason + " Change the brake first."}, status_code=409)
         members = {d: projects.heartbeat(d).get("switch_run") for d in subproject_manager.descendants(path)}
         members[path] = run
         if not (beat.get("abort_safe_stop") and run and run == body.get("run")
@@ -2123,7 +2211,39 @@ async def api_safe_stop(request: Request) -> JSONResponse:
     return await api_stop(request, safe=True)
 
 
-def _stop_tree(root, body, mode):
+async def _review_obstruction(root, rid):
+    if quota_brakes.reason(root):
+        return
+    async def ask(child, prompt, report_id):
+        import model_runner as mr
+        cfg = projects.config(child)
+        provider, opts = mr.resolve_agent_provider_config(cfg, _resolve_chat_role_cfg(cfg, "strategist", review=True))
+        opts = dict(opts, call_timeout_seconds=600)
+        key = os.path.abspath(child)
+        entry = {"id": report_id, "role": "strategist", "started": time.time()}
+        _PENDING_BOARD_CHATS.setdefault(key, []).append(entry)
+        try:
+            return await asyncio.wait_for(mr.run_model(
+                provider, prompt, child, {**cfg, provider: opts},
+                claude_opts=mr.make_claude_options(opts, child) if provider == "claude" else None,
+                call_name=f"strategist_refutation_{report_id}"), timeout=610)
+        finally:
+            _PENDING_BOARD_CHATS[key].remove(entry)
+            if not _PENDING_BOARD_CHATS[key]:
+                _PENDING_BOARD_CHATS.pop(key, None)
+
+    def stop(child, pid, run):
+        _stop_tree(child, {"pid": pid, "run": run}, "safe", chair=True)
+
+    try:
+        await refutation_review.review(root, rid, ask, stop)
+    except Exception as exc:
+        print(f"[subprojects] Chair review failed for {rid}: {exc}", flush=True)
+    finally:
+        await HUB.broadcast({"type": "changed"})
+
+
+def _stop_tree(root, body, mode, *, chair=False, brake=False, crash=False):
     """Validate every live launch before issuing stops. Notify only the selected node's parent."""
     with contextlib.ExitStack() as locks:
         paths = [root]
@@ -2137,6 +2257,16 @@ def _stop_tree(root, body, mode):
             raise ValueError("Run changed. Reopen Stop to confirm.")
         beats = {d: projects.heartbeat(d) for d in paths if pids[d] is not None}
         root_run = beats.get(root, {}).get("switch_run")
+        if crash:
+            body = {"run": root_run}
+        if brake:
+            # Other Harness listeners may already have stopped this exact set.
+            if not beats or all(safe_stop.requested(d, b.get("switch_run")) for d, b in beats.items()):
+                return False
+            reason = quota_brakes.reason(root)
+            if not reason or quota_brakes.tree_root(root) != root:
+                return False
+            body = {"run": root_run}
         if ((not root_run and subproject_manager.stopping(root))
                 or (safe_stop.requested(root, root_run) and not safe_stop.direct_request(root, root_run))):
             raise ValueError("An ancestor already controls this Safe Stop.")
@@ -2145,10 +2275,15 @@ def _stop_tree(root, body, mode):
                 run = beat.get("switch_run")
                 if not beat.get("safe_stop") or not run or (d == root and run != body.get("run")):
                     raise ValueError(f"{projects.name(d)} cannot receive Safe Stop yet. Nothing was interrupted.")
-        safe_stop.request_tree(root, beats, immediate=mode == "immediate")
+        safe_stop.request_tree(root, beats, immediate=mode == "immediate", crash=crash)
         for d in paths:
+            run_watch.cancel(d, immediate=mode == "immediate")
             for row in subprojects.requests(d):
                 if row["state"] == "queued":
+                    if row["direct"] or row.get("approved"):
+                        subproject_manager.defer(d, row)
+                        continue
+                    row.pop("waiting_slot", None)
                     row.update(state="pending", reason="Parent stop requested")
                     subprojects.save(d, row)
         failures = []
@@ -2163,7 +2298,11 @@ def _stop_tree(root, body, mode):
                         raise RuntimeError("Still active")
                 except Exception:
                     failures.append(d)
-    if root not in failures:
+    if brake:
+        for d in dict.fromkeys([root, *beats]):
+            board.post(d, "orchestrator", "Quota brake triggered. " + reason, to=["human"],
+                       type="event", parse_mentions=False)
+    if root not in failures and not chair and not brake and not crash:
         run = beats[root]["switch_run"] if mode == "safe" and root in beats else None
         subproject_manager.mark_direct_stop(root, run)
     if failures:
@@ -2202,16 +2341,18 @@ async def api_pause_action(request: Request) -> JSONResponse:
         return JSONResponse({"error": "Project not found."}, status_code=404)
     action = body.get("action")
     async with _launch_lock(out_dir):
-        if action == "continue" and (blocked := _project_conflict(out_dir)):
+        if action not in ("continue", "stop"):
+            return JSONResponse({"error": "Unknown pause action."}, status_code=400)
+        if blocked := _project_conflict(out_dir, launching=action == "continue"):
             return blocked
+        if projects.running(out_dir) or not strategies.paused(out_dir):
+            return JSONResponse({"error": "The strategy pause changed. Refresh the project."}, status_code=409)
         if action == "continue":
             strategies.request_continue(out_dir, int(body.get("extra", 3)), bool(body.get("expand", True)))
-            if not projects.running(out_dir):
-                _start_run(out_dir)
-        elif action == "stop":
-            pf = strategies.pause_file(out_dir)
-            if os.path.exists(pf):
-                os.remove(pf)
+            _continue_project(out_dir)
+        else:
+            subproject_manager.mark_direct_stop(out_dir)
+            Path(strategies.pause_file(out_dir)).unlink(missing_ok=True)
     await HUB.broadcast({"type": "changed"})
     return JSONResponse({"ok": True})
 
@@ -2254,12 +2395,12 @@ async def api_gate_action(request: Request) -> JSONResponse:
         if action == "approve":
             hitl.approve(out_dir, gid)
             if not projects.running(out_dir):
-                _start_run(out_dir)
+                _continue_project(out_dir)
         elif action == "auto":
             projects.save_config(out_dir, projects.apply_quick(projects.config(out_dir), hitl_mode="auto"))
             hitl.approve(out_dir, gid)
             if not projects.running(out_dir):
-                _start_run(out_dir)
+                _continue_project(out_dir)
         elif action == "dismiss":
             hitl.clear(out_dir)
     await HUB.broadcast({"type": "changed"})
@@ -2272,7 +2413,7 @@ async def api_resume(request: Request) -> JSONResponse:
     if not out_dir:
         return JSONResponse({"error": "Project not found."}, status_code=404)
     async with _launch_lock(out_dir):
-        if (blocked := _project_conflict(out_dir, destructive=True)):
+        if (blocked := _project_conflict(out_dir, destructive=True, launching=body.get("start", True))):
             return blocked
         if projects.running(out_dir):
             return JSONResponse({"error": "Stop the run first."}, status_code=400)
@@ -2285,7 +2426,7 @@ async def api_resume(request: Request) -> JSONResponse:
             with open(ptex_path, "w", encoding="utf-8") as fh:
                 fh.write(saved_tex)
         if body.get("start", True):
-            _start_run(out_dir)
+            _continue_project(out_dir)
     await HUB.broadcast({"type": "changed"})
     return JSONResponse({"ok": True})
 
@@ -2372,7 +2513,9 @@ routes = [
     Route("/api/project/attachments", api_upload_attachments, methods=["POST"]),
     Route("/api/project/board", api_board_post, methods=["POST"]),
     Route("/api/project/subproject", api_subproject, methods=["POST"]),
+    Route("/api/project/steer", api_steer, methods=["POST"]),
     Route("/api/project/board/message", api_board_message, methods=["GET"]),
+    Route("/api/project/board/cancel", api_cancel_ask, methods=["POST"]),
     Route("/api/project/board/ask", api_board_ask, methods=["POST"]),
     Route("/api/project/switch-role-model", api_switch_model, methods=["POST"]),
     Route("/api/project/start", api_start, methods=["POST"]),

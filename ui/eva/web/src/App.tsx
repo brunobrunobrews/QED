@@ -580,6 +580,10 @@ export default function App({session}: {session: HarnessSession}) {
               </header>
 
               <div className={`scroll-body${screen === 'workspace' && (lens === 'overview' || lens === 'magi' || lens === 'board') ? ' full-h' : ''}`} ref={scrollBodyRef}>
+                {project.controls?.quick?.quota_brakes?.hit && (
+                  <div className="banner warn" role="status"><strong>Quota brake</strong> {project.controls.quick.quota_brakes.hit}
+                    {' '}Change the threshold in Settings or wait for the weekly reset before continuing.</div>
+                )}
                 {project.telemetry?.quota && (project.telemetry.quota.waiting || project.meta.status === 'Usage limit') ? (
                   <EvaQuotaReestablishment
                     quota={project.telemetry.quota}
@@ -787,7 +791,7 @@ export default function App({session}: {session: HarnessSession}) {
                                 setTarget('strategist');
                                 composerRef.current?.focusWith('@strategist ');
                               }}
-                              title="Prompt @strategist to discuss or override Give Up"
+                              title="Queue a request for @strategist when you continue"
                             >
                               Prompt @strategist
                             </button>

@@ -37,7 +37,7 @@ const POP_MOTION = {
 
 function statusTone(stt: string): string {
   if (stt === 'Complete' || stt === 'Proof verified') return 'ok';
-  if (stt === 'Running' || stt === 'Awaiting approval') return 'accent';
+  if (stt === 'Running' || stt === 'Waiting' || stt === 'Awaiting approval') return 'accent';
   if (stt === 'Paused' || stt === 'Waiting for quota' || stt === 'Usage limit') return 'warn';
   if (stt === 'Failed') return 'bad';
   return '';
@@ -479,6 +479,10 @@ export default function App({session}: {session: HarnessSession}) {
                 <Subprojects project={project} open={openProject} refresh={() => { refreshList(); refreshProject(); }}
                   board={() => { setScreen('workspace'); setLens('board'); }}
                   showDrafts={screen === 'workspace' && (lens === 'overview' || lens === 'board')} />
+                {project.controls?.quick?.quota_brakes?.hit && (
+                  <div className="banner warn" role="status"><strong>Quota brake</strong> {project.controls.quick.quota_brakes.hit}
+                    {' '}Change the threshold in Settings or wait for the weekly reset before continuing.</div>
+                )}
                 {project.telemetry?.quota && (project.telemetry.quota.waiting || project.meta.status === 'Usage limit') ? (
                   <div className="banner warn">
                     <div className="b-top">
@@ -669,7 +673,7 @@ export default function App({session}: {session: HarnessSession}) {
                             setLens('board');
                             composerRef.current?.focusWith('@strategist ');
                           }}
-                          title="Prompt @strategist to discuss or override Give Up"
+                          title="Queue a request for @strategist when you continue"
                         >
                           Prompt @strategist
                         </button>

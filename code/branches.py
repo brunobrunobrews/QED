@@ -74,6 +74,16 @@ def attempts_of(out: str, branch: str) -> list[int]:
     return list(_load(out)["branches"].get(branch, {}).get("attempts", []))
 
 
+def resume_attempt(out, branch, attempt):
+    """Move an existing checkpoint to the execution head without copying files."""
+    with _lock(out):
+        reg = _load(out)
+        history = reg["branches"][branch]["attempts"]
+        history.remove(attempt)
+        history.append(attempt)
+        _save(out, reg)
+
+
 def current(out: str, branch: str) -> int | None:
     a = attempts_of(out, branch)
     return a[-1] if a else None

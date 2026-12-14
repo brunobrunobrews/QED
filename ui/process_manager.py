@@ -283,6 +283,10 @@ def _prepare_resume_files(output_dir: str, option: dict) -> None:
             "resumable_calls.json",
             "ledger.jsonl",
             "heartbeat.json",
+            ".qed-watch.json",
+            ".qed-upgrade.json",
+            ".qed-crash.json",
+            ".qed-parallel.json",
             "usage_limit.json",
             "ui_run_config.yaml",
         ):

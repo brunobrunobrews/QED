@@ -5,12 +5,87 @@ import { useBoard } from '../../Workspace';
 import { MathText } from './MathText';
 import './subprojects.css';
 
+type Steering = {
+  routes: { id: string; name: string; status: string; owner?: string }[];
+  slots: { branch: string; attempt: number; strategy?: string; pending?: string; reserved: boolean }[];
+};
+
+function StrategyPicker({ project, data, child, refresh }: {
+  project: any; data: Steering; child?: Request; refresh: () => void;
+}) {
+  const [branch, setBranch] = useState('');
+  const [choice, setChoice] = useState('');
+  const [extra, setExtra] = useState('3');
+  const [busy, setBusy] = useState(false);
+  const slot = data.slots.find(s => s.branch === branch) ?? data.slots[0];
+  if (!slot) return null;
+  const liveGrant = child?.status === 'Running';
+  const routes = data.routes.filter(r => liveGrant ? r.id === slot.strategy :
+    (r.status !== 'active' || (child && r.id === slot.strategy)) && (!r.owner || r.owner === slot.branch));
+  const target = liveGrant && !slot.strategy ? { id: '', status: 'selecting' }
+    : routes.find(r => r.id === choice) ?? (liveGrant ? routes[0] : undefined);
+  const valid = !child || (Number.isInteger(+extra) && +extra > 0 && +extra <= 50);
+  const locked = busy || project.meta.stopping || project.meta.inherited_stop || project.controls.gate;
+  const launch = project.meta.running;
+  async function submit() {
+    if (!target || !valid) return;
+    const desc = child
+      ? `Grant ${extra} more plans to ${child.step} on ${target.id || 'the strategy map'}? ` +
+        (liveGrant ? 'The child can spend additional quota.' : launch
+          ? 'The parent will wait for this child on its strategy slot.' : 'The child will wait for you to continue the parent.')
+      : `Select ${target.id} for ${slot.branch}? ` +
+        (launch ? 'The current stage will finish first. ' : 'The change will apply on Continue. ') +
+        (target.status === 'paused' ? 'Resume the saved checkpoint.' : 'This starts a fresh plan and preserves previous work.');
+    if (!window.confirm(desc)) return;
+    setBusy(true);
+    try {
+      await api.steer(project.meta.id, slot.branch, slot.attempt, target.id, child ? +extra : 0, child?.id);
+      setChoice('');
+      toast.success(child ? 'Additional plans authorized' : launch ? 'Switch queued for the next checkpoint' : 'Switch queued for Continue');
+      refresh();
+    } catch (e: any) { toast.error(e.message); }
+    finally { setBusy(false); }
+  }
+  return <details className="strategy-picker">
+    <summary>{child ? 'Grant child more plans' : 'Steer strategy'} · {slot.branch} · {slot.strategy || (launch ? 'Selecting strategy' : 'Unassigned')}
+      {slot.pending && ' → ' + slot.pending}</summary>
+    <div className="subproject-bar">
+      {data.slots.length > 1 && <select aria-label="Strategy branch" value={slot.branch}
+        onChange={e => { setBranch(e.currentTarget.value); setChoice(''); }}>
+        {data.slots.map(s => <option key={s.branch} value={s.branch}>{s.branch} · {s.strategy || 'Unassigned'}</option>)}
+      </select>}
+      {slot.reserved ? <span>This slot is waiting for a child. Switch after its return or release.</span>
+        : slot.pending ? <span>Switch to {slot.pending} queued</span>
+        : <>
+          {!liveGrant && <select aria-label="Target strategy" value={target?.id || ''} onChange={e => setChoice(e.currentTarget.value)}>
+            <option value="">Choose strategy…</option>
+            {routes.map(r => <option key={r.id} value={r.id}>{r.id} · {r.status} · {r.name}</option>)}
+          </select>}
+          {child && <label>Extra plans <input type="number" min={1} max={50} value={extra}
+            onChange={e => setExtra(e.currentTarget.value)} /></label>}
+          <button className="btn-pill primary" disabled={!!locked || !target || !valid} onClick={submit}>
+            {child ? liveGrant ? 'Grant plans' : 'Retry child' : launch ? 'Switch at checkpoint' : 'Queue for Continue'}
+          </button>
+        </>}
+    </div>
+    {!child && launch && !project.meta.live_strategy_controls && <p>This older runner will save and reload once to apply the switch.</p>}
+  </details>;
+}
+
 interface Request {
+  retry?: Steering;
   id: string;
   actor: string;
   branch: string;
+  slot: string;
+  waiting_slot?: boolean;
+  review_status?: string;
+  budget_evidence?: string;
+  refutation?: { reason: string };
   resume?: number;
   can_revisit?: boolean;
+  can_prioritize?: boolean;
+  priority_from?: number;
   strategy: string;
   step: string;
   attempt: number | null;
@@ -20,6 +95,7 @@ interface Request {
   child?: string;
   theorem: string;
   context: string;
+  justification?: { reduction: string; remaining_work: string; alternatives: string };
   reason?: string;
   error?: string;
 }
@@ -37,10 +113,11 @@ export function Subprojects({ project, open, refresh, board, showDrafts }: {
   if (!data) return null;
   const items: Request[] = data.items;
   const targets: string[] = showDrafts ? data.targets.filter((t: string) =>
-    !items.some(r => (['pending', 'queued', 'launching', 'started'].includes(r.state)
+    !items.some(r => (['deferred', 'pending', 'queued', 'launching', 'started'].includes(r.state)
       || r.can_revisit || (r.resume && ['returned', 'stopped'].includes(r.state)))
       && t === r.strategy + ' ' + r.step)) : [];
-  if (!data.parent && !items.length && !targets.length) return null;
+  const steer = project.controls.steering;
+  if (!data.parent && !items.length && !targets.length && !steer) return null;
   const locked = busy || project.meta.inherited_stop || project.meta.stopping;
   const pending = items.filter(r => r.state === 'pending');
 
@@ -53,15 +130,17 @@ export function Subprojects({ project, open, refresh, board, showDrafts }: {
     setChannel('strategist');
     setTarget('strategist');
     setReplyTo(null);
-    setDraft('/subproject ' + target + '\nRevisit this blocked strategy. If ordinary proof attempts are exhausted, isolate the missing lemma in a tight-mode subproject. Include the definitions, attempted proofs, failed shortcuts and counterexamples. Preserve unrelated branches.');
+    setDraft('/subproject ' + target + '\nOnly delegate if this theorem would nearly finish the strategy and cheaper repairs are exhausted. Otherwise move on and record when to revisit it. Preserve unrelated branches.');
     board();
-    toast('Draft ready. Sending in Auto can start a separate run using model quota.');
+    toast(project.activity.can_ask_now ? 'Draft ready. Sending in Auto can start a separate run using model quota.'
+      : 'Draft ready. Choose Ask on Continue to queue it for the Chair.');
   }
 
-  async function decide(r: Request, action: 'approve' | 'decline' | 'reopen' | 'release') {
+  async function decide(r: Request, action: 'approve' | 'decline' | 'reopen' | 'release' | 'prioritize') {
     setBusy(true);
     try {
-      await api.subproject(project.meta.id, r.id, action);
+      if (action === 'prioritize') await api.start(project.meta.id, r.id);
+      else await api.subproject(project.meta.id, r.id, action);
       refresh();
       if (action === 'reopen') toast.success(r.strategy + ' prioritized for the next free assignment');
     } catch (e: any) {
@@ -75,7 +154,8 @@ export function Subprojects({ project, open, refresh, board, showDrafts }: {
     {project.meta.inherited_stop && <p role="status">An ancestor is stopping this project tree. Wait for the stop to finish before continuing.</p>}
     <div className="subproject-bar">
       {data.parent && <button className="btn-pill" onClick={() => open(data.parent)}>Open parent project</button>}
-      <strong>{items.length || targets.length ? 'Subprojects' : 'Delegated theorem'}{pending.length ? ' · ' + pending.length + ' awaiting approval' : ''}</strong>
+      {steer && <StrategyPicker key={project.meta.id} project={project} data={steer} refresh={refresh} />}
+      {!!(data.parent || items.length || targets.length) && <strong>{items.length || targets.length ? 'Subprojects' : 'Delegated theorem'}{pending.length ? ' · ' + pending.length + ' awaiting approval' : ''}</strong>}
       {targets.map(t => <button key={t} className="btn-pill" onClick={() => prepare(t)}
         title="Prepare a Board message to the Top Strategist without sending it">
         Draft {t} for Chair
@@ -84,27 +164,62 @@ export function Subprojects({ project, open, refresh, board, showDrafts }: {
     {items.map(r => <div className="subproject-item" key={r.id}>
       <div className="subproject-bar">
         <span><b>{r.strategy} {r.step}</b> @{r.actor} {r.attempt && ' · attempt ' + r.attempt}
-          {' · '}{r.state === 'started' ? r.status || 'Child unavailable' : r.state}</span>
+          {' · '}{r.state === 'started' ? r.status || 'Child unavailable' : r.state === 'deferred' ? 'Queued for Continue' : r.state}</span>
+        {(r.state === 'deferred' || r.waiting_slot) && <button className="btn-pill" disabled={locked}
+          onClick={() => decide(r, 'decline')}>Cancel queued request</button>}
         {r.child && <button className="btn-pill" onClick={() => open(r.child!)}>Open child</button>}
-        {['queued', 'pending', 'started', 'launching'].includes(r.state) &&
-          <b>{r.resume ? r.branch + ' paused' : r.strategy + ' on hold'}</b>}
-        {r.state === 'started' && <button className="btn-pill" disabled={locked}
+        {r.waiting_slot ? <b>Waiting for {r.slot} to finish its current work</b>
+          : ['started', 'launching'].includes(r.state) ? <b>Using parent slot {r.slot}</b>
+          : ['pending', 'queued'].includes(r.state) && <b>{r.resume ? r.branch + ' paused' : r.strategy + ' on hold'}</b>}
+        {r.can_prioritize && !r.priority_from && <button className="btn-pill" disabled={locked}
+          title="Start the parent and wait on this slot. A verified proof takes priority over the current checkpoint."
+          onClick={() => decide(r, 'prioritize')}>Wait &amp; prioritize {r.strategy}</button>}
+        {(r.state === 'started' || (r.state === 'unproved' && r.child)) && <button className="btn-pill" disabled={locked}
           title="Release the strategy without importing a proof. The child remains independent."
-          onClick={() => decide(r, 'release')}>Continue without result</button>}
+          onClick={() => decide(r, 'release')}>Release child</button>}
         {['returned', 'stopped'].includes(r.state) && r.resume && <b>Ready for {r.branch} to resume</b>}
         {r.can_revisit && <button className="btn-pill" disabled={locked}
           onClick={() => decide(r, 'reopen')}>Revisit {r.strategy}</button>}
       </div>
+      {r.retry && <StrategyPicker project={project} data={r.retry} child={r} refresh={refresh} />}
       <details open={r.state === 'pending'}>
         <summary>Statement and handoff</summary>
+        {r.justification && <>
+          <strong>Why this theorem matters</strong>
+          <MathText text={r.justification.reduction} block />
+          <strong>What would remain</strong>
+          <MathText text={r.justification.remaining_work} block />
+          <strong>Cheaper alternatives tried</strong>
+          <MathText text={r.justification.alternatives} block />
+        </>}
         <MathText text={r.theorem} block />
         <MathText text={r.context} block />
       </details>
+      {r.state === 'deferred' && <p>When you continue this project, QED will recheck the handoff and current approval settings before starting a separate run.</p>}
+      {r.state === 'started' && <p>
+        {project.meta.status === 'Waiting'
+          ? `Waiting for ${r.step}. The parent resumes automatically when the slot is released.`
+          : project.meta.running
+            ? `${r.slot} waits for ${r.step}. Other available slots can continue.`
+            : 'The parent is stopped. A child result will be saved for the next Continue.'}
+        {r.priority_from && ` A verified proof takes priority for ${r.strategy}. Otherwise the branch resumes attempt ${r.priority_from}.`}
+      </p>}
+      {r.review_status && <p role="status">{r.review_status}</p>}
+      {r.budget_evidence && <details>
+        <summary>{r.state === 'unproved' ? 'Child exhaustion report' : 'Child progress report'}</summary>
+        <MathText text={r.budget_evidence} block />
+      </details>}
+      {r.state === 'refuted' && r.refutation && <details open>
+        <summary>Child Chair refuted {r.strategy} at {r.step}</summary>
+        <MathText text={r.refutation.reason} block />
+      </details>}
       {r.error && <p role="alert">{r.error}</p>}
       {r.state === 'pending' && <>
-        <p>{r.reason} This starts a separate run using your model quota. Only the affected strategy waits.</p>
+        <p>{r.reason} The child uses your model quota and occupies parent slot {r.slot}.</p>
         <div className="subproject-bar">
-          <button className="btn-pill primary" disabled={locked} onClick={() => decide(r, 'approve')}>Approve &amp; start</button>
+          <button className="btn-pill primary" disabled={locked} onClick={() => decide(r, 'approve')}>
+            {project.meta.running ? 'Approve & start' : 'Approve for Continue'}
+          </button>
           <button className="btn-pill" disabled={locked} onClick={() => decide(r, 'decline')}>Decline</button>
         </div>
       </>}

@@ -1,5 +1,6 @@
 import { DeleteProject } from '../components/DeleteProject';
 import { AgentModels } from '../components/AgentModels';
+import { RunLimits } from '../components/RunLimits';
 import { mergeSettings, useSettings } from '../../Workspace';
 import { ThemeSwitch } from '../../ThemeSwitch';
 import { useEffect, useState } from 'react';
@@ -54,10 +55,11 @@ export function SettingsView({
   useEffect(() => {
     const current = mode === 'project' ? project?.controls : defaults;
     if (!current) return;
-    const signature = JSON.stringify([mode,current.config,current.brief,current.prove_guidance,current.verify_rules]);
+    const scope = mode === 'project' ? project?.meta.id : mode;
+    const signature = JSON.stringify([scope,current.config,current.brief,current.prove_guidance,current.verify_rules]);
     if (source === signature) return;
     const previous = source ? JSON.parse(source) : [];
-    const same = previous[0] === mode;
+    const same = previous[0] === scope;
     setSource(signature);
     setCfg((draft: any) => same ? mergeSettings(previous[1], draft, current.config) : deepClone(current.config || {}));
     if (mode === 'project') {
@@ -197,6 +199,10 @@ export function SettingsView({
           placeholder="Search settings…"
         />
       </div>
+
+      <RunLimits key={mode === 'project' ? project?.meta?.id : 'defaults'}
+        controls={mode === 'project' ? project?.controls : defaults}
+        meta={mode === 'project' ? project?.meta : undefined} refresh={onRefresh} query={q} />
 
       <AgentModels quick={mode === 'project' ? project?.controls?.quick : defaults?.quick}
         meta={mode === 'project' ? project?.meta : undefined} refresh={onRefresh} query={q}
@@ -396,7 +402,7 @@ export function SettingsView({
         </>
       ) : null}
 
-      {hit('architecture', 'mode', 'tight', 'loose', 'unhobbled', 'writeup', 'simplification', 'strategist', 'brainstorm', 'automatic', 'hitl', 'approval', 'gate', 'prover', 'patch', 'verification', 'cascade', 'strategy', 'parallel', 'lemma', 'economy', 'max_decompositions', 'max_revisions', 'max_proof_attempts', 'attempts', 'budget', 'revisions') ? (
+      {hit('architecture', 'mode', 'tight', 'loose', 'unhobbled', 'writeup', 'simplification', 'strategist', 'brainstorm', 'automatic', 'hitl', 'approval', 'gate', 'prover', 'patch', 'verification', 'cascade', 'strategy', 'parallel', 'lemma', 'economy', 'fresh plans', 'cover every strategy', 'auto_plan_budget', 'max_decompositions', 'max_revisions', 'max_proof_attempts', 'attempts', 'budget', 'revisions') ? (
         <div className="sec card">
           <h3>Execution Mode & Architecture</h3>
 

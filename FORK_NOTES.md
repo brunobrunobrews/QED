@@ -162,7 +162,7 @@ and a fruitless EXPAND or an unusable map is not paid for twice.
 State lives in `<out>/strategies/` (`strategies.yaml`, `status.json`,
 `STRATEGIES.md`). Assignment is idempotent per attempt, so resume needs
 nothing special. The UI has a Strategies tab and shows the strategist in the
-pipeline graph. `max_decompositions` bounds how many strategies are tried.
+pipeline graph. The Limits picker shows the effective fresh-plan budget.
 `strategies.assign` is also the entry point for the parallel branches of
 phase 4: each branch will take one strategy.
 
@@ -188,9 +188,20 @@ phase 4: each branch will take one strategy.
 - *EXPAND* must justify each new strategy against the closest existing one
   (`differs_from`) and may reopen blocked strategies with a new mechanism
   (`reopen`).
-- *Budget counted apart from attempts.* With a strategy map, attempts are
-  bounded by `max_strategies_tried` and `max_expansions`, not by
-  `max_decompositions`. When the budget runs out the run pauses instead of
+- *Fresh plans in Tight Auto.* `decomposition.auto_plan_budget` defaults to
+  true. Settings and Limits → Fresh plans call it **Cover every strategy in Auto**.
+  Each project uses the largest of the manual `max_decompositions` value,
+  `ceil(1.5 × distinct strategy IDs)`, and assigned plans plus untried strategies.
+  For example, 11 strategies get at least 17 plans. All parallel branches
+  share the reserve. Expansion recalculates it. First attempts can exceed
+  `max_strategies_tried`, including a child's usual cap of three. Retries
+  yield when only reserved plans remain. While strategies remain untried,
+  the Regulator's GIVE_UP becomes REWRITE unless it reports a verified
+  theorem counterexample. Successful proofs still stop the search.
+  Switching to HITL or turning coverage off restores standard limits.
+  Loose mode and runs without a usable map are unaffected.
+- *Strategy exhaustion.* `max_expansions` still bounds map expansions.
+  When the budget runs out the run pauses instead of
   failing: it writes `strategies/EXHAUSTION_REPORT.md` (strongest result and
   exact gap per strategy), status AWAITING_USER, and a board question to
   @human. Stage 2 is skipped. The UI shows the report with Continue (more
@@ -520,22 +531,54 @@ a theorem and receives the result. Both Harness themes show each generation inde
 under its parent.
 
 - **Authority.** Only the Top Strategist (`@strategist`, the Chair) can request a child.
-  The judge must record `BLOCKED` on the latest attempt. The Chair reviews the saved
-  step as a last resort. Other agents document the gap and failed repairs.
+  The latest judgment must record `BLOCKED`, a theorem-strength gap at level 5,
+  `DOMINANT` dependence and no other major gaps. The judge traces the named step
+  to GOAL. QED checks the plan's dependency chain before spending a Chair call.
+  The Chair separately justifies the reduction, remaining routine work and failed
+  cheaper alternatives. Board requests and HITL approvals use the same checks.
+  Partial or unclear cases stay blocked for possible reopening while the branch
+  moves on. Unlaunched requests missing the assessment release their slot.
+  Existing children keep their original handoff and may still return proofs.
   `decomposition.subprojects.enabled` controls this feature.
 - **Approval.** HITL always requires approval for each launch. Auto asks before
   repeated or concurrent work, after three automatic launches per project, or beyond
   three generations. There is no fixed nesting limit. QED checks ancestor theorem
   hashes to reject repeated statements.
-- **Historical work.** Send `/subproject ST1 STEP8` to the Chair using **Ask & Reply Now**.
+- **Historical work.** Send `/subproject ST1 STEP8` to the Chair using **Ask & Reply Now** or **Ask on Continue**.
   This reads ST1’s own plan and evidence even after the branch moved to ST2.
-  It can use quota in Auto while the parent remains stopped. **Revisit** prioritizes
-  the earlier strategy at the next free assignment.
+  Explicit plain-language delegation follows the same Auto and HITL checks.
+  **Revisit** prioritizes the earlier strategy at the next free assignment.
+- **Stopped projects.** Direct requests for any agent wait in `board/queued_asks.json`
+  until an explicit start or continuation. Cancel them in the Board. A reply cannot
+  override Give Up. A Chair handoff that finishes during a stop waits in the parent’s
+  subproject records. Continue rechecks launch conditions without asking the Chair twice.
+- **Strategist panel.** Children inherit the parent’s panel size, seat models and efforts,
+  including at deeper levels. A single proof branch can have several strategists proposing
+  and critiquing ideas. The Chair synthesizes their map. A live panel change applies at the
+  next planning round.
+- **Strategy slots.** Each attached child uses one parent strategy slot. A historical
+  delegation keeps any newer assignment intact but pauses further strategy calls on
+  that slot. The runner records active calls under the same lock used to launch a child.
+  A child waits for those calls to finish. Other slots keep working. Nested children
+  take turns in the same slot. Final writeups and Board replies are separate.
+- **Child refutations.** `ui/refutation_review.py` watches explicit `parent-refutation` reports from child calls. The child Chair checks the evidence and confirms that it defeats a necessary part of the named parent route. A positive decision stops the child subtree safely and notifies the immediate parent Chair. After the stop, QED rechecks the handoff and marks the matching blocked strategy failed. Cancelled stops, stale evidence and ordinary proof failures retire no strategy.
 - **Branch ownership.** `code/subprojects.py` records the request and evidence under
   `subprojects/`. The waiting branch releases its model slot and the selection lock.
   `ui/subproject_manager.py` creates a separate child with its own brief, model settings,
   and `subproject_origin.json`. A verified `subproject_result.json` returns one level
   at a time. Each parent checks the proof and still has to verify its own theorem.
+- **Child budget reports.** The Harness saves an interim or final report under the
+  immediate parent’s `subprojects/` and notifies its Chair. Auto coverage can recover
+  an older three-route pause once per assignment count and map size, subject to the
+  parent running and quota checks. Genuine Auto exhaustion releases the slot as
+  `unproved`. HITL on either side keeps the slot reserved for a decision.
+
+### Steering and recovery
+
+- The Harness publishes all three Tight limits in the same launch-scoped file as the branch count and approval mode. The regulator and proof loop reread them at decision boundaries.
+- A manual switch reserves its target in `strategies/status.json`. The runner parks the current assignment at a checkpoint. A switch back restores its original branch and attempt files. Other branches cannot claim the reserved target.
+- Parents can extend an active child’s budget or retry a specific strategy after an unproved return. A retry reuses the saved handoff and waits for an available parent slot.
+- `ui/run_watch.py` coordinates crash reporting and one-time upgrades of older live runners across Harness listeners. A crashed branch asks its siblings to checkpoint. The Harness also requests Safe Stop across attached projects on an unexpected exit. A crash preserves the dependency for recovery.
 
 ### Stopping a project tree
 
@@ -545,7 +588,9 @@ under its parent.
 | Stop an intermediate project | The direct stop also stops its attached descendants. Siblings keep running. |
 | Stop a parent | Immediate Stop interrupts its tree. Safe Stop first checks every active worker, then lets calls checkpoint. Descendants inherit the stop and preserve their waiting branches. |
 | Abort Safe Stop | Only the project that controls the group can abort it. The first committed checkpoint closes the abort window for everyone. |
-| Continue without result | Releases the dependency. The detached child runs independently of future parent stops. |
+| Waiting | Live parent with all strategy slots delegated and no active parent proof call. It wakes when the child releases a slot. |
+| Wait & prioritize ST1 | Starts a stopped parent. A verified return from a historical delegation takes the next attempt on its original branch. Other outcomes keep the existing checkpoint. |
+| Release child | Releases the dependency. The detached child runs independently of future parent stops. |
 
 If a child requested Safe Stop first, a later parent Safe Stop takes ownership of
 the pending child stop. `code/safe_stop.py` invalidates earlier abort tokens under

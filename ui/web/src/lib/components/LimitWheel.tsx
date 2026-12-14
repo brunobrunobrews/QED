@@ -1,3 +1,4 @@
+import { Switch } from './Switch';
 import { useEffect, useRef, useState } from 'react';
 
 export type LimitKey =
@@ -21,6 +22,10 @@ interface LimitItem {
 interface LimitWheelProps {
   harnessMode: 'tight' | 'loose';
   maxDecompositions: number;
+  autoPlanBudget: boolean;
+  planBudget?: { count: number; active: boolean; limit: number };
+  pendingResume?: boolean;
+  onAutoPlanBudget: (enabled: boolean) => void;
   maxRevisions: number;
   maxProofAttempts: number;
   looseVerifyRounds: number;
@@ -31,6 +36,7 @@ interface LimitWheelProps {
 export function LimitWheel({
   harnessMode,
   maxDecompositions,
+  autoPlanBudget, planBudget, pendingResume, onAutoPlanBudget,
   maxRevisions,
   maxProofAttempts,
   looseVerifyRounds,
@@ -130,9 +136,10 @@ export function LimitWheel({
 
   return (
     <div className={`mw mw-limits${disabled ? ' off' : ''}`}>
+      {pendingResume && harnessMode === 'tight' && <div className="mw-note">Changing limits reloads this older runner once at a checkpoint.</div>}
       <div className="mw-head">
         <span>Limit</span>
-        <span>Maximum</span>
+        <span>{cur.key === 'max_decompositions' && planBudget?.active ? 'Manual minimum' : 'Maximum'}</span>
       </div>
       <div className="mw-cols">
         <div className="mw-col">
@@ -197,7 +204,23 @@ export function LimitWheel({
           )}
         </div>
       </div>
-      {cur.help ? <div className="mw-note">{cur.help}</div> : null}
+      {harnessMode === 'tight' && cur.key === 'max_decompositions' ? (
+        <div className="mw-note">
+          <div className="sw-row">
+            <strong>Cover every strategy in Auto</strong>
+            <Switch label="Cover every strategy in Auto" checked={autoPlanBudget} onChange={onAutoPlanBudget} />
+          </div>
+          {planBudget && planBudget.limit !== maxDecompositions && <div>Saved {maxDecompositions} / Effective {planBudget.limit} including coverage and grants.</div>}
+          {autoPlanBudget ? (
+            <>
+              {planBudget?.active && <div><strong>{planBudget.count} strategies / {planBudget.limit} fresh plans</strong></div>}
+              Auto uses the higher of your setting and 1.5 times the strategy count, rounded up.
+              Each untried strategy gets a plan before retries can use the remaining budget.
+            </>
+          ) : 'Use the standard strategy and retry limits.'}
+
+        </div>
+      ) : <div className="mw-note">{cur.help}</div>}
     </div>
   );
 }

@@ -4,6 +4,16 @@
 .subproject-item { border-top: 1px solid var(--border); margin-top: .6rem; padding-top: .6rem; }
 .subproject-item summary { cursor: pointer; color: var(--accent-text); padding: .4rem 0; }
 .subproject-item details { user-select: text; }
+.strategy-picker { min-width: 0; max-width: 100%; }
+.strategy-picker summary { color: var(--accent-text); cursor: pointer; }
+.strategy-picker[open] { flex-basis: 100%; }
+.strategy-picker .subproject-bar { margin-block: .55rem; }
+.strategy-picker select, .strategy-picker input {
+  border: 1px solid var(--border); background: var(--bg); color: inherit;
+  padding: .45rem; font: inherit; min-width: 0; max-width: 100%; border-radius: .35rem;
+}
+.strategy-picker select[aria-label="Target strategy"] { flex: 1 1 16rem; }
+.strategy-picker input { width: 4rem; }
 
 .sb-list .prow.subproject-row {
   border-inline-start: 2px solid var(--accent-text, currentColor);

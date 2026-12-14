@@ -44,7 +44,7 @@ export function EvaTicker({
   const routesTotal = project?.routes?.total ?? 0;
 
   const segments = [
-    quotaWaiting ? `QUOTA WAIT // 制限待機` : running ? `ACTIVE LINK // 演算中` : `STAND BY // 待機`,
+    quotaWaiting ? `QUOTA WAIT // 制限待機` : status === 'WAITING' ? 'WAITING FOR SUBPROJECT' : running ? `ACTIVE LINK // 演算中` : `STAND BY // 待機`,
     `MAGI-01 CORE [${magiCount} UNITS]`,
     `MODE // ${mode}`,
     `STATUS // ${status}`,

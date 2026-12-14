@@ -455,13 +455,16 @@ async def run_loose_prover(
             for slot, rnd in list(reviews.items()):
                 if slot > pool.size:
                     del reviews[slot]
-                elif not verified and not limit_exc and not hitl.should_pause(
+                elif not pool.stopping and not verified and not limit_exc and not hitl.should_pause(
                         output_dir, config, "revision", f"loose_revision_{rnd}"):
                     del reviews[slot]
                     pool.pending[launch(slot)] = slot
     finally:
         await pool.close()
     if not verified:
+        if crashed:
+            _save_state(output_dir, {**load_state(output_dir), "status": "stopped"})
+            raise crashed[0]
         try:
             pool.check_stop()
             await safe_stop.checkpoint()
@@ -476,8 +479,6 @@ async def run_loose_prover(
                           f"Review referee feedback before Loose Mode revision round {rnd}.")
         _save_state(output_dir, {**load_state(output_dir), "status": "awaiting_approval"})
         return None
-    if crashed and not verified:
-        raise crashed[0]
     if verified:
         # A resized single branch may have been writing the root draft while
         # another branch won. Publish the winner once all writers have stopped.

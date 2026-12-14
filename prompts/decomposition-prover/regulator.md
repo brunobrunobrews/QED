@@ -25,6 +25,7 @@ Write `{output_file}` with:
 1. Brief root-cause diagnosis grounded in concrete evidence from `{verification_report}` (your mathematical suggestions are advisory for downstream agents).
 2. Exact header lines:
    - `Decision: REVISE_PROOF | REVISE_PLAN | REWRITE | GIVE_UP`
+   - Only when giving up because you independently verified a counterexample to the theorem itself, write the exact line `Verified theorem counterexample: YES`. Include the witness and check all hypotheses. A failed example, a false intermediate step, an exhausted retry budget or a blocked strategy never qualifies.
    - `Failing steps: STEP1, STEP3` (comma-separated plan IDs needing repair when revising; omit or write `none` on `REWRITE`/`GIVE_UP`)
    - `Next strategy: STn` (optional, on `REWRITE`, naming the strategy ID you recommend trying next from the portfolio)
 3. **Plan History Append**: On `REVISE_PLAN`, `REWRITE`, or `GIVE_UP`, append a 2–3 line `## Attempt {{N}}` outcome note to `{plan_history_file}`.

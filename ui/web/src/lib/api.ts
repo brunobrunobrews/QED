@@ -77,16 +77,20 @@ export const api = {
     });
   },
   postBoard: (id: string, text: string, opts: { to?: string[]; type?: string; reply_to?: number; force_board?: boolean } = {}) =>
-    req<{ ok: boolean; mode: string; id?: number; target?: string; to?: string[] }>(
+    req<{ ok: boolean; mode: string; id?: number | null; target?: string; to?: string[] }>(
       '/api/project/board',
       jsonInit('POST', { id, text, ...opts }),
     ),
+  cancelAsk: (id: string, key: string) =>
+    req('/api/project/board/cancel', jsonInit('POST', { id, key })),
   askBoard: (id: string, text: string, opts: { to?: string[]; reply_to?: number } = {}) =>
-    req<{ ok: boolean; mode: string; id: number; target: string; to: string[] }>(
+    req<{ ok: boolean; mode: string; id: number | null; target: string; to: string[] }>(
       '/api/project/board/ask',
       jsonInit('POST', { id, text, ...opts }),
     ),
-  start: (id: string) => req('/api/project/start', jsonInit('POST', { id })),
+  start: (id: string, prioritize?: string) => req('/api/project/start', jsonInit('POST', { id, prioritize })),
+  steer: (id: string, branch: string, attempt: number, strategy: string, extra: number, request?: string) =>
+    req('/api/project/steer', jsonInit('POST', { id, branch, attempt, strategy, extra, request })),
   subproject: (id: string, request: string, action: 'approve' | 'decline' | 'reopen' | 'release') =>
     req('/api/project/subproject', jsonInit('POST', { id, request, action })),
   retryQuota: (id: string, pid: number | null, tokens: string[], at?: string) =>

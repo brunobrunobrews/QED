@@ -13,9 +13,12 @@ import yaml
 import server
 import safe_stop
 import board
+import board_queue
+import branches
 import decomposition_prover as dp
 import model_runner
 import projects
+import refutation_review as review
 import strategies
 import subproject_manager as manager
 import subprojects as sp
@@ -34,7 +37,9 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         (self.path / "strategies").mkdir()
         self.plan = self.path / "decomposition/attempt_1/revision_1"
         self.plan.mkdir(parents=True)
-        (self.plan / "decomposition.yaml").write_text("steps:\n- id: STEP8\n  statement: Hard lemma\n")
+        (self.plan / "decomposition.yaml").write_text(
+            "steps:\n- id: STEP8\n  statement: Hard lemma\n"
+            "- id: STEP9\n  inputs: [STEP8]\n- id: GOAL\n  inputs: [STEP9]\n")
         (self.plan / "proof_1").mkdir()
         (self.plan / "proof_1/key_steps.md").write_text("counterexample from attempt one")
         (self.path / "strategies/strategies.yaml").write_text(yaml.safe_dump({
@@ -42,15 +47,23 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         sp.write(self.path / "strategies/status.json", {
             "assignments": {"1": "ST1", "2": "ST2"},
             "strategies": {"ST1": {"attempts": [1], "status": "blocked", "judgments": [
-                {"verdict": "BLOCKED", "attempt": 1, "gap": "STEP8 unresolved"}]},
+                {"verdict": "BLOCKED", "attempt": 1, "gap": "STEP8 unresolved", "level": 5,
+                 "theorem_strength": True, "dependence": "DOMINANT", "other_gaps": "NONE",
+                 "if_proved": "STEP8 supplies the exchange in STEP9, giving the GOAL by coloring."}]},
                 "ST2": {"attempts": [2], "status": "active"}}})
         sp.write(self.path / "decomposition/branches.json", {
             "next": 4, "branches": {"b1": {"status": "running", "attempts": [1, 3]},
                                      "b2": {"status": "running", "attempts": [2]}}})
         self.payload = dict(strategy="ST1", step="STEP8", theorem="The missing lemma.",
-                            context="Original failed exchange.")
+                            context="Original failed exchange.", dependence="DOMINANT",
+                            reduction="STEP8 makes the cycles even, so STEP9 colors them and yields GOAL.",
+                            remaining_work="Alternate two colors on each even circuit.",
+                            alternatives="The local splice leaves odd cycles in the saved example.")
         self.reply = "Only this lemma remains.\n```qed-subproject\n" + json.dumps(self.payload) + "\n```"
         self.start = Mock()
+        self.live = {self.root}
+        self.enterContext(patch.object(projects, "running", side_effect=lambda d: str(d) in self.live))
+        self.enterContext(patch.object(projects, "pid", return_value=123))
 
     def propose(self):
         return sp.propose(self.root, self.cfg, "strategist", self.payload, direct=True)[0]
@@ -64,6 +77,187 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
                  dict(request=row["id"], theorem=row["theorem"], proof="verified child proof"))
         self.sync()
 
+    def pause_child(self, count=11, **settings):
+        row = self.priority_child()
+        path = manager.child_path(row)
+        child = str(path)
+        cfg = projects.config(child)
+        cfg["decomposition"].update(settings)
+        projects.save_config(child, cfg)
+        (path / "strategies").mkdir(exist_ok=True)
+        sp.write(path / "strategies/strategies.yaml",
+                 {"strategies": [{"id": f"ST{i}"} for i in range(1, count+1)]})
+        for i in range(1, 4):
+            route = strategies.assign(child, i)
+            strategies.mark(child, route["id"], "blocked")
+        strategies.pause(child, 4, "every branch ran out of strategies")
+        return child
+
+    def test_old_budget_recovered_once_per_cursor(self):
+        child = self.pause_child()
+        self.start.reset_mock()
+        row = self.sync()
+        self.assertEqual(row["coverage_retry"], [3, 11])
+        self.assertEqual(row["state"], "started")
+        self.assertIn("8 first attempts", row["budget_message"])
+        self.assertFalse(manager.needs_sync(self.root))
+        self.sync()
+        stamp = row["budget_seen"] + 10000000
+        os.utime(strategies.pause_file(child), ns=(stamp, stamp))
+        self.assertIn("remains paused", self.sync()["budget_message"])
+        self.start.assert_called_once_with(child)
+        self.assertTrue(sp.holds(self.root, "ST1"))
+
+    async def test_exhaustion_reports_and_resumes_existing_parent_assignment(self):
+        child = self.pause_child(3)
+        self.live.add(child)
+        self.assertFalse(manager.needs_sync(self.root))
+        self.live.remove(child)
+        self.assertTrue(manager.needs_sync(self.root))
+        before = len(board.read_all(self.root))
+        row = self.sync()
+        self.sync()
+        self.assertEqual(row["state"], "unproved")
+        self.assertFalse(sp.holds(self.root, "ST1"))
+        self.assertIn(row["budget_report"], sp.result_note(self.root))
+        item = manager.snapshot(self.root, self.cfg)["items"][0]
+        self.assertIn("## ST3", item["budget_evidence"])
+        self.assertNotIn("## Options", item["budget_evidence"])
+        messages = board.read_all(self.root)[before:]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("strategist", messages[0]["to"])
+        self.assertIn("3 of 3", messages[0]["text"])
+        await sp.wait_for_priority(self.root, "b1")
+        self.assertEqual(branches.current(self.root, "b1"), 2)
+        self.assertEqual(strategies.statuses(self.root)["ST2"]["status"], "active")
+
+    def test_opt_out_honored_even_with_untried_routes(self):
+        self.pause_child(auto_plan_budget=False)
+        self.start.reset_mock()
+        self.assertEqual(self.sync()["state"], "unproved")
+        self.start.assert_not_called()
+
+    def test_paused_child_proof_takes_precedence(self):
+        self.pause_child()
+        self.result(sp.requests(self.root)[0])
+        self.assertEqual(self.sync()["state"], "returned")
+
+    async def test_hitl_budget_waits_until_explicit_stop(self):
+        child = self.pause_child(hitl={"mode": "hitl"})
+        self.start.reset_mock()
+        row = self.sync()
+        self.assertEqual(row["state"], "started")
+        self.assertIn("Awaiting your decision", row["budget_message"])
+        self.assertFalse(manager.needs_sync(self.root))
+        self.start.assert_not_called()
+        req = self.request(id=child, action="stop")
+        self.assertEqual((await server.api_pause_action(req)).status_code, 200)
+        self.assertEqual(self.sync()["state"], "stopped")
+        self.assertEqual((await server.api_pause_action(req)).status_code, 409)
+
+    def test_recovery_respects_stopped_parent_and_brake(self):
+        child = self.pause_child()
+        self.live.clear()
+        self.start.reset_mock()
+        self.sync()
+        self.start.assert_not_called()
+        self.live.add(self.root)
+        manager.continued(self.root, 123)
+        self.start.side_effect = RuntimeError("Quota brake")
+        self.assertIn("Quota brake", self.sync()["budget_message"])
+        self.assertFalse(manager.needs_sync(self.root))
+        self.assertTrue(strategies.paused(child))
+        self.start.assert_called_once_with(child)
+
+    async def test_switch_parks_and_restores_exact_checkpoint(self):
+        self.priority_child()
+        req = self.request(branch="b1", strategy="ST1", attempt=2)
+        self.assertEqual((await server.api_steer(req)).status_code, 409)
+        self.sync("release")
+        beat = dict(switch_run="live", live_strategy_controls=True, stage="proof search")
+        with patch.object(projects, "heartbeat", return_value=beat):
+            self.assertEqual((await server.api_steer(req)).status_code, 200)
+            self.assertEqual((await server.api_steer(req)).status_code, 409)
+        self.assertEqual(branches.current(self.root, "b1"), 2)
+        self.assertTrue(strategies.apply_steering(self.root, "b1", self.cfg))
+        self.assertFalse(strategies.apply_steering(self.root, "b1", self.cfg))
+        self.assertEqual(strategies.assigned(self.root, 3), "ST1")
+        self.assertEqual(strategies.statuses(self.root)["ST2"]["status"], "paused")
+        self.assertEqual(strategies.assigned(self.root, 2), "ST2")
+        strategies.steer(self.root, "b1", "ST2", 3)
+        strategies.apply_steering(self.root, "b1", self.cfg)
+        self.assertEqual(branches.current(self.root, "b1"), 2)
+        self.assertEqual(strategies.statuses(self.root)["ST2"]["attempts"], [2])
+        self.assertEqual(branches.allocate(self.root, "b1"), 4)
+        self.assertEqual(branches.previous(self.root, 4), 2)
+
+    def test_other_branch_cannot_take_reserved_strategy(self):
+        strategies.steer(self.root, "b1", "ST3", 3)
+        self.assertIsNone(strategies.assign(self.root, 4))
+        self.assertTrue(strategies.apply_steering(self.root, "b1", self.cfg))
+        self.assertEqual(strategies.assigned(self.root, 3), "ST3")
+        self.assertEqual(strategies.statuses(self.root)["ST2"]["status"], "active")
+        with self.assertRaises(ValueError):
+            strategies.steer(self.root, "b1", "ST2", 3)
+
+    async def test_switch_while_judging_does_not_spend_a_route(self):
+        head = branches.allocate(self.root, "b2")
+        self.assertEqual(manager.current_strategy(self.root, head), "ST2")
+        state = dp.DecompositionState(self.root, "b2")
+        state.attempt = head
+
+        async def judge(*args):
+            strategies.steer(self.root, "b2", "ST3", head)
+            return {"verdict": "VIABLE"}
+
+        with patch.object(dp, "route_brief", AsyncMock()), patch.object(dp, "run_strategy_judge", side_effect=judge):
+            with self.assertRaises(dp._SwitchStrategy):
+                await dp.strategy_for_attempt(state, "problem.tex", "", "", self.cfg, {})
+        self.assertEqual(branches.current(self.root, "b2"), head)
+        self.assertEqual(strategies.assigned(self.root, head), "ST3")
+        self.assertEqual(strategies.statuses(self.root)["ST2"]["status"], "paused")
+
+    def test_parent_retries_exhausted_child_only_after_slot_drains(self):
+        child = self.pause_child(3)
+        Path(child, "decomposition").mkdir(exist_ok=True)
+        sp.write(Path(child, "decomposition/branches.json"), {
+            "next": 5, "branches": {"b1": {"attempts": [1,2,3,4], "status": "exhausted"}}})
+        row = self.sync()
+        self.assertEqual(row["state"], "unproved")
+        self.start.reset_mock()
+        with patch.object(projects, "heartbeat", return_value={"active": [{"branch": "b1"}]}):
+            manager.grant_child(self.root, row["id"], "ST1", 4, 3, self.start)
+            self.assertEqual(self.sync()["state"], "queued")
+            self.start.assert_not_called()
+        self.assertEqual(self.sync()["state"], "started")
+        self.start.assert_called_once_with(child)
+        cfg = projects.config(child)
+        self.assertEqual(strategies.plan_budget(child, cfg)["limit"], 8)
+        self.assertTrue(strategies.apply_steering(child, "b1", cfg))
+        self.assertEqual(strategies.assigned(child, 4), "ST1")
+        self.assertEqual(strategies.statuses(child)["ST1"]["attempts"], [1, 4])
+        self.live.add(child)
+        manager.grant_child(self.root, row["id"], "ST1", 4, 2, self.start)
+        self.assertEqual(strategies.plan_budget(child, cfg)["limit"], 10)
+        strategies.mark(child, "ST1", "blocked")
+        head = branches.allocate(child, "b1")
+        manager.grant_child(self.root, row["id"], "", head, 2, self.start)
+        self.assertEqual(strategies.plan_budget(child, cfg)["limit"], 12)
+        self.assertIsNone(strategies.assigned(child, head))
+        self.assertEqual(self.start.call_count, 1)
+
+    def test_crashed_child_does_not_release_parent_or_start_another_route(self):
+        row = self.priority_child()
+        child = manager.child_path(row)
+        (child / "decomposition").mkdir(exist_ok=True)
+        sp.write(child / "heartbeat.json", {"ended": "crashed: test", "ts": 1})
+        self.assertEqual(projects.status(str(child)), "Stopped")
+        self.assertIsNone(manager.outcome(self.root, dict(row, started=0)))
+        with patch.object(projects, "heartbeat", return_value={"safe_stop": True, "switch_run": "parent"}):
+            server._crash_stop(str(child), "test")
+            self.assertTrue(safe_stop.requested(self.root, "parent"))
+            self.assertTrue(sp.holds(self.root, "ST1"))
+
     def test_authority_and_scope(self):
         for actor in ["strategist_1", "decomposer", "key_prover", "detail_prover", "strategy_judge"]:
             with self.assertRaises(ValueError):
@@ -76,6 +270,378 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             self.propose()
         self.assertFalse(sp.requests(self.root))
+
+    def change_judgment(self, **changes):
+        path = self.path / "strategies/status.json"
+        status = sp.read_object(path)
+        status["strategies"]["ST1"]["judgments"][-1].update(changes)
+        sp.write(path, status)
+
+    def test_judge_records_dominant_reduction_separately_from_difficulty(self):
+        report = """VERDICT: BLOCKED
+**Exact gap:** STEP8 is missing.
+**Theorem-strength:** yes - sufficient for the result.
+**Strategy dependence:** DOMINANT
+**If proved:** STEP8 ensures STEP9 and the GOAL follows by coloring.
+**Other major gaps:** NONE
+**Gap level:** 5
+**Reopen if:** A parity invariant becomes available.
+"""
+        strategies.record_judgment(self.root, "ST2", 2, strategies.parse_judgment(report))
+        strategies.mark(self.root, "ST2", "blocked")
+        stat = strategies.statuses(self.root)["ST2"]
+        self.assertEqual(sp.delegable_step(stat), "STEP8")
+        for fields in [dict(dependence="PARTIAL"), dict(dependence="UNCLEAR"),
+                       dict(dependence=""), dict(theorem_strength=False), dict(level=6),
+                       dict(other_gaps=None), dict(other_gaps="Need another existence theorem"),
+                       dict(if_proved="STEP2 implies GOAL")]:
+            self.change_judgment(**fields)
+            with self.assertRaisesRegex(ValueError, "nearly finish"):
+                self.propose()
+            self.change_judgment(dependence="DOMINANT", theorem_strength=True, level=5,
+                                 other_gaps="NONE", if_proved="STEP8 yields GOAL")
+
+    async def test_partial_blocker_moves_on_without_chair_or_approval(self):
+        self.change_judgment(dependence="PARTIAL", other_gaps="Independent STEP9 unresolved",
+                             reopen_if="A new parity lemma becomes available.")
+        self.cfg["decomposition"]["hitl"] = {"mode": "hitl"}
+        self.assertEqual(manager.snapshot(self.root, self.cfg)["targets"], [])
+        with patch.object(model_runner, "run_model", AsyncMock()) as chat:
+            await server._run_board_chat(self.root, "strategist", 1, "/subproject ST1 STEP8")
+            chat.assert_not_awaited()
+        strategies.mark(self.root, "ST1", "active")
+        state = dp.DecompositionState(self.root, "b1")
+        state.attempt = 3
+        with patch.dict(os.environ, QED_HARNESS="1"), patch.object(
+                dp, "run_model_for_agent", AsyncMock()) as call:
+            await asyncio.wait_for(dp.strategy_for_attempt(state, "problem.tex", "", "", self.cfg, {}), 4)
+            call.assert_not_awaited()
+        self.assertFalse(sp.requests(self.root))
+        self.assertEqual(strategies.assigned(self.root, 3), "ST3")
+        self.assertEqual(strategies.statuses(self.root)["ST1"]["status"], "blocked")
+        strategies.reopen(self.root, "ST1", "New parity lemma")
+        self.assertEqual(strategies.statuses(self.root)["ST1"]["status"], "untried")
+
+    def test_chair_must_justify_and_step_must_feed_goal(self):
+        for change in (dict(dependence="PARTIAL"), dict(remaining_work=""), dict(alternatives="none"),
+                       dict(reduction="STEP7 would prove GOAL")):
+            with self.assertRaisesRegex(ValueError, "Chair must"):
+                sp.propose(self.root, self.cfg, "strategist", self.payload | change, direct=True)
+        (self.plan / "decomposition.yaml").write_text("steps:\n- id: STEP8\n- id: GOAL\n  inputs: []\n")
+        with self.assertRaisesRegex(ValueError, "dependency"):
+            self.propose()
+        (self.plan / "decomposition.yaml").write_text(
+            "steps:\n- id: STEP8\n  inputs: [GOAL]\n- id: GOAL\n  inputs: [STEP8]\n")
+        with self.assertRaisesRegex(ValueError, "dependency"):
+            self.propose()
+        self.assertFalse(sp.requests(self.root))
+
+    def test_approval_cannot_override_a_new_independent_gap(self):
+        self.cfg["decomposition"]["hitl"] = {"mode": "hitl"}
+        row = self.propose()
+        self.assertEqual(row["justification"]["reduction"], self.payload["reduction"])
+        self.change_judgment(other_gaps="STEP9 is unresolved")
+        self.assertEqual(self.sync("approve")["state"], "failed")
+        self.start.assert_not_called()
+
+    def test_legacy_proposals_release_but_active_children_can_return(self):
+        row = self.propose()
+        del row["justification"]
+        sp.save(self.root, row)
+        self.assertEqual(self.sync()["state"], "declined")
+        self.start.assert_not_called()
+        self.assertFalse(sp.holds(self.root, "ST1"))
+        new = self.propose()
+        manager.sync(self.root, self.start, request_id=new["id"], action="approve")
+        active = sp.requests(self.root)[-1]
+        active.pop("justification")
+        sp.save(self.root, active)
+        self.change_judgment(dependence="")
+        sp.validate_launch(self.root, active)
+        self.result(active)
+        self.assertEqual(sp.requests(self.root)[-1]["state"], "returned")
+
+    def request(self, **kw):
+        req = AsyncMock()
+        req.json.return_value = {"id": self.root, **kw}
+        return req
+
+    async def test_stopped_asks_wait_for_start_in_order(self):
+        self.live.clear()
+        with patch.object(model_runner, "run_model", AsyncMock(return_value="ok")) as call:
+            for role in ("decomposer", "key_prover", "strategist_2", "loose_prover"):
+                resp = await server.api_board_ask(self.request(text="Check this proof", to=[role], reply_to=7))
+                self.assertEqual(json.loads(resp.body)["mode"], "queued")
+            await asyncio.sleep(0)
+            call.assert_not_called()
+            self.assertFalse(board.read_all(self.root))
+            first = board_queue.pending(self.root)[0]
+            for code in (200, 409):
+                self.assertEqual((await server.api_cancel_ask(self.request(key=first["key"]))).status_code, code)
+            with patch.object(server, "_start_run", side_effect=RuntimeError("failed")):
+                with self.assertRaises(RuntimeError):
+                    await server.api_start(self.request())
+            self.assertEqual(len(board_queue.pending(self.root)), 3)
+            with patch.object(server, "_start_run", side_effect=lambda d: self.live.add(d) or 123) as start:
+                await server.api_start(self.request())
+                await server.api_start(self.request())
+                await asyncio.sleep(0)
+                start.assert_called_once()
+            self.assertFalse(board_queue.pending(self.root))
+            self.assertEqual(call.await_count, 3, board.read_all(self.root))
+            self.assertEqual([m["to"][0] for m in board.read_all(self.root) if m["from"] == "human"],
+                             ["key_prover", "strategist_2", "loose_prover"])
+            self.assertEqual(board.read_all(self.root)[0]["reply_to"], 7)
+
+    async def test_stopped_chair_plain_request_is_auto_on_continue(self):
+        self.live.clear()
+        msg = "You can now spawn subprojects. Return to ST1 and spawn a subproject to attempt to prove STEP8"
+        with patch.object(model_runner, "run_model", AsyncMock(return_value=self.reply)) as call:
+            response = await server.api_board_ask(self.request(text=msg, to=["chair"]))
+            self.assertEqual(json.loads(response.body)["mode"], "queued")
+            self.assertFalse(sp.requests(self.root))
+            call.assert_not_called()
+            self.live.add(self.root)
+            await asyncio.gather(*(server._dispatch_queued_asks(self.root, 123) for _ in range(2)))
+            call.assert_awaited_once()
+        self.assertEqual(sp.requests(self.root)[0]["state"], "queued", board.read_all(self.root))
+        self.assertNotIn("approval", board.read_all(self.root)[-1]["text"])
+        self.assertEqual(self.sync()["state"], "started")
+        self.assertEqual(strategies.assigned(self.root, 2), "ST2")
+
+    async def test_hitl_at_submission_survives_auto_switch(self):
+        self.live.clear()
+        self.cfg["decomposition"]["hitl"] = {"mode": "hitl"}
+        projects.save_config(self.root, self.cfg)
+        await server.api_board_post(self.request(text="@chair /subproject ST1 STEP8"))
+        self.cfg["decomposition"]["hitl"]["mode"] = "auto"
+        projects.save_config(self.root, self.cfg)
+        self.live.add(self.root)
+        with patch.object(model_runner, "run_model", AsyncMock(return_value=self.reply)):
+            await server._dispatch_queued_asks(self.root, 123)
+        self.assertEqual(self.sync()["state"], "pending")
+        self.start.assert_not_called()
+
+    async def test_stop_during_chair_reply_waits_for_explicit_continue(self):
+        def stop(*args, **kwargs):
+            self.live.clear()
+            return self.reply
+        with patch.object(model_runner, "run_model", AsyncMock(side_effect=stop)):
+            await server._run_board_chat(self.root, "strategist", 1, "/subproject ST1 STEP8", pid=123)
+        row = self.sync()
+        self.assertEqual(row["state"], "deferred")
+        self.assertFalse(manager.needs_sync(self.root))
+        row["created"] -= 86400
+        sp.save(self.root, row)
+        self.live.add(self.root)
+        self.assertEqual(self.sync()["state"], "deferred")
+        with self.assertRaises(ValueError):
+            self.sync("approve")
+        manager.continued(self.root, 124)
+        self.assertEqual(self.sync()["state"], "deferred")
+        manager.continued(self.root, 123)
+        self.assertEqual(self.sync()["state"], "started")
+        self.start.assert_called_once()
+
+    def priority_child(self):
+        self.cfg["decomposition"]["parallel"]["branches"] = 1
+        projects.save_config(self.root, self.cfg)
+        sp.write(self.path / "decomposition/branches.json", {
+            "next": 3, "branches": {"b1": {"attempts": [1, 2], "status": "stopped"}}})
+        self.propose()
+        row = self.sync()
+        self.live.clear()
+        self.assertEqual(projects.status(self.root), "Stopped")
+        self.assertTrue(manager.snapshot(self.root, self.cfg)["items"][0]["can_prioritize"])
+        manager.prioritize_return(self.root, row["id"])
+        self.live.add(self.root)
+        return sp.requests(self.root)[0]
+
+    async def test_waiting_only_when_every_slot_is_occupied_and_no_calls(self):
+        self.priority_child()
+        beat = dict(switch_run="live", stage="proof search", active=[])
+        with patch.object(projects, "heartbeat", return_value=beat):
+            self.assertEqual(projects.status(self.root), "Waiting")
+            beat["active"] = [{"branch": "b1"}]
+            self.assertEqual(projects.status(self.root), "Running")
+            beat["active"] = []
+            self.cfg["decomposition"]["parallel"]["branches"] = 2
+            projects.save_config(self.root, self.cfg)
+            self.assertEqual(projects.status(self.root), "Running")
+            self.cfg["decomposition"]["parallel"]["branches"] = 1
+            projects.save_config(self.root, self.cfg)
+            self.sync("release")
+            self.assertEqual(projects.status(self.root), "Running")
+
+    async def test_priority_wait_proof_assigns_original_strategy_exactly_once(self):
+        row = self.priority_child()
+        with patch.dict(model_runner._HB, dir=self.root, switch_run="live"):
+            task = asyncio.create_task(sp.wait_for_priority(self.root, "b1"))
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+            self.assertEqual(branches.current(self.root, "b1"), 2)
+            self.result(row)
+            await asyncio.wait_for(task, 3)
+            await sp.wait_for_priority(self.root, "b1")
+        self.assertEqual(branches.attempts_of(self.root, "b1"), [1, 2, 3])
+        self.assertEqual(strategies.assigned(self.root, 2), "ST2")
+        self.assertEqual(strategies.assigned(self.root, 3), "ST1")
+        self.assertEqual(strategies.statuses(self.root)["ST2"]["status"], "untried")
+        self.assertEqual(sp.requests(self.root)[0]["state"], "reopened")
+        self.assertIn(row["id"] + "-proof.md", strategies.statuses(self.root)["ST1"]["note"])
+
+    async def test_priority_without_valid_proof_keeps_interrupted_assignment(self):
+        row = self.priority_child()
+        sp.write(manager.child_path(row) / "subproject_result.json",
+                 dict(request=row["id"], theorem="A different claim", proof="wrong"))
+        self.sync()
+        with patch.dict(model_runner._HB, dir=self.root, switch_run="live"):
+            await sp.wait_for_priority(self.root, "b1")
+        self.assertEqual(branches.current(self.root, "b1"), 2)
+        self.assertEqual(strategies.statuses(self.root)["ST2"]["status"], "active")
+        self.assertEqual(sp.requests(self.root)[0]["state"], "unproved")
+
+    async def test_historical_child_owns_its_slot_until_return(self):
+        # ST2 has already taken b1 when an operator delegates the older ST1.
+        with patch.dict(model_runner._HB, dir=self.root, switch_run="live"), patch.object(
+                projects, "heartbeat", return_value={"switch_run": "live"}):
+            async with sp.branch_slot(self.root, "b1"):
+                self.propose()
+                self.assertTrue(self.sync()["waiting_slot"])
+                self.start.assert_not_called()
+                self.assertTrue(sp.busy(self.root, "b1", "live"))
+                self.assertFalse(sp.busy(self.root, "b1", "previous"))
+            self.assertFalse(sp.busy(self.root, "b1", "live"))
+            row = self.sync()
+            self.assertEqual(row["state"], "started")
+            self.start.assert_called_once()
+            self.assertEqual(strategies.assigned(self.root, 2), "ST2")
+
+            async def dispatch(branch):
+                async with sp.branch_slot(self.root, branch):
+                    return branch
+
+            blocked = asyncio.create_task(dispatch("b1"))
+            await asyncio.sleep(0)
+            self.assertFalse(blocked.done())
+            self.assertEqual(await asyncio.wait_for(dispatch("b2"), 1), "b2")
+            self.assertFalse(blocked.done())
+            self.result(row)
+            self.assertEqual(await asyncio.wait_for(blocked, 3), "b1")
+            self.assertEqual(strategies.assigned(self.root, 2), "ST2")
+
+    async def test_one_slot_continue_blocks_even_before_child_launch(self):
+        self.cfg["decomposition"]["parallel"]["branches"] = 1
+        projects.save_config(self.root, self.cfg)
+        self.live.clear()
+        self.propose()
+        self.assertEqual(self.sync()["state"], "deferred")
+        self.live.add(self.root)
+        manager.continued(self.root, 123)
+        with patch.dict(model_runner._HB, dir=self.root, switch_run="live"):
+            async def dispatch():
+                async with sp.branch_slot(self.root, "b1"):
+                    self.fail("Parent used the only slot")
+            task = asyncio.create_task(dispatch())
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+            self.assertEqual(self.sync()["state"], "started")
+            safe_stop.request(self.root, "live")
+            with self.assertRaises(safe_stop.SafeStop):
+                await asyncio.wait_for(task, 3)
+
+    async def test_child_and_parent_cannot_exceed_slot_budget(self):
+        row = self.propose()
+        row.update(slot="b2")
+        sp.save(self.root, row)
+        self.assertEqual(self.sync()["state"], "started")
+        req = self.request(quick={"branches": 1})
+        self.assertEqual((await server.api_update_config(req)).status_code, 409)
+        req = self.request(id=str(manager.child_path(row)), quick={"branches": 2})
+        self.assertEqual((await server.api_update_config(req)).status_code, 409)
+
+    async def test_approved_child_waits_until_active_agent_finishes(self):
+        self.cfg["decomposition"]["hitl"] = {"mode": "hitl"}
+        projects.save_config(self.root, self.cfg)
+        self.propose()
+        with patch.object(projects, "heartbeat", return_value={"active": [{"branch": "b1"}]}):
+            self.assertTrue(self.sync("approve")["waiting_slot"])
+            self.assertEqual(self.sync()["state"], "queued")
+            self.start.assert_not_called()
+        self.assertEqual(self.sync()["state"], "started")
+        self.start.assert_called_once()
+
+    async def test_nested_children_inherit_every_strategist_on_one_branch(self):
+        import strategist_panel
+        seats = [dict(provider="codex", model=f"model-{i}", reasoning_effort="high")
+                 for i in range(1, 6)]
+        self.cfg["decomposition"]["strategist"].update(count=5, models=seats)
+        projects.save_config(self.root, self.cfg)
+        self.make_tree()
+        for child in self.paths[1:]:
+            cfg = projects.config(child)
+            self.assertEqual(projects.quick(cfg)["branches"], 1)
+            self.assertEqual(dp.strategist_settings(cfg)["count"], 5)
+            self.assertEqual([strategist_panel._seat_role_cfg(cfg, {}, i) for i in range(1, 6)], seats)
+            with patch.object(strategist_panel, "run_panel", AsyncMock()) as panel, patch.object(
+                    dp, "route_brief", AsyncMock()), patch.object(dp, "run_model_for_agent", AsyncMock()) as solo:
+                await dp.run_strategist(dp.DecompositionState(child), "MAP", "problem.tex", "", "", cfg, {})
+                panel.assert_awaited_once()
+                self.assertEqual(panel.await_args.kwargs["count"], 5)
+                solo.assert_not_awaited()
+
+    def test_explicit_solo_is_preserved(self):
+        self.cfg["decomposition"]["strategist"]["count"] = 1
+        child = manager.create_child(self.root, self.cfg, self.propose())
+        self.assertEqual(dp.strategist_settings(projects.config(str(child)))["count"], 1)
+
+    def test_cancel_deferred_request(self):
+        self.propose()
+        self.live.clear()
+        self.assertEqual(self.sync()["state"], "deferred")
+        self.sync("decline")
+        manager.continued(self.root, 123)
+        self.assertFalse(sp.holds(self.root, "ST1"))
+        self.assertEqual(self.sync()["state"], "declined")
+
+    def test_approval_while_stopped_cannot_start_child(self):
+        self.cfg["decomposition"]["hitl"] = {"mode": "hitl"}
+        projects.save_config(self.root, self.cfg)
+        self.propose()
+        self.live.clear()
+        self.assertEqual(self.sync("approve")["state"], "deferred")
+        self.start.assert_not_called()
+        self.live.add(self.root)
+        manager.continued(self.root, 123)
+        self.assertEqual(self.sync()["state"], "started")
+        self.start.assert_called_once()
+
+    def test_deferred_auto_rechecks_hitl_at_continue(self):
+        self.propose()
+        self.live.clear()
+        self.assertEqual(self.sync()["state"], "deferred")
+        self.cfg["decomposition"]["hitl"] = {"mode": "hitl"}
+        projects.save_config(self.root, self.cfg)
+        self.live.add(self.root)
+        manager.continued(self.root, 123)
+        self.assertEqual(self.sync()["state"], "pending")
+        self.start.assert_not_called()
+
+    async def test_stopped_dock_and_failed_run_cannot_auto_override(self):
+        self.live.clear()
+        with patch.object(server, "_start_run") as start, patch.object(projects, "status", return_value="No proof"):
+            for text in ("@chair return to ST1 and spawn a subproject for STEP8", "@strategist continue"):
+                response = await server.api_board_post(self.request(text=text))
+                self.assertEqual(json.loads(response.body)["mode"], "queued")
+            self.assertEqual(len(board_queue.pending(self.root)), 2)
+            start.assert_not_called()
+
+    def test_discussion_does_not_authorize_auto_launch(self):
+        for text in ("Should we spawn a subproject for ST1?", "Do not spawn a subproject for ST1",
+                     "If needed, spawn a subproject for ST1", "Discuss a subproject for ST1"):
+            self.assertEqual(sp.delegation_target(self.root, text), (("ST1", "STEP8"), False))
+        self.assertEqual(sp.delegation_target(self.root, "Please spawn a subproject for ST1 STEP3"),
+                         (("ST1", "STEP3"), True))
 
     async def test_historical_board_request(self):
         self.assertEqual(manager.snapshot(self.root, self.cfg)["targets"], ["ST1 STEP8"])
@@ -113,6 +679,7 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         child = manager.child_path(row)
         self.start.assert_called_once_with(str(child))
         self.assertTrue(sp.enabled(child, projects.config(str(child))))
+        self.assertEqual(dp.strategist_settings(projects.config(str(child)))["count"], 3)
         self.assertIn("counterexample", sp.read(child / "human_help/brief_files/parent-context.md"))
         rows = manager.indent([{"id": str(child)}, {"id": self.root}])
         self.assertEqual(rows[1]["parent"], self.root)
@@ -211,6 +778,7 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
             sp.propose(str(child), cfg, "strategist", self.payload | {"theorem": "Parent theorem"})
         second, _ = sp.propose(str(child), cfg, "strategist",
                                self.payload | {"theorem": "A strictly smaller lemma"}, direct=True)
+        self.live.add(str(child))
         manager.sync(str(child), self.start)
         grandchild = manager.child_path(second)
         self.assertEqual(self.start.call_count, 2)
@@ -234,6 +802,159 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         req.json.return_value = dict(id=d, pid=self.ids[d], mode=mode, run=str(self.ids[d]), token=abort)
         response = await (server.api_abort_safe_stop(req) if abort else server.api_stop(req))
         return json.loads(response.body)
+
+    def obstruction(self, child, report=True):
+        row = sp.requests(self.root)[0]
+        if report:
+            model_runner._ingest_board_from_call(child, "key_prover_a1_r1_p1",
+                "```board-post\nto: @strategist\ntype: info\nrefs: parent-refutation\n"
+                "The required inequality is false. See the witness in key_steps.md.\n```")
+        return row["id"], dict(request=row["id"], strategy="ST1", step="STEP8", verdict="REFUTED",
+                               evidence="The witness meets every condition but violates the inequality.",
+                               dependency="The required bound is necessary for the only allowed extension.")
+
+    def chair_stop(self, child, pid, run):
+        return server._stop_tree(child, dict(pid=pid, run=run), "safe", chair=True)
+
+    async def test_child_chair_reports_refutation_and_only_retires_origin(self):
+        root, child, grand = self.make_tree()
+        rid, decision = self.obstruction(child)
+        self.assertIn("parent-refutation", board.agent_instructions(child, "key_prover"))
+        ask = AsyncMock(return_value=json.dumps(decision))
+        await asyncio.gather(*(review.review(root, rid, ask, self.chair_stop) for _ in range(2)))
+        ask.assert_awaited_once()
+        self.assertIn("counterexample from attempt one", ask.await_args.args[1])
+        self.assertFalse(safe_stop.requested(root, "201"))
+        self.assertTrue(safe_stop.requested(child, "202"))
+        self.assertTrue(safe_stop.requested(grand, "203"))
+        self.assertEqual(self.sync()["state"], "started")
+        self.active.remove(child)
+        self.assertEqual(self.sync()["state"], "started")
+        self.active.remove(grand)
+        self.assertEqual(self.sync()["state"], "refuted")
+        self.assertFalse(sp.holds(root, "ST1"))
+        self.assertEqual(strategies.statuses(root)["ST1"]["status"], "failed")
+        self.assertEqual(strategies.assigned(root, 2), "ST2")
+        self.assertIn("refutation.md", sp.result_note(root))
+        self.assertFalse((self.path / "subprojects" / (rid + "-proof.md")).exists())
+        self.assertIn("strategist", board.read_all(root)[-1]["to"])
+        self.assertIn(decision["dependency"], board.read_all(root)[-1]["text"])
+        self.assertEqual(self.sync()["state"], "refuted")
+
+    async def test_discussion_and_failed_counterexamples_do_not_abort(self):
+        root, child, grand = self.make_tree()
+        rid, decision = self.obstruction(child, report=False)
+        ask = AsyncMock(return_value=json.dumps(decision | {"verdict": "CONTINUE"}))
+        board.post(child, "strategist_1", "This example cannot refute STEP8.", to=["strategist"])
+        board.post(child, "human", "Stop", refs=[sp.REPORT_REF], to=["strategist"])
+        await review.review(root, rid, ask, self.chair_stop)
+        ask.assert_not_awaited()
+        self.obstruction(child)
+        await review.review(root, rid, ask, self.chair_stop)
+        self.obstruction(child)
+        await review.review(root, rid, ask, self.chair_stop)
+        ask.assert_awaited_once()
+        self.assertFalse(safe_stop.requested(child, "202"))
+        self.assertEqual(self.sync()["state"], "started")
+        for response in ("REFUTED", "{}", json.dumps(decision | {"strategy": "ST2"}),
+                         json.dumps(decision | {"request": "other"}), json.dumps(decision | {"dependency": ""})):
+            self.assertIsNone(review._decision(sp.requests(root)[0], response))
+
+    async def test_live_chair_uses_configured_effort_and_never_restarts_parent(self):
+        root, child, grand = self.make_tree()
+        self.active.remove(root)
+        rid, decision = self.obstruction(child)
+        cfg = projects.config(child)
+        cfg["decomposition"]["models"]["strategist"] = {
+            "provider": "codex", "model": "gpt-6.3-astra", "reasoning_effort": "xhigh"}
+        projects.save_config(child, cfg)
+        with patch.object(model_runner, "run_model", AsyncMock(return_value=json.dumps(decision))) as call:
+            await server._review_obstruction(root, rid)
+            call.assert_awaited_once()
+            self.assertEqual(call.await_args.args[3]["codex"]["reasoning_effort"], "xhigh")
+        self.assertFalse(server._PENDING_BOARD_CHATS.get(child))
+        self.assertIn("strategist", board.read_all(root)[-1]["to"])
+        self.assertTrue(safe_stop.requested(child, "202"))
+        self.assertNotIn(root, self.active)
+
+    async def test_release_during_chair_review_keeps_child_independent(self):
+        root, child, grand = self.make_tree()
+        rid, decision = self.obstruction(child)
+        async def release(*args):
+            self.sync("release")
+            return json.dumps(decision)
+        await review.review(root, rid, release, self.chair_stop)
+        self.assertEqual(self.sync()["state"], "released")
+        self.assertFalse(safe_stop.requested(child, "202"))
+
+    async def test_abort_review_stop_or_newer_evidence_cannot_retire_strategy(self):
+        root, child, grand = self.make_tree()
+        rid, decision = self.obstruction(child)
+        ask = AsyncMock(return_value=json.dumps(decision))
+        await review.review(root, rid, ask, self.chair_stop)
+        token = safe_stop.pending_id(child, "202")
+        self.assertTrue(safe_stop.abort_tree(child, "202", token, {child:"202", grand:"203"}))
+        self.assertNotIn("refutation", self.sync())
+        self.assertEqual(strategies.statuses(root)["ST1"]["status"], "blocked")
+        model_runner._ingest_board_from_call(child, "structural_verifier_a1",
+            "```board-post\nto: @chair\nrefs: parent-refutation\nSecond independent witness.\n```")
+        await review.review(root, rid, ask, self.chair_stop)
+        self.assertEqual(ask.await_count, 2)
+        self.active.difference_update((child, grand))
+        strategies.mark(root, "ST1", "active")
+        self.assertEqual(self.sync()["state"], "unproved")
+        self.assertEqual(strategies.statuses(root)["ST1"]["status"], "active")
+
+    async def test_verified_result_during_review_wins(self):
+        root, child, grand = self.make_tree()
+        rid, decision = self.obstruction(child)
+        async def prove(*args):
+            self.result(sp.requests(root)[0])
+            return json.dumps(decision)
+        await review.review(root, rid, prove, self.chair_stop)
+        self.assertEqual(self.sync()["state"], "returned")
+        self.assertFalse(safe_stop.requested(child, "202"))
+
+    async def test_quota_brake_one_model_stops_tree_including_other_models(self):
+        import quota_brakes as brakes
+        root, child, grandchild = self.make_tree()
+        self.beats[child]["active"] = [{"provider": "codex", "model": "gpt-test"}]
+        self.beats[grandchild]["active"] = [{"provider": "claude", "model": "other"}]
+        self.cfg["usage_limit"] = {"weekly_brakes": {"codex/gpt-test": 40}}
+        projects.save_config(root, self.cfg)
+        data = {"codex/gpt-test": {"remaining": 41}, "claude/other": {"remaining": 0}}
+        self.enterContext(patch.object(brakes, "readings", return_value=data))
+        self.enterContext(patch.object(projects, "all_dirs", return_value=self.paths))
+        await server._check_brakes()
+        self.assertFalse(any(safe_stop.requested(d, str(self.ids[d])) for d in self.paths))
+        data["codex/gpt-test"]["remaining"] = 40
+        await server._check_brakes()
+        await server._check_brakes()
+        self.assertTrue(all(safe_stop.requested(d, str(self.ids[d])) for d in self.paths))
+        self.kill.assert_not_called()
+        self.assertEqual(sum("Quota brake triggered" in r["text"] for r in board.read_all(root)), 1)
+        self.assertIn("40%", brakes.reason(grandchild))
+        self.assertEqual((await server.api_start(self.request())).status_code, 409)
+
+    async def test_weekly_brake_reaches_active_child_of_idle_parent(self):
+        import quota_brakes as brakes
+        root, child, grandchild = self.make_tree()
+        self.active = {child}
+        self.beats[child]["active"] = [{"provider": "codex", "model": "gpt-test"}]
+        self.enterContext(patch.object(projects, "all_dirs", return_value=self.paths))
+        self.enterContext(patch.object(brakes, "readings", return_value={"codex/gpt-test": {"remaining": 39}}))
+        response = await server.api_update_config(self.request(quick={"weekly_brakes": {"codex/gpt-test": 40}}))
+        self.assertEqual(response.status_code, 200)
+        await server._check_brakes()
+        self.assertTrue(safe_stop.requested(child, "202"))
+        self.assertFalse(safe_stop.direct_request(child, "202"))
+        self.assertEqual(sp.requests(root)[0]["state"], "started")
+        self.assertFalse(safe_stop.requested(root, "201"))
+        self.assertFalse(safe_stop.requested(grandchild, "203"))
+        self.assertIn("39%", brakes.reason(root))
+        self.assertEqual((await server.api_update_config(self.request(
+            quick={"weekly_brakes": {}}))).status_code, 200)
+        self.assertIsNone(brakes.reason(child))
 
     async def test_nested_immediate_stop(self):
         root, child, grandchild = self.make_tree()
@@ -414,6 +1135,7 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         self.result(row)
         self.assertTrue(sp.result_note(self.root))
         req = AsyncMock()
+        self.live.clear()
         req.json.return_value = dict(id=self.root, option={"kind": "redo_attempt", "attempt": 1}, start=False)
         self.assertEqual((await server.api_resume(req)).status_code, 200)
         self.assertFalse(sp.result_note(self.root))

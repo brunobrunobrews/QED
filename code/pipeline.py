@@ -909,7 +909,7 @@ async def main():
         summary_logger.update_status(1, 1, "Summary", "RUNNING",
                                      f"Writing proof effort summary ({summary_role_cfg.get('provider', '?')})...")
 
-        max_attempts = int(decomp_cfg.get("max_decompositions", 2))
+        max_attempts = strategies.plan_budget(output_dir, config)["limit"]
         summary_prompt = load_prompt(
             prompts_dir, "proof_effort_summary.md",
             output_dir=output_dir,
@@ -997,5 +997,7 @@ if __name__ == "__main__":
         else:
             first_line = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else ""
             ended_msg = f"crashed: {type(exc).__name__}" + (f": {first_line}" if first_line else "")
+            import safe_stop
+            safe_stop.crash_stop(exc)
         write_heartbeat(ended=ended_msg)
         raise

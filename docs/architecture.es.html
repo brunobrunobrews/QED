@@ -519,11 +519,13 @@ una rama es la lista ordenada de los intentos que le tocan (<code>decomposition/
 
 <!-- ===================================================================== -->
 <h2 id="subproyectos">6b · Subproyectos anidados en modo Tight</h2>
-<p>Cuando el juez marca el último intento como <code>BLOCKED</code> e identifica un paso guardado,
-el Harness consulta al <b>estratega principal</b> (<code>@strategist</code>, el Chair). Solo el Chair
-puede solicitar un subproyecto. Los panelistas, el descomponedor y los agentes de prueba aportan
-el enunciado pendiente, los intentos fallidos y los contraejemplos. El Chair puede rechazar la
-delegación. Es un último recurso para demostrar un teorema indispensable.</p>
+<p>El juez debe marcar el último intento como <code>BLOCKED</code> y mostrar que demostrar el paso indicado
+resolvería casi toda la dificultad matemática pendiente. El Harness comprueba que el plan conecta ese paso
+con GOAL. Solo el <b>estratega principal</b> (<code>@strategist</code>, el Chair) puede solicitar un subproyecto.
+El Chair explica de forma independiente cómo se completaría la estrategia, qué verificaciones quedarían y
+por qué fallaron opciones menos costosas. Las solicitudes directas y las aprobaciones HITL requieren la misma
+evidencia. Si la reducción es incierta o quedan otros problemas importantes, la rama prueba otra estrategia
+y conserva el dictamen para retomarla más adelante.</p>
 <div class="fig delegation">
   <b>Ejemplo · dos ramas independientes</b>
   <ul>
@@ -536,10 +538,32 @@ delegación. Es un último recurso para demostrar un teorema indispensable.</p>
   </ul>
   <div class="cap">Las solicitudes bajan por el árbol. Cada prueba verificada vuelve al proyecto que la solicitó para su revisión.</div>
 </div>
-<p>La rama en espera libera su turno de modelo. Cada subproyecto usa una rama, un estratega y hasta tres
-estrategias. Recibe el teorema exacto, las indicaciones del Chair, el plan original, el dictamen y la
+<p>Un subproyecto ocupa el turno de estrategia de su rama de origen. Con un solo turno,
+la llamada activa termina antes de que empiece el subproyecto. Incluso si la rama ya cambió
+de estrategia, espera la evaluación o la liberación del teorema. Las demás ramas pueden seguir.
+Los subproyectos anidados comparten el mismo turno. Las respuestas del Board y la redacción
+final se gestionan por separado.</p>
+<p>La rama en espera libera su turno de modelo. Cada subproyecto hereda el panel completo con los modelos y niveles de esfuerzo de cada estratega.
+Los estrategas proponen y revisan ideas en paralelo. El Chair sintetiza el mapa. El subproyecto prueba
+una estrategia a la vez, normalmente hasta tres. En modo Tight con Auto, la opción <strong>Cover every strategy in Auto</strong>
+está activada por defecto para proyectos y subproyectos. Cada proyecto reserva al menos 1,5 planes nuevos por estrategia
+distinta y redondea el total hacia arriba (17 planes para 11 estrategias). Se respeta un presupuesto manual mayor.
+Los primeros intentos pueden superar el límite de estrategias. Los reintentos no consumen los planes reservados
+para estrategias sin probar. Una prueba o un contraejemplo verificado puede terminar la búsqueda antes.</p>
+<p>Cuando el subproyecto alcanza el límite de estrategias, el Harness copia los resultados parciales y los
+pasos pendientes al proyecto padre y avisa a su Chair. La cobertura automática puede reanudar un subproyecto
+pausado por un límite anterior sin conceder planes adicionales. Al agotarse el presupuesto en Auto, se libera
+la rama y el lema queda sin demostrar. Si alguno de los proyectos usa HITL, la rama espera a que el usuario
+reanude o detenga el subproyecto.</p>
+<p>El subproyecto recibe el contexto del proyecto padre. Recibe el teorema exacto, las indicaciones del Chair, el plan original, el dictamen y la
 evidencia del intento fallido. El proyecto padre revisa el enunciado y la prueba antes de usarlos y
 aún debe verificar su propio resultado. Si la solicitud falla o se rechaza, la rama puede pasar a otra estrategia.</p>
+<h3>Cambios en vivo y recuperación</h3>
+<p>Los límites de planes, revisiones e intentos de prueba se actualizan en cada decisión. El usuario puede
+pausar una estrategia y seleccionar otra en la misma rama. Al volver se recupera el punto guardado.
+El proyecto padre puede ampliar el presupuesto de un subproyecto activo o reintentar una estrategia
+concreta cuando se libere la rama. Si falla una rama, las demás guardan su trabajo. Ante un fallo o una salida
+inesperada del proceso, el Harness solicita una parada segura del árbol de proyectos vinculado.</p>
 <h3>Aprobación y solicitudes sobre intentos anteriores</h3>
 <p>HITL exige aprobación en cada nivel. Auto pide confirmación si se repite trabajo, hay otro subproyecto
 activo, se retrasa la solicitud, hay avisos de cuota, el proyecto es externo, ya hubo tres inicios
@@ -547,9 +571,20 @@ automáticos en el mismo proyecto o se superan tres generaciones. QED rechaza lo
 los de un antecesor. Para desactivar la delegación, pon <code>decomposition.subprojects.enabled</code>
 en <code>false</code>.</p>
 <p>Para retomar un bloqueo anterior, envía <code>/subproject ST1 STEP8</code> a <code>@strategist</code>
-con <b>Ask &amp; Reply Now</b> en el Board. Sustituye los identificadores por los tuyos. En Auto puede
-consumir cuota aunque el proyecto padre esté detenido. Si la rama ya cambió de estrategia,
+con <b>Ask &amp; Reply Now</b> en el Board. Sustituye los identificadores por los tuyos. Una instrucción explícita
+para crear un subproyecto sigue las mismas reglas de aprobación. Si la rama ya cambió de estrategia,
 <b>Revisit</b> da prioridad a la anterior en la siguiente asignación libre.</p>
+<p>Si el proyecto está detenido, <b>Ask on Continue</b> guarda las solicitudes para cualquier
+agente. Puedes cancelarlas en el Board o iniciar o continuar el proyecto para enviarlas.
+Los reintentos automáticos por cuota dejan la cola intacta. Al continuar, QED revisa la evidencia
+y el modo de aprobación de cada propuesta pendiente del Chair. Solo el usuario puede anular Give Up.</p>
+<h3>Cuando un subproyecto encuentra un contraejemplo</h3>
+<p>Los agentes envían la evidencia al Chair del subproyecto mediante un mensaje con la referencia
+<code>parent-refutation</code>. El Chair comprueba las hipótesis y determina si la contradicción
+invalida una parte necesaria de la estrategia del padre. Un ejemplo fallido por sí solo no detiene
+la búsqueda. La confirmación activa la parada segura del subárbol y avisa al Chair del padre inmediato.
+Tras la parada, QED comprueba el intento original, retira la estrategia afectada y guarda la justificación.
+Un padre detenido sigue detenido.</p>
 <h3>¿Qué proyecto controla la parada?</h3>
 <div class="grid">
   <div class="card"><b>Detener un subproyecto directamente</b><p>QED te advierte y, cuando termina la parada,
@@ -557,7 +592,7 @@ consumir cuota aunque el proyecto padre esté detenido. Si la rama ya cambió de
   guardado sin dar por demostrado el teorema. Si el padre está detenido, espera a que elijas Continue.</p></div>
   <div class="card"><b>Detener el proyecto padre</b><p>Immediate Stop interrumpe todo el árbol vinculado.
   Safe Stop permite guardar el avance de las llamadas activas. Los descendientes heredan la parada y las ramas
-  en espera siguen en pausa. Los proyectos liberados con <em>Continue without result</em> siguen por su cuenta.</p></div>
+  en espera siguen en pausa. Los proyectos liberados con <em>Release child</em> siguen por su cuenta. Si todos los turnos están delegados, el proyecto activo muestra <em>Waiting</em> y se reanuda automáticamente. Si está detenido, requiere un inicio explícito. Con <em>Wait &amp; prioritize ST1</em>, la rama original revisa primero la prueba recibida.</p></div>
   <div class="card"><b>Detener un proyecto intermedio</b><p>También se detienen sus descendientes.
   Su padre recibe el aviso de parada directa. Los proyectos hermanos siguen trabajando.</p></div>
 </div>

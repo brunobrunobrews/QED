@@ -7,10 +7,10 @@ from pathlib import Path
 import uuid
 
 
-def publish(root, run, branches, strategists, approval=None):
+def publish(root, run, branches, strategists, approval=None, plans=None):
     path = Path(root) / ".qed-parallel.json"
     tmp = path.with_suffix("." + uuid.uuid4().hex + ".tmp")
-    tmp.write_text(json.dumps(dict(run=run, branches=branches, strategists=strategists, approval=approval)), "utf8")
+    tmp.write_text(json.dumps(dict(run=run, branches=branches, strategists=strategists, approval=approval, plans=plans)), "utf8")
     os.replace(tmp, path)
 
 
@@ -26,6 +26,17 @@ def controls(root):
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return {}
+
+
+PLAN_KEYS = ("auto_plan_budget", "max_decompositions", "max_revisions", "max_proof_attempts")
+
+
+def limits(root, config):
+    """Read the current launch's limits together at each decision boundary."""
+    saved = config.get("decomposition") or {}
+    live = controls(root).get("plans") or {}
+    return {key: max(1, int(live.get(key, saved.get(key, default)) or default))
+            for key, default in zip(PLAN_KEYS[1:], (3, 2, 3))}
 
 
 def count(root, key, default):
@@ -77,6 +88,7 @@ class Pool:
             raise safe_stop.SafeStop()
 
     async def next(self):
+        from model_runner import UsageLimitError
         done, _ = await asyncio.wait(self.pending, timeout=1, return_when=asyncio.FIRST_COMPLETED)
         results = []
         for task in done:
@@ -86,6 +98,10 @@ class Pool:
                 if self.stopped:
                     self.stopped(slot)
             else:
+                if (not task.cancelled() and task.exception() is not None
+                        and not isinstance(task.exception(), UsageLimitError)):
+                    safe_stop.crash_stop(task.exception())
+                    self.stopping = True
                 results.append((slot, task))
         if not done and not self.stopping and not safe_stop.requested(self.root, self._run_id()):
             await self.resize(count(self.root, "branches", self.size))

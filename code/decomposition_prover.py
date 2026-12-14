@@ -536,9 +536,20 @@ async def review_blocker(out, sid, attempt, config, claude_opts, tracker):
     """One optional Chair decision after the judge retires an attempted route."""
     if not os.environ.get("QED_HARNESS") or not subprojects.enabled(out, config):
         return
-    step = subprojects.blocker(strategies.statuses(out).get(sid, {}))
+    stat = strategies.statuses(out).get(sid, {})
+    step = subprojects.blocker(stat)
     if not step or any(r["strategy"] == sid and r["attempt"] == attempt
                        for r in subprojects.requests(out)):
+        return
+    if not subprojects.delegable_step(stat):
+        judgment = stat["judgments"][-1]
+        reason = judgment.get("other_gaps") or ""
+        if reason.upper() in ("NONE", "UNKNOWN", ""):
+            reason = "The evidence does not show that proving it would nearly finish this route."
+        revisit = judgment.get("reopen_if")
+        board.post(out, "orchestrator", f"Moving on from {sid} {step} without a subproject. {reason}"
+                   + (f" Revisit if {revisit}" if revisit else ""),
+                   to=["human", "strategist"], parse_mentions=False)
         return
     role = get_agent_role_cfg(config, "strategist")
     try:
@@ -550,6 +561,8 @@ async def review_blocker(out, sid, attempt, config, claude_opts, tracker):
             instructions=agent_instructions(out, "strategist"))
         blocks = subprojects.BLOCK.findall(response or "")
         if not blocks:
+            board.post(out, "strategist", f"Moving on from {sid} {step} without a subproject. "
+                       + (response or "").strip()[:1400], to=["human"], parse_mentions=False)
             return
         if len(blocks) != 1:
             raise ValueError("Only one theorem can be delegated per blocker.")
@@ -607,7 +620,9 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
             earlier = [a for a in strategies.statuses(out)[prev]["attempts"] if a < prev_attempt]
             r = selection.observe(out, prev, prev_attempt, earlier, j.get("level"))
             strategies.record_reward(out, prev, prev_attempt, r)
-            if j["verdict"] in ("VIABLE", "UNKNOWN") and used < settings["attempts_per_strategy"]:
+            allowance = max(settings["attempts_per_strategy"],
+                            strategies.statuses(out)[prev].get("manual_until", 0))
+            if j["verdict"] in ("VIABLE", "UNKNOWN") and used < allowance:
                 keep = prev
             else:
                 status = {"REFUTED": "failed", "BLOCKED": "blocked"}.get(j["verdict"], "exhausted")
@@ -623,7 +638,12 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
         if prev and await subprojects.await_result(out, prev, prev_attempt, state.attempt):
             selection.note_choice(out, state.attempt, prev)
             return strategies.decomposer_section(out, state.attempt)
-        async with _STRATEGY_LOCK:
+        # The judge may have been in flight when the operator selected a route.
+        # Use the reserved but still empty attempt before counting any other route.
+        if state.branch and strategies.apply_steering(out, state.branch, config):
+            raise _SwitchStrategy()
+        # Do not hold the selection lock while waiting for a delegated slot.
+        async with subprojects.branch_slot(out, state.branch), _STRATEGY_LOCK:
             # Stagnation protocol: no progress over the last few judged attempts ->
             # the strategist reviews what failed and questions shared assumptions.
             reframes = sum(1 for r in strategies.runs(out) if r["mode"] == "REFRAME")
@@ -639,15 +659,25 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
                         to=["all"], type="info")
                 await run_strategist(state, "REFRAME", problem_file, related_work_file, prompts_dir,
                                      config, claude_opts, decomp_logger, tracker)
+                if state.branch and strategies.apply_steering(out, state.branch, config):
+                    raise _SwitchStrategy()
+            budget = strategies.plan_budget(out, config)
+            if budget["used"] >= budget["limit"]:
+                raise StrategiesExhausted(f"Fresh plan limit reached ({budget['limit']})")
+            reserve = budget["active"] and budget["used"] + budget["fresh"] >= budget["limit"]
+            if reserve and keep:
+                strategies.mark(out, keep, "exhausted", "Remaining plans reserved for untried strategies")
+                keep = None
             allow_new = True
             if keep is None and settings["max_strategies_tried"] > 0:
                 limit = settings["max_strategies_tried"] + strategies.budget(out)["extra_strategies"]
-                allow_new = len(strategies.tried(out)) < limit
+                allow_new = (budget["active"] and budget["fresh"] > 0) or len(strategies.tried(out)) < limit
 
             def choose():
                 if not allow_new and keep is None:
                     return None
-                return strategies.assign(out, state.attempt, preferred, keep)
+                return strategies.assign(out, state.attempt, preferred, keep,
+                                         first_attempt_only=reserve and budget["fresh"] > 0)
 
             pick = choose()
             if pick is None and not allow_new:
@@ -658,6 +688,8 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
             if pick is None and settings["expand_when_exhausted"] and expansions < allowed:
                 if await run_strategist(state, "EXPAND", problem_file, related_work_file, prompts_dir,
                                         config, claude_opts, decomp_logger, tracker):
+                    if state.branch and strategies.apply_steering(out, state.branch, config):
+                        raise _SwitchStrategy()
                     pick = choose()
         if pick is None:
             raise StrategiesExhausted("every strategy in the map has been tried"
@@ -2100,15 +2132,16 @@ async def run_regulator(
 
     role_cfg = get_agent_role_cfg(config, "regulator")
     model_provider = role_cfg["provider"]
-    decomp_config = config.get("decomposition", DEFAULT_CONFIG)
+    decomp_config = live_branches.limits(state.output_dir, config)
 
-    eff_max_decompositions = decomp_config.get("max_decompositions", 3)
     untried_strats = 0
     if strategist_settings(config)["enabled"]:
         slist = strategies.load_map(state.output_dir).get("strategies") or []
         if slist:
             untried_strats = strategies.untried_count(state.output_dir)
-            eff_max_decompositions = max(eff_max_decompositions, state.attempt + untried_strats, len(slist))
+
+    budget = strategies.plan_budget(state.output_dir, config)
+    eff_max_decompositions = budget["limit"]
 
     # Build state file content
     state_content = f"""
@@ -2193,6 +2226,21 @@ untried_strategies_remaining: {untried_strats}
         return "FAILED"
 
     decision = parse_regulator_decision(content)
+    if decision == "GIVE_UP":
+        # Recheck after the call. Another branch may have claimed the last route.
+        budget = strategies.plan_budget(state.output_dir, config)
+        counterexample = re.search(r"(?im)^\s*verified theorem counterexample:\s*yes\b", content)
+        latest = live_branches.limits(state.output_dir, config)
+        if not counterexample:
+            if latest["max_proof_attempts"] > max(state.proof, decomp_config["max_proof_attempts"]):
+                decision = "REVISE_PROOF"
+            elif latest["max_revisions"] > max(state.revision, decomp_config["max_revisions"]):
+                decision = "REVISE_PLAN"
+            elif (budget["active"] and budget["fresh"]) or budget["limit"] > max(eff_max_decompositions, budget["used"]):
+                decision = "REWRITE"
+            if decision != "GIVE_UP":
+                content = (f"Decision: {decision}\n\nUpdated limits or reserved first attempts allow "
+                           "more work. Original regulator response follows.\n\n" + content)
     state.save_regulator_decision(decision, content)
 
     if decomp_logger:
@@ -2653,7 +2701,13 @@ async def run_decomposition_prover(
     n = parallel_settings(config)["branches"]
     args = (problem_file, related_work_file, output_dir, config, prompts_dir, claude_opts, logger, tracker)
     original = run_model_for_agent
-    run_model_for_agent = with_ledger(original, output_dir)
+    recorded = with_ledger(original, output_dir)
+
+    async def guarded(*a, **kw):
+        async with subprojects.branch_slot(output_dir, CURRENT_BRANCH.get()):
+            return await recorded(*a, **kw)
+
+    run_model_for_agent = guarded
     try:
         if not strategist_settings(config)["enabled"] or (n <= 1 and not os.path.isfile(os.path.join(output_dir, "project_config.yaml"))):
             return await _run_line(*args)
@@ -2721,7 +2775,7 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
         log.log("No usable strategy map: running a single proof line instead of branches")
         return await _run_line(problem_file, related_work_file, out, config, prompts_dir,
                                claude_opts, logger, tracker)
-    if strategies.consume_continue(out):
+    if strategies.consume_continue(out) or strategies.resume_coverage(out, config):
         branches.reset_running(out)
     branches.adopt_serial_attempts(out)
     n = live_branches.count(out, "branches", n)
@@ -2740,19 +2794,32 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
     sem = asyncio.Semaphore(parallel_settings(config)["max_concurrent_agents"])
 
     async def limited(*a, **kw):
-        async with sem:
+        async with subprojects.branch_slot(out, CURRENT_BRANCH.get()), sem:
             return await original(*a, **kw)
 
     run_model_for_agent = limited
     stop = asyncio.Event()
     log.log(f"Starting {n} parallel branches: {', '.join(names)}")
     log.board_event(f"Starting {n} parallel branches ({', '.join(names)}), one strategy each.", type="info")
+    async def run_branch(name):
+        while True:
+            await safe_stop.checkpoint()
+            strategies.apply_steering(out, name, config)
+            try:
+                result = await _run_line(problem_file, related_work_file, out, config, prompts_dir,
+                                         claude_opts, logger, tracker, branch=name, stop=stop)
+            except _SwitchStrategy:
+                continue
+            if result or hitl.active_gate(out) or name not in strategies.steering(out):
+                return result
+            if not strategies.apply_steering(out, name, config):
+                return result
+
     def launch(slot):
         name = f"b{slot}"
-        if branches.status(out, name) in ("running", "stopped"):
+        if branches.status(out, name) in ("running", "stopped") or name in strategies.steering(out):
             branches.set_status(out, name, "running")
-            return asyncio.create_task(_run_line(problem_file, related_work_file, out, config, prompts_dir,
-                                                 claude_opts, logger, tracker, branch=name, stop=stop))
+            return asyncio.create_task(run_branch(name))
 
     def stopped(slot):
         name = f"b{slot}"
@@ -2789,7 +2856,7 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
         names = branches.names(pool.size)
         run_model_for_agent = original
         await pool.close()
-    if not result:
+    if not result and not crashed:
         pool.check_stop()
         await safe_stop.checkpoint()
     if limit and not result:
@@ -2799,7 +2866,14 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
         log.update_status(state="COMPLETED", recent_activity="A branch's proof was verified")
         return result
     reg = branches.registry(out)["branches"]
-    if any(reg.get(name, {}).get("status") == "exhausted" for name in names):
+    if crashed:
+        # A failed sibling is resumable. Never report it as exhausted.
+        name, exc = crashed[0]
+        raise RuntimeError(f"branch {name} crashed ({type(exc).__name__}: {exc}); "
+                           "the run stops here and Continue resumes it") from exc
+    if hitl.active_gate(out):
+        return ""
+    if all(reg.get(name, {}).get("status") == "exhausted" for name in names):
         report = strategies.pause(out, max(branches.current(out, nm) or 0 for nm in names),
                                   "every branch ran out of strategies")
         log.log(f"All branches exhausted their strategies; pausing for the user. Report: {report}")
@@ -2807,13 +2881,11 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
                         "strategies, add guidance, or stop (Strategies tab).", to=["human"], type="question")
         log.update_status(state="AWAITING_USER",
                           recent_activity="Strategy budget exhausted - see EXHAUSTION_REPORT.md")
-    elif crashed:
-        # Not a result and not the end of the budget: stop the run (no summary, no false
-        # outcome) so that Continue picks the crashed branches up again.
-        name, exc = crashed[0]
-        raise RuntimeError(f"branch {name} crashed ({type(exc).__name__}: {exc}); "
-                           "the run stops here and Continue resumes it") from exc
     return ""
+
+
+class _SwitchStrategy(Exception):
+    """Reload the branch from its newly selected checkpoint."""
 
 
 async def _run_line(
@@ -2842,9 +2914,8 @@ async def _run_line(
     # Agents read the survey's short digest by default (pointer to the full survey inside).
     related_work_file = literature_for_agents(related_work_file, config)
     decomp_config = config.get("decomposition", DEFAULT_CONFIG)
-    max_decompositions = decomp_config.get("max_decompositions", 3)
-    max_revisions = decomp_config.get("max_revisions", 2)
-    max_proof_attempts = decomp_config.get("max_proof_attempts", 3)
+    def limits():
+        return live_branches.limits(output_dir, config)
 
     # Initialize state and logger
     CURRENT_BRANCH.set(branch)
@@ -2852,7 +2923,19 @@ async def _run_line(
     CURRENT_STATE.set(state)
     decomp_logger = DecompositionLogger(output_dir, branch)
     if branch:
+        await subprojects.wait_for_priority(output_dir, branch)
         state.attempt = branches.current(output_dir, branch) or branches.allocate(output_dir, branch)
+
+    async def check_switch():
+        await safe_stop.checkpoint()
+        if branch and any(r.get("priority_from") and r["state"] == "returned"
+                          and subprojects.slot(r) == branch for r in subprojects.requests(output_dir)):
+            head = branches.current(output_dir, branch)
+            await subprojects.wait_for_priority(output_dir, branch)
+            if branches.current(output_dir, branch) != head:
+                raise _SwitchStrategy()
+        if branch and strategies.apply_steering(output_dir, branch, config):
+            raise _SwitchStrategy()
 
     def stopped() -> bool:
         return stop is not None and stop.is_set()
@@ -2882,6 +2965,10 @@ async def _run_line(
 
     # Restore state from disk
     if resume_info["has_progress"]:
+        # REWRITE resumes need a globally unique number even when another
+        # branch (or a parked checkpoint) already owns current + 1.
+        if branch and resume_info["attempt"] != state.attempt:
+            resume_info["attempt"] = branches.allocate(output_dir, branch)
         state.attempt = resume_info["attempt"]
         state.revision = resume_info["revision"]
         state.proof = resume_info["proof"]
@@ -3010,6 +3097,8 @@ async def _run_line(
         elif decision == "REVISE_PLAN":
             state.new_revision()
             resume_point = "decompose_revise"
+        elif decision == "GIVE_UP":
+            return ""
         else:  # REWRITE
             state.new_attempt()
             resume_point = "decompose"
@@ -3019,16 +3108,21 @@ async def _run_line(
         # With a strategy map, attempts are bounded by the strategy budget instead.
         if strategist_settings(config)["enabled"] and strategies.load_map(state.output_dir).get("strategies"):
             return 10 ** 9
-        return max_decompositions
+        return limits()["max_decompositions"]
 
     while state.attempt <= attempt_limit():
         if stopped():
             return ""
+        await check_switch()
+        if resume_point == "decompose_revise" and state.revision > limits()["max_revisions"]:
+            state.new_attempt()
+            resume_point = "decompose"
         # === Step 1: Create/Revise/Rewrite decomposition ===
         if resume_point in ("fresh", "decompose") and strategist_settings(config)["enabled"]:
             try:
                 await strategy_for_attempt(state, problem_file, related_work_file, prompts_dir,
                                            config, claude_opts, decomp_logger, tracker)
+                await check_switch()
             except _HitlGatePause as exc:
                 decomp_logger.log(f"HITL gate triggered ({exc}); awaiting user approval")
                 decomp_logger.board_event(f"{exc}. Review and approve to continue.", to=["human"], type="question")
@@ -3137,13 +3231,14 @@ async def _run_line(
         decomp_logger.log(f"Decomposition: {total_steps} steps, {len(key_steps)} key steps")
 
         # === Step 2-5: Proof attempts loop ===
-        while state.proof <= max_proof_attempts:
+        while state.proof <= limits()["max_proof_attempts"]:
             if stopped():
                 return ""
             proof_dir = state.get_proof_dir()
             os.makedirs(proof_dir, exist_ok=True)
             proof_file = os.path.join(proof_dir, "proof.md")
 
+            await check_switch()
             # === Step 2: Run single prover ===
             if resume_point in ("fresh", "decompose", "decompose_revise", "prove"):
                 decomp_logger.log(f"Running single prover (attempt {state.attempt}, revision {state.revision}, proof {state.proof})")
@@ -3184,6 +3279,7 @@ async def _run_line(
             if os.path.exists(os.path.join(proof_dir, WRITING_MARKER)):
                 os.remove(os.path.join(proof_dir, WRITING_MARKER))
 
+            await check_switch()
             # Deterministic pre-checks (no tokens) before any verifier.
             not_verified_yet = not any(os.path.exists(os.path.join(proof_dir, n)) for n in (
                 "screen_structural_verification.md", "structural_verification.md"))
@@ -3247,6 +3343,7 @@ async def _run_line(
                 )
                 return read_file(proof_file)
 
+            await check_switch()
             # === Step 6: Verification failed - consult regulator ===
             verification_feedback = result["feedback"]
             decomp_logger.log(f"Verification FAILED ({result['phase']}). Consulting regulator...")
@@ -3263,12 +3360,13 @@ async def _run_line(
                 verification_phase=result["phase"],
             )
 
+            await check_switch()
             regulator_decision_file = os.path.join(proof_dir, "regulator_decision.md")
 
             # Same steps failing twice in a row: another proof attempt on this
             # plan is unlikely to help, so revise the plan now (no tokens).
             if (decision == "REVISE_PROOF" and economy_settings(config)["same_failure_cutoff"]
-                    and state.revision < max_revisions):
+                    and state.revision < limits()["max_revisions"]):
                 repeat = repeated_failure(state)
                 if repeat:
                     decision = "REVISE_PLAN"
@@ -3313,6 +3411,9 @@ async def _run_line(
             break
 
         # Check if we exhausted proof attempts without breaking for revision/rewrite
+        current_limits = limits()
+        max_proof_attempts = current_limits["max_proof_attempts"]
+        max_revisions = current_limits["max_revisions"]
         if state.proof > max_proof_attempts:
             # Try to escalate: first to REVISE_PLAN, then to REWRITE
             # Clear stale regulator_guidance from REVISE_PROOF decisions and provide

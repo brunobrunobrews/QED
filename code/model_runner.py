@@ -216,7 +216,7 @@ def _branch() -> str:
 def write_heartbeat(ended: str = "") -> None:
     if not _HB["dir"]:
         return
-    data = {"pid": os.getpid(), "live_effort": True, "live_agents": True, "abort_safe_stop": True, "safe_stop": True, "loose_checkpoint": True, "live_timing": True, "live_branches": True, "switch_run": _HB.get("switch_run"), "ts": time.time(), "at": datetime.now().isoformat(timespec="seconds"),
+    data = {"pid": os.getpid(), "live_effort": True, "live_agents": True, "abort_safe_stop": True, "safe_stop": True, "loose_checkpoint": True, "live_timing": True, "live_branches": True, "live_plan_budget": True, "live_strategy_controls": True, "switch_run": _HB.get("switch_run"), "ts": time.time(), "at": datetime.now().isoformat(timespec="seconds"),
             "stage": _HB["stage"], "active": list(_ACTIVE.values()), "recent": _RECENT[-30:],
             "waiting_until": _HB.get("waiting_until") or 0}
     if ended:

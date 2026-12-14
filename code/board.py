@@ -312,6 +312,9 @@ def agent_instructions(output_dir: str, handle: str, python: str | None = None,
         "the affected section `BLOCKED (see board)`.",
         "Messages to `@human` do not pause the run; an answer, if any, reaches you later.",
     ]
+    if Path(output_dir, "subproject_origin.json").is_file():
+        import subprojects
+        parts += ["", subprojects.REPORT_RULE]
     if unread:
         parts += ["", "### Unread messages for you", format_messages(unread)]
     return "\n".join(parts)

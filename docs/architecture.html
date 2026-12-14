@@ -518,10 +518,12 @@ a branch is the ordered list of the attempts it gets (<code>decomposition/branch
 
 <!-- ===================================================================== -->
 <h2 id="subprojects">6b · Nested subprojects in Tight Mode</h2>
-<p>When the latest attempt ends with a <code>BLOCKED</code> judgment naming a saved step, the Harness asks
-the <b>Top Strategist</b> (<code>@strategist</code>, the Chair) whether a separate proof is warranted.
-Only the Chair can request one. Panelists, decomposers and provers supply the missing statement, failed
-repairs and counterexamples. The Chair can decline. Delegation is a last resort for an essential theorem.</p>
+<p>The judge must mark the latest attempt <code>BLOCKED</code> and show that proving the named step
+would resolve nearly all remaining mathematical difficulty. The Harness checks that the plan connects
+the step to GOAL. Only the <b>Top Strategist</b> (<code>@strategist</code>, the Chair) can request a child.
+The Chair independently explains how the theorem would finish the strategy, what checks remain and why
+cheaper repairs failed. Direct requests and HITL approvals require the same evidence. If the reduction
+is unclear or other major problems remain, the branch tries another strategy and keeps the judgment for later.</p>
 <div class="fig delegation">
   <b>Example · two independent branches</b>
   <ul>
@@ -534,19 +536,49 @@ repairs and counterexamples. The Chair can decline. Delegation is a last resort 
   </ul>
   <div class="cap">Requests travel down the tree. Each verified proof returns to its immediate parent for checking.</div>
 </div>
-<p>A waiting branch frees its model slot. Each child runs separately with one branch, one strategist and
-up to three strategies. It gets the exact theorem, the Chair’s brief, the original plan, the judgment
+<p>A child uses its parent’s strategy slot. With one slot, an active parent call finishes
+before the child starts. Even a newer strategy on that branch waits until the delegated theorem
+is evaluated or released. Other configured branches can run. Nested delegations use the same
+slot in turn. Board replies and final writeups are separate.</p>
+<p>A waiting branch frees its model slot. Each child inherits the full parent panel with its seat models and efforts.
+The strategists propose and critique ideas in parallel. The Chair synthesizes the map. The child then
+tries one strategy at a time, normally up to three. In Tight Auto, <strong>Cover every strategy in Auto</strong>
+is on by default for parents and children. Each project reserves at least 1.5 fresh plans per distinct strategy,
+rounded up across its map (11 strategies get 17 plans). A higher manual budget still applies. First attempts
+can exceed the strategy cap, and retries cannot spend the plans reserved for untried strategies.
+A proof or verified counterexample can end the search early.</p>
+<p>When a child reaches its strategy cap, the Harness copies its partial results and gaps to the parent
+and alerts the parent Chair. Auto coverage can resume a child paused by an older cap without granting extra plans.
+Genuine exhaustion in Auto releases the slot with the lemma unproved. If either project uses HITL,
+the parent branch waits for the operator to continue or stop the child.</p>
+<p>The child receives the parent’s context. It gets the exact theorem, the Chair’s brief, the original plan, the judgment
 and evidence from the failed attempt. The parent checks the returned statement and proof before use
 and must still verify its own result. A failed or declined request lets the branch move on.</p>
+<h3>Live steering and recovery</h3>
+<p>Fresh plans, plan edits and proof retries update at decision boundaries. A user can park one strategy
+and select another on that branch. Returning to a paused strategy restores its checkpoint. A parent can
+extend a running child’s budget or retry an unproved child on a chosen strategy after its slot becomes free.
+A branch crash asks surviving workers to checkpoint. The Harness requests Safe Stop across the attached
+tree when a runner crashes or disappears. Continue resumes from the last saved work.</p>
 <h3>Approval and historical requests</h3>
 <p>HITL requires approval at every level. Auto asks for confirmation for repeat work, concurrent
 children, delayed requests, quota warnings, external projects, after three automatic launches in one
 project, or beyond three generations. QED rejects a repeated ancestor statement. To disable delegation,
 set <code>decomposition.subprojects.enabled</code> to <code>false</code>.</p>
 <p>For an earlier blocker, send <code>/subproject ST1 STEP8</code> to <code>@strategist</code> with
-<b>Ask &amp; Reply Now</b> on the Board. Substitute your own IDs. In Auto this can spend quota even
-while the parent is stopped. If a newer assignment already occupies the branch, <b>Revisit</b>
+<b>Ask &amp; Reply Now</b> on the Board. Substitute your own IDs. An explicit instruction to spawn
+a subproject follows the same approval rules. If a newer assignment already occupies the branch, <b>Revisit</b>
 prioritizes the historical strategy for the next free assignment.</p>
+<p>While stopped, <b>Ask on Continue</b> saves direct requests for any agent. Cancel a request
+on the Board or explicitly start or continue the project to send it. Automatic quota retries leave
+the queue intact. A completed Chair proposal waits for Continue and a fresh check of the evidence
+and approval settings. Only the operator can override Give Up.</p>
+<h3>When a child finds a counterexample</h3>
+<p>Child agents send evidence to the child Chair using a Board post tagged <code>parent-refutation</code>.
+The Chair checks the hypotheses and whether the obstruction defeats a necessary part of the parent route.
+A failed example alone leaves the search running. Confirmation triggers Safe Stop for the child subtree
+and a notice to the immediate parent Chair. After the stop, QED checks the original assignment again,
+retires the affected strategy and saves the reasoning. A stopped parent stays stopped.</p>
 <h3>Which project controls Stop?</h3>
 <div class="grid">
   <div class="card"><b>Stop a child directly</b><p>QED warns you, then tells the parent Chair on the Board
@@ -554,7 +586,7 @@ prioritizes the historical strategy for the next free assignment.</p>
   the theorem. A stopped parent waits for Continue.</p></div>
   <div class="card"><b>Stop a parent</b><p>Immediate Stop interrupts the attached tree. Safe Stop lets active
   calls checkpoint. Descendants inherit the stop and their waiting branches stay paused. A child released
-  via <em>Continue without result</em> runs independently.</p></div>
+  via <em>Release child</em> runs independently. A live parent with all slots delegated shows <em>Waiting</em> and resumes automatically. A stopped parent needs an explicit start. Choose <em>Wait &amp; prioritize ST1</em> to check a returned proof first on the original branch.</p></div>
   <div class="card"><b>Stop an intermediate project</b><p>Its descendants stop too. The project above
   it receives the direct stop notice. Siblings continue.</p></div>
 </div>

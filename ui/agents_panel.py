@@ -16,7 +16,8 @@ import graphs
 import ledger
 import projects
 import theme
-from decomposition_prover import role_of_call
+from decomposition_prover import role_of_call, strategist_settings
+from model_runner import _board_handle_for_call
 from proof_writeup import resolve_role_cfg
 from model_handoff import role_for
 from widgets import copy_pill
@@ -24,7 +25,8 @@ from widgets import copy_pill
 # Role, name, what it does. The order is the order of the pipeline.
 ROLES = [
     ("literature", "Literature survey", "surveys the literature"),
-    ("strategist", "Strategist", "maps routes to the theorem"),
+    ("strategist", "Chair", "synthesizes the strategy map"),
+    *((f"strategist_{i}", f"Strategist #{i}", "proposes and critiques strategies") for i in range(1, 6)),
     ("strategy_judge", "Strategy judge", "judges a strategy after an attempt"),
     ("decomposer", "Decomposer", "writes the plan"),
     ("key_prover", "Key prover", "proves the key steps"),
@@ -43,6 +45,8 @@ _MODE = {"map": "drawing the strategy map", "expand": "adding strategies (EXPAND
 
 def role_of(call: str) -> str:
     c = (call or "").lower()
+    if c.startswith("strategist"):
+        return _board_handle_for_call(c)
     if c.startswith("literature"):
         return "literature"
     if c.startswith("proof effort") or c.startswith("summary"):
@@ -55,7 +59,11 @@ def doing(call: str, branch: str = "") -> str:
     role = role_of(call)
     c = (call or "").lower()
     what = WHAT.get(role, call)
-    if role == "strategist":
+    if role.startswith("strategist_") and c.endswith("_critique"):
+        what = "critiquing peer proposals"
+    elif role.startswith("strategist_") and c.endswith("_ideate"):
+        what = "proposing strategies"
+    elif role.startswith("strategist"):
         what = next((v for k, v in _MODE.items() if f"_{k}" in c), what)
     elif role in ("structural_verifier", "detailed_verifier") and "screen" in c:
         what = "screens the proof (low effort)" if role == "structural_verifier" else "screens each step (low effort)"
@@ -95,9 +103,14 @@ def _ts(entry: dict) -> float:
 
 def _expected(config: dict) -> list[str]:
     d = (config or {}).get("decomposition", {}) or {}
-    strat = (d.get("strategist", {}) or {}).get("enabled", False)
+    strat = strategist_settings(config or {})
     split = d.get("prover_mode", "single") == "split"
-    roles = ["literature"] + (["strategist", "strategy_judge"] if strat else []) + ["decomposer"]
+    roles = ["literature"]
+    if strat["enabled"]:
+        roles.append("strategist")
+        roles.extend(f"strategist_{i}" for i in range(1, strat["count"] + 1))
+        roles.append("strategy_judge")
+    roles.append("decomposer")
     roles += ["key_prover", "detail_prover"] if split else ["single_prover"]
     roles += ["structural_verifier", "detailed_verifier", "regulator", "summary"]
     return roles
@@ -115,6 +128,8 @@ def _assigned_model(cfg: dict, role: str) -> str:
     elif role in ("literature", "summary") or role.startswith("proof_writeup"):
         role = {"literature": "literature_survey", "summary": "proof_summary"}.get(role, "proof_writeup")
         raw = (cfg.get("pipeline") or {}).get(role) or {}
+    elif role.startswith("strategist_") and role in NAME:
+        raw = projects._seat_cfg(cfg, int(role[-1]))
     elif role in NAME:
         raw = ((cfg.get("decomposition") or {}).get("models") or {}).get(role) or {}
     else:
