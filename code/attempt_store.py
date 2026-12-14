@@ -18,7 +18,7 @@ import os
 import re
 from datetime import datetime
 
-from locks import FileLock
+from locks import FileLock, read_json, replace_file
 
 DIR = "decomposition"
 FIELDS = ("state", "attempt", "revision", "proof", "recent_activity", "last_update")
@@ -92,8 +92,7 @@ def _parse_md(raw: str) -> dict:
 def status(out: str) -> dict:
     """The line's status: state, attempt, revision, proof, recent_activity, last_update."""
     try:
-        with open(_json(out), encoding="utf-8") as f:
-            data = json.load(f)
+        data = read_json(_json(out))
         if isinstance(data, dict):
             return {**_EMPTY, **{k: data[k] for k in FIELDS if k in data}}
     except (OSError, ValueError):
@@ -129,7 +128,7 @@ def _replace(path: str, text: str) -> None:
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(text)
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 def set_status(out: str, **fields) -> dict:

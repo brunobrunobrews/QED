@@ -7,7 +7,9 @@ Files under ``<out>/strategies/``:
   strategies, ranking). EXPAND rewrites it; earlier versions are kept as
   ``strategies_v<N>.yaml`` and entries the strategist dropped are merged back.
 - ``status.json``: per-strategy status (untried, active, failed, succeeded)
-  the attempt -> strategy assignment and any pending round.
+  the attempt -> strategy assignment and any pending round. If a reader
+  blocks replacement, ``status.json.ready`` is the latest complete checkpoint
+  until the next successful promotion. A ``.tmp`` is never a checkpoint.
 - ``panel/``: attempt-specific proposals, critiques and validated results.
 - ``STRATEGIES.md``: human-readable view.
 
@@ -19,6 +21,7 @@ can each take one strategy through the same ``assign`` call.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -26,7 +29,7 @@ from pathlib import Path
 
 import yaml
 
-from locks import FileLock
+from locks import FileLock, read_json, replace_file, windows_file_busy
 
 # failed = refuted by the judge; blocked = theorem-strength gap (reopenable);
 # exhausted = still judged viable but out of attempts.
@@ -86,18 +89,67 @@ def map_ready(out):
 
 
 def _load_status(out: str) -> dict:
+    # Read the published fallback first. If a writer just promoted it, the
+    # primary already contains that snapshot. Close handles before parsing.
+    path = status_file(out)
     try:
-        with open(status_file(out), encoding="utf-8") as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {"strategies": {}, "assignments": {}, "versions": 0}
+        return read_json(path + ".ready")
+    except FileNotFoundError:
+        try:
+            return read_json(path)
+        except FileNotFoundError:
+            return {"strategies": {}, "assignments": {}, "versions": 0}
 
 
 def _save_status(out: str, st: dict) -> None:
-    tmp = status_file(out) + ".tmp"
+    """Publish under the existing strategy writer lock, including after restart."""
+    path = status_file(out)
+    tmp, ready = path + ".tmp", path + ".ready"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(st, f, indent=2)
-    os.replace(tmp, status_file(out))
+
+    try:
+        os.stat(ready)
+    except FileNotFoundError:
+        try:
+            replace_file(tmp, path)
+        except OSError as exc:
+            if not windows_file_busy(exc) or not os.path.isfile(path) or not os.access(path, os.W_OK):
+                raise
+            # A long-lived Windows reader can outlast the retry window. Only
+            # acknowledge the change if we can publish it atomically next door.
+            os.replace(tmp, ready)
+            logging.getLogger(__name__).warning(
+                "Strategy checkpoint saved to %s while %s is busy", ready, path)
+        return
+
+    # Once a fallback exists it owns all writes. Promote by rename, never by
+    # copying then deleting: a crash at either step leaves one newest snapshot.
+    replace_file(tmp, ready)
+    try:
+        os.replace(ready, path)
+    except OSError as exc:
+        if not windows_file_busy(exc):
+            raise
+
+
+def promote_checkpoint(out: str) -> None:
+    """Best-effort housekeeping between writes, even during long model calls."""
+    folder = Path(out, "strategies")
+    ready = folder / "status.json.ready"
+    try:
+        if not ready.is_file():
+            return
+        with FileLock(folder / ".lock", timeout=0):
+            # This could be a different file after acquiring the lock. Never
+            # publish a damaged snapshot over the last readable primary.
+            state = read_json(ready)
+            if isinstance(state, dict) and isinstance(state.get("assignments"), dict):
+                os.replace(ready, folder / "status.json")
+    except (OSError, ValueError):
+        # Another writer, an open reader or a damaged checkpoint. Leave it
+        # for the next tick. Normal reads still surface permanent failures.
+        pass
 
 
 def pending_round(out: str) -> tuple[str, int] | None:

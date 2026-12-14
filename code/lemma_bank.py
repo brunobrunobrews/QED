@@ -31,7 +31,7 @@ import re
 import sys
 from datetime import datetime
 
-from locks import FileLock
+from locks import FileLock, read_json, replace_file
 
 CITE = re.compile(r"\[\[bank:(L\d+)\]\]")
 # Tolerates markdown decoration: "Lemma **L3**: VERIFIED", "Lemma [[bank:L3]]: `REFUTED`".
@@ -54,8 +54,7 @@ def _path(output_dir: str, name: str) -> str:
 
 def _read_json(path: str, default):
     try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
+        return read_json(path)
     except (OSError, ValueError):
         return default
 
@@ -65,7 +64,7 @@ def _write_json(path: str, data) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 def load(output_dir: str) -> list[dict]:

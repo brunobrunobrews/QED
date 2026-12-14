@@ -37,7 +37,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from locks import FileLock
+from locks import FileLock, replace_file
 
 ROLES = (
     "orchestrator", "human",
@@ -193,7 +193,7 @@ def mark_read(output_dir: str, handle: str) -> None:
         tmp = f"{cursor_path}.tmp.{os.getpid()}"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(cursors, f, indent=1)
-        os.replace(tmp, cursor_path)
+        replace_file(tmp, cursor_path)
 
 
 def last_id(output_dir: str) -> int:
@@ -231,7 +231,7 @@ def _render(output_dir: str, msgs: list[dict]) -> None:
     tmp = f"{md}.tmp.{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(header + format_messages(msgs))
-    os.replace(tmp, md)
+    replace_file(tmp, md)
 
 
 def agent_instructions(output_dir: str, handle: str, python: str | None = None,

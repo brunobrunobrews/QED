@@ -80,7 +80,7 @@ def read(path):
 def read_object(path):
     """Incomplete handoff files must never prevent other projects from loading."""
     try:
-        value = json.loads(Path(path).read_text("utf8"))
+        value = locks.read_json(path)
     except (OSError, ValueError):
         return {}
     return value if isinstance(value, dict) else {}
@@ -100,7 +100,7 @@ def write(path, data):
     path = Path(path)
     tmp = path.with_suffix("." + uuid.uuid4().hex + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), "utf8")
-    os.replace(tmp, path)
+    locks.replace_file(tmp, path)
 
 
 def enabled(root, cfg):

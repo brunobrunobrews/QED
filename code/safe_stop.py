@@ -4,7 +4,7 @@ from contextlib import ExitStack
 from contextvars import ContextVar
 import json
 import time
-from locks import FileLock
+from locks import FileLock, read_json, replace_file
 import os
 from pathlib import Path
 import uuid
@@ -20,12 +20,12 @@ current_call = ContextVar("stop_call", default=None)
 def _write(path, text):
     tmp = path.with_suffix("." + uuid.uuid4().hex + ".tmp")
     tmp.write_text(text, encoding="ascii")
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 def _state(root, run_id):
     try:
-        state = json.loads((Path(root) / ".qed-stop-state").read_text("ascii"))
+        state = read_json(Path(root) / ".qed-stop-state")
         return state if state.get("run") == run_id else {}
     except (OSError, ValueError, AttributeError):
         return {}
@@ -272,5 +272,5 @@ def write_progress(work_dir, rnd, note):
     path = Path(work_dir) / f"progress_round_{rnd}.md"
     tmp = path.with_suffix("." + uuid.uuid4().hex + ".tmp")
     tmp.write_text(note, encoding="utf8")
-    os.replace(tmp, path)
+    replace_file(tmp, path)
     return path.name

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import safe_stop
+from locks import replace_file
 import roles
 import settings
 import json
@@ -82,7 +83,7 @@ def _write(path: str, text: str) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 def _blocked(text: str) -> bool:

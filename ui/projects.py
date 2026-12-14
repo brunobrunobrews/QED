@@ -236,8 +236,8 @@ def heartbeat(out: str, alive: bool | None = None) -> dict:
     """
     alive = running(out) if alive is None else alive
     try:
-        with open(os.path.join(out, "heartbeat.json"), encoding="utf-8") as f:
-            hb = json.load(f)
+        from locks import read_json
+        hb = read_json(os.path.join(out, "heartbeat.json"))
     except (OSError, ValueError):
         hb = None
     try:
@@ -435,9 +435,10 @@ def config(out: str) -> dict:
 
 def save_config(out: str, cfg: dict) -> None:
     import tempfile
+    from locks import replace_file
     with tempfile.NamedTemporaryFile("w", dir=out, encoding="utf-8", delete=False) as stream:
         yaml.safe_dump(cfg, stream, sort_keys=False, allow_unicode=True)
-    os.replace(stream.name, config_path(out))
+    replace_file(stream.name, config_path(out))
 
 
 # ---------------------------------------------------------------------------

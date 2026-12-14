@@ -27,6 +27,7 @@ from pathlib import Path
 
 import yaml
 
+from locks import replace_file
 from safe_stop import SafeStop
 from model_runner import (make_claude_options, redact_config, UsageLimitError,
                           record_usage_limit, clear_usage_limit, heartbeat_loop, set_stage, set_run_dir,
@@ -444,7 +445,7 @@ class TokenTracker:
         md_tmp = self.md_path + f".tmp.{os.getpid()}"
         with open(md_tmp, "w", encoding="utf-8") as f:
             f.write("\n".join(lines))
-        os.replace(md_tmp, self.md_path)
+        replace_file(md_tmp, self.md_path)
 
         data = {
             "model": self.model,
@@ -462,7 +463,7 @@ class TokenTracker:
         js_tmp = self.json_path + f".tmp.{os.getpid()}"
         with open(js_tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
-        os.replace(js_tmp, self.json_path)
+        replace_file(js_tmp, self.json_path)
 
 
 # ---------------------------------------------------------------------------
@@ -665,7 +666,8 @@ async def main():
     os.makedirs(output_dir, exist_ok=True)
     clear_usage_limit(output_dir)   # a new start: the smoke test already got through
     set_run_dir(output_dir)
-    asyncio.create_task(heartbeat_loop(output_dir))   # heartbeat.json: alive, and who is working
+    from strategies import promote_checkpoint
+    asyncio.create_task(heartbeat_loop(output_dir, maintenance=promote_checkpoint))
 
     problem_copy = os.path.join(output_dir, "problem.tex")
     if not os.path.exists(problem_copy):

@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import uuid
 from functools import lru_cache
 from pathlib import Path
 
 import yaml
+
+from locks import replace_file
 
 DEFAULTS_FILE = Path(__file__).resolve().parents[1] / "config.yaml"
 LIVE_FILE = ".qed-parallel.json"
@@ -93,7 +94,7 @@ def publish(root, run, branches, strategists, approval=None, plans=None) -> None
     tmp = path.with_suffix("." + uuid.uuid4().hex + ".tmp")
     tmp.write_text(json.dumps(dict(run=run, branches=branches, strategists=strategists,
                                    approval=approval, plans=plans)), "utf8")
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 def live(root) -> dict:

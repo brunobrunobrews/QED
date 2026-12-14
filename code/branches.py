@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import os
 
-from locks import FileLock
+from locks import FileLock, read_json, replace_file
 
 STATUSES = ("running", "exhausted", "done", "stopped")
 
@@ -30,8 +30,7 @@ def _path(out: str) -> str:
 
 def _load(out: str) -> dict:
     try:
-        with open(_path(out), encoding="utf-8") as f:
-            return json.load(f)
+        return read_json(_path(out))
     except (FileNotFoundError, json.JSONDecodeError):
         return {"next": 1, "branches": {}}
 
@@ -40,7 +39,7 @@ def _save(out: str, reg: dict) -> None:
     tmp = _path(out) + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(reg, f, indent=1)
-    os.replace(tmp, _path(out))
+    replace_file(tmp, _path(out))
 
 
 def _lock(out: str) -> FileLock:

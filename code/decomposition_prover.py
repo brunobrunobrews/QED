@@ -69,7 +69,7 @@ _CALL_ROLES = (("proof_verify_structural", "structural_verifier"), ("proof_verif
                ("strategy_judge", "strategy_judge"), ("strategist", "strategist"), ("decomposer", "decomposer"),
                ("key_prover", "key_prover"), ("detail_prover", "detail_prover"),
                ("single_prover", "single_prover"), ("regulator", "regulator"))
-_ORCHESTRATOR_FILES = ("status.json", "status.json.lock", "STRATEGIES.md", "STATUS.md", "log.txt", "branches.json",
+_ORCHESTRATOR_FILES = ("status.json", "status.json.ready", "status.json.lock", "STRATEGIES.md", "STATUS.md", "log.txt", "branches.json",
                        "pause.json", "continue.json", "hitl_gate.json", "hitl_approved.json", ".writing", ".key_done")
 
 

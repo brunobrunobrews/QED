@@ -17,6 +17,18 @@ class CodexWorkspaceTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = tmp.name
 
+    @patch.object(runner.time, "sleep")
+    @patch.object(runner, "_probe_codex_workspace")
+    def test_transient_access_denial_retries_only_the_preflight(self, probe, sleep):
+        with patch.object(os, "name", "nt"):
+            probe.side_effect = [OSError("Access is denied."), None]
+            runner.check_codex_workspace({}, self.root)
+            self.assertEqual(probe.call_count, 2)
+            probe.side_effect = PermissionError("access denied")
+            with self.assertRaisesRegex(runner.ModelRunnerError, "workspace_unavailable"):
+                runner.check_codex_workspace({}, os.path.join(self.root, "other"))
+            self.assertEqual(probe.call_count, 5)
+
     @patch.object(runner, "_spawn_cli")
     @patch.object(runner, "check_codex_workspace")
     def test_only_child_loses_desktop_registration(self, check, spawn):

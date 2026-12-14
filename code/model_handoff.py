@@ -1,8 +1,9 @@
 """Project-local notes for the next dispatch after a confirmed model switch."""
 import json
-import os
 from pathlib import Path
 import uuid
+
+from locks import replace_file
 
 
 def save(root, role, provider, model, summary):
@@ -11,7 +12,7 @@ def save(root, role, provider, model, summary):
     token = uuid.uuid4().hex
     temp = folder / (token + ".tmp")
     temp.write_text(json.dumps(dict(provider=provider, model=model, summary=summary, id=token)), "utf8")
-    os.replace(temp, folder / (role + ".json"))
+    replace_file(temp, folder / (role + ".json"))
 
 
 def role_for(config, handle):
@@ -52,7 +53,7 @@ def publish(root, run_id, role, provider, model, effort, timing="immediate"):
     temp = folder / (uuid.uuid4().hex + ".tmp")
     temp.write_text(json.dumps(dict(run=run_id, provider=provider, model=model, effort=effort,
                                     timing=timing, generation=uuid.uuid4().hex)), "utf8")
-    os.replace(temp, path)
+    replace_file(temp, path)
 
 
 def publish_efforts(root, run_id, assignments):
@@ -61,7 +62,7 @@ def publish_efforts(root, run_id, assignments):
     folder.mkdir(exist_ok=True)
     temp = folder / (uuid.uuid4().hex + ".tmp")
     temp.write_text(json.dumps(dict(run=run_id, assignments=assignments)), "utf8")
-    os.replace(temp, folder / "efforts.json")
+    replace_file(temp, folder / "efforts.json")
 
 
 def live_effort(root, run_id, handle, provider, model):

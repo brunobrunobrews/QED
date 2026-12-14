@@ -26,11 +26,43 @@ never while holding one of the locks above.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import time
+from pathlib import Path
 
 STALE_AFTER = 15.0
 ORDER = ("subprojects", "strategies", "branches", "file")
+
+
+def windows_file_busy(exc):
+    # ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+    # The Windows C runtime can report an open() sharing conflict as
+    # EACCES without preserving winerror.
+    code = getattr(exc, "winerror", None)
+    return code in (5, 32, 33) or (code is None and os.name == "nt" and isinstance(exc, PermissionError))
+
+
+def retry_file_io(operation, *args, **kwargs):
+    """Retry a single read or rename, never a whole state change or model call."""
+    for delay in (0.002, 0.008, 0.02, 0.04, 0.08, 0.16, 0.32):
+        try:
+            return operation(*args, **kwargs)
+        except OSError as exc:
+            if not windows_file_busy(exc):
+                raise
+            time.sleep(delay)
+    return operation(*args, **kwargs)
+
+
+def read_json(path):
+    """Close the snapshot before parsing. A busy file is never an empty record."""
+    return json.loads(retry_file_io(Path(path).read_text, encoding="utf-8"))
+
+
+def replace_file(source, destination):
+    """Publish a finished file atomically, even if a Windows reader briefly holds it."""
+    retry_file_io(os.replace, source, destination)
 
 
 class FileLock:
@@ -40,14 +72,23 @@ class FileLock:
         self.path, self.timeout = str(path), timeout
         self.token = f"{os.getpid()}:{time.time_ns()}"
         self.fd = -1
+        self.denied: OSError | None = None
 
     def _try(self) -> bool:
+        self.denied = None
         try:
             self.fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.write(self.fd, self.token.encode("utf-8"))
             return True
         except FileExistsError:
             self._break_stale()
+            return False
+        except OSError as exc:
+            # Windows denies creating a lock file that its last holder is
+            # still deleting. That is a busy lock: wait, as for one that exists.
+            if not windows_file_busy(exc):
+                raise
+            self.denied = exc
             return False
 
     def _break_stale(self) -> None:
@@ -63,7 +104,8 @@ class FileLock:
             pass
 
     def _busy(self):
-        return TimeoutError(f"lock busy: {self.path}")
+        # Still denied at the deadline: a real permission problem, not a holder.
+        return self.denied or TimeoutError(f"lock busy: {self.path}")
 
     def __enter__(self):
         deadline = time.time() + self.timeout

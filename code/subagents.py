@@ -24,6 +24,8 @@ import re
 import time
 import uuid
 
+from locks import replace_file
+
 BLOCK = re.compile(r"```qed-subagents\s*\n(.*?)\n```", re.DOTALL)
 RESULT_CHARS = 6000
 
@@ -76,7 +78,7 @@ def _save(out: str, record: dict) -> None:
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(record, f, indent=2, ensure_ascii=False)
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 def records(out: str) -> list[dict]:

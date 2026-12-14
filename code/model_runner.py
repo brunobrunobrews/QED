@@ -11,6 +11,7 @@ wrapped in ``asyncio`` executors so the main event loop stays non-blocking.
 import asyncio
 from contextvars import ContextVar
 import model_handoff
+from locks import replace_file
 import safe_stop
 import hashlib
 import json
@@ -254,7 +255,7 @@ def write_heartbeat(ended: str = "") -> None:
     try:
         with open(path + ".tmp", "w", encoding="utf-8") as f:
             json.dump(data, f)
-        os.replace(path + ".tmp", path)
+        replace_file(path + ".tmp", path)
     except OSError:
         pass
 
@@ -270,11 +271,13 @@ def set_run_dir(output_dir: str) -> None:
     _HB["switch_run"] = uuid.uuid4().hex
 
 
-async def heartbeat_loop(output_dir: str, every: float = 5.0) -> None:
+async def heartbeat_loop(output_dir: str, every: float = 5.0, *, maintenance=None) -> None:
     """Beat until cancelled (the pipeline runs it beside its stages)."""
     _HB["dir"] = output_dir
     while True:
         write_heartbeat()
+        if maintenance:
+            maintenance(output_dir)
         await asyncio.sleep(every)
 
 
@@ -342,7 +345,7 @@ def _resume_save(data: dict) -> None:
         tmp = f"{path}.tmp.{os.getpid()}.{threading.get_ident()}"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=1)
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     except OSError:
         pass
 
@@ -475,7 +478,7 @@ def request_quota_retry(root, tokens):
     temp = path + "." + uuid.uuid4().hex
     with open(temp, "w", encoding="utf8") as f:
         json.dump(tokens, f)
-    os.replace(temp, path)
+    replace_file(temp, path)
 
 
 def _quota_retry_requested(root, token):
@@ -967,27 +970,40 @@ def check_codex_workspace(config, working_dir):
     with _probe_lock:
         if time.monotonic() < _probe_success.get(key, 0):
             return
-        try:
-            with tempfile.TemporaryDirectory(prefix="qed-probe-", dir=root) as folder:
-                token = uuid.uuid4().bytes
-                with open(os.path.join(folder, "input"), "wb") as f:
-                    f.write(token)
-                # Only generated relative names enter the command, even for project paths with spaces.
-                name = os.path.basename(folder)
-                shell = os.path.join(os.environ["SystemRoot"], "System32", "cmd.exe")
-                result = subprocess.run(
-                    [*cmd, "--", shell, "/d", "/c", "copy", "/b", name + r"\input", name + r"\output"],
-                    cwd=root, env=_codex_environment(), stdin=subprocess.DEVNULL,
-                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
-                if result.returncode:
-                    raise OSError((result.stderr or result.stdout or "Sandbox command failed").strip()[-500:])
-                with open(os.path.join(folder, "output"), "rb") as f:
-                    if f.read() != token:
-                        raise OSError("Sandbox returned incorrect test data")
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise ModelRunnerError("codex", "workspace_unavailable",
-                                   f"Sandbox read/write check failed in {root}. No model called. {exc}") from exc
-        _probe_success[key] = time.monotonic() + 120
+        # Windows can transiently deny a newly provisioned directory during
+        # concurrent launches. Retry only the local probe, never a model call.
+        delays = (0, 0.5, 1.5)
+        for delay in delays:
+            if delay:
+                time.sleep(delay)
+            try:
+                _probe_codex_workspace(cmd, root)
+                _probe_success[key] = time.monotonic() + 120
+                return
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                denied = isinstance(exc, PermissionError) or "access is denied" in str(exc).lower()
+                if not denied or delay == delays[-1]:
+                    raise ModelRunnerError("codex", "workspace_unavailable",
+                                           f"Sandbox read/write check failed in {root}. No model called. {exc}") from exc
+
+
+def _probe_codex_workspace(cmd, root):
+    with tempfile.TemporaryDirectory(prefix="qed-probe-", dir=root) as folder:
+        token = uuid.uuid4().bytes
+        with open(os.path.join(folder, "input"), "wb") as f:
+            f.write(token)
+        # Only generated relative names enter the command, even for project paths with spaces.
+        name = os.path.basename(folder)
+        shell = os.path.join(os.environ["SystemRoot"], "System32", "cmd.exe")
+        result = subprocess.run(
+            [*cmd, "--", shell, "/d", "/c", "copy", "/b", name + r"\input", name + r"\output"],
+            cwd=root, env=_codex_environment(), stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        if result.returncode:
+            raise OSError((result.stderr or result.stdout or "Sandbox command failed").strip()[-500:])
+        with open(os.path.join(folder, "output"), "rb") as f:
+            if f.read() != token:
+                raise OSError("Sandbox returned incorrect test data")
 
 
 def run_codex_cli(prompt: str, config: dict, working_dir: str, timeout=None, resume: str = "", on_thread=None):
@@ -1280,7 +1296,7 @@ def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None, re
             tmp = f"{sp}.tmp.{os.getpid()}.{threading.get_ident()}"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(settings, f)
-            os.replace(tmp, sp)
+            replace_file(tmp, sp)
         env["GEMINI_CLI_HOME"] = gemini_home
         return _run_gemini_process(cmd, **options)
     with tempfile.TemporaryDirectory(prefix="qed-gemini-home-") as gemini_home:
