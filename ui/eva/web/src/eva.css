@@ -1736,3 +1736,52 @@
   overflow-wrap: anywhere;
   max-width: 96%;
 }
+
+/* Routes honeycomb (EVA): strategies as hexagons tiling the plane */
+.hex-hive { position:relative; margin:.4rem 0 .9rem; }
+/* Slots are rectangles that overlap their neighbours' corners: only the
+   hexagon itself (clip-path limits the button's hit area) takes the click. */
+.hex-slot { position:absolute; pointer-events:none; filter:drop-shadow(0 0 0 transparent); transition:filter 160ms; }
+.hex-slot .hex-cell { pointer-events:auto; }
+.hex-slot:has(.hex-cell.on) { filter:drop-shadow(0 0 10px #7affa966); z-index:1; }
+.hex-cell {
+  --edge:#d87914; --fill:linear-gradient(160deg,#241307,#0b0806);
+  position:absolute; inset:0; padding:0; border:0; cursor:pointer; background:var(--edge);
+  clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+  color:#ffe8c6; font:inherit; text-align:center;
+}
+.hex-cell:is([data-state=blocked],[data-state=refuted],[data-state=exhausted]) { --edge:#fd4432; }
+.hex-cell[data-state=succeeded] { --edge:#3fd98a; }
+.hex-cell[data-state=untried] { --edge:#6b4a2a; }
+.hex-cell.on { --edge:#7affa9; --fill:linear-gradient(160deg,#16301f,#0b0806); }
+.hex-cell:hover:not(.on) { --fill:linear-gradient(160deg,#33190a,#120c08); }
+.hex-cell:focus-visible { outline:none; --edge:#ffd35c; }
+.hex-face {
+  position:absolute; inset:2px; background:var(--fill);
+  clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.32rem;
+  padding:22% 13%;
+}
+.hex-cell.on .hex-face { inset:3px; }
+.hx-top { display:flex; align-items:center; gap:.4rem; }
+.hx-id { display:inline-flex; align-items:center; gap:.3rem; font:700 .8rem/1 var(--font-mono); letter-spacing:.06em; color:#ffb338; }
+.hx-id i { width:.5rem; height:.5rem; border-radius:50%; }
+.hx-now { font:700 .6rem/1 var(--font-mono); letter-spacing:.08em; padding:.15rem .3rem; color:#050302; background:#7affa9; }
+.hx-name {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden;
+  font-size:.76rem; line-height:1.25; color:#ffe8c6;
+}
+.hx-status { font:600 .62rem/1 var(--font-mono); text-transform:uppercase; letter-spacing:.08em; color:#a67b46; }
+.hx-status.ok { color:#5cf2b4; } .hx-status.bad { color:#ff6a4f; } .hx-status.warn { color:#ffb338; } .hx-status.accent { color:#ffd35c; }
+.hx-dots { display:flex; flex-wrap:wrap; justify-content:center; gap:2px; max-width:80%; }
+.hx-dots .sdot { width:.42rem; height:.42rem; }
+.hx-bar { display:block; width:60%; height:3px; background:#3a2414; }
+.hx-bar span { display:block; height:100%; background:#ffb338; }
+
+/* The selected hexagon stands out: the others recede until hovered */
+.hex-hive:has(.hex-cell.on) .hex-slot:not(:has(.hex-cell.on)) { opacity:.5; transition:opacity 160ms; }
+.hex-hive:has(.hex-cell.on) .hex-slot:not(:has(.hex-cell.on)):hover { opacity:.9; }
+.hex-cell.on .hex-face { background:linear-gradient(160deg,#1d4a2f,#0d1a12); }
+.hex-cell.on .hx-name { color:#fffaf0; }
+.hex-cell.on .hx-id { color:#7affa9; }
+.select-route-note { color:#a67b46; font-family:var(--font-mono); text-transform:uppercase; letter-spacing:.05em; }

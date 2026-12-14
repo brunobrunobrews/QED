@@ -70,6 +70,8 @@ export interface Skin {
     Header?: ComponentType<{ cards: any[] }>;
     /** Overview of the filtered routes, between the filter strip and the card grid. */
     Map?: ComponentType<{ routes: any[]; selected: any; pick: (id: string) => void }>;
+    /** Show the routes as a honeycomb of hexagons instead of a card grid. */
+    hive?: boolean;
     dag: {
       colW: number;
       rowH: number;

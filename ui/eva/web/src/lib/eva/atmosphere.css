@@ -31,7 +31,6 @@
     .ops-gauge path { transition:transform .52s cubic-bezier(.2,.85,.3,1.2); }
     .ops-gauge text { animation:digit-in .32s ease-out; }
     .ops-heart { stroke-dasharray:1; animation:heartbeat 1.2s ease-out; }
-    .at-passed { transform-box:fill-box; transform-origin:center; animation:collapse .62s ease-out; }
     .comm-link,.comm-hit,.received .mhead,.lane .bar.live { animation:energize .85s ease-out; }
     .slab-signal { position:absolute; inset:0; background:linear-gradient(transparent 42%,#ffb941a6,transparent 58%) 0 0/100% 260%; animation:sweep .75s ease-out; }
     .signal-packet { stroke:#83ffbe; stroke-width:3; stroke-dasharray:.19 .81; animation:packet .68s ease-out; }
@@ -43,9 +42,8 @@
     }
     .shell[data-phase=executing] .eva-plate-body { animation-duration:1.9s; }
     .shell[data-phase=verifying] .eva-plate { box-shadow:inset 0 0 12px #83efb844; animation:converge 1.6s ease-in-out infinite; }
-    .shell[data-phase=blocked] .eva-plate,.at-panel[data-tone=blocked] .at-ray { animation:interference .65s steps(3); }
+    .shell[data-phase=blocked] .eva-plate { animation:interference .65s steps(3); }
     .shell[data-phase=solved] :is(.topbar,.stage-bar,.eva-plate) { animation:synchronized 1.4s ease-out; }
-    .shell[data-phase=solved] .at-panel[data-tone=clear] .at-passed { animation:dissolve .85s ease-out both; }
     .eva-scene { animation:announce 1.8s both; }
     .eva-scene[data-cinema=true] { animation-duration:2.6s; }
     .eva-scene span,.eva-scene img { animation:stamp .34s both; }

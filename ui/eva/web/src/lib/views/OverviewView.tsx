@@ -1,5 +1,5 @@
 ﻿import { HexProgress, RouteRails } from '../eva/ProofInstruments';
-import { ProofConstellationGraph } from '../eva/ProofConstellationGraph';
+import { ConstellationGraph } from '../../../../../web/src/lib/components/ConstellationGraph';
 import { EvaHexField } from '../evangelion/hex-field';
 import { useState } from 'react';
 import { Gauge } from '../eva/Atmosphere';
@@ -95,6 +95,12 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
 
       <SubagentsPanel projectId={project.meta.id} running={!!project.meta.running} />
 
+      {!isLoose && looseDb.exists ? (
+        <div className="loose-panel card ldb-dock">
+          <LooseDbPanel projectId={project.meta.id} running={!!project.meta.running} dbSummary={looseDb} />
+        </div>
+      ) : null}
+
       {isLoose ? (
         <div className="loose-panel card">
           <div className="loose-head">
@@ -170,7 +176,8 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
           </div>
         ) : null}
         {instrument==='Circuit' && graph.clusters?.length > 0 && (
-          <ProofConstellationGraph
+          <ConstellationGraph
+            look="eva"
             projectId={project.meta.id}
             graph={graph}
             search={search}

@@ -860,7 +860,15 @@ export default function App({session}: {session: HarnessSession}) {
                     onOpenRoutes={() => setLens('routes')}
                   />
                 ) : lens === 'routes' ? (
-                  <RoutesView routes={project.routes} onSteer={steer} />
+                  <RoutesView
+                    routes={project.routes}
+                    onSteer={steer}
+                    project={project}
+                    refresh={() => {
+                      refreshProject();
+                      refreshList();
+                    }}
+                  />
                 ) : lens === 'proof' ? (
                   <ProofView projectId={project.meta.id} proof={project.proof} />
                 ) : lens === 'board' ? (

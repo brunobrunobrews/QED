@@ -2,12 +2,17 @@ import { useMemo, useState } from 'react';
 import { Accordion } from '../components/Accordion';
 import { CopyPill } from '../components/CopyPill';
 import { MathText } from '../components/MathText';
+import { HexHive } from '../components/HexHive';
+import { SelectRoute } from '../components/SelectRoute';
 import { useSlidingPill } from '../useSlidingPill';
 import { useSkin } from '../skin';
 
 interface RoutesViewProps {
   routes: any;
   onSteer: (prompt: string) => void;
+  /** The project, for the Select route button (branch steering). */
+  project?: any;
+  refresh?: () => void;
 }
 
 function statusTone(st: string) {
@@ -18,7 +23,7 @@ function statusTone(st: string) {
   return '';
 }
 
-export function RoutesView({ routes, onSteer }: RoutesViewProps) {
+export function RoutesView({ routes, onSteer, project, refresh }: RoutesViewProps) {
   const [filter, setFilter] = useState<'all' | 'active' | 'closed' | 'untried'>('all');
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [pickedStep, setPickedStep] = useState<any>(null);
@@ -39,7 +44,28 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
     [cards, filter],
   );
 
-  const picked = useMemo(() => filtered.find((c) => c.id === pickedId) ?? filtered[0] ?? null, [pickedId, filtered]);
+  // Routes in progress (on a live branch, active, or waiting for a child);
+  // the view opens on the one with the smallest number. An older server sends
+  // no list, so fall back to the route statuses.
+  const current: string[] = useMemo(() => {
+    const ids: string[] =
+      routes?.current ?? cards.filter((c) => c.status === 'active' || c.status === 'waiting for child').map((c) => c.id);
+    const num = (id: string) => Number(/(\d+)$/.exec(id)?.[1] ?? Infinity);
+    return [...ids].sort((a, b) => num(a) - num(b));
+  }, [routes?.current, cards]);
+  const picked = useMemo(
+    () =>
+      filtered.find((c) => c.id === pickedId) ??
+      filtered.find((c) => current.includes(c.id)) ??
+      filtered[0] ??
+      null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pickedId, filtered, current.join(',')],
+  );
+  const pick = (id: string) => {
+    setPickedId(id);
+    setPickedStep(null);
+  };
 
   const dagLayout = useMemo(() => {
     const dag = picked?.dag;
@@ -133,75 +159,100 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
             </div>
           </div>
 
-          {Map ? (
-            <Map
-              routes={filtered}
-              selected={picked}
-              pick={(id) => {
-                setPickedId(id);
-                setPickedStep(null);
-              }}
+          {Map ? <Map routes={filtered} selected={picked} pick={pick} /> : null}
+          {skin.routes.hive ? (
+            <HexHive
+              items={filtered}
+              keyOf={(c: any) => c.id}
+              cellProps={(c: any) => ({
+                onClick: () => pick(c.id),
+                className: `${picked?.id === c.id ? 'on' : ''}${current.includes(c.id) ? ' now' : ''}`,
+                'data-state': c.status,
+                title: `${c.id} · ${c.status}`,
+              })}
+              render={(c: any) => (
+                <>
+                  <span className="hx-top">
+                    <span className="hx-id">
+                      <i style={{ background: c.color }} />
+                      {c.id}
+                    </span>
+                    {current.includes(c.id) ? <span className="hx-now">NOW</span> : null}
+                  </span>
+                  <span className="hx-name">
+                    <MathText text={c.name} />
+                  </span>
+                  <span className={`hx-status ${statusTone(c.status)}`}>{c.status}</span>
+                  {c.steps.length ? (
+                    <span className="hx-dots">
+                      {c.steps.slice(0, 14).map((st: any) => (
+                        <span key={st.id} className={`sdot ${st.status}`} />
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="hx-bar">
+                      <span style={{ width: `${c.progress_pct}%` }} />
+                    </span>
+                  )}
+                </>
+              )}
             />
-          ) : null}
-          <div className={`card-grid${picked ? ' has-pick' : ''}`}>
-            {filtered.map((c) => {
-              const on = picked?.id === c.id;
-              return (
+          ) : (
+            <div className={`card-grid${picked ? ' has-pick' : ''}`}>
+              {filtered.map((c) => (
                 <button
                   key={c.id}
                   type="button"
                   data-state={c.status}
-                  className={`rcard card${on ? ' on' : ''}`}
-                  onClick={() => {
-                    setPickedId(c.id);
-                    setPickedStep(null);
-                  }}
+                  className={`rcard card${picked?.id === c.id ? ' on' : ''}`}
+                  onClick={() => pick(c.id)}
                 >
-                  <div className="rc-top">
-                    <span className="rc-id">
-                      <i style={{ background: c.color }} />
-                      {c.id}
-                    </span>
-                    {c.family ? <span className="rc-fam">{c.family}</span> : null}
-                    {c.endorsements ? (
-                      <span className="badge accent" title={c.proposed_by || 'Panel consensus'}>
-                        {c.endorsements}✓
-                      </span>
-                    ) : null}
-                    <span className={`badge ${statusTone(c.status)}`}>
-                      <i />
-                      {c.status}
-                    </span>
-                  </div>
-                  <div className="rc-name">
-                    <MathText text={c.name} />
-                  </div>
-                  {c.core_idea ? (
-                    <div className="rc-idea">
-                      <MathText text={c.core_idea} />
-                    </div>
-                  ) : null}
-                  {c.steps.length ? (
-                    <div className="step-dots" title="Latest plan steps">
-                      {c.steps.map((st: any) => (
-                        <span key={st.id} className={`sdot ${st.status}`} title={`${st.id}: ${st.status}`} />
-                      ))}
-                      <span className="sdot-txt">{c.progress_pct}%</span>
-                    </div>
-                  ) : (
-                    <div className="pbar">
-                      <div className="pfill" style={{ width: `${c.progress_pct}%` }} />
-                    </div>
-                  )}
-                  {c.blocker ? (
-                    <div className="rc-block">
-                      <MathText text={c.blocker} />
-                    </div>
-                  ) : null}
+      <div className="rc-top">
+        <span className="rc-id">
+          <i style={{ background: c.color }} />
+          {c.id}
+        </span>
+        {current.includes(c.id) ? <span className="badge accent rc-now" title="A branch is working on this route now">current</span> : null}
+      {c.family ? <span className="rc-fam">{c.family}</span> : null}
+        {c.endorsements ? (
+          <span className="badge accent" title={c.proposed_by || 'Panel consensus'}>
+            {c.endorsements}✓
+          </span>
+        ) : null}
+        <span className={`badge ${statusTone(c.status)}`}>
+          <i />
+          {c.status}
+        </span>
+      </div>
+      <div className="rc-name">
+        <MathText text={c.name} />
+      </div>
+      {c.core_idea ? (
+        <div className="rc-idea">
+          <MathText text={c.core_idea} />
+        </div>
+      ) : null}
+      {c.steps.length ? (
+        <div className="step-dots" title="Latest plan steps">
+          {c.steps.map((st: any) => (
+            <span key={st.id} className={`sdot ${st.status}`} title={`${st.id}: ${st.status}`} />
+          ))}
+          <span className="sdot-txt">{c.progress_pct}%</span>
+        </div>
+      ) : (
+        <div className="pbar">
+          <div className="pfill" style={{ width: `${c.progress_pct}%` }} />
+        </div>
+      )}
+      {c.blocker ? (
+        <div className="rc-block">
+          <MathText text={c.blocker} />
+        </div>
+      ) : null}
                 </button>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          )}
 
           {picked ? (
             <div className="detail-grid">
@@ -224,6 +275,7 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
                   >
                     Steer this route →
                   </button>
+                  {project ? <SelectRoute project={project} routeId={picked.id} refresh={refresh} /> : null}
                 </div>
 
                 {dagLayout ? (

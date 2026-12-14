@@ -643,3 +643,20 @@ kbd { font-family: var(--font-mono); font-size: 0.7rem; padding: 0.1rem 0.4rem; 
 .board-compose-row { display: flex; gap: 0.55rem; align-items: flex-end; }
 .board-compose-row textarea { flex: 1; min-height: 3rem; max-height: 8rem; resize: vertical; padding: 0.52rem 0.72rem; border-radius: 0.68rem; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 0.86rem; line-height: 1.45; }
 .board-compose-acts { display: flex; flex-direction: column; gap: 0.35rem; flex: none; }
+
+/* Proof map zoom controls */
+.map-zoom { display: flex; align-items: center; gap: 0.2rem; }
+.map-zoom .btn-pill { min-width: 1.9rem; justify-content: center; padding-left: 0.5rem; padding-right: 0.5rem; }
+.map-zoom-pct { min-width: 2.9rem; text-align: center; font-size: 0.72rem; opacity: 0.8; }
+
+/* Workspace DB docked above the Tight proof map: never more than it needs */
+.ldb-dock { flex: 0 1 auto; max-height: 45%; }
+.ldb-dock:has(> .ldb-box.collapsed) { padding: 0; overflow: visible; }
+.ldb-dock > .ldb-box.collapsed { padding: 0.35rem 0.6rem 0.35rem 0.85rem; border: 0; background: transparent; }
+.ldb-box.collapsed .ldb-head { flex-wrap: nowrap; }
+.ldb-collapse { white-space: nowrap; }
+
+/* Routes: Select route (switch a branch to the shown route) */
+.select-route { display: flex; align-items: center; gap: 0.4rem; flex: 0 0 auto; }
+.select-route select { font: inherit; font-size: 0.8rem; }
+.select-route-note { font-size: 0.78rem; color: var(--text-muted); }

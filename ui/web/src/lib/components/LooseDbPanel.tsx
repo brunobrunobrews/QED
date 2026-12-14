@@ -28,7 +28,40 @@ function fmtBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+const COLLAPSE_KEY = 'qed.workspaceDb.collapsed';
+
+/** The panel starts collapsed while the database is empty; once the user opens
+ *  or closes it, that choice is remembered across projects and reloads. */
+function useCollapsed(empty: boolean): [boolean, () => void] {
+  const [choice, setChoice] = useState<boolean | null>(() => {
+    const v = window.localStorage.getItem(COLLAPSE_KEY);
+    return v === null ? null : v === '1';
+  });
+  const collapsed = choice ?? empty;
+  const toggle = () => {
+    const next = !collapsed;
+    window.localStorage.setItem(COLLAPSE_KEY, next ? '1' : '0');
+    setChoice(next);
+  };
+  return [collapsed, toggle];
+}
+
+function CollapseButton({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      className="btn-pill ldb-btn ldb-collapse"
+      onClick={onToggle}
+      aria-expanded={!collapsed}
+      title={collapsed ? 'Show the workspace database' : 'Minimize the workspace database'}
+    >
+      {collapsed ? '▸ Show' : '▾ Hide'}
+    </button>
+  );
+}
+
 export function LooseDbPanel({ projectId, running, dbSummary }: LooseDbPanelProps) {
+  const [collapsed, toggleCollapsed] = useCollapsed(!dbSummary?.total_rows);
   const [selectedTable, setSelectedTable] = useState('');
   const [query, setQuery] = useState('');
   const [showSchema, setShowSchema] = useState(false);
@@ -65,15 +98,15 @@ export function LooseDbPanel({ projectId, running, dbSummary }: LooseDbPanelProp
 
   // Auto-refresh whenever workspace.db or WAL changes over WebSocket, or user switches table/search
   useEffect(() => {
-    if (!dbSummary?.exists) {
-      setData(null);
+    if (!dbSummary?.exists || collapsed) {
+      if (!dbSummary?.exists) setData(null);
       return;
     }
     const timer = window.setTimeout(() => {
       load(selectedTable, query);
     }, query ? 140 : 0);
     return () => window.clearTimeout(timer);
-  }, [projectId, dbSummary?.exists, dbSummary?.updated_at, dbSummary?.total_rows, selectedTable, query, load]);
+  }, [projectId, dbSummary?.exists, dbSummary?.updated_at, dbSummary?.total_rows, selectedTable, query, load, collapsed]);
 
   if (!dbSummary?.exists) {
     return (
@@ -85,12 +118,13 @@ export function LooseDbPanel({ projectId, running, dbSummary }: LooseDbPanelProp
             </span>
             <span className="badge">Not initialized yet</span>
           </div>
+          <CollapseButton collapsed={collapsed} onToggle={toggleCollapsed} />
         </div>
-        <div className="ldb-empty">
+        {collapsed ? null : <div className="ldb-empty">
           <code>loose/workspace.db</code> initializes automatically when the session starts. Starter tables (<code>kv</code>,{' '}
           <code>messages</code>, <code>notes</code>, <code>experiments</code>) and any custom tables created by the prover or
           subagents will stream live here.
-        </div>
+        </div>}
       </div>
     );
   }
@@ -101,6 +135,26 @@ export function LooseDbPanel({ projectId, running, dbSummary }: LooseDbPanelProp
   const rows: Record<string, any>[] = data?.rows ?? [];
   const totalRows: number = data?.total_rows ?? dbSummary.total_rows ?? 0;
   const sizeBytes: number = data?.size_bytes ?? dbSummary.size_bytes ?? 0;
+
+  if (collapsed) {
+    return (
+      <div className="ldb-box collapsed">
+        <div className="ldb-head">
+          <div className="ldb-title">
+            <span className="sub-cap" style={{ margin: 0 }}>
+              Workspace SQLite DB
+            </span>
+            <span className={`badge ${running ? 'ok' : ''}`}>
+              <i />
+              {totalRows ? `${totalRows} rows` : 'empty'}
+            </span>
+            {sizeBytes > 0 ? <span className="mono dim">{fmtBytes(sizeBytes)}</span> : null}
+          </div>
+          <CollapseButton collapsed={collapsed} onToggle={toggleCollapsed} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="ldb-box">
@@ -142,6 +196,7 @@ export function LooseDbPanel({ projectId, running, dbSummary }: LooseDbPanelProp
           >
             {loading ? '…' : 'Refresh'}
           </button>
+          <CollapseButton collapsed={collapsed} onToggle={toggleCollapsed} />
         </div>
       </div>
 

@@ -5,7 +5,6 @@ import { defaultSkin, type DagNodeProps, type Skin } from '../../../../web/src/l
 import { magiDisplayText, magiRoleLabel, magiUnitByIndex } from './magi';
 import { MotionPicker } from './eva/Atmosphere';
 import { EvaAlertFlash } from './eva/AlertFlash';
-import { DefenseMap } from './eva/DefenseMap';
 import { Package, tracePath } from './eva/CircuitGeometry';
 import { AgentChannels, AgentTree } from './eva/AgentCouncil';
 import { CallScope } from './eva/ProofInstruments';
@@ -127,7 +126,7 @@ export const evaSkin: Skin = {
   },
   routes: {
     Header: RoutesHeader,
-    Map: DefenseMap,
+    hive: true,
     dag: {
       colW: 224,
       rowH: 76,

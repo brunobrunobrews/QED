@@ -330,6 +330,31 @@ def _build_stage_flow(out_dir: str, scan: dict, hb: dict, running: bool, has_map
     return {"stages": stages, "percent": pct, "proved": proved, "live_detail": live_detail}
 
 
+def _current_routes(out_dir: str, cards: list[dict]) -> list[str]:
+    """Strategies in progress: those a live branch is on, and those marked active
+    or waiting for a child project. Smallest strategy number first."""
+    known = {c["id"] for c in cards}
+    current: list[str] = [c["id"] for c in cards if c["status"] in ("active", "waiting for child")]
+    try:
+        reg = branches.registry(out_dir)["branches"]
+    except Exception:
+        reg = {}
+    for name in sorted(reg, key=lambda n: int(n[1:]) if n[1:].isdigit() else 0):
+        b = reg[name]
+        if b.get("status") == "done" or not b.get("attempts"):
+            continue
+        sid = subproject_manager.current_strategy(out_dir, b["attempts"][-1])
+        if sid in known and sid not in current:
+            current.append(sid)
+    return sorted(current, key=_strategy_number)
+
+
+def _strategy_number(sid: str) -> tuple[int, str]:
+    """ST2 before ST10: order strategy ids by their number."""
+    m = re.search(r"(\d+)$", sid)
+    return (int(m.group(1)) if m else 1 << 30, sid)
+
+
 def _build_routes(out_dir: str) -> dict:
     """Graphical route cards + per-route step DAG + lemma bank + under-the-hood data."""
     has_map = os.path.exists(strategies.map_file(out_dir))
@@ -469,6 +494,7 @@ def _build_routes(out_dir: str) -> dict:
 
     return {
         "has_map": has_map,
+        "current": _current_routes(out_dir, cards) if has_map else [],
         "tried": sum(1 for c in cards if c["attempts"]),
         "total": len(cards),
         "cards": cards,
@@ -2477,7 +2503,9 @@ async def spa_fallback(request: Request) -> Response:
             return FileResponse(cand)
     idx = os.path.join(WEB_DIST, "index.html")
     if os.path.isfile(idx):
-        return FileResponse(idx)
+        # The page names the hashed bundle; a cached copy would keep loading
+        # the previous build after a rebuild.
+        return FileResponse(idx, headers={"Cache-Control": "no-cache"})
     return JSONResponse(
         {"message": "QED UI bundle not built yet. Run `npm.cmd run build` inside `ui/web`."},
         status_code=503,
