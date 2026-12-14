@@ -8,6 +8,8 @@ import argparse
 import asyncio
 import json
 import os
+from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import sys
@@ -18,7 +20,7 @@ import yaml
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from pipeline import load_prompt
-from model_runner import (DEFAULT_CODEX_MODEL, claude_cli_flags, claude_environment, claude_result_text,
+from model_runner import (DEFAULT_CODEX_MODEL, check_codex_workspace, claude_cli_flags, claude_environment, claude_result_text,
                           codex_reasoning_effort, gemini_model, is_antigravity_cli,
                           make_claude_options, parse_codex_result, parse_gemini_result,
                           resolve_agent_provider_config, run_codex_cli, run_gemini_cli)
@@ -40,6 +42,45 @@ def check_claude_settings(provider: str) -> None:
         raise ValueError(f"Claude provider {provider!r} conflicts with CLAUDE_CODE_USE_BEDROCK in {path}.")
     if provider == "subscription" and settings_env.get("ANTHROPIC_API_KEY"):
         raise ValueError(f"Claude subscription access conflicts with ANTHROPIC_API_KEY in {path}.")
+
+
+def check_model_workspace(provider: str, section: dict) -> None:
+    """Verify both directions of file access in the existing connectivity call."""
+    with tempfile.TemporaryDirectory(prefix=f"qed-{provider}-smoke-") as work_dir:
+        token = secrets.token_hex(16)
+        Path(work_dir, "input.txt").write_text(token, encoding="ascii")
+        prompt = (
+            "Workspace check. Read input.txt in the current directory and create output.txt "
+            "in that same directory containing only the exact text from input.txt. "
+            "Use your file tools. Do not access other files or the network. "
+            "After writing the file reply with exactly SMOKE_TEST_OK. "
+            "If you cannot do this, briefly report the error."
+        )
+        if provider == "claude":
+            check_claude_settings(section.get("provider", "subscription"))
+            opts = make_claude_options(section)
+            result = subprocess.run(
+                [opts["cli_path"], "-p", "--output-format", "json", "--model", opts["model"],
+                 *claude_cli_flags(opts), "--", prompt],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                cwd=work_dir, env=claude_environment(opts), timeout=120,
+            )
+            if result.returncode:
+                raise RuntimeError(f"Claude exited with code {result.returncode}. {result.stderr[:200]} "
+                                   f"{(result.stdout or '')[-400:]}")
+            response = claude_result_text(json.loads(result.stdout))
+        elif provider == "codex":
+            response = parse_codex_result(run_codex_cli(prompt, section, work_dir, timeout=120))
+        elif provider == "gemini":
+            response = parse_gemini_result(run_gemini_cli(prompt, section, work_dir, timeout=120))
+        else:
+            raise ValueError(f"Unknown provider {provider}")
+
+        output = Path(work_dir, "output.txt")
+        if output.is_symlink() or not output.is_file():
+            raise RuntimeError(f"Workspace check failed. No output.txt created. {response[:240]}")
+        if output.read_bytes().removeprefix(b"\xef\xbb\xbf").strip() != token.encode("ascii"):
+            raise RuntimeError(f"Workspace check failed. Incorrect file contents. {response[:240]}")
 
 
 async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
@@ -91,7 +132,6 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
         "decomposition-prover/regulator.md",
         "decomposition-prover/proof_verify_structural.md",
         "decomposition-prover/proof_verify_detailed.md",
-        "decomposition-prover/verdict_proof.md",
         "decomposition-prover/strategist.md",
         "decomposition-prover/strategist_ideate.md",
         "decomposition-prover/strategist_critique.md",
@@ -217,17 +257,6 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
               "structural" in prompt and "Verification Phase" in prompt)
     except Exception as e:
         check("regulator.md renders OK", False, str(e))
-
-    try:
-        prompt = load_prompt(
-            prompts_dir, "decomposition-prover/verdict_proof.md",
-            mode="STRUCTURAL",
-            structural_verification_file="/tmp/test_structural.md",
-            detailed_verification_file="",
-        )
-        check("verdict_proof.md (decomp) renders OK", "STRUCTURAL" in prompt)
-    except Exception as e:
-        check("verdict_proof.md (decomp) renders OK", False, str(e))
 
     # decomposition_prover.load_prompt MUST render the same output as
     # pipeline.load_prompt for the templates that the prover uses (these
@@ -378,11 +407,21 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     # -------------------------------------------------------
     # Test 7: Connectivity for each effective pipeline configuration
     # -------------------------------------------------------
-    print("\n=== Test 7: Pipeline model connectivity ===")
+    print("\n=== Test 7: Model connectivity and workspace read/write ===")
     if os.environ.get("QED_SKIP_LIVE_SMOKE") == "1":
         print("  SKIP: QED_SKIP_LIVE_SMOKE=1 (no live model calls)")
         active_configs.clear()
-    prompt = "Reply with exactly: SMOKE_TEST_OK"
+    if os.name == "nt" and any(provider == "codex" for provider, _ in active_configs):
+        root = os.environ.get("QED_OUTPUT_DIR") or os.getcwd()
+        try:
+            os.makedirs(root, exist_ok=True)
+            for provider, section in active_configs:
+                if provider == "codex":
+                    check_codex_workspace(section, root)
+        except Exception as exc:
+            check("Codex sandbox file read/write", False, str(exc))
+            return False
+        check("Codex sandbox file read/write", True)
     for provider, section in active_configs:
         cli = section.get("cli_path", provider)
         label = f"{provider} ({cli})"
@@ -407,24 +446,8 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
             label = f"{label}, model={model}, {setting}"
             if shutil.which(cli) is None:
                 raise ValueError(f"Cannot find executable {cli!r}.")
-            with tempfile.TemporaryDirectory(prefix=f"qed-{provider}-smoke-") as work_dir:
-                if provider == "claude":
-                    check_claude_settings(section.get("provider", "subscription"))
-                    result = subprocess.run(
-                        [cli, "-p", "--output-format", "json", "--model", model,
-                         *claude_cli_flags(make_claude_options(section)), "--", prompt],
-                        capture_output=True, text=True, cwd=work_dir, env=env,
-                        timeout=60,
-                    )
-                    if result.returncode:
-                        raise RuntimeError(f"Claude exited with code {result.returncode}. {result.stderr[:200]} "
-                                           f"{(result.stdout or '')[-400:]}")
-                    response = claude_result_text(json.loads(result.stdout))
-                elif provider == "codex":
-                    response = parse_codex_result(run_codex_cli(prompt, section, work_dir, timeout=120))
-                else:
-                    response = parse_gemini_result(run_gemini_cli(prompt, section, work_dir, timeout=120))
-            check(label, response.strip() == "SMOKE_TEST_OK", f"Got: {response[:100]}")
+            check_model_workspace(provider, section)
+            check(label, True)
         except subprocess.TimeoutExpired as exc:
             check(label, False, f"Timed out after {exc.timeout}s")
         except Exception as exc:

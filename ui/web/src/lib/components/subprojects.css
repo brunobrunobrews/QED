@@ -1,0 +1,11 @@
+.subprojects { max-height: 38vh; overflow: auto; font-size: .86rem; overflow-wrap: anywhere; }
+.subproject-bar { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; }
+.subproject-bar strong, .subproject-bar span { margin-right: auto; }
+.subproject-item { border-top: 1px solid var(--border); margin-top: .6rem; padding-top: .6rem; }
+.subproject-item summary { cursor: pointer; color: var(--accent-text); padding: .4rem 0; }
+.subproject-item details { user-select: text; }
+
+.sb-list .prow.subproject-row {
+  border-inline-start: 2px solid var(--accent-text, currentColor);
+  padding-inline-start: .85rem;
+}

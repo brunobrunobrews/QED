@@ -1,8 +1,13 @@
+import { usePromptFiles } from './PromptFiles';
+import { AbortSafeStop } from './StopDialog';
+import { useModelSwitch } from './ModelSwitch';
+import { useNewDraft } from '../../ThemeSwitch';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 import { MathText } from './MathText';
 import { ModelWheel } from './ModelWheel';
+import { LimitWheel } from './LimitWheel';
 import { useSlidingPill } from '../useSlidingPill';
 import { api } from '../api';
 
@@ -19,6 +24,7 @@ interface ComposerDockProps {
   onCreated: (id: string) => void;
   onRefresh: () => void;
   onOpenSettings: () => void;
+  onStop?: () => void;
 }
 
 const POP_MOTION = {
@@ -35,19 +41,17 @@ function fmtTok(n: number): string {
 }
 
 export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(function ComposerDock(
-  { mode, project, defaultsQuick, draftText, onDraftChange, onCreated, onRefresh, onOpenSettings },
+  { mode, project, defaultsQuick, draftText, onDraftChange, onCreated, onRefresh, onOpenSettings, onStop },
   ref,
 ) {
-  const [newTheorem, setNewTheorem] = useState('');
-  const [newBrief, setNewBrief] = useState('');
-  const [showBriefBox, setShowBriefBox] = useState(false);
-  const [openPop, setOpenPop] = useState<'none' | 'models' | 'branches' | 'context' | 'stop'>('none');
+  const { newTheorem, setNewTheorem, newBrief, setNewBrief, showBriefBox, setShowBriefBox } = useNewDraft();
+  const [openPop, setOpenPop] = useState<'none' | 'models' | 'branches' | 'attempts' | 'context'>('none');
   const [previewFocused, setPreviewFocused] = useState(false);
   const [mentionItems, setMentionItems] = useState<{ name: string; desc: string }[]>([]);
   const [mentionSel, setMentionSel] = useState(0);
   const [sending, setSending] = useState(false);
-  const [newCfg, setNewCfg] = useState<any>(null);
 
+  const attachments = usePromptFiles(mode === 'new' ? 'new' : project?.meta?.id, sending);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const mentionStartRef = useRef(-1);
 
@@ -59,6 +63,11 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   const ctx = project?.telemetry?.context ?? { items: [], count: 0 };
   const usage = project?.telemetry?.usage ?? { has_data: false };
   const quota = project?.telemetry?.quota ?? null;
+  const quotaExhausted =
+    mode === 'project' &&
+    (!!quota?.waiting ||
+      project?.meta?.status === 'Usage limit' ||
+      project?.meta?.status === 'Waiting for quota');
 
   const activeInput = mode === 'new' ? newTheorem : draftText;
   const hasTex = /\$|\\[a-zA-Z]|\\\(|\\\[/.test(activeInput);
@@ -134,7 +143,8 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
           toast.warning('Write the theorem first');
           return;
         }
-        const res = await api.createProject(newTheorem, newBrief, newCfg || undefined);
+        const res = await api.createProject(newTheorem, newBrief);
+        await attachments.attachNew(res.id);
         setNewTheorem('');
         setNewBrief('');
         setShowBriefBox(false);
@@ -142,14 +152,19 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
         onCreated(res.id);
       } else if (project) {
         const text = draftText.trim();
-        if (!text) return;
+        if (!text && !attachments.files.length) return;
+        const references = await attachments.upload(project.meta.id);
         if (!started && !hasMap && !text.startsWith('@')) {
-          const res = await api.updateGuidance(project.meta.id, { brief: text });
-          toast.success(res.changed?.length ? 'Brief saved' : 'Nothing changed');
+          const res = text ? await api.updateGuidance(project.meta.id, { brief: text }) : { changed: [] };
+          toast.success(references ? 'Files attached to brief' : res.changed?.length ? 'Brief saved' : 'Nothing changed');
         } else {
-          const res = await api.postBoard(project.meta.id, text);
+          const res = await api.postBoard(project.meta.id, [text, references].filter(Boolean).join('\n\n'));
           onDraftChange('');
-          if (res.mode === 'board') {
+          if (res.mode === 'ask') {
+            toast.success(`Sent to @${res.target || 'strategist'}`, {
+              description: 'Strategist is reviewing (and can override Give Up) — check Board for live reply.',
+            });
+          } else if (res.mode === 'board') {
             toast.success('Posted to board', {
               description: res.to?.map((t: string) => `@${t}`).join(' ') || undefined,
             });
@@ -157,6 +172,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
             toast.success('Guidance added', { description: 'Provers read it at their next call.' });
           }
         }
+        attachments.clear();
         onRefresh();
       }
     } catch (e: any) {
@@ -191,32 +207,37 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
     }
   };
 
+  const [requestSwitch, switchDialog] = useModelSwitch(onRefresh);
+
   const pickQuick = async (patch: Record<string, any>) => {
     try {
       if (mode === 'project' && project) {
-        await api.updateConfig(project.meta.id, { quick: patch });
+        const result = await api.updateConfig(project.meta.id, { quick: patch });
+        if (result.effortTiming) toast.success(result.effortTiming === 'next'
+          ? 'Effort updated for the next call' : 'Effort saved for the next start or resume');
+        if (running && patch.branches) {
+          toast.success(project.meta.live_branches
+            ? 'Parallel strategy count updated'
+            : 'Strategy count saved for the next run');
+        }
+        if (running && patch.hitl_mode) {
+          toast.success(project.meta.live_timing
+            ? 'Approval mode updated for the next checkpoint'
+            : 'Approval mode saved for the next run');
+        }
+        if (running && patch.branches) {
+          toast.success(project.meta.live_branches
+            ? 'Parallel strategy count updated'
+            : 'Strategy count saved for the next run');
+        }
         onRefresh();
       } else {
-        const res = await api.putDefaults({ quick: patch });
-        setNewCfg(res.config);
+        await api.putDefaults({ quick: patch });
         onRefresh();
       }
     } catch (e: any) {
-      toast.error('Model not changed', { description: e.message });
+      toast.error('Setting not changed', { description: e.message });
     }
-  };
-
-  const uploadFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const inp = e.currentTarget;
-    if (!project || !inp.files?.length) return;
-    try {
-      const res = await api.uploadAttachments(project.meta.id, inp.files);
-      toast.success('Attached files', { description: res.saved.join(', ') });
-      onRefresh();
-    } catch (err: any) {
-      toast.error('Upload failed', { description: err.message });
-    }
-    inp.value = '';
   };
 
   const startRun = async () => {
@@ -230,20 +251,9 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
     }
   };
 
-  const stopRun = async () => {
-    if (!project) return;
-    setOpenPop('none');
-    try {
-      await api.stop(project.meta.id);
-      toast('Run stopped', { description: 'Finished work is kept; Continue picks up from here.' });
-      onRefresh();
-    } catch (e: any) {
-      toast.error('Could not stop', { description: e.message });
-    }
-  };
-
   return (
     <div className="dock">
+      {switchDialog}
       <div className="dock-inner">
         <AnimatePresence>
           {previewFocused && hasTex && !mentionItems.length ? (
@@ -284,7 +294,8 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
           </div>
         ) : null}
 
-        <div className="input-pill">
+        {attachments.chips}
+        <div {...attachments.drop}>
           {mode === 'new' ? (
             <textarea
               ref={taRef}
@@ -322,6 +333,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
           )}
 
           <div className="inp-actions">
+            {attachments.button}
             {mode === 'new' ? (
               <button
                 type="button"
@@ -330,13 +342,6 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
               >
                 {showBriefBox ? 'Hide brief' : '+ Brief'}
               </button>
-            ) : !hasMap ? (
-              <label className="btn-icon" title="Attach papers or notes for the strategist">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-                </svg>
-                <input type="file" multiple hidden onChange={uploadFiles} />
-              </label>
             ) : null}
             <button type="button" className="send-btn" disabled={sending} onClick={submit} title="Send (Ctrl+Enter)">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -363,7 +368,6 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 <button
                   type="button"
                   className="btn-pill"
-                  disabled={running}
                   onClick={() => setOpenPop((p) => (p === 'models' ? 'none' : 'models'))}
                   title="Configure model & thinking effort per role"
                 >
@@ -375,10 +379,16 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                       <ModelWheel
                         roles={quick.roles}
                         models={quick.models}
-                        disabled={running}
-                        onPick={(role, field, value) =>
-                          pickQuick({ [field === 'model' ? role : `${role}_effort`]: value })
-                        }
+                        onPick={(role, field, value) => {
+                          if (field === 'model' && (running || quotaExhausted)) {
+                            const current = quick.roles.find((r: { id: string }) => r.id === role);
+                            if (!current || current.model === value || current.model_id === value) return;
+                            setOpenPop('none');
+                            requestSwitch(project.meta, current, value);
+                            return;
+                          }
+                          pickQuick({ [field === 'model' ? role : `${role}_effort`]: value });
+                        }}
                       />
                     </motion.div>
                   ) : null}
@@ -389,7 +399,6 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 <button
                   type="button"
                   className="btn-pill chip-drop"
-                  disabled={running}
                   onClick={() => setOpenPop((p) => (p === 'branches' ? 'none' : 'branches'))}
                   title="Parallel strategy branches"
                 >
@@ -414,12 +423,62 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                           className={`br-opt${quick.branches === opt.v ? ' on' : ''}`}
                           onClick={() => {
                             setOpenPop('none');
+                            if (opt.v === quick.branches) return;
+                            if (running && project.meta.live_branches) {
+                              const warning = opt.v < quick.branches
+                                ? 'Extra branches will stop. Unsaved progress in those branches will be lost. Saved checkpoints will remain.'
+                                : 'Additional branches may increase token usage.';
+                              if (!window.confirm(`Change to ${opt.v} concurrent strategies? ${warning}`)) return;
+                            }
+                            if (opt.v === quick.branches) return;
+                            if (running && project.meta.live_branches) {
+                              const warning = opt.v < quick.branches
+                                ? 'Extra branches will stop. Unsaved progress in those branches will be lost. Saved checkpoints will remain.'
+                                : 'Additional branches may increase token usage.';
+                              if (!window.confirm(`Change to ${opt.v} concurrent strategies? ${warning}`)) return;
+                            }
                             pickQuick({ branches: opt.v });
                           }}
                         >
                           {opt.lbl}
                         </button>
                       ))}
+                    </motion.div>
+                  ) : null}
+                </AnimatePresence>
+              </div>
+
+              <div className="pop-anchor">
+                <button
+                  type="button"
+                  className="btn-pill chip-drop"
+                  onClick={() => setOpenPop((p) => (p === 'attempts' ? 'none' : 'attempts'))}
+                  title={
+                    quick.harness_mode === 'loose'
+                      ? `Loose Mode referee rounds: ${quick.loose_verify_rounds ?? 5}`
+                      : `Retry limits — Fresh plans: ${quick.max_decompositions ?? 3} · Plan edits: ${quick.max_revisions ?? 2} · Proof retries: ${quick.max_proof_attempts ?? 3}`
+                  }
+                >
+                  <span>
+                    {quick.harness_mode === 'loose'
+                      ? `max ${quick.loose_verify_rounds ?? 5} rounds`
+                      : `limits ${quick.max_decompositions ?? 3}·${quick.max_revisions ?? 2}·${quick.max_proof_attempts ?? 3}`}
+                  </span>
+                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M6 9l6 6 6-6" />
+                  </svg>
+                </button>
+                <AnimatePresence>
+                  {openPop === 'attempts' ? (
+                    <motion.div key="att-pop" className="pop-card" {...POP_MOTION}>
+                      <LimitWheel
+                        harnessMode={quick.harness_mode === 'loose' ? 'loose' : 'tight'}
+                        maxDecompositions={quick.max_decompositions ?? 3}
+                        maxRevisions={quick.max_revisions ?? 2}
+                        maxProofAttempts={quick.max_proof_attempts ?? 3}
+                        looseVerifyRounds={quick.loose_verify_rounds ?? 5}
+                        onPick={(key, value) => pickQuick({ [key]: value })}
+                      />
                     </motion.div>
                   ) : null}
                 </AnimatePresence>
@@ -450,7 +509,6 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 <button
                   type="button"
                   className={quick.hitl_mode !== 'hitl' ? 'on' : undefined}
-                  disabled={running}
                   title="Run autonomously without pausing"
                   onClick={() => pickQuick({ hitl_mode: 'auto' })}
                 >
@@ -459,8 +517,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 <button
                   type="button"
                   className={quick.hitl_mode === 'hitl' ? 'on' : undefined}
-                  disabled={running}
-                  title="Pause after strategy map and plans for human approval"
+                  title={quick.harness_mode === 'loose' ? 'Pause after brainstorming and before proof revisions' : 'Pause after strategy map and plans for human approval'}
                   onClick={() => pickQuick({ hitl_mode: 'hitl' })}
                 >
                   HITL
@@ -539,35 +596,20 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
 
               <div className="spacer" />
 
-              {running ? (
-                <div className="pop-anchor">
-                  <button
-                    type="button"
-                    className="btn-pill danger"
-                    onClick={() => setOpenPop((p) => (p === 'stop' ? 'none' : 'stop'))}
-                  >
-                    Stop
-                  </button>
-                  <AnimatePresence>
-                    {openPop === 'stop' ? (
-                      <motion.div key="stop-pop" className="pop-card right" style={{ width: '18rem' }} {...POP_MOTION}>
-                        <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.45, marginBottom: '0.6rem' }}>
-                          Stop the active run? Finished work is kept and Continue resumes from here.
-                        </div>
-                        <button
-                          type="button"
-                          className="btn-pill danger"
-                          style={{ width: '100%', justifyContent: 'center' }}
-                          onClick={stopRun}
-                        >
-                          Stop now
-                        </button>
-                      </motion.div>
-                    ) : null}
-                  </AnimatePresence>
-                </div>
+              {running && project?.meta?.pending_stop && (
+                <AbortSafeStop target={project.meta} refresh={onRefresh} />
+              )}
+              {!running && !quotaExhausted && (project?.meta?.stop_parent || project?.meta?.stop_children > 0) && (
+                <button type="button" className="btn-pill danger" onClick={onStop} aria-haspopup="dialog">
+                  {project?.meta?.stop_parent ? 'Stop delegation...' : 'Stop subprojects...'}
+                </button>
+              )}
+              {running || quotaExhausted ? (
+                <button type="button" className="btn-pill danger" onClick={onStop} aria-haspopup="dialog">
+                  {project?.meta?.stopping ? 'Stopping...' : 'Stop...'}
+                </button>
               ) : (
-                <button type="button" className="btn-pill primary" onClick={startRun}>
+                <button type="button" className="btn-pill primary" disabled={project?.meta?.inherited_stop} onClick={startRun}>
                   {started ? 'Continue' : 'Start'}
                 </button>
               )}

@@ -230,6 +230,13 @@
 .mw-custom-btn { color: var(--accent-text); border-top: 1px solid var(--border-subtle); margin-top: 0.2rem; padding-top: 0.42rem; font-size: 0.78rem; opacity: 0.9 !important; }
 .mw-custom-inp { width: 100%; padding: 0.38rem 0.55rem; border-radius: 0.5rem; border: 1px solid var(--accent-border); background: var(--surface); color: var(--text); font-family: var(--font-mono); font-size: 0.78rem; outline: none; }
 .mw-note { margin-top: 0.55rem; font-size: 0.76rem; line-height: 1.42; color: var(--text-muted); }
+.mw.mw-limits { width: 25rem; }
+.mw.mw-limits .mw-head, .mw.mw-limits .mw-cols { grid-template-columns: 13.4rem 1fr; }
+.mw.mw-limits .mw-cols { height: 12.2rem; }
+.mw-it.mw-kv { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.mw-kv-lbl { display: flex; flex-direction: column; min-width: 0; line-height: 1.22; }
+.mw-kv-lbl small { font-size: 0.66rem; opacity: 0.7; font-weight: 500; }
+.mw-kv-val { font-family: var(--font-mono); font-size: 0.78rem; padding: 0.08rem 0.38rem; border-radius: 0.35rem; background: var(--surface-2); color: inherit; flex: none; }
 
 /* ComposerDock */
 .dock { flex: none; border-top: 1px solid var(--border-subtle); background: var(--bg); padding: 0.65rem 1.25rem 0.85rem; }

@@ -8,8 +8,8 @@ see its README and paper.
 ## Changes
 
 **Windows.** The UI writes each run's config to `ui_run_config.yaml`,
-launches `run.sh` with Git Bash (not the WSL `bash.exe`) and stops runs with
-`taskkill`. Launchers: `start_ui.ps1` (UI) and `run_qed.ps1` (terminal).
+launches `run.sh` with Git Bash and uses `taskkill` for Immediate Stop.
+Safe Stop lets workers finish at checkpoints. Launchers: `start_ui.ps1` (UI) and `run_qed.ps1` (terminal).
 
 **Context isolation** (`claude.isolate`, `claude.tools`). Every Claude CLI call
 skips the user's MCP servers, plugins, skills and settings and exposes only
@@ -174,8 +174,8 @@ phase 4: each branch will take one strategy.
   regulator decisions, kill criteria) and rules on the strategy, not the
   attempt:
   - REFUTED: a needed claim is false, or the argument is circular;
-  - BLOCKED: stuck at a theorem-strength lemma; reopenable only with a
-    materially new mechanism;
+  - BLOCKED means a theorem-strength lemma is missing. The Chair can review
+    it for [delegation](#nested-subprojects-in-tight-mode) before the branch switches strategies.
   - VIABLE: an execution or plan failure.
 
   VIABLE (or an unreadable judgment: uncertain is not failure) keeps the
@@ -511,6 +511,54 @@ style (no Mermaid): the whole flow from the literature survey (and its easy
 path) through the cycle to the Stage 2 summary. Checked for overlaps with
 Segoe UI, Arial, Helvetica and Verdana.
 
+
+## Nested subprojects in Tight Mode
+
+The [architecture guide](docs/architecture.html#subprojects) and
+[Spanish edition](docs/architecture.es.html#subproyectos) show how a branch delegates
+a theorem and receives the result. Both Harness themes show each generation indented
+under its parent.
+
+- **Authority.** Only the Top Strategist (`@strategist`, the Chair) can request a child.
+  The judge must record `BLOCKED` on the latest attempt. The Chair reviews the saved
+  step as a last resort. Other agents document the gap and failed repairs.
+  `decomposition.subprojects.enabled` controls this feature.
+- **Approval.** HITL always requires approval for each launch. Auto asks before
+  repeated or concurrent work, after three automatic launches per project, or beyond
+  three generations. There is no fixed nesting limit. QED checks ancestor theorem
+  hashes to reject repeated statements.
+- **Historical work.** Send `/subproject ST1 STEP8` to the Chair using **Ask & Reply Now**.
+  This reads ST1’s own plan and evidence even after the branch moved to ST2.
+  It can use quota in Auto while the parent remains stopped. **Revisit** prioritizes
+  the earlier strategy at the next free assignment.
+- **Branch ownership.** `code/subprojects.py` records the request and evidence under
+  `subprojects/`. The waiting branch releases its model slot and the selection lock.
+  `ui/subproject_manager.py` creates a separate child with its own brief, model settings,
+  and `subproject_origin.json`. A verified `subproject_result.json` returns one level
+  at a time. Each parent checks the proof and still has to verify its own theorem.
+
+### Stopping a project tree
+
+| Action | Effect |
+| --- | --- |
+| Stop a child directly | The dialog warns that the waiting branch will resume the same strategy without a proof. The parent Chair receives a Board notice when the stop takes effect. A stopped parent stays stopped until Continue. |
+| Stop an intermediate project | The direct stop also stops its attached descendants. Siblings keep running. |
+| Stop a parent | Immediate Stop interrupts its tree. Safe Stop first checks every active worker, then lets calls checkpoint. Descendants inherit the stop and preserve their waiting branches. |
+| Abort Safe Stop | Only the project that controls the group can abort it. The first committed checkpoint closes the abort window for everyone. |
+| Continue without result | Releases the dependency. The detached child runs independently of future parent stops. |
+
+If a child requested Safe Stop first, a later parent Safe Stop takes ownership of
+the pending child stop. `code/safe_stop.py` invalidates earlier abort tokens under
+the per-project locks. Aborting from the parent withdraws the entire pending group.
+A previously committed child stop makes the new group irreversible. Parent
+Immediate Stop also invalidates pending child aborts. `ui/test_subprojects.py`
+covers these sequences with simulated workers across three levels.
+
+### Recovery and stale results
+
+- A child that exits early during a group stop waits for its ancestors to finish before it can restart. Gate approvals and automatic quota retries respect that wait.
+- Before deleting or rewinding a parent, stop or release any active descendants. Rewinding detaches requests for discarded attempts and revisions. Restarting a child removes its previous result marker.
+- A malformed link or a missing, empty or mismatched result cannot supply a proof. QED checks both theorem statements and the request ID. A later attempt on the same strategy also invalidates an older **Revisit** action.
 
 ## Heartbeat and the Agents view
 

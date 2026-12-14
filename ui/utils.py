@@ -35,8 +35,6 @@ AGENT_NAMES = (
     "regulator",
     "structural_verifier",
     "detailed_verifier",
-    "verdict",
-    "librarian",
 )
 
 # Stage 0 and Stage 2 agents (config.yaml: pipeline.*)
@@ -64,7 +62,7 @@ def read_file(path: str) -> str:
     if not os.path.exists(path):
         return ""
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             return f.read()
     except OSError:
         return ""
@@ -75,7 +73,7 @@ def write_file(path: str, content: str) -> None:
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(content)
 
 

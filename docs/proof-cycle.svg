@@ -94,8 +94,9 @@
   <text class="sm" x="372" y="262" text-anchor="end" style="fill:#f2b33d">REVISE_PLAN ≤2</text>
   <path class="ar ar-warn" d="M430 430 C 250 430, 115 330, 115 196" marker-end="url(#a3y)"/>
   <text class="sm" x="210" y="452" style="fill:#f2b33d">REWRITE → new attempt</text>
-  <text class="sm" x="210" y="466">first: strategy judge</text>
-  <text class="sm" x="210" y="480">and the next strategy</text>
+  <text class="sm" x="210" y="466">strategy judge</text>
+  <text class="sm" x="210" y="480">selection or Chair review</text>
+  <text class="sm" x="210" y="494">BLOCKED → optional subproject</text>
 </g>
   <text class="sm" x="960" y="636" text-anchor="end">then Stage 2: proof_effort_summary.md</text>
 </svg>

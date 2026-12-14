@@ -171,6 +171,7 @@ def quota_countdown(out_dir: str, alive: bool) -> dict | None:
             except ValueError:
                 until_ts = 0.0
         return {
+            "at": note.get("at"),
             "waiting": bool(note.get("waiting")),
             "until": until_str,
             "until_ts": until_ts,

@@ -1,0 +1,28 @@
+.board-stream .bmsg { flex-shrink: 0; min-width: 0; }
+.board-message { min-width: 0; overflow-wrap: anywhere; }
+.board-message .math-block { overflow-x: auto; }
+.board-message .board-expand {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  padding: .2rem .45rem;
+  margin: .25rem .6rem 0 0;
+  color: var(--accent-text);
+  border: 1px solid var(--accent-border);
+  border-radius: .45rem;
+  background: var(--accent-bg);
+  font-size: .78rem;
+  font-weight: 600;
+  cursor: pointer;
+  overflow-anchor: none;
+}
+.board-message .board-expand:hover { border-color: currentColor; }
+.board-message .board-expand:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.board-expand[aria-expanded=true] svg { transform: rotate(180deg); }
+.board-message [role=status] { font-size: .8rem; }
+[data-harness=eva] .board-message .board-expand {
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}

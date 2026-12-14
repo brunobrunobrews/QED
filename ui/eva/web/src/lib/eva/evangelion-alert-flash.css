@@ -1,5 +1,5 @@
 ﻿/* EvaAlertFlash (components/evangelion/alert-flash.tsx).
-   Full-screen alarm card in three looks. Colours come from --af-* only, so a
+   Floating or embedded alarm card in three looks. Colours come from --af-* only, so a
    theme recolours it without touching the drawing. Blink and scroll timings
    arrive as --af-blink and --af-scroll from the component (blink capped at 3/s). */
 
@@ -380,4 +380,36 @@
 @media (max-width: 720px) {
   .eva-banner-row { flex-direction: column; align-items: stretch; }
   .eva-banner-af { width: 100%; max-width: 20rem; }
+}
+/* Floating notifications leave the workspace and its controls available. */
+.eu-af:not([data-contained]) {
+  inset: 1rem 1rem auto auto;
+  width: min(25rem, calc(100vw - 2rem));
+  height: min(10.5rem, 32vh);
+  border: 1px solid #ff7859;
+  box-shadow: 0 8px 28px #000a, 0 0 12px #fa260633;
+  pointer-events: auto;
+}
+.eu-af .eu-af-close {
+  position: absolute;
+  top: .35rem;
+  right: .35rem;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  background: var(--af-ink);
+  color: #fff3e1;
+  border: 1px solid currentColor;
+  font: 600 1.45rem/1 sans-serif;
+  cursor: pointer;
+}
+.eu-af .eu-af-close:hover, .eu-af .eu-af-close:focus-visible {
+  background: #fff3e1;
+  color: var(--af-ink);
+  outline: 2px solid var(--af-ink);
+}
+.eu-af[data-variant="danger"]:not([data-contained]) .eu-af-tag {
+  font-size: clamp(10px, 6.5cqh, 14px);
 }

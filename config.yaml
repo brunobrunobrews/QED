@@ -89,8 +89,8 @@ loose:
   verifier:
     tier: "architect"         # Tip: use a different model family from prover to eliminate correlated blind spots
 
-# Wall-clock timeout per CLI call in seconds (0 = unlimited; prevents hung subprocesses)
-call_timeout_seconds: 1800
+# Wall-clock timeout per CLI call in seconds (0 = unlimited; 28800 = 8h last-resort guard)
+call_timeout_seconds: 28800
 
 # Optional container sandbox for computational verification scripts (`qed_tool.py sandbox-run`)
 sandbox:
@@ -121,8 +121,7 @@ pipeline:
   # Literature survey agent (Stage 0).
   # Evaluates problem difficulty and surveys related work before proof search.
   literature_survey:
-    provider: "claude"
-    reasoning_effort: "high"     # research + difficulty triage; may write an Easy proof
+    tier: "librarian"
 
   # Proof writeup & simplification stage (runs after Stage 1 verification, before Summary).
   # Cleans decomposition scaffolding, inlines cited bank lemmas, simplifies exposition,
@@ -136,8 +135,7 @@ pipeline:
   # Proof effort summary agent (Stage 2).
   # Generates a summary of the entire proof journey after completion.
   proof_summary:
-    provider: "claude"
-    reasoning_effort: "medium"   # summarizes existing files; no new mathematics
+    tier: "librarian"
 
 
 
@@ -157,7 +155,7 @@ pipeline:
 # "stop": end the run at the limit (finished work is kept either way).
 usage_limit:
   on_limit: "wait"
-  max_wait_hours: 8
+  max_wait_hours: 24
   probe_minutes: 30
 
 tiers:
@@ -172,6 +170,10 @@ tiers:
     provider: "claude"
     model: "claude-opus-5-5"
     reasoning_effort: "max"
+  librarian:
+    provider: "claude"
+    model: "claude-opus-5-5"
+    reasoning_effort: "high"
   worker:
     provider: "claude"
     model: "claude-opus-5-5"
@@ -182,17 +184,17 @@ tiers:
 # =============================================================================
 
 decomposition:
+  # Tight Harness only. After a BLOCKED judgment the Chair may request
+  # a child proof. HITL always requires a separate approval for each child.
+  subprojects:
+    enabled: true
+
   # Retry limits
   # Defaults from the QED paper. Successful runs there used at most
   # 2 plans / 3 revisions / 6 proofs; raise only after reading failure_analysis.md.
   max_proof_attempts: 3    # REVISE_PROOF limit: proof attempts per revision
   max_revisions: 2         # REVISE_PLAN limit: total revisions per attempt (including original)
   max_decompositions: 3    # REWRITE limit: total decomposition attempts
-
-  # "deterministic": read "Overall Verdict" from the reports in Python (no tokens);
-  # the verdict agent below is only called if a report cannot be parsed.
-  # "llm": always ask the verdict agent (original behaviour).
-  verdict_mode: "deterministic"
 
   # Verification cascade: cheap screening passes run first and can only REJECT,
   # and only for a definite, located defect. A proof that survives both screens
@@ -309,9 +311,6 @@ decomposition:
     detailed_verifier:
       provider: "claude"           # detailed verification of proof (Phase 6)
       reasoning_effort: "max"      # acceptance gate (confirmation pass of the cascade)
-    verdict:
-      provider: "claude"           # fallback only (verdict_mode: deterministic)
-      reasoning_effort: "low"      # one-word answer from two reports
 
 
 # =============================================================================

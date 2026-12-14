@@ -17,6 +17,9 @@ This is the Stage 1 prover orchestrated by pipeline.py.
 """
 
 import asyncio
+import live_branches
+import safe_stop
+import subprojects
 import glob
 import json
 import os
@@ -60,7 +63,6 @@ DEFAULT_MODELS = {
     "regulator": {"provider": "codex"},
     "structural_verifier": {"provider": "codex"},
     "detailed_verifier": {"provider": "codex"},
-    "verdict": {"provider": "codex"},
     # Split prover mode (decomposition.prover_mode: split)
     "key_prover": {"provider": "codex"},
     "detail_prover": {"provider": "codex"},
@@ -78,8 +80,7 @@ CURRENT_STATE: contextvars.ContextVar = contextvars.ContextVar("qed_state", defa
 _CALL_ROLES = (("proof_verify_structural", "structural_verifier"), ("proof_verify_detailed", "detailed_verifier"),
                ("strategy_judge", "strategy_judge"), ("strategist", "strategist"), ("decomposer", "decomposer"),
                ("key_prover", "key_prover"), ("detail_prover", "detail_prover"),
-               ("single_prover", "single_prover"), ("regulator", "regulator"), ("verdict", "verdict"),
-               ("librarian", "librarian"))
+               ("single_prover", "single_prover"), ("regulator", "regulator"))
 _ORCHESTRATOR_FILES = ("status.json", "STRATEGIES.md", "STATUS.md", "log.txt", "branches.json",
                        "pause.json", "continue.json", "hitl_gate.json", "hitl_approved.json", ".writing", ".key_done")
 
@@ -92,8 +93,14 @@ def with_ledger(fn, out: str):
     """Wrap the model runner so every agent call is recorded in the ledger
     with the artifacts it produced (never fatal)."""
     async def call(*a, **kw):
+        from model_runner import _board_handle_for_call
         started = time.time()
         state = CURRENT_STATE.get()
+        actor = _board_handle_for_call(kw.get("call_name", ""))
+        if actor in subprojects.READERS:
+            note = subprojects.result_note(out)
+            if note:
+                kw["instructions"] = (kw.get("instructions") or "") + "\n" + note
         roots = ([state.get_attempt_dir()] if state else []) + [os.path.join(out, "strategies")]
         before = ledger.snapshot(roots)
         try:
@@ -157,7 +164,7 @@ def parse_report_verdict(report: str) -> str | None:
     every row of the report's Summary table says PASS ("PASS (no rules)"
     counts). Returns "FAIL" when the report is empty, the overall verdict is
     anything but PASS, or a summary row contradicts a PASS. Returns None when
-    no overall verdict can be found, so the caller can fall back to a model.
+    no overall verdict can be found. Such reports cannot pass verification.
     """
     if not report or not report.strip():
         return "FAIL"
@@ -386,7 +393,7 @@ async def run_strategist(state, mode: str, problem_file: str, related_work_file:
         strategies.snapshot(out)
         strategies.render(out)
 
-    panel_count = settings["count"]
+    panel_count = live_branches.count(out, "strategists", settings["count"])
     if panel_count >= 2:
         import strategist_panel
         await strategist_panel.run_panel(
@@ -410,6 +417,8 @@ async def run_strategist(state, mode: str, problem_file: str, related_work_file:
             tracker=tracker,
         )
     else:
+        from strategist_panel import _seat_role_cfg
+        role_cfg = _seat_role_cfg(config, role_cfg, 1)
         prompt = load_prompt(
             prompts_dir, "decomposition-prover/strategist.md",
             mode=mode, problem_file=problem_file, related_work_file=related_work_file,
@@ -429,7 +438,7 @@ async def run_strategist(state, mode: str, problem_file: str, related_work_file:
         response = await run_model_for_agent(
             agent_role_cfg=role_cfg, prompt=prompt, working_dir=out, config=config,
             claude_opts=get_claude_opts_for_role(config, role_cfg) if role_cfg["provider"] == "claude" else claude_opts,
-            tracker=tracker, call_name=f"strategist_{mode.lower()}",
+            tracker=tracker, call_name=f"strategist_1_{mode.lower()}",
             instructions=agent_instructions(out, "strategist", read_file(STRATEGIST_SKILL_PATH)),
         )
         if decomp_logger:
@@ -523,6 +532,33 @@ def judgment_to_bank(state, sid: str, attempt: int, j: dict) -> None:
         print(f"[DecompProver] judgment not added to the bank: {exc}")
 
 
+async def review_blocker(out, sid, attempt, config, claude_opts, tracker):
+    """One optional Chair decision after the judge retires an attempted route."""
+    if not os.environ.get("QED_HARNESS") or not subprojects.enabled(out, config):
+        return
+    step = subprojects.blocker(strategies.statuses(out).get(sid, {}))
+    if not step or any(r["strategy"] == sid and r["attempt"] == attempt
+                       for r in subprojects.requests(out)):
+        return
+    role = get_agent_role_cfg(config, "strategist")
+    try:
+        prompt = subprojects.review_prompt(out, sid, step)
+        response = await run_model_for_agent(
+            agent_role_cfg=role, prompt=prompt, working_dir=out, config=config,
+            claude_opts=get_claude_opts_for_role(config, role) if role["provider"] == "claude" else claude_opts,
+            tracker=tracker, call_name=f"strategist_subproject_a{attempt}_{sid}",
+            instructions=agent_instructions(out, "strategist"))
+        blocks = subprojects.BLOCK.findall(response or "")
+        if not blocks:
+            return
+        if len(blocks) != 1:
+            raise ValueError("Only one theorem can be delegated per blocker.")
+        subprojects.propose(out, config, "strategist", json.loads(blocks[0]), expected=(sid, step))
+    except (ValueError, OSError, yaml.YAMLError) as exc:
+        board.post(out, "orchestrator", f"Skipped subproject for {sid} {step}. {exc}",
+                   to=["human", "strategist"], parse_mentions=False)
+
+
 async def strategy_for_attempt(state, problem_file: str, related_work_file: str, prompts_dir: str,
                                config: dict, claude_opts: dict, decomp_logger=None, tracker=None) -> str:
     """Strategy section for this attempt's decomposer (idempotent, resume-safe).
@@ -580,6 +616,13 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
                     out, "decomposition", f"attempt_{prev_attempt}", "revision_*", "proof_*",
                     "regulator_decision.md")), key=os.path.getmtime)
                 preferred = strategies.preferred_from(read_file(decisions[-1]) if decisions else "")
+                if status == "blocked":
+                    await review_blocker(out, prev, prev_attempt, config, claude_opts, tracker)
+        # Wait outside both the selection lock and the model semaphore. A resumed
+        # branch may already have recorded the judgment before it was stopped.
+        if prev and await subprojects.await_result(out, prev, prev_attempt, state.attempt):
+            selection.note_choice(out, state.attempt, prev)
+            return strategies.decomposer_section(out, state.attempt)
         async with _STRATEGY_LOCK:
             # Stagnation protocol: no progress over the last few judged attempts ->
             # the strategist reviews what failed and questions shared assumptions.
@@ -773,7 +816,7 @@ def parse_verdict(response: str) -> str:
     """Extract PASS or FAIL from verifier response.
 
     NOTE: This function is currently unused. The main orchestration loop uses
-    run_verdict() instead, which returns DONE/CONTINUE. Kept for potential
+    reports_pass() instead. Kept for potential
     future use or alternative parsing needs.
     """
     response_upper = response.upper()
@@ -2059,6 +2102,14 @@ async def run_regulator(
     model_provider = role_cfg["provider"]
     decomp_config = config.get("decomposition", DEFAULT_CONFIG)
 
+    eff_max_decompositions = decomp_config.get("max_decompositions", 3)
+    untried_strats = 0
+    if strategist_settings(config)["enabled"]:
+        slist = strategies.load_map(state.output_dir).get("strategies") or []
+        if slist:
+            untried_strats = strategies.untried_count(state.output_dir)
+            eff_max_decompositions = max(eff_max_decompositions, state.attempt + untried_strats, len(slist))
+
     # Build state file content
     state_content = f"""
 attempt: {state.attempt}
@@ -2066,7 +2117,8 @@ revision: {state.revision}
 proof: {state.proof}
 max_proof_attempts: {decomp_config.get('max_proof_attempts', 3)}
 max_revisions: {decomp_config.get('max_revisions', 2)}
-max_decompositions: {decomp_config.get('max_decompositions', 3)}
+max_decompositions: {eff_max_decompositions}
+untried_strategies_remaining: {untried_strats}
 """
 
     # Get attempt history (all attempts for FINAL mode, current revision for DECIDE mode)
@@ -2088,7 +2140,7 @@ max_decompositions: {decomp_config.get('max_decompositions', 3)}
         attempt_history=attempt_history,
         max_proof_attempts=decomp_config.get('max_proof_attempts', 3),
         max_revisions=decomp_config.get('max_revisions', 2),
-        max_decompositions=decomp_config.get('max_decompositions', 3),
+        max_decompositions=eff_max_decompositions,
         output_file=output_file,
         plan_history_file=state.get_plan_history_file(),
         verification_phase=verification_phase,
@@ -2170,7 +2222,7 @@ async def run_structural_verification(
     """Run structural verification on the proof.
 
     Returns the path to the verification report file.
-    The verdict is determined separately by run_verdict().
+    The verdict is determined separately by reports_pass().
     ``output_name``/``role_override``/``instructions`` let the verification
     cascade run a cheaper screening pass into a separate report.
     """
@@ -2253,7 +2305,7 @@ async def run_detailed_verification(
     """Run detailed verification on the proof.
 
     Returns the path to the verification report file.
-    The verdict is determined separately by run_verdict().
+    The verdict is determined separately by reports_pass().
     See :func:`run_structural_verification` for the cascade parameters.
     """
     role_cfg = {**get_agent_role_cfg(config, "detailed_verifier"), **(role_override or {})}
@@ -2318,98 +2370,9 @@ async def run_detailed_verification(
     return output_file
 
 
-async def run_verdict(
-    state: DecompositionState,
-    structural_report_file: str,
-    prompts_dir: str,
-    config: dict,
-    claude_opts: dict,
-    mode: str = "FINAL",
-    detailed_report_file: str = "",
-    decomp_logger: DecompositionLogger = None,
-    tracker=None,
-) -> str:
-    """Run verdict check on verification reports.
-
-    Args:
-        mode: "STRUCTURAL" to check structural only, "FINAL" to check both
-        structural_report_file: Path to structural verification report
-        detailed_report_file: Path to detailed verification report (only for FINAL mode)
-
-    Returns "DONE" if verification passes, "CONTINUE" otherwise.
-    """
-    # Deterministic verdict: the reports already end in "Overall Verdict:
-    # PASS/FAIL", so reading them costs no tokens. The model is only a fallback
-    # for reports whose verdict line cannot be parsed.
-    decomp_config = config.get("decomposition", {})
-    if decomp_config.get("verdict_mode", "deterministic") == "deterministic":
-        reports = [structural_report_file]
-        if mode == "FINAL":
-            reports.append(detailed_report_file)
-        parsed = [parse_report_verdict(read_file(p)) if p else "FAIL" for p in reports]
-        if None not in parsed:
-            verdict = "DONE" if all(v == "PASS" for v in parsed) else "CONTINUE"
-            if decomp_logger:
-                decomp_logger.log(f"Deterministic {mode} verdict: {verdict} (reports: {parsed})")
-                decomp_logger.log_agent_result("verdict", f"{mode} verdict: {verdict}")
-            return verdict
-        if decomp_logger:
-            decomp_logger.log("Could not parse a report verdict; falling back to the verdict agent")
-
-    role_cfg = get_agent_role_cfg(config, "verdict")
-    model_provider = role_cfg["provider"]
-
-    prompt = load_prompt(
-        prompts_dir,
-        "decomposition-prover/verdict_proof.md",
-        mode=mode,
-        structural_verification_file=structural_report_file,
-        detailed_verification_file=detailed_report_file if mode == "FINAL" else "",
-    )
-
-    if decomp_logger:
-        if mode == "STRUCTURAL":
-            decomp_logger.log_agent_call(
-                "verdict", "Verdict on structural verification",
-                model_provider,
-                {"mode": mode}
-            )
-            decomp_logger.update_status(
-                state="VERDICT_STRUCTURAL",
-                recent_activity="Running structural verdict check"
-            )
-        else:
-            decomp_logger.log_agent_call(
-                "verdict", "Final verdict on verification results",
-                model_provider,
-                {"mode": mode}
-            )
-            decomp_logger.update_status(
-                state="VERDICT_FINAL",
-                recent_activity="Running final verdict check"
-            )
-
-    response = await run_model_for_agent(
-        agent_role_cfg=role_cfg,
-        prompt=prompt,
-        working_dir=state.output_dir,
-        config=config,
-        claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
-        tracker=tracker,
-        call_name=f"verdict_{mode.lower()}",
-    )
-
-    # Parse verdict from response
-    response_upper = response.strip().upper()
-    if "DONE" in response_upper:
-        verdict = "DONE"
-    else:
-        verdict = "CONTINUE"
-
-    if decomp_logger:
-        decomp_logger.log_agent_result("verdict", f"{mode} verdict: {verdict}")
-
-    return verdict
+def reports_pass(*paths: str) -> bool:
+    """Only explicit, consistent PASS reports can advance or accept a proof."""
+    return bool(paths) and all(path and parse_report_verdict(read_file(path)) == "PASS" for path in paths)
 
 
 # ---------------------------------------------------------------------------
@@ -2467,6 +2430,9 @@ def escalation_override(config: dict) -> dict | None:
     entry under ``tiers:``; returns None when it is unset or undefined.
     """
     cascade = (config.get("decomposition", {}) or {}).get("verification_cascade", {}) or {}
+    custom = ((config.get("decomposition") or {}).get("models") or {}).get("escalated_verifier")
+    if custom:
+        return dict(apply_tier(config, custom), tier_name=custom.get("tier", "escalated_verifier"))
     tier = cascade.get("escalate_tier", "architect")
     tiers = config.get("tiers", {}) or {}
     if not tier or tier not in tiers:
@@ -2625,11 +2591,7 @@ async def run_verification_cascade(
 
     # Full-effort verification: the only path that can accept a proof.
     s_path = await confirm("structural", "structural_verification.md")
-    verdict = await run_verdict(state=state, structural_report_file=s_path,
-                                prompts_dir=prompts_dir, config=config,
-                                claude_opts=claude_opts, mode="STRUCTURAL",
-                                decomp_logger=decomp_logger, tracker=tracker)
-    if verdict == "CONTINUE":
+    if not reports_pass(s_path):
         return {"verdict": "CONTINUE", "phase": "structural", "feedback": read_file(s_path)}
 
     judge = lemma_bank.judgment_section(state.output_dir, tag) if bank_on else ""
@@ -2641,11 +2603,7 @@ async def run_verification_cascade(
             if decomp_logger:
                 decomp_logger.board_event("Lemma bank: " + ", ".join(
                     f"{k} {v}" for k, v in changed.items()), type="info")
-    verdict = await run_verdict(state=state, structural_report_file=s_path,
-                                prompts_dir=prompts_dir, config=config,
-                                claude_opts=claude_opts, mode="FINAL",
-                                detailed_report_file=d_path,
-                                decomp_logger=decomp_logger, tracker=tracker)
+    verdict = "DONE" if reports_pass(s_path, d_path) else "CONTINUE"
     # Acceptance needs K independent clean detailed passes (Huang & Yang accept
     # after several consecutive clean verifications). Each extra pass is a fresh
     # call that has not seen the others; any FAIL sends its report back.
@@ -2697,11 +2655,42 @@ async def run_decomposition_prover(
     original = run_model_for_agent
     run_model_for_agent = with_ledger(original, output_dir)
     try:
-        if n <= 1 or not strategist_settings(config)["enabled"]:
+        if not strategist_settings(config)["enabled"] or (n <= 1 and not os.path.isfile(os.path.join(output_dir, "project_config.yaml"))):
             return await _run_line(*args)
         return await _run_branches(*args, n=n)
     finally:
         run_model_for_agent = original
+
+
+def _recover_pending_override(out, names):
+    """Older servers created an empty attempt without moving the branch cursor."""
+    reg = branches.registry(out)
+    latest = _find_max_numbered_dir(os.path.join(out, "decomposition"), "attempt_")
+    if not latest or latest < reg["next"] or branches.branch_of(out, latest):
+        return
+    pending = os.path.join(out, "decomposition", f"attempt_{latest}")
+    if not os.path.isdir(os.path.join(pending, "revision_1", "proof_1")):
+        return
+    if any(files for _, _, files in os.walk(pending)):
+        return
+    # A normal resume or a manually created directory must respect GIVE_UP.
+    event = next((m for m in reversed(board.read_all(out))
+                  if m.get("type") == "event" and "overrode GIVE_UP and granted" in m.get("text", "")), None)
+    if not event or not re.search(rf"advancing to attempt {latest}\b", event["text"]):
+        return
+    heads = [(a, name) for name in names if (a := branches.current(out, name))
+             and branches.status(out, name) != "done"
+             and detect_decomposition_resume(out, a)["resume_point"] == "give_up"]
+    if heads:
+        previous, name = max(heads)
+        # Otherwise Stage 2 reuses the failed run's summary even after success.
+        summary = os.path.join(out, "proof_effort_summary.md")
+        if os.path.isfile(summary):
+            archive = os.path.join(out, "decomposition", f"attempt_{previous}",
+                                   f"summary_before_override_{latest}.md")
+            if not os.path.exists(archive):
+                os.rename(summary, archive)
+        branches.restart_attempt(out, name, latest)
 
 
 async def _run_branches(problem_file, related_work_file, output_dir, config, prompts_dir,
@@ -2734,7 +2723,10 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
                                claude_opts, logger, tracker)
     if strategies.consume_continue(out):
         branches.reset_running(out)
+    branches.adopt_serial_attempts(out)
+    n = live_branches.count(out, "branches", n)
     names = branches.names(n)
+    _recover_pending_override(out, names)
     for name in names:
         if branches.status(out, name) == "done":
             a = branches.current(out, name)
@@ -2755,22 +2747,27 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
     stop = asyncio.Event()
     log.log(f"Starting {n} parallel branches: {', '.join(names)}")
     log.board_event(f"Starting {n} parallel branches ({', '.join(names)}), one strategy each.", type="info")
-    tasks = {}
-    for name in names:
-        # "stopped": cancelled or crashed last time; a resume runs it again (a branch that
-        # finished with a proof returned above, so nothing proved is redone).
+    def launch(slot):
+        name = f"b{slot}"
         if branches.status(out, name) in ("running", "stopped"):
-            tasks[asyncio.create_task(_run_line(problem_file, related_work_file, out, config, prompts_dir,
-                                                claude_opts, logger, tracker, branch=name, stop=stop))] = name
+            branches.set_status(out, name, "running")
+            return asyncio.create_task(_run_line(problem_file, related_work_file, out, config, prompts_dir,
+                                                 claude_opts, logger, tracker, branch=name, stop=stop))
+
+    def stopped(slot):
+        name = f"b{slot}"
+        if branches.status(out, name) == "running":
+            branches.set_status(out, name, "stopped")
+
+    pool = live_branches.Pool(out, n, launch, stopped)
     result = ""
     crashed = []
     limit = None
     try:
-        pending = set(tasks)
-        while pending and not result and not limit:
-            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
-            for t in done:
-                name = tasks[t]
+        await pool.start()
+        while pool.pending and not result and not limit:
+            for slot, t in await pool.next():
+                name = f"b{slot}"
                 try:
                     r = t.result()
                 except UsageLimitError as exc:
@@ -2788,15 +2785,13 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
                     result = r
                     log.log(f"Branch {name} found a verified proof; stopping the other branches")
                     log.board_event(f"Branch {name} found a verified proof; stopping the others.", type="info")
-        for t in pending:
-            t.cancel()
-        if pending:
-            await asyncio.gather(*pending, return_exceptions=True)
-            for t in pending:
-                if branches.status(out, tasks[t]) == "running":
-                    branches.set_status(out, tasks[t], "stopped")
     finally:
+        names = branches.names(pool.size)
         run_model_for_agent = original
+        await pool.close()
+    if not result:
+        pool.check_stop()
+        await safe_stop.checkpoint()
     if limit and not result:
         raise limit
     if result:
@@ -2804,7 +2799,7 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
         log.update_status(state="COMPLETED", recent_activity="A branch's proof was verified")
         return result
     reg = branches.registry(out)["branches"]
-    if any(b["status"] == "exhausted" for b in reg.values()):
+    if any(reg.get(name, {}).get("status") == "exhausted" for name in names):
         report = strategies.pause(out, max(branches.current(out, nm) or 0 for nm in names),
                                   "every branch ran out of strategies")
         log.log(f"All branches exhausted their strategies; pausing for the user. Report: {report}")

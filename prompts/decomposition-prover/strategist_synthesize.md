@@ -12,7 +12,7 @@ Panel ideation files:
 Panel peer-critique files:
 {critique_files}
 
-Synthesize the panel's best distinct routes into TWO files:
+Synthesize the panel's best distinct routes in two parts in your reply. The harness writes the files:
 
 1. `{output_file}` — valid YAML matching the QED strategy map schema:
 ```yaml

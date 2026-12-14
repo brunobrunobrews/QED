@@ -52,6 +52,11 @@
   pre.tree { font: 13.5px/1.55 var(--mono); background: var(--panel); border: 1px solid var(--line);
              border-radius: 12px; padding: 16px 20px; overflow-x: auto; color: #cdd6f4; }
   pre.tree .c { color: var(--dim); }
+  .delegation ul { list-style: none; padding-left: 0; margin: 8px 0; }
+  .delegation li { border-left: 2px solid var(--line); padding: 4px 0 4px 14px; }
+  .delegation .cap { color: var(--mute); }
+  main a { color: var(--accent); }
+  @media (max-width: 760px) { h2 { scroll-margin-top: 72px; } }
   /* SVG shared */
   svg text { font-family: "Segoe UI", "Source Sans Pro", sans-serif; fill: var(--text); }
   svg .lbl { font-size: 13px; font-weight: 600; }
@@ -92,6 +97,7 @@
   <a href="#verificacion">4 · Verificación</a>
   <a href="#estrategias">5 · Panel de 3 estrategas y selección</a>
   <a href="#ramas">6 · Ramas en paralelo</a>
+  <a href="#subproyectos">6b · Subproyectos y paradas</a>
   <a href="#memoria">7 · Memoria compartida</a>
   <a href="#roles">8 · Roles, tiers y modelos</a>
   <a href="#humano">9 · Humano en el ciclo y HITL</a>
@@ -330,7 +336,7 @@ Los límites por defecto siguen el paper: 3 pruebas por plan, 2 planes por inten
   <path class="ar ar-warn" d="M430 430 C 250 430, 115 330, 115 196" marker-end="url(#a3y)"/>
   <text class="sm" x="210" y="452" style="fill:#f2b33d">REWRITE → nuevo intento</text>
   <text class="sm" x="210" y="466">antes: juez de estrategia</text>
-  <text class="sm" x="210" y="480">y selección (sección 5)</text>
+  <text class="sm" x="210" y="480">selección o consulta al Chair (§6b)</text>
 </g>
   <text class="sm" x="960" y="636" text-anchor="end">después, Etapa 2: proof_effort_summary.md</text>
 </svg>
@@ -477,7 +483,9 @@ paralela de crítica cruzada para desafiar supuestos y proponer híbridos, y una
 <h3>Cómo se elige la siguiente estrategia (<code>selection: llm</code>)</h3>
 <ul>
   <li><b>Decisión directa por LLM (sin bandido ruidoso):</b> Con 2–10 intentos por corrida, QED usa <code>selection: llm</code> directamente para evitar sobreajuste con muestras mínimas.</li>
-  <li><b>Regla:</b> Si el Juez dictamina <code>VIABLE</code> (con intentos disponibles), la ruta continúa; en <code>REFUTED</code>, <code>BLOCKED</code> o agotamiento, manda el <code>Next strategy: STn</code> del Regulador o el ranking consensuado del panel.</li>
+  <li>Si quedan intentos, una ruta <code>VIABLE</code> continúa. Con <code>BLOCKED</code>, el Chair puede
+  <a href="#subproyectos">delegar el teorema pendiente</a>. Cuando toca cambiar de ruta, QED sigue la
+  sugerencia del regulador o, en su defecto, el orden del panel.</li>
   <li><b>Seguimiento de avance:</b> <code>selection.py</code> conserva la contabilidad de progreso verificado (incluyendo <code>1.0</code> al verificar una prueba) para detectar estancamiento y alimentar la UI.</li>
 </ul>
 
@@ -508,6 +516,60 @@ una rama es la lista ordenada de los intentos que le tocan (<code>decomposition/
   </g>
 </svg>
 </div>
+
+<!-- ===================================================================== -->
+<h2 id="subproyectos">6b · Subproyectos anidados en modo Tight</h2>
+<p>Cuando el juez marca el último intento como <code>BLOCKED</code> e identifica un paso guardado,
+el Harness consulta al <b>estratega principal</b> (<code>@strategist</code>, el Chair). Solo el Chair
+puede solicitar un subproyecto. Los panelistas, el descomponedor y los agentes de prueba aportan
+el enunciado pendiente, los intentos fallidos y los contraejemplos. El Chair puede rechazar la
+delegación. Es un último recurso para demostrar un teorema indispensable.</p>
+<div class="fig delegation">
+  <b>Ejemplo · dos ramas independientes</b>
+  <ul>
+    <li><span class="tag t-l">b1 · ST1</span> espera el lema de selección de STEP8
+      <ul><li><span class="tag t-a">Subproyecto</span> intenta demostrar el lema y espera un resultado auxiliar
+        <ul><li><span class="tag t-w">Subproyecto de segundo nivel</span> investiga el resultado auxiliar</li></ul>
+      </li></ul>
+    </li>
+    <li><span class="tag t-w">b2 · ST2</span> sigue trabajando mientras b1 espera</li>
+  </ul>
+  <div class="cap">Las solicitudes bajan por el árbol. Cada prueba verificada vuelve al proyecto que la solicitó para su revisión.</div>
+</div>
+<p>La rama en espera libera su turno de modelo. Cada subproyecto usa una rama, un estratega y hasta tres
+estrategias. Recibe el teorema exacto, las indicaciones del Chair, el plan original, el dictamen y la
+evidencia del intento fallido. El proyecto padre revisa el enunciado y la prueba antes de usarlos y
+aún debe verificar su propio resultado. Si la solicitud falla o se rechaza, la rama puede pasar a otra estrategia.</p>
+<h3>Aprobación y solicitudes sobre intentos anteriores</h3>
+<p>HITL exige aprobación en cada nivel. Auto pide confirmación si se repite trabajo, hay otro subproyecto
+activo, se retrasa la solicitud, hay avisos de cuota, el proyecto es externo, ya hubo tres inicios
+automáticos en el mismo proyecto o se superan tres generaciones. QED rechaza los enunciados que repiten
+los de un antecesor. Para desactivar la delegación, pon <code>decomposition.subprojects.enabled</code>
+en <code>false</code>.</p>
+<p>Para retomar un bloqueo anterior, envía <code>/subproject ST1 STEP8</code> a <code>@strategist</code>
+con <b>Ask &amp; Reply Now</b> en el Board. Sustituye los identificadores por los tuyos. En Auto puede
+consumir cuota aunque el proyecto padre esté detenido. Si la rama ya cambió de estrategia,
+<b>Revisit</b> da prioridad a la anterior en la siguiente asignación libre.</p>
+<h3>¿Qué proyecto controla la parada?</h3>
+<div class="grid">
+  <div class="card"><b>Detener un subproyecto directamente</b><p>QED te advierte y, cuando termina la parada,
+  avisa al Chair del proyecto padre en el Board. La rama retoma la misma estrategia desde el trabajo
+  guardado sin dar por demostrado el teorema. Si el padre está detenido, espera a que elijas Continue.</p></div>
+  <div class="card"><b>Detener el proyecto padre</b><p>Immediate Stop interrumpe todo el árbol vinculado.
+  Safe Stop permite guardar el avance de las llamadas activas. Los descendientes heredan la parada y las ramas
+  en espera siguen en pausa. Los proyectos liberados con <em>Continue without result</em> siguen por su cuenta.</p></div>
+  <div class="card"><b>Detener un proyecto intermedio</b><p>También se detienen sus descendientes.
+  Su padre recibe el aviso de parada directa. Los proyectos hermanos siguen trabajando.</p></div>
+</div>
+<p><b>Solo el proyecto que inicia Safe Stop puede cancelarlo.</b> Si un hijo ya pidió una parada segura
+y después la pide el padre, el padre toma el control e invalida la opción de cancelar del hijo.
+Cancelar desde el padre permite que siga todo el grupo. En cuanto una ejecución confirma la parada,
+la decisión es irreversible para el grupo completo.</p>
+
+<p><b>Recuperación.</b> Un hijo debe esperar a que sus antecesores terminen la parada antes de reiniciarse.
+Detén o libera los descendientes activos antes de eliminar un proyecto o volver a un punto de control.
+Al retroceder se desvinculan las solicitudes de los intentos descartados. QED rechaza los resultados
+dañados y las pruebas de un enunciado que haya cambiado.</p>
 
 <!-- ===================================================================== -->
 <h2 id="memoria">7 · Memoria compartida</h2>
@@ -574,8 +636,8 @@ interfaz edita los tres tiers (y cada asiento del panel de estrategas si <code>c
 <!-- ===================================================================== -->
 <h2 id="humano">9 · El humano en el ciclo y compuertas HITL</h2>
 <div class="grid">
-  <div class="card"><b>Auto vs. compuertas HITL</b><p><b>Automático</b> (por defecto) corre de punta a punta; <b>HITL</b>
-  (<code>code/hitl.py</code>) pausa tras el mapa de estrategias y/o el plan para aprobar, editar o volver a Auto.</p></div>
+  <div class="card"><b>Auto y HITL</b><p>HITL puede pausar tras el mapa o el plan. Cada
+  <a href="#subproyectos">subproyecto</a> requiere aprobación en HITL. Pasar a Auto conserva las decisiones pendientes.</p></div>
   <div class="card"><b>Brief y guía en vivo</b><p>Editable durante la corrida; un router determinista en Python
   separa guía y reglas etiquetadas del brief y archiva versiones previas en <code>human_help/history/</code>.</p></div>
   <div class="card"><b>Bandeja de atención y @menciones</b><p>Preguntas a <code>@human</code>, compuertas HITL, pausas
@@ -645,6 +707,10 @@ interfaz edita los tres tiers (y cada asiento del panel de estrategas si <code>c
 │   ├── IDEAS.md                <span class="c"># resumen de 1 página (también usado en Modo Loose)</span>
 │   ├── strategies.yaml         <span class="c"># mapa canónico + status.json + judgments/ + pitfalls.md</span>
 ├── decomposition/              <span class="c"># Modo Tight: STATUS.md, branches.json, attempt_N/revision_M/proof_K/</span>
+├── subprojects/                <span class="c"># solicitudes, contexto y pruebas recibidas</span>
+├── subproject_origin.json      <span class="c"># proyecto padre, solicitud y antecesores</span>
+├── subproject_result.json      <span class="c"># prueba verificada del subproyecto</span>
+├── .qed-stop · .qed-stop-state <span class="c"># parada y grupo de ejecución</span>
 ├── loose/
 │   ├── workspace.db            <span class="c"># Modo Loose: SQLite WAL (kv, messages, notes, experiments, tablas libres)</span>
 │   ├── milestones.jsonl        <span class="c"># hitos en vivo para Overview</span>
@@ -702,6 +768,8 @@ Por eso se trata aparte de los errores normales, que sí se reintentan (30 s, 60
   <tr><td><code>loose_prover.py</code></td><td>Orquestador Modo Loose: lluvia de ideas opcional, sesiones persistentes con <code>--resume</code> en caliente y ciclo de árbitro independiente.</td></tr>
   <tr><td><code>qed_tool.py</code></td><td>CLI de Modo Loose y base SQLite WAL (<code>db</code>, <code>verify</code>, <code>ask-human</code>, <code>checkpoint</code>).</td></tr>
   <tr><td><code>proof_writeup.py</code></td><td>Etapa 1.5 de redacción y simplificación: archiva prueba cruda, inserta lemas del banco, pule + exporta <code>.tex</code> y pasa por el árbitro.</td></tr>
+  <tr><td><code>subprojects.py</code></td><td>Valida solicitudes del Chair, guarda evidencia y reserva la rama en espera.</td></tr>
+  <tr><td><code>safe_stop.py</code></td><td>Controla qué proyecto puede cancelar la parada del grupo antes de que se confirme.</td></tr>
   <tr><td><code>hitl.py</code></td><td>Compuertas de aprobación Automático vs. HITL tras mapa de estrategias y plan.</td></tr>
   <tr><td><code>strategies.py</code> · <code>selection.py</code></td><td>Mapa y estado de estrategias, selección <code>selection: llm</code>, seguimiento de progreso verificado, snapshots y pausa/continuar.</td></tr>
   <tr><td><code>branches.py</code> · <code>lemma_bank.py</code> · <code>board.py</code> · <code>ledger.py</code></td><td>Registro de ramas paralelas, banco de lemas por demanda, tablero @menciones y ledger <code>qed:</code>.</td></tr>
@@ -710,6 +778,7 @@ Por eso se trata aparte de los errores normales, que sí se reintentan (30 s, 60
 <h3>ui/ y ui/web/ — la interfaz React 19</h3>
 <table>
   <tr><th>Módulo</th><th>Responsabilidad</th></tr>
+  <tr><td><code>ui/subproject_manager.py</code></td><td>Vincula el árbol de proyectos, gestiona aprobaciones y devuelve pruebas verificadas o avisos de parada.</td></tr>
   <tr><td><code>ui/server.py</code></td><td>API REST en Starlette + Uvicorn + Watchdog, push en vivo por <code>/ws</code>, fork no destructivo y servicio de la SPA.</td></tr>
   <tr><td><code>ui/web/src/</code></td><td>SPA React 19 + Vite + TypeScript + Motion + Sonner: 4 vistas (Overview, Routes, Proof, Activity), Settings, ComposerDock, ModelWheel, KaTeX offline.</td></tr>
   <tr><td><code>ui/projects.py</code> · <code>telemetry.py</code> · <code>diff_view.py</code></td><td>Carpetas de proyectos, controles rápidos, telemetría e Inbox de atención, Diffs por sección.</td></tr>

@@ -28,10 +28,8 @@
     .magi-svg .unit-report { animation:unit-lock 850ms ease-out; }
     .magi-svg > g:not(.is-live) .unit-report { animation:unit-lock 850ms ease-out,idle-unit 5.8s ease-in-out infinite; }
     .magi-svg .is-live .magi-name { animation-duration:2.1s; }
-    .magi-idle-wave { animation:magi-scan 7.6s ease-in-out infinite; }
-    .magi-dial { animation:dial 6.8s ease-in-out infinite; }
     .ops-gauge path { transition:transform .52s cubic-bezier(.2,.85,.3,1.2); }
-    .ops-gauge text,.digit-roll { animation:digit-in .32s ease-out; }
+    .ops-gauge text { animation:digit-in .32s ease-out; }
     .ops-heart { stroke-dasharray:1; animation:heartbeat 1.2s ease-out; }
     .at-passed { transform-box:fill-box; transform-origin:center; animation:collapse .62s ease-out; }
     .comm-link,.comm-hit,.received .mhead,.lane .bar.live { animation:energize .85s ease-out; }
@@ -84,7 +82,6 @@
   .shell *:not(.eu-af,.eu-af *),.shell *:not(.eu-af,.eu-af *)::after,.shell *:not(.eu-af,.eu-af *)::before { animation:none!important; transition:none!important; }
 }
 @keyframes idle-unit { 0%,100% {stroke-opacity:.62} 50% {stroke-opacity:1;filter:drop-shadow(0 0 5px #ff963b)} }
-@keyframes dial { 50% {opacity:.48} }
 @keyframes unit-lock { 20% {stroke:#8effc7;stroke-width:5;fill:#164a31} }
 @keyframes digit-in { from {opacity:.35;translate:0 -5px;filter:brightness(2)} }
 @keyframes heartbeat { from {opacity:1;stroke-dashoffset:1} 55% {opacity:1;stroke-dashoffset:0} to {opacity:0} }

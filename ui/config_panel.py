@@ -391,11 +391,6 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
         out["patch_mode"] = st.checkbox(
             "Targeted patches on REVISE_PROOF", value=bool(decomp_cfg.get("patch_mode", True)),
             key="arch_patch_mode", help="Rewrite only the steps the regulator lists as failing.")
-        out["verdict_mode"] = st.radio(
-            "Verdict", ["deterministic", "llm"], horizontal=True,
-            index=0 if decomp_cfg.get("verdict_mode", "deterministic") == "deterministic" else 1,
-            key="arch_verdict_mode", help="deterministic: read the reports in Python (no tokens).")
-
         st.markdown("**Execution mode (Automatic vs. Human-in-the-Loop)**")
         hc = decomp_cfg.get("hitl", {}) or {}
         cur_mode = "hitl" if str(hc.get("mode", "auto")).lower() == "hitl" else "auto"
@@ -537,21 +532,6 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
                                                           int(lb.get("archive_after_failures", 2)),
                                                           key="arch_lb_archive", disabled=not lb_on)),
         }
-        lib = lb.get("librarian", {}) or {}
-        c1, c2 = st.columns(2)
-        out["lemma_bank"]["librarian"] = {
-            **lib,
-            "enabled": c1.checkbox("Librarian answers bank queries", value=bool(lib.get("enabled", True)),
-                                   key="arch_lb_lib", disabled=not lb_on,
-                                   help="A cheap model (models.librarian, Haiku by default) picks the "
-                                        "entries relevant to an agent's question. Banks up to the size on "
-                                        "the right are searched by keyword instead, at no cost. The same "
-                                        "model sorts the brief before the strategist reads it."),
-            "direct_max": int(c2.number_input("Keyword search up to N entries", 0, 200,
-                                              int(lib.get("direct_max", 12)), key="arch_lb_direct",
-                                              disabled=not lb_on)),
-        }
-
         st.markdown("**Token economy** (no model calls)")
         ec = decomp_cfg.get("economy", {}) or {}
         out["economy"] = {

@@ -56,6 +56,7 @@ def start_pipeline(
     os.makedirs(output_abs, exist_ok=True)
     log_path = os.path.join(output_abs, "pipeline_stdout.log")
     env = os.environ.copy()
+    env["QED_HARNESS"] = "1"
     env.setdefault("QED_PYTHON", sys.executable)
 
     if os.name == "nt":
@@ -67,13 +68,26 @@ def start_pipeline(
         with open(config_path, "w", encoding="utf-8") as f:
             yaml.safe_dump(config, f, sort_keys=False)
         fwd = lambda p: p.replace("\\", "/")
+        cmd = [_git_bash(), fwd(RUN_SH), fwd(problem_abs), fwd(output_abs), fwd(config_path)]
+        # Detach from the UI server's console and job object so restarting the
+        # UI server never kills an active or quota-waiting proof pipeline.
+        base_flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+        breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
         with open(log_path, "a") as log:
-            return subprocess.Popen(
-                [_git_bash(), fwd(RUN_SH), fwd(problem_abs), fwd(output_abs), fwd(config_path)],
-                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
-                cwd=PROJECT_ROOT, env=env,
-            )
+            try:
+                return subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=base_flags | breakaway,
+                    cwd=PROJECT_ROOT, env=env,
+                )
+            except OSError:
+                return subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=base_flags,
+                    cwd=PROJECT_ROOT, env=env,
+                )
 
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as run_config, open(log_path, "a") as log:
         yaml.safe_dump(config, run_config, sort_keys=False)
@@ -136,7 +150,7 @@ def get_resume_options(output_dir: str) -> list[dict]:
         {
             "kind": "scratch",
             "attempt": None, "revision": None, "proof": None,
-            "label": "From scratch (delete everything)",
+            "label": "From scratch (keep theorem, brief, attachments and settings)",
         }
     ]
 
@@ -206,8 +220,14 @@ def _wipe_stage2(output_dir: str) -> None:
     # Top-level proof.md is only written on success; remove so the new run
     # doesn't believe the prior attempt's proof is still valid.
     _rm(os.path.join(output_dir, "proof.md"))
+    _rm(os.path.join(output_dir, "subproject_result.json"))
     # Failure marker would block retry logic.
     _rm(os.path.join(decomp_root(output_dir), "failure_analysis.md"))
+
+
+def clear_completion_markers(output_dir: str) -> None:
+    """Clear Stage 1.5 / Stage 2 completion & failure markers while preserving all attempts."""
+    _wipe_stage2(output_dir)
 
 
 def prepare_resume(output_dir: str, option: dict) -> None:
@@ -240,12 +260,14 @@ def _prepare_resume_files(output_dir: str, option: dict) -> None:
     kind = option.get("kind", "scratch")
 
     if kind == "scratch":
+        # Keep human_help intact. It contains the brief, user uploads and guidance.
         for name in (
             "decomposition",
             "loose",
             "related_info",
             "literature_survey_log",
-            "human_help",
+            ".qed-handoffs",
+            "subprojects",
             "tmp",
             "board",
             "lemmas",

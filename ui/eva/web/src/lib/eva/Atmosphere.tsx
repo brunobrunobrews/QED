@@ -1,6 +1,5 @@
 ﻿import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { magiUnitByIndex } from '../magi';
-import './atmosphere.css';
 
 type Motion = 'on' | 'off';
 const key = 'qed.eva.cinematic';

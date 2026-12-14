@@ -31,7 +31,7 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
     () =>
       cards.filter((c) => {
         if (filter === 'all') return true;
-        if (filter === 'active') return c.status === 'active' || c.status === 'viable' || c.status === 'succeeded';
+        if (filter === 'active') return c.status === 'waiting for child' || c.status === 'active' || c.status === 'viable' || c.status === 'succeeded';
         if (filter === 'closed') return c.status === 'exhausted' || c.status === 'refuted' || c.status === 'blocked';
         return c.status === 'untried';
       }),

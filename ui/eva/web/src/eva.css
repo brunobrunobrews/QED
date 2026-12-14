@@ -437,6 +437,17 @@
   to { transform: translateX(-50%); }
 }
 
+/* The animated dock is a stacking context. Keep Board captions below its popovers. */
+.main > .dock {
+  position: relative;
+  z-index: 20;
+}
+.dock .pop-card {
+  background-color: var(--surface);
+  max-height: min(65vh, 36rem);
+  overflow-y: auto;
+}
+
 /* ComposerDock & Cards NERV Refinement */
 .dock {
   border-top: 1px solid var(--border);
@@ -624,16 +635,26 @@
 }
 .magi-terminal .magi-wing > button { align-self: flex-end; }
 .magi-terminal textarea { font-size: .95rem; }
+.magi-sweep {
+  pointer-events: none;
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, #88ffc51c, transparent);
+}
 @keyframes magi-scan {
-  to { transform: translateX(1560px); }
+  from { transform: translateX(-100%); opacity: 0; }
+  20%, 80% { opacity: 1; }
+  to { transform: translateX(340%); opacity: 0; }
 }
 @keyframes magi-deliberate {
   0%, 100% { fill: #ffad52; opacity: 1; }
-  50% { fill: #ff721b; opacity: .32; }
+  50% { fill: #ff8828; opacity: .78; }
 }
 .magi-svg .is-live .magi-name { fill: #ffcb7c; }
 @media (prefers-reduced-motion: no-preference) {
-  html:not([data-motion="off"]) .magi-trough { animation: magi-scan 2.5s linear forwards; }
+  html:not([data-motion="off"]) .magi-sweep { animation: magi-scan 2.5s linear; }
   html:not([data-motion="off"]) .is-live .magi-name {
     animation: magi-deliberate 3.8s ease-in-out infinite;
   }
@@ -729,6 +750,7 @@
   text-overflow: ellipsis;
 }
 .magi-cnum {
+  font-variant-numeric: tabular-nums;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -1275,7 +1297,7 @@
   overflow-x:auto; background:#050304; padding:.7rem .5rem;
 }
 .agent-lines button {
-  display:grid; grid-template-rows:1.6rem 12.5rem 2.9rem 1.45rem;
+  display:grid; grid-template-rows:1.6rem 12.5rem 2.9rem minmax(2.8rem,auto) 1.45rem;
   align-items:center; padding:0 .28rem; color:#811422;
   background:linear-gradient(90deg,transparent 49%,#923f1b 49% 50%,transparent 50%) center / 100% 86% no-repeat;
 }
@@ -1686,4 +1708,31 @@
     border-left: 0;
     border-top: 1px solid #952414;
   }
+}
+
+.agent-lines .channel-model {
+  font: 600 .68rem/1.25 var(--font-mono);
+  color: #ffd7a2;
+  overflow-wrap: anywhere;
+}
+.nerve-row .nerve-slab {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  height: auto;
+  min-height: 2.5rem;
+  padding-block: .3rem;
+  gap: .22rem;
+}
+.nerve-slab .nerve-lbl { max-width: 100%; }
+.nerve-model {
+  font: 600 .68rem/1.2 var(--eva-mono);
+  overflow-wrap: anywhere;
+  color: white;
+}
+.monolith .slab-front .slab-model {
+  display: block;
+  font: bold calc(var(--slab)*.09)/1.15 monospace;
+  overflow-wrap: anywhere;
+  max-width: 96%;
 }

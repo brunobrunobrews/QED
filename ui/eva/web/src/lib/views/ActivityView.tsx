@@ -2,7 +2,7 @@ import { CallScope } from '../eva/ProofInstruments';
 import { useMemo, useState } from 'react';
 import { AgentChannels, AgentTree } from '../eva/AgentCouncil';
 import { CopyPill } from '../components/CopyPill';
-import { MathText } from '../components/MathText';
+import { BoardMessage } from '../../../../../web/src/lib/components/BoardMessage';
 import { Switch } from '../components/Switch';
 import { useSlidingPill } from '../useSlidingPill';
 import { api } from '../api';
@@ -249,7 +249,7 @@ export function ActivityView({ projectId, activity, onConnect }: ActivityViewPro
                       {m.ts}
                     </span>
                   </div>
-                  {m.text ? <MathText text={m.text} block /> : null}
+                  {m.text ? <BoardMessage key={m.ts} projectId={projectId} message={m} /> : null}
                 </div>
               ))
             )}

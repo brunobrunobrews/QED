@@ -1,7 +1,12 @@
+import { RetryQuota } from './lib/components/RetryQuota';
+import { Subprojects } from './lib/components/Subprojects';
+import { StopDialog, type StopTarget } from './lib/components/StopDialog';
+import type { HarnessSession } from './useHarness';
+import { ThemeSwitch } from './ThemeSwitch';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Toaster, toast } from 'sonner';
-import { api, connectWs, type ProjectSummary } from './lib/api';
+import { api } from './lib/api';
 import { useSlidingPill } from './lib/useSlidingPill';
 import { Accordion } from './lib/components/Accordion';
 import { MathText } from './lib/components/MathText';
@@ -11,7 +16,7 @@ import { RoutesView } from './lib/views/RoutesView';
 import { ProofView } from './lib/views/ProofView';
 import { ActivityView } from './lib/views/ActivityView';
 import { BoardView } from './lib/views/BoardView';
-import { SettingsView, type Prefs } from './lib/views/SettingsView';
+import { SettingsView } from './lib/views/SettingsView';
 
 const LENSES = [
   { id: 'overview', label: 'Overview' },
@@ -21,7 +26,7 @@ const LENSES = [
   { id: 'activity', label: 'Activity' },
 ] as const;
 
-type LensId = (typeof LENSES)[number]['id'];
+
 
 const POP_MOTION = {
   initial: { opacity: 0, y: -4, scale: 0.97 },
@@ -38,126 +43,24 @@ function statusTone(stt: string): string {
   return '';
 }
 
-export default function App() {
-  const [projectsList, setProjectsList] = useState<ProjectSummary[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [project, setProject] = useState<any>(null);
-  const [defaults, setDefaults] = useState<any>(null);
-  const [prefs, setPrefs] = useState<Prefs>({ ui_scale: 1, theme: 'dark', motion: 'on' });
-
-  const [screen, setScreen] = useState<'workspace' | 'settings' | 'defaults'>('workspace');
-  const [lens, setLens] = useState<LensId>('overview');
-
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'running' | 'open' | 'proved'>('all');
-
-  const [inboxOpen, setInboxOpen] = useState(false);
+export default function App({session}: {session: HarnessSession}) {
+  const {
+    projectsList, activeId, setActiveId, activeIdRef, project, setProject, defaults, prefs, ready,
+    screen, setScreen, lens, setLens, search, setSearch, filter, setFilter, inboxOpen, setInboxOpen,
+    titleDraft, setTitleDraft, pauseExtra, setPauseExtra, inboxReplies, setInboxReplies,
+    draftPrompt, setDraftPrompt, refreshList, refreshProject, refreshDefaults, openProject, updatePrefs,
+  } = session;
+  const [stopTarget, setStopTarget] = useState<StopTarget | null>(null);
   const [extOpen, setExtOpen] = useState(false);
   const [extPath, setExtPath] = useState('');
-  const [titleDraft, setTitleDraft] = useState('');
   const [editingTitle, setEditingTitle] = useState(false);
-  const [pauseExtra, setPauseExtra] = useState(3);
-  const [inboxReplies, setInboxReplies] = useState<Record<number, string>>({});
-  const [draftPrompt, setDraftPrompt] = useState('');
-
+  const [giveUpExtra, setGiveUpExtra] = useState(5);
+  const [overridingGiveUp, setOverridingGiveUp] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<ComposerDockHandle | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
-  const activeIdRef = useRef<string | null>(null);
-  activeIdRef.current = activeId;
-
   const filterPillRef = useSlidingPill(filter);
   const lensPillRef = useSlidingPill(screen === 'workspace' ? lens : '');
-
-  const applyPrefs = useCallback((p: Prefs) => {
-    setPrefs(p);
-    document.documentElement.style.setProperty('--ui', String(p.ui_scale));
-    document.documentElement.dataset.theme = p.theme;
-    document.documentElement.dataset.motion = p.motion;
-  }, []);
-
-  const updatePrefs = useCallback(
-    async (patch: Partial<Prefs>) => {
-      setPrefs((prev) => {
-        const next = { ...prev, ...patch };
-        document.documentElement.style.setProperty('--ui', String(next.ui_scale));
-        document.documentElement.dataset.theme = next.theme;
-        document.documentElement.dataset.motion = next.motion;
-        return next;
-      });
-      try {
-        applyPrefs(await api.putPrefs(patch));
-      } catch {
-        /* ignore */
-      }
-    },
-    [applyPrefs],
-  );
-
-  const refreshList = useCallback(async () => {
-    try {
-      const res = await api.listProjects();
-      setProjectsList(res.projects);
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  const refreshProject = useCallback(async (id?: string | null) => {
-    const target = id !== undefined ? id : activeIdRef.current;
-    if (!target) {
-      setProject(null);
-      return;
-    }
-    try {
-      const snap = await api.getProject(target);
-      if (activeIdRef.current === target) {
-        setProject(snap);
-        if (document.activeElement?.id !== 'inline-title') {
-          setTitleDraft(snap.meta.name);
-        }
-      }
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  const refreshDefaults = useCallback(async () => {
-    try {
-      setDefaults(await api.getDefaults());
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  const openProject = useCallback(
-    async (id: string | null) => {
-      setActiveId(id);
-      activeIdRef.current = id;
-      setScreen('workspace');
-      setLens('overview');
-      setInboxOpen(false);
-      setDraftPrompt('');
-      if (id) {
-        await refreshProject(id);
-      } else {
-        setProject(null);
-      }
-    },
-    [refreshProject],
-  );
-
-  // Initial load + live WebSocket
-  useEffect(() => {
-    api.getPrefs().then(applyPrefs).catch(() => {});
-    refreshList();
-    refreshDefaults();
-    const closeWs = connectWs(() => {
-      refreshList();
-      if (activeIdRef.current) refreshProject(activeIdRef.current);
-    });
-    return () => closeWs();
-  }, [applyPrefs, refreshList, refreshDefaults, refreshProject]);
 
   // Reset scroll to top on view or project change
   useEffect(() => {
@@ -313,8 +216,10 @@ export default function App() {
             ) : (
               filteredProjects.map((p) => {
                 const on = activeId === p.id;
+                const indent = Math.min(p.depth || 0, 6) * 1.1;
                 return (
-                  <button key={p.id} type="button" className={`prow${on ? ' on' : ''}`} onClick={() => openProject(p.id)} title={p.name}>
+                  <button key={p.id} type="button" className={`prow${p.parent ? ' subproject-row' : ''}${on ? ' on' : ''}`} onClick={() => openProject(p.id)} title={p.name}
+                    style={indent ? { marginInlineStart: indent + 'rem', width: 'calc(100% - ' + indent + 'rem)' } : undefined}>
                     <div className="prow-name">
                       {p.running ? <span className="spin" style={{ width: '0.65rem', height: '0.65rem' }} /> : null}
                       <span className="prow-title">
@@ -322,7 +227,7 @@ export default function App() {
                       </span>
                     </div>
                     <div className="prow-meta">
-                      {p.status}
+                      {p.parent ? 'Subproject ' + p.depth + ' \u00b7 ' : ''}{p.status}
                       {p.ago ? ` · ${p.ago}` : ''}
                     </div>
                   </button>
@@ -332,6 +237,7 @@ export default function App() {
           </div>
 
           <div className="sb-foot">
+            <ThemeSwitch />
             <button
               type="button"
               className={`btn-pill${screen === 'defaults' ? ' accent' : ''}`}
@@ -570,7 +476,10 @@ export default function App() {
               </header>
 
               <div className={`scroll-body${screen === 'workspace' && (lens === 'overview' || lens === 'board') ? ' full-h' : ''}`} ref={scrollBodyRef}>
-                {project.telemetry?.quota?.waiting ? (
+                <Subprojects project={project} open={openProject} refresh={() => { refreshList(); refreshProject(); }}
+                  board={() => { setScreen('workspace'); setLens('board'); }}
+                  showDrafts={screen === 'workspace' && (lens === 'overview' || lens === 'board')} />
+                {project.telemetry?.quota && (project.telemetry.quota.waiting || project.meta.status === 'Usage limit') ? (
                   <div className="banner warn">
                     <div className="b-top">
                       <div>
@@ -583,6 +492,17 @@ export default function App() {
                           {project.telemetry.quota.remaining_text ? ` (~${project.telemetry.quota.remaining_text} remaining)` : ''}.
                           {project.telemetry.quota.message ? ` ${project.telemetry.quota.message}` : ''}
                         </div>
+                      </div>
+                      <div className="b-acts">
+                        <RetryQuota project={project} refresh={refreshProject} />
+                        <button
+                          type="button"
+                          className="btn-pill danger"
+                          aria-haspopup="dialog"
+                          onClick={() => setStopTarget(project.meta)}
+                        >
+                          Stop...
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -621,7 +541,8 @@ export default function App() {
                     <div className="b-top">
                       <div>
                         <strong>
-                          {project.controls.gate.kind === 'map'
+                          {project.controls.gate.kind === 'revision' ? 'Approval gate - referee feedback ready'
+                            : project.controls.gate.kind === 'map'
                             ? 'Approval gate — strategy map ready'
                             : 'Approval gate — proof plan ready'}
                         </strong>
@@ -720,6 +641,70 @@ export default function App() {
                   </div>
                 ) : null}
 
+                {project.controls.give_up ? (
+                  <div className="banner warn">
+                    <div className="b-top">
+                      <div>
+                        <strong>Stopped without proof — Regulator gave up</strong>
+                        <div className="b-sub">
+                          <MathText text={project.controls.give_up.reason} />
+                        </div>
+                      </div>
+                      <div className="b-acts">
+                        <label className="mini-num" title="Grant additional fresh-plan rewrites (REWRITE)">
+                          <span>+Fresh plans</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={50}
+                            value={giveUpExtra}
+                            onChange={(e) => setGiveUpExtra(Math.max(1, Number(e.currentTarget.value) || 1))}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="btn-pill"
+                          onClick={() => {
+                            setScreen('workspace');
+                            setLens('board');
+                            composerRef.current?.focusWith('@strategist ');
+                          }}
+                          title="Prompt @strategist to discuss or override Give Up"
+                        >
+                          Prompt @strategist
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-pill primary"
+                          disabled={overridingGiveUp}
+                          onClick={async () => {
+                            setOverridingGiveUp(true);
+                            try {
+                              const res = await api.overrideGiveUp(project.meta.id, giveUpExtra);
+                              toast.success(`Continuing at Plan ${res.next_attempt}`, {
+                                description: `Fresh-plan budget raised to ${res.max_decompositions}. Previous work preserved.`,
+                              });
+                              refreshProject();
+                              refreshList();
+                            } catch (e: any) {
+                              toast.error('Could not override Give Up', { description: e.message });
+                            } finally {
+                              setOverridingGiveUp(false);
+                            }
+                          }}
+                        >
+                          {overridingGiveUp ? 'Launching…' : 'Override Give Up & Continue'}
+                        </button>
+                      </div>
+                    </div>
+                    {project.controls.give_up.failure_analysis ? (
+                      <Accordion title="Failure analysis">
+                        <MathText text={project.controls.give_up.failure_analysis} block />
+                      </Accordion>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {screen === 'settings' ? (
                   <SettingsView
                     mode="project"
@@ -754,6 +739,7 @@ export default function App() {
               <ComposerDock
                 ref={composerRef}
                 mode="project"
+                onStop={() => setStopTarget(project.meta)}
                 project={project}
                 defaultsQuick={defaults?.quick}
                 draftText={draftPrompt}
@@ -770,6 +756,11 @@ export default function App() {
         </main>
       </div>
 
+      {stopTarget && stopTarget.id === project?.meta?.id &&
+        stopTarget.run_pid === project.meta.run_pid && stopTarget.pending_stop === project.meta.pending_stop && (
+        <StopDialog target={project.meta} close={() => setStopTarget(null)}
+          refresh={() => { refreshProject(); refreshList(); }} />
+      )}
       <Toaster
         theme={prefs.theme}
         position="bottom-right"

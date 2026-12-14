@@ -1,0 +1,49 @@
+#app .harness-switch {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: .22rem;
+  font: 600 .77rem var(--font-ui);
+  color: var(--text);
+  margin-bottom: .65rem;
+  max-width: 22rem;
+}
+#app .harness-switch button {
+  border: 1px solid var(--border);
+  padding: .36rem .65rem;
+  border-radius: 1rem;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+#app .harness-switch button:hover { border-color: var(--accent-text); }
+#app .harness-switch button[aria-pressed=true] { background:var(--accent-text); color:var(--bg); border-color:transparent; }
+#app .harness-switch button:focus-visible { outline:2px solid var(--accent-text); outline-offset:2px; }
+html[data-harness=eva] #app .harness-switch { text-transform:uppercase; letter-spacing:.09em; font-family:var(--font-mono); }
+html[data-harness=eva] #app .harness-switch button { border-radius:0; text-transform:uppercase; }
+
+#app dialog.model-confirm {
+  position: fixed; inset: 0; margin: auto; padding: 1.5rem; width: min(29rem, 92vw);
+  background: var(--bg); color: var(--text); border: 1px solid var(--border);
+  border-radius: 1rem; font: 400 .96rem/1.5 var(--font-ui); overflow-wrap: anywhere;
+}
+#app .model-confirm::backdrop { background: rgb(0 0 0 / 65%); }
+#app .model-confirm h2 { font-size: 1.25rem; font-weight: 650; }
+#app .model-confirm p { margin: 1rem 0; }
+#app .model-confirm strong { color: var(--accent-text); }
+#app .model-confirm div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; }
+#app .model-confirm button { border: 1px solid var(--border); border-radius: .5rem; padding: .5rem .8rem; color: inherit; cursor: pointer; }
+#app .model-confirm button:last-child { background: var(--accent-text); color: var(--bg); }
+#app .model-confirm button:hover { border-color: currentColor; }
+#app .model-confirm button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+#app .model-confirm button:disabled, #app .mw-it:disabled { opacity: .5; cursor: default; }
+html[data-harness=eva] #app .model-confirm, html[data-harness=eva] #app .model-confirm button { border-radius: 0; border-color: var(--accent-text); }
+
+#app .stop-dialog > button {
+  width: 100%; display: grid; gap: .3rem; margin-bottom: .8rem;
+  padding: .8rem 1rem; text-align: left; background: var(--surface);
+}
+#app .stop-dialog > button strong { font-size: 1rem; }
+#app .stop-dialog > button + button strong { color: var(--danger, #dc5643); }
+#app .stop-dialog > button span { font-size: .88rem; line-height: 1.4; }
+#app .stop-dialog > button:disabled { cursor: default; opacity: .7; }

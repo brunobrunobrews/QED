@@ -16,6 +16,8 @@ function jsonInit(method: string, body: unknown): RequestInit {
 }
 
 export interface ProjectSummary {
+  parent?: string;
+  depth?: number;
   id: string;
   name: string;
   statement: string;
@@ -38,6 +40,8 @@ export const api = {
   putDefaults: (payload: { config?: any; quick?: any }) =>
     req<{ config: any; quick: any }>('/api/defaults', jsonInit('PUT', payload)),
   getProject: (id: string) => req<any>(`/api/project?id=${encodeURIComponent(id)}`),
+  getBoardMessage: (id: string, message: number) =>
+    req<{ text: string }>(`/api/project/board/message?id=${encodeURIComponent(id)}&message=${message}`),
   getDb: (id: string, table = '', q = '', limit = 80) =>
     req<any>(
       `/api/project/db?id=${encodeURIComponent(id)}&table=${encodeURIComponent(table)}&q=${encodeURIComponent(q)}&limit=${limit}`,
@@ -53,8 +57,13 @@ export const api = {
       `/api/ledger/lookup?id=${encodeURIComponent(id)}&addr=${encodeURIComponent(addr)}`,
     ),
   rename: (id: string, name: string) => req('/api/project/rename', jsonInit('PUT', { id, name })),
+  deleteProject: ({ id, name, external }: { id: string; name: string; external: boolean }) =>
+    req('/api/project', jsonInit('DELETE', { id, name, external, confirmed: true })),
   updateTheorem: (id: string, theorem: string) => req('/api/project/theorem', jsonInit('PUT', { id, theorem })),
-  updateConfig: (id: string, payload: { config?: any; quick?: any }) =>
+  switchModel: (change: { id: string; role: string; target: string; fromModel: string; pid: number | null; skip: boolean; timing: 'next' | 'immediate' }) =>
+    req<{ saved?: boolean; needsConfirmation?: boolean }>('/api/project/switch-role-model',
+      jsonInit('POST', { ...change, confirmed: true })),
+  updateConfig: (id: string, payload: { config?: any; quick?: any; deferModel?: boolean }) =>
     req('/api/project/config', jsonInit('PUT', { id, ...payload })),
   updateGuidance: (id: string, payload: { brief?: string; prove_guidance?: string; verify_rules?: string }) =>
     req<{ ok: boolean; changed: string[] }>('/api/project/guidance', jsonInit('PUT', { id, ...payload })),
@@ -68,7 +77,7 @@ export const api = {
     });
   },
   postBoard: (id: string, text: string, opts: { to?: string[]; type?: string; reply_to?: number; force_board?: boolean } = {}) =>
-    req<{ ok: boolean; mode: string; id?: number; to?: string[] }>(
+    req<{ ok: boolean; mode: string; id?: number; target?: string; to?: string[] }>(
       '/api/project/board',
       jsonInit('POST', { id, text, ...opts }),
     ),
@@ -78,9 +87,21 @@ export const api = {
       jsonInit('POST', { id, text, ...opts }),
     ),
   start: (id: string) => req('/api/project/start', jsonInit('POST', { id })),
-  stop: (id: string) => req('/api/project/stop', jsonInit('POST', { id })),
+  subproject: (id: string, request: string, action: 'approve' | 'decline' | 'reopen' | 'release') =>
+    req('/api/project/subproject', jsonInit('POST', { id, request, action })),
+  retryQuota: (id: string, pid: number | null, tokens: string[], at?: string) =>
+    req('/api/project/retry-quota', jsonInit('POST', { id, pid, tokens, at })),
+  abortSafeStop: (id: string, pid: number | null, run: string | null, token: string) =>
+    req('/api/project/abort-safe-stop', jsonInit('POST', { id, pid, run, token })),
+  stop: (id: string, mode: 'immediate' | 'safe', pid: number | null, run: string | null) =>
+    req<{ pending: boolean }>(mode === 'safe' ? '/api/project/safe-stop' : '/api/project/stop', jsonInit('POST', { id, mode, pid, run })),
   pauseAction: (id: string, action: 'continue' | 'stop', extra = 3, expand = true) =>
     req('/api/project/pause', jsonInit('POST', { id, action, extra, expand })),
+  overrideGiveUp: (id: string, extra = 3) =>
+    req<{ ok: boolean; next_attempt: number; max_decompositions: number }>(
+      '/api/project/override-give-up',
+      jsonInit('POST', { id, extra }),
+    ),
   gateAction: (id: string, action: 'approve' | 'auto' | 'dismiss') =>
     req('/api/project/gate', jsonInit('POST', { id, action })),
   resume: (id: string, option: any, start = true) =>

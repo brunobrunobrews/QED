@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import "./evangelion-alert-flash.css";
 
 /**
- * EvaAlertFlash: a full-screen alarm card. A huge word scrolls through a band
+ * EvaAlertFlash: a floating or embedded alarm card. A word scrolls through a band
  * while the furniture round it (chevron tapes, kanji plates, corner tags)
  * blinks. Three looks:
  *
@@ -46,7 +46,7 @@ export interface EvaAlertFlashProps {
   /** closes itself after this many ms; omit to stay until `open` is false */
   duration?: number;
   onDone?: () => void;
-  /** draw inside the parent box instead of over the whole screen */
+  /** draw inside the parent box instead of floating in the corner */
   contained?: boolean;
   className?: string;
   style?: CSSProperties;
@@ -90,21 +90,13 @@ export function EvaAlertFlash({
     const id = window.setTimeout(() => onDone?.(), duration);
     return () => window.clearTimeout(id);
   }, [open, duration, onDone]);
-  // full screen, it behaves like the Emergency overlay: the page behind it
-  // holds still and Escape dismisses it early
   useEffect(() => {
     if (!open || contained) return;
-    const root = document.documentElement;
-    const prev = root.style.overflow;
-    root.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onDone?.();
     };
     window.addEventListener("keydown", onKey);
-    return () => {
-      root.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [open, contained, onDone]);
 
   if (!open) return null;
@@ -140,6 +132,10 @@ export function EvaAlertFlash({
       aria-label={`${w} ${j}`}
       style={vars}
     >
+      {!contained && (
+        <button type="button" className="eu-af-close" aria-label={`Dismiss ${variant}`}
+          onClick={onDone}>&times;</button>
+      )}
       {variant === "emergency" && (
         <>
           <div className="eu-af-row eu-af-row-top">

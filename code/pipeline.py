@@ -24,9 +24,11 @@ import subprocess
 import sys
 import threading
 from datetime import datetime
+from pathlib import Path
 
 import yaml
 
+from safe_stop import SafeStop
 from model_runner import (CLAUDE_MODEL, claude_environment, claude_result_text,
                           make_claude_options, redact_config, UsageLimitError,
                           record_usage_limit, clear_usage_limit, heartbeat_loop, set_stage, set_run_dir,
@@ -60,10 +62,10 @@ def check_prerequisites(config: dict):
         if loose_cfg.get("brainstorm"):
             roles.append(get_agent_role_cfg(config, "strategist"))
     else:
-        roles.append(pipeline_cfg.get("literature_survey") or {})
+        roles.append(apply_tier(config, pipeline_cfg.get("literature_survey") or {}))
         roles.extend(get_agent_role_cfg(config, name) for name in DEFAULT_MODELS)
     if pipeline_cfg.get("proof_summary"):
-        roles.append(pipeline_cfg["proof_summary"])
+        roles.append(apply_tier(config, pipeline_cfg["proof_summary"]))
     wu_cfg = pipeline_cfg.get("proof_writeup") or {}
     if wu_cfg.get("enabled", True):
         wu_role = {k: v for k, v in wu_cfg.items() if k in ("provider", "model", "tier", "reasoning_effort", "thinking_level")} or {"tier": "architect"}
@@ -91,7 +93,7 @@ def _file_nonempty(path: str) -> bool:
     """Return True if *path* exists and has non-whitespace content."""
     if not os.path.exists(path):
         return False
-    with open(path) as f:
+    with open(path, encoding="utf-8", errors="replace") as f:
         return bool(f.read().strip())
 
 
@@ -191,6 +193,20 @@ def _parse_difficulty(output_dir: str) -> str:
     return "unknown"
 
 
+def _blocked_survey_files(output_dir):
+    """Old fallback copied one failed reply into both required deliverables."""
+    folder = Path(output_dir) / "related_info"
+    difficulty, related = folder / "difficulty_evaluation.md", folder / "related_work.md"
+    if not (difficulty.is_file() and related.is_file()):
+        return ()
+    text = difficulty.read_text(encoding="utf-8", errors="replace")
+    if re.search(r"runtime provisioning (?:service is unavailable|failure)|"
+                 r"shell failed before it could read|could not read `?problem\.tex", text, re.I):
+        if text == related.read_text(encoding="utf-8", errors="replace"):
+            return difficulty, related
+    return ()
+
+
 def literature_survey_complete(output_dir: str) -> bool:
     """Return True if the Stage 0 literature survey is already on disk.
 
@@ -200,7 +216,7 @@ def literature_survey_complete(output_dir: str) -> bool:
     """
     related_info_dir = os.path.join(output_dir, "related_info")
     difficulty_file = os.path.join(related_info_dir, "difficulty_evaluation.md")
-    if not _file_nonempty(difficulty_file):
+    if not _file_nonempty(difficulty_file) or _blocked_survey_files(output_dir):
         return False
     if _parse_difficulty(output_dir) == "easy":
         return _file_nonempty(os.path.join(output_dir, "proof.md"))
@@ -511,11 +527,19 @@ async def run_literature_survey(
     related_info_dir = os.path.join(output_dir, "related_info")
     os.makedirs(related_info_dir, exist_ok=True)
     log_dir = os.path.join(output_dir, "literature_survey_log")
+    blocked = _blocked_survey_files(output_dir)
+    if blocked:
+        archive = Path(log_dir) / datetime.now().strftime("blocked-%Y%m%d-%H%M%S-%f")
+        archive.mkdir(parents=True)
+        for path in blocked:
+            path.rename(archive / path.name)
+        print(f"Archived incomplete survey at {archive}. Retrying with workspace access.")
 
     logger = PipelineLogger(log_dir, "Literature Survey")
     logger.update_status(1, 1, "Literature Survey", "RUNNING", "Running literature survey agent...")
 
-    agent_role_cfg = config.get("pipeline", {}).get("literature_survey", {})
+    from decomposition_prover import apply_tier
+    agent_role_cfg = apply_tier(config, config.get("pipeline", {}).get("literature_survey", {}))
 
     proof_file = os.path.join(output_dir, "proof.md")
     survey_prompt = load_prompt(
@@ -828,6 +852,14 @@ async def main():
         return
 
     if ok:
+        origin = Path(output_dir, "subproject_origin.json")
+        if origin.is_file() and prover_mode == "tight":
+            import subprojects
+            link = subprojects.origin(output_dir)
+            if link:
+                subprojects.write(Path(output_dir, "subproject_result.json"), {
+                    "request": link["request"], "theorem": subprojects.read(problem_file), "proof": verified,
+                })
         print(f"  Prover ({prover_mode} mode) completed successfully")
         # -------------------------------------------------------
         # Stage 1.5: Final Proof Writeup & Simplification
@@ -872,7 +904,8 @@ async def main():
         summary_log_dir = os.path.join(output_dir, "summary_log")
         summary_logger = PipelineLogger(summary_log_dir, "Proof Effort Summary")
 
-        summary_role_cfg = config.get("pipeline", {}).get("proof_summary", {})
+        from decomposition_prover import apply_tier
+        summary_role_cfg = apply_tier(config, config.get("pipeline", {}).get("proof_summary", {}))
         summary_logger.update_status(1, 1, "Summary", "RUNNING",
                                      f"Writing proof effort summary ({summary_role_cfg.get('provider', '?')})...")
 
@@ -949,6 +982,9 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
         write_heartbeat(ended="finished")
+    except SafeStop:
+        write_heartbeat(ended="stopped")
+        print("Safe stop complete. Continue to resume from saved work.")
     except UsageLimitError as exc:
         write_heartbeat(ended="usage limit")
         out = argparse.ArgumentParser(add_help=False)

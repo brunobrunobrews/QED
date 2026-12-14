@@ -116,3 +116,36 @@ def reset_running(out: str) -> None:
             if b["status"] in ("exhausted", "stopped"):
                 b["status"] = "running"
         _save(out, reg)
+
+
+def adopt_serial_attempts(out: str) -> None:
+    """Keep the first line's checkpoints when a serial project gains a branch registry."""
+    with _lock(out):
+        reg = _load(out)
+        if reg["branches"]:
+            return
+        attempts = sorted(int(name[8:]) for name in os.listdir(os.path.dirname(_path(out)))
+                          if name.startswith("attempt_") and name[8:].isdigit())
+        if attempts:
+            reg["branches"]["b1"] = {"attempts": attempts, "status": "running"}
+            reg["next"] = attempts[-1] + 1
+            _save(out, reg)
+
+
+def restart_attempt(out: str, branch: str, latest: int) -> int:
+    """Recover an empty, unowned override directory left by older UIs."""
+    with _lock(out):
+        reg = _load(out)
+        folder = os.path.join(os.path.dirname(_path(out)), f"attempt_{latest}")
+        if (latest >= reg["next"] and os.path.isdir(os.path.join(folder, "revision_1", "proof_1"))
+                and not any(files for _, _, files in os.walk(folder))
+                and all(latest not in b["attempts"] for b in reg["branches"].values())):
+            b = reg["branches"][branch]
+            b["attempts"].append(latest)
+            b["status"] = "running"
+            reg["next"] = latest + 1
+            _save(out, reg)
+            return latest
+    n = allocate(out, branch)
+    set_status(out, branch, "running")
+    return n

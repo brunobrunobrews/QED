@@ -52,6 +52,11 @@
   pre.tree { font: 13.5px/1.55 var(--mono); background: var(--panel); border: 1px solid var(--line);
              border-radius: 12px; padding: 16px 20px; overflow-x: auto; color: #cdd6f4; }
   pre.tree .c { color: var(--dim); }
+  .delegation ul { list-style: none; padding-left: 0; margin: 8px 0; }
+  .delegation li { border-left: 2px solid var(--line); padding: 4px 0 4px 14px; }
+  .delegation .cap { color: var(--mute); }
+  main a { color: var(--accent); }
+  @media (max-width: 760px) { h2 { scroll-margin-top: 72px; } }
   /* SVG shared */
   svg text { font-family: "Segoe UI", "Source Sans Pro", sans-serif; fill: var(--text); }
   svg .lbl { font-size: 13px; font-weight: 600; }
@@ -92,6 +97,7 @@
   <a href="#verification">4 · Verification</a>
   <a href="#strategies">5 · 3-Strategist panel &amp; selection</a>
   <a href="#branches">6 · Parallel branches</a>
+  <a href="#subprojects">6b · Subprojects and stops</a>
   <a href="#memory">7 · Shared memory</a>
   <a href="#roles">8 · Roles, tiers and models</a>
   <a href="#human">9 · Human in the loop &amp; HITL</a>
@@ -330,7 +336,7 @@ The default limits follow the paper: 3 proofs per plan, 2 plans per attempt, 3 a
   <path class="ar ar-warn" d="M430 430 C 250 430, 115 330, 115 196" marker-end="url(#a3y)"/>
   <text class="sm" x="210" y="452" style="fill:#f2b33d">REWRITE → new attempt</text>
   <text class="sm" x="210" y="466">first: strategy judge</text>
-  <text class="sm" x="210" y="480">and selection (section 5)</text>
+  <text class="sm" x="210" y="480">selection or Chair review (§6b)</text>
 </g>
   <text class="sm" x="960" y="636" text-anchor="end">then Stage 2: proof_effort_summary.md</text>
 </svg>
@@ -476,7 +482,9 @@ parallel peer-critique round challenging assumptions and proposing hybrids, and 
 <h3>How the next strategy is chosen (<code>selection: llm</code>)</h3>
 <ul>
   <li><b>Direct LLM choice (no noisy bandit):</b> Because runs typically take 2–10 attempts, QED uses <code>selection: llm</code> directly—avoiding small-sample statistical drift.</li>
-  <li><b>Rule:</b> If the Strategy Judge rules <code>VIABLE</code> (with attempts remaining), that route continues; on <code>REFUTED</code>, <code>BLOCKED</code>, or attempt exhaustion, the Regulator's <code>Next strategy: STn</code> wins, falling back to the panel's consensus ranking.</li>
+  <li>A <code>VIABLE</code> route continues while it has attempts left. On <code>BLOCKED</code>, the Chair may
+  <a href="#subprojects">delegate the missing theorem</a>. When switching routes, QED uses the
+  regulator’s recommendation, then the panel ranking.</li>
   <li><b>Progress tracking:</b> <code>selection.py</code> still records best-proof verified progress (including <code>1.0</code> on verified proofs) for stagnation detection and UI cards.</li>
 </ul>
 
@@ -507,6 +515,57 @@ a branch is the ordered list of the attempts it gets (<code>decomposition/branch
   </g>
 </svg>
 </div>
+
+<!-- ===================================================================== -->
+<h2 id="subprojects">6b · Nested subprojects in Tight Mode</h2>
+<p>When the latest attempt ends with a <code>BLOCKED</code> judgment naming a saved step, the Harness asks
+the <b>Top Strategist</b> (<code>@strategist</code>, the Chair) whether a separate proof is warranted.
+Only the Chair can request one. Panelists, decomposers and provers supply the missing statement, failed
+repairs and counterexamples. The Chair can decline. Delegation is a last resort for an essential theorem.</p>
+<div class="fig delegation">
+  <b>Example · two independent branches</b>
+  <ul>
+    <li><span class="tag t-l">b1 · ST1</span> waits for the selection lemma at STEP8
+      <ul><li><span class="tag t-a">Child</span> works on the selection lemma and waits for a smaller claim
+        <ul><li><span class="tag t-w">Grandchild</span> investigates the smaller claim</li></ul>
+      </li></ul>
+    </li>
+    <li><span class="tag t-w">b2 · ST2</span> keeps working while b1 waits</li>
+  </ul>
+  <div class="cap">Requests travel down the tree. Each verified proof returns to its immediate parent for checking.</div>
+</div>
+<p>A waiting branch frees its model slot. Each child runs separately with one branch, one strategist and
+up to three strategies. It gets the exact theorem, the Chair’s brief, the original plan, the judgment
+and evidence from the failed attempt. The parent checks the returned statement and proof before use
+and must still verify its own result. A failed or declined request lets the branch move on.</p>
+<h3>Approval and historical requests</h3>
+<p>HITL requires approval at every level. Auto asks for confirmation for repeat work, concurrent
+children, delayed requests, quota warnings, external projects, after three automatic launches in one
+project, or beyond three generations. QED rejects a repeated ancestor statement. To disable delegation,
+set <code>decomposition.subprojects.enabled</code> to <code>false</code>.</p>
+<p>For an earlier blocker, send <code>/subproject ST1 STEP8</code> to <code>@strategist</code> with
+<b>Ask &amp; Reply Now</b> on the Board. Substitute your own IDs. In Auto this can spend quota even
+while the parent is stopped. If a newer assignment already occupies the branch, <b>Revisit</b>
+prioritizes the historical strategy for the next free assignment.</p>
+<h3>Which project controls Stop?</h3>
+<div class="grid">
+  <div class="card"><b>Stop a child directly</b><p>QED warns you, then tells the parent Chair on the Board
+  once the child stops. The waiting branch retries the same strategy from its saved work without assuming
+  the theorem. A stopped parent waits for Continue.</p></div>
+  <div class="card"><b>Stop a parent</b><p>Immediate Stop interrupts the attached tree. Safe Stop lets active
+  calls checkpoint. Descendants inherit the stop and their waiting branches stay paused. A child released
+  via <em>Continue without result</em> runs independently.</p></div>
+  <div class="card"><b>Stop an intermediate project</b><p>Its descendants stop too. The project above
+  it receives the direct stop notice. Siblings continue.</p></div>
+</div>
+<p><b>Only the initiating project can abort a Safe Stop.</b> If a child requested Safe Stop first,
+a later parent request takes over that stop and invalidates the child’s Abort control. Aborting at the
+parent withdraws the whole group. Once any participating run commits, the entire group must stop.</p>
+
+<p><b>Recovery.</b> A child must wait for stopping ancestors to finish before restarting.
+Stop or release active descendants before deleting a project or rewinding to a checkpoint.
+A rewind detaches requests from discarded attempts. QED rejects damaged results and proofs
+for a statement that has since changed.</p>
 
 <!-- ===================================================================== -->
 <h2 id="memory">7 · Shared memory</h2>
@@ -573,9 +632,8 @@ wheel edits the three tiers (plus individual per-seat strategist models when pan
 <!-- ===================================================================== -->
 <h2 id="human">9 · Human in the loop &amp; HITL approval gates</h2>
 <div class="grid">
-  <div class="card"><b>Auto vs. HITL gates</b><p><b>Automatic</b> (default) runs uninterrupted; <b>HITL</b>
-  (<code>code/hitl.py</code>) pauses cleanly after the strategy map and/or proof plan so you can inspect, edit,
-  approve, or switch back to Auto.</p></div>
+  <div class="card"><b>Auto and HITL</b><p>HITL can pause after the map or plan. Each
+  <a href="#subprojects">subproject</a> requires separate approval in HITL. Switching to Auto preserves pending decisions.</p></div>
   <div class="card"><b>Brief &amp; live guidance</b><p>Editable during a run; a deterministic Python router moves
   tagged guidance and verifier rules out of the brief, archiving earlier versions in <code>human_help/history/</code>.</p></div>
   <div class="card"><b>Attention Inbox &amp; @mentions</b><p>Unanswered <code>@human</code> questions, approval gates,
@@ -648,6 +706,10 @@ wheel edits the three tiers (plus individual per-seat strategist models when pan
 │   ├── IDEAS.md                <span class="c"># 1-page brainstorm summary (used by Loose Mode too)</span>
 │   ├── strategies.yaml         <span class="c"># canonical map + status.json + judgments/ + pitfalls.md</span>
 ├── decomposition/              <span class="c"># Tight Mode: STATUS.md, branches.json, attempt_N/revision_M/proof_K/</span>
+├── subprojects/                <span class="c"># requests, context and returned proofs</span>
+├── subproject_origin.json      <span class="c"># parent, request and ancestor hashes</span>
+├── subproject_result.json      <span class="c"># verified child proof</span>
+├── .qed-stop · .qed-stop-state <span class="c"># stop request and group state</span>
 ├── loose/
 │   ├── workspace.db            <span class="c"># Loose Mode: concurrent WAL SQLite DB (kv, messages, notes, experiments, custom)</span>
 │   ├── milestones.jsonl        <span class="c"># live session milestones for Overview</span>
@@ -703,6 +765,8 @@ So it is handled apart from ordinary errors, which are retried (30 s, 60 s, 120 
   <tr><td><code>loose_prover.py</code></td><td>Loose Mode orchestrator: optional brainstorm, persistent warm-resumed session(s), independent referee verification loop.</td></tr>
   <tr><td><code>qed_tool.py</code></td><td>Loose Mode CLI &amp; WAL-mode SQLite workspace DB (<code>db</code>, <code>verify</code>, <code>ask-human</code>, <code>checkpoint</code>).</td></tr>
   <tr><td><code>proof_writeup.py</code></td><td>Stage 1.5 proof writeup &amp; simplification: archives raw proof, inlines bank lemmas, polishes + exports <code>.tex</code>, runs referee gate.</td></tr>
+  <tr><td><code>subprojects.py</code></td><td>Validates Chair requests, saves evidence and reserves the waiting branch.</td></tr>
+  <tr><td><code>safe_stop.py</code></td><td>Tracks stop ownership and enforces group cancellation at checkpoints.</td></tr>
   <tr><td><code>hitl.py</code></td><td>Automatic vs. Human-in-the-Loop approval gate state after map and proof plan.</td></tr>
   <tr><td><code>strategies.py</code> · <code>selection.py</code></td><td>Strategy map/state, <code>selection: llm</code> choice, best-proof progress tracking, snapshots, pause/continue.</td></tr>
   <tr><td><code>branches.py</code> · <code>lemma_bank.py</code> · <code>board.py</code> · <code>ledger.py</code></td><td>Parallel branch registry, pull-based lemma bank, @mention message board, and <code>qed:</code> provenance ledger.</td></tr>
@@ -711,6 +775,7 @@ So it is handled apart from ordinary errors, which are retried (30 s, 60 s, 120 
 <h3>ui/ &amp; ui/web/ — the React 19 interface</h3>
 <table>
   <tr><th>Module</th><th>Responsibility</th></tr>
+  <tr><td><code>ui/subproject_manager.py</code></td><td>Links the project tree, manages approvals and returns verified results or stop notices.</td></tr>
   <tr><td><code>ui/server.py</code></td><td>Starlette + Uvicorn + Watchdog REST API, live <code>/ws</code> push, non-destructive checkpoint forking, static SPA serving.</td></tr>
   <tr><td><code>ui/web/src/</code></td><td>React 19 + Vite + TypeScript + Motion + Sonner SPA: 4 lenses (Overview, Routes, Proof, Activity), Settings, ComposerDock, ModelWheel, offline KaTeX.</td></tr>
   <tr><td><code>ui/projects.py</code> · <code>telemetry.py</code> · <code>diff_view.py</code></td><td>Project folders, config/mode quick controls, live telemetry &amp; Attention Inbox, section-level Proof-to-Proof Diffs.</td></tr>

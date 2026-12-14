@@ -305,7 +305,7 @@ Run this from the repository root with your venv or Conda environment activated:
 python code/smoke_test.py --config config.yaml
 ```
 
-The live check requires authenticated model CLIs and consumes model usage. It runs automatically before `run.sh` starts the proof pipeline. Roles with the same settings share one request. Each check reports the model and reasoning setting and expects `SMOKE_TEST_OK`.
+The live check requires authenticated model CLIs and consumes model usage. It runs automatically before `run.sh` starts the proof pipeline. Roles with the same settings share one request. During that request, Claude, Codex and Gemini each read a random value from a temporary file and write it to a second file. QED verifies the contents and removes the temporary directory. A missing or incorrect copy stops startup. On Windows, Codex also checks the project directory locally before making a model call.
 
 ## Standalone Proof Verifier
 
@@ -640,7 +640,39 @@ You can steer both the prover and the verifier while the pipeline runs. The deco
 - **`human_help/additional_prove_human_help_global.md`** — Hints for the decomposer / single prover. Editable at any time during a run.
 - **`human_help/additional_verify_rule_global.md`** — Verification criteria treated as hard requirements by the structural verifier.
 
+### Delegating a blocked theorem in tight mode
+
+Only the **Top Strategist** (`@strategist`, the Chair) can request a subproject. Panelists, decomposers and provers should record the exact missing statement, failed repairs and counterexamples. The strategy judge must mark the latest attempt **BLOCKED**. An untried, active, refuted or simply exhausted route is ineligible.
+
+In a Harness run, a BLOCKED judgment naming a saved step triggers one Chair review before that branch chooses another strategy. The Chair may decline. Delegation is a last resort for an essential unresolved theorem. A workspace failure, routine calculation or restatement of the main problem does not qualify. To disable this feature, set `decomposition.subprojects.enabled` to `false` in the project configuration. Loose mode and standalone terminal runs do not initiate automatic reviews.
+
+**Revisit a historical blocker.** In Overview or Board, choose **Draft ST1 STEP8 for Chair**, edit the draft and select **Ask & Reply Now**. You can also address `@strategist` on the Board with, for example,
+
+```text
+/subproject ST1 STEP8
+Revisit the forced pairing case. Include the 46-vertex counterexample to the
+shortest-splice shortcut and isolate the remaining selection lemma.
+```
+
+Replace both IDs with those from your project. QED reads the blocked strategy's own last attempt and revision. If the judgment has no step ID, specify the relevant saved step explicitly. Sending this command can start a child in Auto even when the parent is stopped. Drafting it costs nothing. The command never restarts the parent or replaces a newer assignment.
+
+**Approval and cost.** Each review uses the Chair model. Each child is a separate run using your quota. HITL always shows the proposed theorem and handoff for **Approve & start** or **Decline**, even when map or plan approvals are disabled. Switching to Auto leaves pending decisions pending. Auto asks first for repeat work, a concurrent child, a delayed request, a quota warning, an external project, or after three automatic launches. A natural-language Board request mentioning a blocked strategy and a subproject also requires approval.
+
+**While the child works** the original branch waits without holding a model slot or the strategy selection lock. Other branches continue. A paused, stopped or quota-limited child can be resumed from its indented entry in either theme. **Continue without result** releases the waiting branch and leaves the child independent. Declining, a failed launch, deletion or an unsuccessful proof lets the branch move on without assuming the theorem. Keep a Harness server running to process requests and results. The sidebar indents each generation beneath its parent.
+
+**Handoff and return.** The child inherits the current model and approval settings with one branch, one strategist and a budget of up to three strategies. The Chair's statement becomes its problem. Its brief links to `human_help/brief_files/parent-context.md` with the parent theorem, constraints, original plan, judgment and excerpts of prior proof work. The parent stores request records and evidence in `subprojects/`. Only a matching verified child result returns a proof there. The waiting branch retries the same strategy with a fresh attempt and must check the proof and hypotheses. For an older strategy whose branch has moved on, choose **Revisit ST1** after the proof returns to prioritize it for the next free assignment. Existing assignments and overall budget stay intact. The parent still needs its own verification.
+
+### Nested subprojects and stopping a branch
+
+A child can have its own blocked theorem. Its Chair can delegate that theorem to a grandchild under the same rules. The parent branch waits for the child, and the child branch waits for the grandchild. Each proof returns one level at a time. QED checks for repeated ancestor statements and asks for approval beyond three generations of automatic delegation. There is no hard depth limit. HITL applies at every level.
+
+- **Stop a subproject directly** to return the unresolved step to the waiting branch. The dialog names the parent strategy and explains the effect. When the stop takes effect, QED tells the parent Chair on the Board and resumes the same strategy from its saved attempt in a new attempt slot. The branch gets no proof credit. If the parent itself is stopped, the branch resumes when you continue it. If the original branch has moved on, use **Revisit** to prioritize the historical strategy.
+- **Stop a parent** to apply your choice to its attached descendants, including grandchildren. Immediate Stop interrupts active calls. Safe Stop allows active calls to checkpoint, and fails before issuing any stops if a live runner cannot accept it. Only the initiating project can abort the group, and only until one member commits. If a parent requests Safe Stop while a child’s stop is pending, the parent takes control. The child’s old Abort button can no longer cancel the stop. A stop inherited from a parent preserves the dependency. To continue the whole tree later, resume the stopped projects from their sidebar entries. Independent children released with **Continue without result** are outside the cascade.
+- **Stop an intermediate project** to do both. Its descendants stop and its own parent receives the unresolved handoff. Siblings keep running.
+
 ## Resuming a Run
+
+Wait for an ancestor’s Safe Stop to finish before restarting a child. Stop or release active descendants before deleting a project or rewinding its history. A rewind detaches subprojects associated with discarded checkpoints and preserves their separate folders.
 
 If the pipeline is interrupted (crash, Ctrl-C, machine shutdown), just re-run with the same output directory:
 
@@ -766,6 +798,6 @@ These controls vary by provider and do not guarantee read isolation or protect a
 
 <p align="center"><img src="docs/proof-cycle.svg" alt="The QED proof cycle: literature survey, strategist, selection, composer, provers, pre-checks, verification cascade, verdict, and the regulator's three retry levels" width="100%"></p>
 
-The full picture, with diagrams of every part (strategies, branches, shared memory, roles, the
-human in the loop, the UI, files on disk, token economy, running out of usage), is in
-[`docs/architecture.html`](docs/architecture.html).
+See the architecture guide in [English](docs/architecture.html) or [Spanish](docs/architecture.es.html).
+The [subproject diagram and stop rules](docs/architecture.html#subprojects) explain which branches wait,
+how proofs return and who can cancel a Safe Stop.

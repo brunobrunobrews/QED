@@ -1,5 +1,5 @@
-import { HexProgress, RouteRails } from '../eva/ProofInstruments';
-import { ProofFlowBoard } from '../eva/ProofFlowBoard';
+﻿import { HexProgress, RouteRails } from '../eva/ProofInstruments';
+import { ProofConstellationGraph } from '../eva/ProofConstellationGraph';
 import { EvaHexField } from '../evangelion/hex-field';
 import { useState } from 'react';
 import { Gauge } from '../eva/Atmosphere';
@@ -167,12 +167,13 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
           </div>
         ) : null}
         {instrument==='Circuit' && graph.clusters?.length > 0 && (
-          <ProofFlowBoard
-            project={project}
+          <ProofConstellationGraph
+            projectId={project.meta.id}
             graph={graph}
             search={search}
             onSearchChange={setSearch}
-            onPick={setSelectedId}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
           />
         )}
         {instrument==='Compare' && (() => {
@@ -341,6 +342,20 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
                 <span className="leg-n">{c.status}</span>
               </button>
             ))}
+          </div>
+          <div className="leg-key">
+            <span>
+              <i className="leg-ring ok" />
+              verified
+            </span>
+            <span>
+              <i className="leg-ring bad" />
+              failing
+            </span>
+            <span>
+              <i className="leg-sq" />
+              lemma
+            </span>
           </div>
         </div>
       ) : null}

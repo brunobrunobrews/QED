@@ -1,0 +1,14 @@
+.agent-config fieldset { min-width: 0; padding: 0; border: 0; margin: 1rem 0 0; }
+.agent-grid { display: grid; grid-template-columns: 1.2fr .85fr 1.65fr 1fr; align-items: center; gap: .4rem .65rem; font-size: .84rem; }
+.agent-grid b { font-size: .72rem; text-transform: uppercase; color: var(--text-muted); }
+.agent-config-row { display: contents; }
+.agent-config-row span { overflow-wrap: anywhere; }
+.agent-config .sel { min-width: 0; width: 100%; text-overflow: ellipsis; }
+.agent-all { display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem; font-size: .86rem; }
+.agent-all .sel { flex: 1; }
+.agent-config fieldset:disabled { opacity: .6; }
+@media(max-width: 760px) {
+  .agent-grid { grid-template-columns: 1.5fr 1fr; }
+  .agent-grid b { display: none; }
+  .agent-config-row span { padding-top: .55rem; }
+}

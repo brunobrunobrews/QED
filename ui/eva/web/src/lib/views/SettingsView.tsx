@@ -1,3 +1,7 @@
+import { DeleteProject } from '../../../../../web/src/lib/components/DeleteProject';
+import { AgentModels } from '../../../../../web/src/lib/components/AgentModels';
+import { mergeSettings, useSettings } from '../../../../../web/src/Workspace';
+import { ThemeSwitch } from '../../../../../web/src/ThemeSwitch';
 import { MotionPicker } from '../eva/Atmosphere';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -23,7 +27,7 @@ interface SettingsViewProps {
   defaults: any;
   onPrefChange: (patch: Partial<Prefs>) => void;
   onRefresh: () => void;
-  onOpenProject: (id: string) => void;
+  onOpenProject: (id: string | null) => void;
   onTriggerAlert?: (opts: { variant: AlertFlashVariant; word?: string; jp?: string; tag?: string; speed?: number; rate?: number; duration?: number }) => void;
 }
 
@@ -41,11 +45,8 @@ export function SettingsView({
   onOpenProject,
   onTriggerAlert,
 }: SettingsViewProps) {
-  const [query, setQuery] = useState('');
-  const [brief, setBrief] = useState('');
-  const [proveG, setProveG] = useState('');
-  const [verifyG, setVerifyG] = useState('');
-  const [cfg, setCfg] = useState<any>({});
+  const {query, setQuery, brief, setBrief, proveG, setProveG, verifyG, setVerifyG,
+    cfg, setCfg, source, setSource} = useSettings();
   const [pickedResumeIdx, setPickedResumeIdx] = useState(0);
   const [confirmDestructive, setConfirmDestructive] = useState(false);
   const [savingCfg, setSavingCfg] = useState(false);
@@ -55,15 +56,20 @@ export function SettingsView({
   const hit = (...terms: string[]) => !q || terms.some((t) => t.toLowerCase().includes(q));
 
   useEffect(() => {
-    if (mode === 'project' && project) {
-      setBrief(project.controls.brief || '');
-      setProveG(project.controls.prove_guidance || '');
-      setVerifyG(project.controls.verify_rules || '');
-      setCfg(deepClone(project.controls.config || {}));
-    } else if (mode === 'defaults' && defaults) {
-      setCfg(deepClone(defaults.config || {}));
+    const current = mode === 'project' ? project?.controls : defaults;
+    if (!current) return;
+    const signature = JSON.stringify([mode,current.config,current.brief,current.prove_guidance,current.verify_rules]);
+    if (source === signature) return;
+    const previous = source ? JSON.parse(source) : [];
+    const same = previous[0] === mode;
+    setSource(signature);
+    setCfg((draft: any) => same ? mergeSettings(previous[1], draft, current.config) : deepClone(current.config || {}));
+    if (mode === 'project') {
+      if (!same || brief === (previous[2] || '')) setBrief(current.brief || '');
+      if (!same || proveG === (previous[3] || '')) setProveG(current.prove_guidance || '');
+      if (!same || verifyG === (previous[4] || '')) setVerifyG(current.verify_rules || '');
     }
-  }, [mode, project, defaults]);
+  }, [mode, project, defaults, source]);
 
   const mutateCfg = (fn: (root: any) => void) => {
     setCfg((prev: any) => {
@@ -205,9 +211,14 @@ export function SettingsView({
         />
       </div>
 
-      {mode === 'defaults' && hit('interface', 'scale', 'theme', 'dark', 'light', 'motion', 'animation', 'keyboard', 'shortcuts') ? (
+      <AgentModels quick={mode === 'project' ? project?.controls?.quick : defaults?.quick}
+        meta={mode === 'project' ? project?.meta : undefined} refresh={onRefresh} query={q}
+        dirty={JSON.stringify(cfg) !== JSON.stringify((mode === 'project' ? project?.controls : defaults)?.config)} />
+
+      {mode === 'defaults' && hit('interface', 'scale', 'theme', 'eva', 'default', 'dark', 'light', 'motion', 'animation', 'keyboard', 'shortcuts') ? (
         <div className="sec card">
           <h3>Interface</h3>
+          <ThemeSwitch />
           <div className="row-grid">
             <div className="field">
               <div className="flbl">UI Scale</div>
@@ -263,7 +274,7 @@ export function SettingsView({
 
       {mode === 'project' && project ? (
         <>
-          {hit('folder', 'path', 'explorer', 'problem', 'theorem', 'latex') ? (
+          {hit('folder', 'delete', 'remove', 'trash', 'project', 'path', 'explorer', 'problem', 'theorem', 'latex') ? (
             <div className="sec card">
               <h3>Project Files</h3>
               <div className="folder-row">
@@ -282,10 +293,12 @@ export function SettingsView({
                   <CopyPill value={project.meta.statement} copyText={project.meta.problem_tex} label="Copy LaTeX" />
                 </div>
               </Accordion>
+              <DeleteProject key={project.meta.id + project.meta.name + project.meta.running}
+                meta={project.meta} onRemoved={() => { onOpenProject(null); onRefresh(); }} />
             </div>
           ) : null}
 
-          {hit('brief', 'guidance', 'prover', 'verifier', 'rules', 'strategist') ? (
+          {hit('brief', 'attachments', 'guidance', 'prover', 'verifier', 'rules', 'strategist') ? (
             <div className="sec card">
               <h3>Brief & Live Guidance</h3>
               <div className="field">
@@ -300,6 +313,11 @@ export function SettingsView({
                   placeholder="Routes to try or avoid…"
                 />
               </div>
+              {project.controls.attachments?.length > 0 && (
+                <p className="set-muted" style={{ overflowWrap: 'anywhere' }}>
+                  Attached files &middot; {project.controls.attachments.join(', ')}
+                </p>
+              )}
               <div className="two-col">
                 <div className="field">
                   <label className="flbl" htmlFor="s-prove">
@@ -396,7 +414,7 @@ export function SettingsView({
         </>
       ) : null}
 
-      {hit('architecture', 'mode', 'tight', 'loose', 'unhobbled', 'writeup', 'simplification', 'strategist', 'brainstorm', 'automatic', 'hitl', 'approval', 'gate', 'prover', 'patch', 'verification', 'cascade', 'strategy', 'parallel', 'lemma', 'economy') ? (
+      {hit('architecture', 'mode', 'tight', 'loose', 'unhobbled', 'writeup', 'simplification', 'strategist', 'brainstorm', 'automatic', 'hitl', 'approval', 'gate', 'prover', 'patch', 'verification', 'cascade', 'strategy', 'parallel', 'lemma', 'economy', 'max_decompositions', 'max_revisions', 'max_proof_attempts', 'attempts', 'budget', 'revisions') ? (
         <div className="sec card">
           <h3>Execution Mode & Architecture</h3>
 
@@ -584,6 +602,39 @@ export function SettingsView({
           </div>
 
           <div className="num-grid">
+            <label className="field">
+              <span className="flbl">Fresh plans (REWRITE)</span>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                value={decomp.max_decompositions ?? 3}
+                onChange={(e) => mutateDecomp((d) => { d.max_decompositions = Math.max(1, Math.min(50, Number(e.currentTarget.value) || 1)); })}
+              />
+              <span className="fhelp">Discard the step plan and write a fresh one (stays on strategy if viable, or switches if blocked).</span>
+            </label>
+            <label className="field">
+              <span className="flbl">Plan edits (REVISE_PLAN)</span>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={decomp.max_revisions ?? 2}
+                onChange={(e) => mutateDecomp((d) => { d.max_revisions = Math.max(1, Math.min(10, Number(e.currentTarget.value) || 1)); })}
+              />
+              <span className="fhelp">Edit or split broken steps in the current plan without starting over.</span>
+            </label>
+            <label className="field">
+              <span className="flbl">Proof retries (REVISE_PROOF)</span>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={decomp.max_proof_attempts ?? 3}
+                onChange={(e) => mutateDecomp((d) => { d.max_proof_attempts = Math.max(1, Math.min(10, Number(e.currentTarget.value) || 1)); })}
+              />
+              <span className="fhelp">Rewrite or patch the proof text while keeping the exact same step plan.</span>
+            </label>
             <label className="field">
               <span className="flbl">MAGI Units (panel)</span>
               <input

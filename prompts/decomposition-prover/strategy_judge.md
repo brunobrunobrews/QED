@@ -54,7 +54,7 @@ VERDICT: REFUTED | BLOCKED | VIABLE
 
 **Strongest result:** [the strongest statement this attempt rigorously established, with step ids; "none" if nothing survived verification]
 
-**Exact gap:** [the precise statement that is missing or false]
+**Exact gap:** [For BLOCKED, begin with the exact step ID from the last plan, such as STEP8, when one exists. Give the precise statement that is missing or false. Explain failed repairs. Do not invent an ID or delegate work.]
 
 **Theorem-strength:** yes | no — [one line: why the gap is or is not as hard as the theorem]
 

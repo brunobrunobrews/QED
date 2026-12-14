@@ -143,7 +143,5 @@ def check(out: str) -> None:
         if "human" in to:
             notify(f"{frm.capitalize() or 'An agent'} asks you", text[:160], {"tone": "run"}, sticky=True,
                    id=tag + f"msg{m['id']}")
-        elif frm == "librarian":
-            notify("Librarian sorted the brief", text[:160], {"tone": "info"}, id=tag + f"msg{m['id']}")
         elif m.get("type") in ("escalation", "cannot_follow"):
             notify(f"{frm.capitalize()} escalated", text[:160], {"tone": "bad"}, id=tag + f"msg{m['id']}")

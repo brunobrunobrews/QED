@@ -1,0 +1,73 @@
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { api } from '../api';
+import { useModelSwitch } from './ModelSwitch';
+import type { RoleEntry } from './ModelWheel';
+import { pickerEfforts } from './astraEfforts';
+import './agents.css';
+
+export function AgentModels({ quick, meta, refresh, dirty, query }: {
+  quick: any; meta?: any; refresh: () => void; dirty: boolean; query: string;
+}) {
+  const [requestSwitch, dialog] = useModelSwitch(refresh);
+  const [busy, setBusy] = useState(false);
+  const locked = !!(meta?.running || meta?.status === 'Usage limit' || meta?.status === 'Waiting for quota');
+  const agents: RoleEntry[] = quick?.agents ?? [];
+  if (!agents.length) return null;
+  const visible = 'agent models roles effort assignments'.includes(query) ? agents : agents.filter(r =>
+    [r.label, r.source, r.model, r.inherit].some(v => v?.toLowerCase().includes(query)));
+  if (!visible.length) return null;
+
+  async function update(id: string, value: string) {
+    if (busy || !value) return;
+    setBusy(true);
+    try {
+      const patch = { quick: { [id]: value } };
+      const result = meta ? await api.updateConfig(meta.id, patch) : await api.putDefaults(patch);
+      refresh();
+      const timing = 'effortTiming' in result ? result.effortTiming : null;
+      toast.success(timing === 'resume' ? 'Effort saved for the next start or resume'
+        : timing === 'next' ? 'Effort updated for the next call' : 'Agent assignments saved');
+    } catch (e: any) {
+      toast.error('Assignment not saved', { description: e.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="sec card agent-config">
+    <h3>Agent models</h3>
+    <p className="set-muted">Use the model pill below the prompt to change a role. Choose a model here to override it for one agent. Changes save immediately.</p>
+    {dirty && <p className="set-muted">Effort changes save immediately. Save your other settings before switching models.</p>}
+    <fieldset disabled={busy}>
+      {!locked && <label className="agent-all">Apply to all agents
+        <select className="sel" disabled={dirty} value="" onChange={e => update('all_agents', e.currentTarget.value)}>
+          <option value="">Choose a model for all roles and overrides</option>
+          {quick.models.map((m: string) => <option key={m}>{m}</option>)}
+        </select>
+      </label>}
+      <div className="agent-grid">
+        <b>Agent</b><b>Role</b><b>Model</b><b>Effort</b>
+        {visible.map(r => <div className="agent-config-row" key={r.id}>
+          <span title={r.help}>{r.label}</span>
+          <span>{r.inherit}</span>
+          <select className="sel" disabled={dirty} aria-label={r.label + ' model'} value={r.source === 'Override' ? r.model : 'inherit'}
+            onChange={e => {
+              const target = e.currentTarget.value;
+              if (locked) {
+                if (target !== r.model) requestSwitch(meta, r, target);
+              } else update(r.id, target);
+            }}>
+            <option value="inherit" disabled={locked}>{r.source === 'Override' ? 'Use ' + r.inherit : r.model + ' (role)'}</option>
+            {quick.models.map((m: string) => <option key={m}>{m}</option>)}
+          </select>
+          <select className="sel" aria-label={r.label + ' effort'} value={r.effort}
+            onChange={e => update(r.id + '_effort', e.currentTarget.value)}>
+            {pickerEfforts(r).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </div>)}
+      </div>
+    </fieldset>
+    {dialog}
+  </section>;
+}

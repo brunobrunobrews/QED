@@ -11,6 +11,8 @@ Decide the next action for the proof search (`{mode}` mode).
 - Limits: max proof attempts `{max_proof_attempts}`, max revisions `{max_revisions}`, max decompositions `{max_decompositions}`
 - Output decision file: `{output_file}`
 
+Use the current state and limits above, which supersede budgets recorded in prior attempts, summaries and configuration files. A blocked strategy is not a counterexample. If an untried strategy remains and the current attempt is below the decomposition limit, choose REWRITE for a blocked strategy unless a verified counterexample disproves the theorem.
+
 ### Mode Rules
 **If `{mode}` is `DECIDE`:**
 Analyze whether the failure is a local proving gap, a flawed plan step, or a dead mathematical approach, and choose one decision:

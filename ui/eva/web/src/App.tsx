@@ -1,8 +1,14 @@
+import { RetryQuota } from '../../../web/src/lib/components/RetryQuota';
+import { Subprojects } from '../../../web/src/lib/components/Subprojects';
+import { StopDialog, type StopTarget } from '../../../web/src/lib/components/StopDialog';
+import { useBoard } from '../../../web/src/Workspace';
+import type { HarnessSession } from '../../../web/src/useHarness';
+import { ThemeSwitch } from '../../../web/src/ThemeSwitch';
 import { Atmosphere, phaseFor } from './lib/eva/Atmosphere';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Toaster, toast } from 'sonner';
-import { api, connectWs, type ProjectSummary } from './lib/api';
+import { api } from './lib/api';
 import { useSlidingPill } from './lib/useSlidingPill';
 import { Accordion } from './lib/components/Accordion';
 import { MathText } from './lib/components/MathText';
@@ -13,7 +19,7 @@ import { RoutesView } from './lib/views/RoutesView';
 import { ProofView } from './lib/views/ProofView';
 import { BoardView } from './lib/views/BoardView';
 import { ActivityView } from './lib/views/ActivityView';
-import { SettingsView, type Prefs } from './lib/views/SettingsView';
+import { SettingsView } from './lib/views/SettingsView';
 import { EvaStatusPlate } from './lib/eva/EvaStatusPlate';
 import { EvaTicker } from './lib/eva/EvaTicker';
 import { EvaQuotaReestablishment } from './lib/eva/EvaQuotaReestablishment';
@@ -30,7 +36,7 @@ const LENSES = [
   { id: 'activity', label: 'Activity' },
 ] as const;
 
-type LensId = (typeof LENSES)[number]['id'];
+
 
 const POP_MOTION = {
   initial: { opacity: 0, y: -4, scale: 0.97 },
@@ -39,30 +45,22 @@ const POP_MOTION = {
   transition: { duration: 0.16, ease: [0.22, 1, 0.36, 1] as const },
 };
 
-export default function App() {
-  const [projectsList, setProjectsList] = useState<ProjectSummary[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [project, setProject] = useState<any>(null);
-  const [defaults, setDefaults] = useState<any>(null);
-  const [prefs, setPrefs] = useState<Prefs>({ ui_scale: 1, theme: 'dark', motion: 'on' });
-
-  const [screen, setScreen] = useState<'workspace' | 'settings' | 'defaults'>('workspace');
+export default function App({session}: {session: HarnessSession}) {
+  const {
+    projectsList, activeId, setActiveId, activeIdRef, project, setProject, defaults, prefs, ready,
+    screen, setScreen, lens, setLens, search, setSearch, filter, setFilter, inboxOpen, setInboxOpen,
+    titleDraft, setTitleDraft, pauseExtra, setPauseExtra, inboxReplies, setInboxReplies,
+    draftPrompt, setDraftPrompt, refreshList, refreshProject, refreshDefaults, openProject, updatePrefs,
+  } = session;
   const [hideProjects,setHideProjects] = useState(false);
   const [hideDock,setHideDock] = useState(false);
-  const [channel, setChannel] = useState('');
-  const [lens, setLens] = useState<LensId>('overview');
-
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'running' | 'open' | 'proved'>('all');
-
-  const [inboxOpen, setInboxOpen] = useState(false);
+  const {setChannel, setTarget} = useBoard();
+  const [stopTarget, setStopTarget] = useState<StopTarget | null>(null);
   const [extOpen, setExtOpen] = useState(false);
   const [extPath, setExtPath] = useState('');
-  const [titleDraft, setTitleDraft] = useState('');
   const [editingTitle, setEditingTitle] = useState(false);
-  const [pauseExtra, setPauseExtra] = useState(3);
-  const [inboxReplies, setInboxReplies] = useState<Record<number, string>>({});
-  const [draftPrompt, setDraftPrompt] = useState('');
+  const [giveUpExtra, setGiveUpExtra] = useState(5);
+  const [overridingGiveUp, setOverridingGiveUp] = useState(false);
   const [alertFlash, setAlertFlash] = useState<{
     key: number;
     variant: AlertFlashVariant;
@@ -74,6 +72,8 @@ export default function App() {
     duration?: number;
   } | null>(null);
 
+  // Polling refreshes the project frequently. Keep the dismissal timer independent of renders.
+  const dismissAlert = useCallback(() => setAlertFlash(null), []);
   const fireAlert = useCallback(
     (opts: { variant: AlertFlashVariant; word?: string; jp?: string; tag?: string; speed?: number; rate?: number; duration?: number }) => {
       setAlertFlash({ key: Date.now(), duration: 2200, ...opts });
@@ -95,102 +95,7 @@ export default function App() {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<ComposerDockHandle | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
-  const activeIdRef = useRef<string | null>(null);
-  activeIdRef.current = activeId;
-
   const filterPillRef = useSlidingPill(filter);
-
-  const [ready, setReady] = useState(false);
-  const applyPrefs = useCallback((p: Prefs) => {
-    setPrefs(p);
-    setReady(true);
-    document.documentElement.style.setProperty('--ui', String(p.ui_scale));
-    document.documentElement.dataset.theme = p.theme;
-    document.documentElement.dataset.motion = p.motion;
-  }, []);
-
-  const updatePrefs = useCallback(
-    async (patch: Partial<Prefs>) => {
-      setPrefs((prev) => {
-        const next = { ...prev, ...patch };
-        document.documentElement.style.setProperty('--ui', String(next.ui_scale));
-        document.documentElement.dataset.theme = next.theme;
-        document.documentElement.dataset.motion = next.motion;
-        return next;
-      });
-      try {
-        applyPrefs(await api.putPrefs(patch));
-      } catch {
-        /* ignore */
-      }
-    },
-    [applyPrefs],
-  );
-
-  const refreshList = useCallback(async () => {
-    try {
-      const res = await api.listProjects();
-      setProjectsList(res.projects);
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  const refreshProject = useCallback(async (id?: string | null) => {
-    const target = id !== undefined ? id : activeIdRef.current;
-    if (!target) {
-      setProject(null);
-      return;
-    }
-    try {
-      const snap = await api.getProject(target);
-      if (activeIdRef.current === target) {
-        setProject(snap);
-        if (document.activeElement?.id !== 'inline-title') {
-          setTitleDraft(snap.meta.name);
-        }
-      }
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  const refreshDefaults = useCallback(async () => {
-    try {
-      setDefaults(await api.getDefaults());
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  const openProject = useCallback(
-    async (id: string | null) => {
-      setActiveId(id);
-      activeIdRef.current = id;
-      setScreen('workspace');
-      setLens('overview');
-      setInboxOpen(false);
-      setDraftPrompt('');
-      if (id) {
-        await refreshProject(id);
-      } else {
-        setProject(null);
-      }
-    },
-    [refreshProject],
-  );
-
-  // Initial load + live WebSocket
-  useEffect(() => {
-    api.getPrefs().then(applyPrefs).catch(() => {});
-    refreshList();
-    refreshDefaults();
-    const closeWs = connectWs(() => {
-      refreshList();
-      if (activeIdRef.current) refreshProject(activeIdRef.current);
-    });
-    return () => closeWs();
-  }, [applyPrefs, refreshList, refreshDefaults, refreshProject]);
 
   // Reset scroll to top on view or project change
   useEffect(() => {
@@ -394,8 +299,10 @@ export default function App() {
             ) : (
               filteredProjects.map((p) => {
                 const on = activeId === p.id;
+                const indent = Math.min(p.depth || 0, 6) * 1.1;
                 return (
-                  <button key={p.id} type="button" className={`prow${on ? ' on' : ''}`} onClick={() => openProject(p.id)} title={p.name}>
+                  <button key={p.id} type="button" className={`prow${p.parent ? ' subproject-row' : ''}${on ? ' on' : ''}`} onClick={() => openProject(p.id)} title={p.name}
+                    style={indent ? { marginInlineStart: indent + 'rem', width: 'calc(100% - ' + indent + 'rem)' } : undefined}>
                     <div className="prow-name">
                       {p.running ? <span className="spin" style={{ width: '0.65rem', height: '0.65rem' }} /> : null}
                       <span className="prow-title">
@@ -403,7 +310,7 @@ export default function App() {
                       </span>
                     </div>
                     <div className="prow-meta">
-                      {p.status}
+                      {p.parent ? 'Subproject ' + p.depth + ' \u00b7 ' : ''}{p.status}
                       {p.ago ? ` · ${p.ago}` : ''}
                     </div>
                   </button>
@@ -413,6 +320,7 @@ export default function App() {
           </div>
 
           <div className="sb-foot">
+            <ThemeSwitch />
             <button
               type="button"
               className={`btn-pill${screen === 'defaults' ? ' accent' : ''}`}
@@ -675,17 +583,9 @@ export default function App() {
                 {project.telemetry?.quota && (project.telemetry.quota.waiting || project.meta.status === 'Usage limit') ? (
                   <EvaQuotaReestablishment
                     quota={project.telemetry.quota}
+                    retry={<RetryQuota project={project} refresh={refreshProject} eva />}
                     waitingUntilTs={project.activity?.heartbeat?.waiting_until}
-                    onStop={async () => {
-                      try {
-                        await api.stop(project.meta.id);
-                        toast('Run stopped', { description: 'Quota wait cleared; you can switch models or resume anytime.' });
-                        refreshProject();
-                        refreshList();
-                      } catch (e: any) {
-                        toast.error('Could not stop', { description: e.message });
-                      }
-                    }}
+                    onStop={() => setStopTarget(project.meta)}
                   />
                 ) : null}
 
@@ -724,6 +624,9 @@ export default function App() {
                   </div>
                 ) : null}
 
+                <Subprojects project={project} open={openProject} refresh={() => { refreshList(); refreshProject(); }}
+                  board={() => { setScreen('workspace'); setLens('board'); }}
+                  showDrafts={screen === 'workspace' && (lens === 'overview' || lens === 'board')} />
                 {project.controls.gate ? (
                   <div className="banner accent">
                     <div className="eva-banner-row">
@@ -732,7 +635,7 @@ export default function App() {
                           variant="alert"
                           word="ALERT"
                           jp="警報"
-                          tag={project.controls.gate.kind === 'map' ? 'MAP GATE' : 'PLAN GATE'}
+                          tag={project.controls.gate.kind === 'revision' ? 'REVIEW' : project.controls.gate.kind === 'map' ? 'MAP GATE' : 'PLAN GATE'}
                           contained
                         />
                       </div>
@@ -740,7 +643,8 @@ export default function App() {
                         <div className="b-top">
                           <div>
                             <strong>
-                              {project.controls.gate.kind === 'map'
+                              {project.controls.gate.kind === 'revision' ? 'Approval gate - referee feedback ready'
+                            : project.controls.gate.kind === 'map'
                                 ? 'Approval gate — strategy map ready'
                                 : 'Approval gate — proof plan ready'}
                             </strong>
@@ -848,6 +752,79 @@ export default function App() {
                   </div>
                 ) : null}
 
+                {project.controls.give_up ? (
+                  <div className="banner warn">
+                    <div className="eva-banner-row">
+                      <div className="eva-banner-af">
+                        <EvaAlertFlash variant="alert" word="HALT" jp="中断" tag="GIVE UP" contained />
+                      </div>
+                      <div className="eva-banner-content">
+                        <div className="b-top">
+                          <div>
+                            <strong>Stopped without proof — Regulator gave up</strong>
+                            <div className="b-sub">
+                              <MathText text={project.controls.give_up.reason} />
+                            </div>
+                          </div>
+                          <div className="b-acts">
+                            <label className="mini-num" title="Grant additional fresh-plan rewrites (REWRITE)">
+                              <span>+Fresh plans</span>
+                              <input
+                                type="number"
+                                min={1}
+                                max={50}
+                                value={giveUpExtra}
+                                onChange={(e) => setGiveUpExtra(Math.max(1, Number(e.currentTarget.value) || 1))}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              className="btn-pill"
+                              onClick={() => {
+                                setScreen('workspace');
+                                setLens('board');
+                                setChannel('strategist');
+                                setTarget('strategist');
+                                composerRef.current?.focusWith('@strategist ');
+                              }}
+                              title="Prompt @strategist to discuss or override Give Up"
+                            >
+                              Prompt @strategist
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-pill primary"
+                              disabled={overridingGiveUp}
+                              onClick={async () => {
+                                setOverridingGiveUp(true);
+                                try {
+                                  const res = await api.overrideGiveUp(project.meta.id, giveUpExtra);
+                                  toast.success(`Continuing at Plan ${res.next_attempt}`, {
+                                    description: `Fresh-plan budget raised to ${res.max_decompositions}. Previous work preserved.`,
+                                  });
+                                  refreshProject();
+                                  refreshList();
+                                } catch (e: any) {
+                                  toast.error('Could not override Give Up', { description: e.message });
+                                } finally {
+                                  setOverridingGiveUp(false);
+                                }
+                              }}
+                            >
+                              {overridingGiveUp ? 'Launching…' : 'Override Give Up & Continue'}
+                            </button>
+                          </div>
+                        </div>
+                        {project.controls.give_up.failure_analysis ? (
+                          <Accordion title="Failure analysis">
+                            <MathText text={project.controls.give_up.failure_analysis} block />
+                          </Accordion>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+
                 {screen === 'settings' ? (
                   <SettingsView
                     mode="project"
@@ -883,13 +860,14 @@ export default function App() {
                     projectId={project.meta.id}
                     activity={project.activity}
                     mentions={project.controls.mentions}
-                    channel={channel}
-                    onSelectChannel={setChannel}
                     onRefresh={refreshProject}
                   />
                 ) : (
                   <ActivityView key={project.meta.id} onConnect={role => {
                     setChannel(role);
+                    if (!['all','human','orchestrator'].includes(role)) {
+                      setTarget(role === 'literature' ? 'literature_survey' : role === 'summary' ? 'proof_summary' : role);
+                    }
                     setLens('board');
                   }} projectId={project.meta.id} activity={project.activity} />
                 )}
@@ -908,7 +886,7 @@ export default function App() {
                   refreshList();
                 }}
                 onOpenSettings={() => setScreen('settings')}
-                onTriggerAlert={fireAlert}
+                onStop={() => setStopTarget(project.meta)}
               />
 
               <EvaTicker project={project} running={!!project.meta.running} />
@@ -917,6 +895,12 @@ export default function App() {
         </main>
       </div>
 
+      {stopTarget && stopTarget.id === project?.meta?.id &&
+        stopTarget.run_pid === project.meta.run_pid && stopTarget.pending_stop === project.meta.pending_stop && (
+        <StopDialog target={project.meta} close={() => setStopTarget(null)}
+          onImmediate={() => fireAlert({ variant: 'emergency', duration: 2000 })}
+          refresh={() => { refreshProject(); refreshList(); }} />
+      )}
       <Toaster
         theme={prefs.theme}
         position="bottom-right"
@@ -942,7 +926,7 @@ export default function App() {
           rate={alertFlash.rate}
           duration={alertFlash.duration}
           open
-          onDone={() => setAlertFlash(null)}
+          onDone={dismissAlert}
         />
       ) : null}
     </MotionConfig>

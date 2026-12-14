@@ -17,6 +17,8 @@ import ledger
 import projects
 import theme
 from decomposition_prover import role_of_call
+from proof_writeup import resolve_role_cfg
+from model_handoff import role_for
 from widgets import copy_pill
 
 # Role, name, what it does. The order is the order of the pipeline.
@@ -31,8 +33,6 @@ ROLES = [
     ("structural_verifier", "Structural verifier", "checks the proof's structure"),
     ("detailed_verifier", "Detailed verifier", "checks every step"),
     ("regulator", "Regulator", "decides what to do after a failure"),
-    ("verdict", "Verdict", "reads the verifiers' verdict"),
-    ("librarian", "Librarian", "sorts the brief and answers bank questions"),
     ("summary", "Summary", "writes the proof effort summary"),
 ]
 NAME = {r: n for r, n, _ in ROLES}
@@ -57,8 +57,6 @@ def doing(call: str, branch: str = "") -> str:
     what = WHAT.get(role, call)
     if role == "strategist":
         what = next((v for k, v in _MODE.items() if f"_{k}" in c), what)
-    elif role == "librarian":
-        what = "sorting the brief" if "brief" in c else "answering a bank question"
     elif role in ("structural_verifier", "detailed_verifier") and "screen" in c:
         what = "screens the proof (low effort)" if role == "structural_verifier" else "screens each step (low effort)"
     m = re.search(r"_a(\d+)(?:_r(\d+))?(?:_p(\d+))?", c)
@@ -105,6 +103,31 @@ def _expected(config: dict) -> list[str]:
     return roles
 
 
+def _assigned_model(cfg: dict, role: str) -> str:
+    """Read the saved assignment independently of active and historical calls."""
+    if role == "easy_path_verify":
+        role = "detailed_verifier"
+    if role.startswith("verify_writeup_"):
+        role = "loose_verifier"
+    if role.startswith(("loose_prover", "loose_verifier")):
+        role = "_".join(role.split("_")[:2])
+        raw = (cfg.get("loose") or {}).get(role[6:]) or {}
+    elif role in ("literature", "summary") or role.startswith("proof_writeup"):
+        role = {"literature": "literature_survey", "summary": "proof_summary"}.get(role, "proof_writeup")
+        raw = (cfg.get("pipeline") or {}).get(role) or {}
+    elif role in NAME:
+        raw = ((cfg.get("decomposition") or {}).get("models") or {}).get(role) or {}
+    else:
+        return ""
+    tier = role_for(cfg, role)
+    if not raw and not tier:
+        return ""
+    resolved = resolve_role_cfg(cfg, raw, default_tier=tier)
+    provider, model = projects._model_of(cfg, resolved)
+    effort = projects.effort_label(provider, projects._effort_of(cfg, resolved), model)
+    return " ".join(filter(None, (model, effort if effort != "default" else ""))) if model else ""
+
+
 def agent_rows(out: str, hb: dict | None = None, config: dict | None = None) -> list[dict]:
     """One row per agent role: working now, last call, model, calls, time spent."""
     hb = hb or projects.heartbeat(out)
@@ -115,7 +138,8 @@ def agent_rows(out: str, hb: dict | None = None, config: dict | None = None) -> 
         return rows.setdefault(role, {"role": role, "name": NAME.get(role, role), "active": [],
                                       "last": None, "calls": 0, "failed": 0, "seconds": 0.0, "model": ""})
 
-    for r in _expected(config if config is not None else projects.config(out)):
+    cfg = config if config is not None else projects.config(out)
+    for r in _expected(cfg):
         row(r)
     for e in ledger.entries(out):
         r = row(role_of(e.get("call", "")))
@@ -142,6 +166,8 @@ def agent_rows(out: str, hb: dict | None = None, config: dict | None = None) -> 
         r = row(role_of(c.get("call", "")))
         r["active"].append({**c, "elapsed": now - c.get("started", now)})
         r["model"] = " ".join(x for x in (c.get("model"), c.get("effort")) if x) or r["model"]
+    for role, r in rows.items():
+        r["model"] = _assigned_model(cfg, role) or r["model"]
     order = {r: i for i, (r, _, _) in enumerate(ROLES)}
     return sorted(rows.values(), key=lambda r: order.get(r["role"], 99))
 

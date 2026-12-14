@@ -1,0 +1,8 @@
+.input-pill textarea { min-width: 0; }
+.input-pill .prompt-attach { display: inline-flex; align-items: center; gap: .35rem; }
+.input-pill .prompt-attach svg { display: block; width: 1.15rem; height: 1.15rem; }
+.input-pill.file-hover { outline: 2px dashed currentColor; outline-offset: 2px; }
+.prompt-files { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0; max-height: 6rem; overflow: auto; }
+.prompt-files button { display: inline-flex; gap: .5rem; align-items: center; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: .6rem; padding: .3rem .6rem; font-size: .82rem; }
+.prompt-files button span { max-width: min(24rem, 65vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .prompt-attach span { display: none; } }

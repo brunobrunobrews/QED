@@ -1,5 +1,4 @@
-# Local launcher for the standalone Evangelion / MAGI-01 QED Harness UI (http://localhost:8501).
-# Does not touch or overwrite the original UI (.\start_ui.ps1).
+# Compatibility launcher for the shared QED harness with the EVA theme selected.
 $root = $PSScriptRoot
 $env:QED_PYTHON = ($root -replace '\\', '/') + "/.venv/Scripts/python.exe"
 $env:PYTHONUTF8 = "1"

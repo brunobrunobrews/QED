@@ -1,8 +1,9 @@
+import { useBoard } from '../../../../../web/src/Workspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../api';
 import { magiDisplayText } from '../magi';
-import { MathText } from '../components/MathText';
+import { BoardMessage } from '../../../../../web/src/lib/components/BoardMessage';
 import { Switch } from '../components/Switch';
 
 interface AgentEntry {
@@ -22,8 +23,6 @@ interface BoardViewProps {
   projectId: string;
   activity: any;
   mentions: { name: string; desc: string }[];
-  channel?: string;
-  onSelectChannel?: (ch: string) => void;
   onRefresh: () => void;
 }
 
@@ -57,26 +56,13 @@ export function BoardView({
   projectId,
   activity,
   mentions,
-  channel: externalChannel,
-  onSelectChannel,
   onRefresh,
 }: BoardViewProps) {
-  const [localChannel, setLocalChannel] = useState<string>('all');
-  const [target, setTarget] = useState<string>('strategist');
-  const [paused, setPaused] = useState<boolean>(false);
-  const [showEvents, setShowEvents] = useState<boolean>(false);
-  const [draft, setDraft] = useState<string>('');
-  const [replyTo, setReplyTo] = useState<{ id: number; from: string } | null>(null);
-  const [sending, setSending] = useState<'none' | 'ask' | 'queue'>('none');
-
+  const { channel, setChannel, target, setTarget, showEvents, setShowEvents,
+    draft, setDraft, replyTo, setReplyTo, sending, setSending } = useBoard();
+  const [paused, setPaused] = useState(false);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
-
-  const channel = externalChannel || localChannel;
-  const setChannel = (ch: string) => {
-    setLocalChannel(ch);
-    onSelectChannel?.(ch);
-  };
 
   const rawMessages: any[] = activity?.messages ?? [];
   const pendingReplies: { id: number; role: string; started: number }[] = activity?.pending_replies ?? [];
@@ -99,15 +85,6 @@ export function BoardView({
 
   // Normalize channel to board handle for message filtering and compose targeting
   const channelHandle = ROLE_TO_HANDLE[channel] ?? channel;
-
-  useEffect(() => {
-    if (externalChannel) {
-      const h = ROLE_TO_HANDLE[externalChannel] ?? externalChannel;
-      if (h !== 'all' && h !== 'human' && h !== 'orchestrator') {
-        setTarget(h);
-      }
-    }
-  }, [externalChannel]);
 
   const chronological = useMemo(() => [...rawMessages].reverse(), [rawMessages]);
 
@@ -137,6 +114,8 @@ export function BoardView({
   }, [chronological, showEvents, channelHandle]);
 
   useEffect(() => {
+    // Leave the reader in place when a new update arrives during expansion.
+    if (feedEndRef.current?.parentElement?.querySelector('.board-expand[aria-expanded="true"]')) return;
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [visibleMessages.length, pendingReplies.length]);
 
@@ -278,7 +257,7 @@ export function BoardView({
                     className={`monolith${isLive ? ' is-live' : ''}`}
                     aria-pressed={isSelected}
                     aria-label={magiDisplayText(a.name)}
-                    title={`${magiDisplayText(a.name)} — click to filter & message (${statusTxt})`}
+                    title={`${magiDisplayText(a.name)} / ${a.model || "Default"} — click to filter & message (${statusTxt})`}
                     onClick={() => connectMonolith(a)}
                     style={{
                       transform: `rotateY(${(360 * i) / agents.length}deg) translateZ(calc(-1 * var(--radius)))`,
@@ -289,6 +268,7 @@ export function BoardView({
                       <strong>{padNum(i)}</strong>
                       <b>{magiDisplayText(a.name)}</b>
                       <small>{statusTxt}</small>
+                      {a.model && <span className="slab-model">{a.model}</span>}
                     </span>
                     <span className="slab-back">
                       <strong>{padNum(i)}</strong>
@@ -404,7 +384,7 @@ export function BoardView({
                         </button>
                       ) : null}
                     </div>
-                    {m.text ? <MathText text={m.text} block /> : null}
+                    {m.text ? <BoardMessage key={m.ts} projectId={projectId} message={m} /> : null}
                   </article>
                 );
               })

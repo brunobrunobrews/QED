@@ -59,10 +59,6 @@ MODELS = {
     "Haiku 5.5": "claude-haiku-5-5", "Haiku 4.5": "claude-haiku-4-5",
 }
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-# Agents whose model / effort the quick chips leave alone: cheap helpers by design.
-_KEEP = ("librarian", "verdict")
-
-
 # ---------------------------------------------------------------------------
 # Listing
 # ---------------------------------------------------------------------------
@@ -258,24 +254,34 @@ def heartbeat(out: str, alive: bool | None = None) -> dict:
             state = "alive" if age <= QUIET_AFTER else "quiet"
     else:
         state = "ended" if hb else "none"
-    return {"state": state, "age": age, "stage": (hb or {}).get("stage", ""),
+    return {"loose_checkpoint": alive and (hb or {}).get("loose_checkpoint", False),
+            "abort_safe_stop": alive and (hb or {}).get("abort_safe_stop", False),
+            "safe_stop": alive and (hb or {}).get("safe_stop", False),
+            "live_agents": alive and (hb or {}).get("live_agents", False),
+            "live_effort": alive and (hb or {}).get("live_effort", False),
+            "live_timing": alive and (hb or {}).get("live_timing", False),
+            "live_branches": alive and (hb or {}).get("live_branches", False),
+            "switch_run": (hb or {}).get("switch_run") if alive else None,
+            "state": state, "age": age, "stage": (hb or {}).get("stage", ""),
             "active": (hb or {}).get("active", []) if alive else [],
             "recent": (hb or {}).get("recent", []), "ended": (hb or {}).get("ended", ""),
             "since": launched, "waiting_until": (hb or {}).get("waiting_until", 0) if alive else 0}
 
 
-def kill(out: str) -> None:
+def kill(out: str, *, expected_pid: int | None = None) -> None:
     p = pid(out)
+    if expected_pid is not None and p != expected_pid:
+        raise RuntimeError("Run changed")
     if p is not None:
         if os.name == "nt":
             # Verify the PID still belongs to a Python/bash/QED process before force-killing
             r = subprocess.run(
                 ["tasklist", "/FI", f"PID eq {p}", "/FO", "CSV", "/NH"],
-                capture_output=True, text=True,
+                capture_output=True, text=True, timeout=10,
             )
             line = (r.stdout or "").lower()
             if any(tok in line for tok in ("python", "bash", "sh.exe", "claude", "node", "codex", "agy")):
-                subprocess.run(["taskkill", "/PID", str(p), "/T", "/F"], capture_output=True)
+                subprocess.run(["taskkill", "/PID", str(p), "/T", "/F"], capture_output=True, timeout=15)
         else:
             import signal
             try:
@@ -288,6 +294,8 @@ def kill(out: str) -> None:
                     os.killpg(pgid, signal.SIGKILL)
             except OSError:
                 pass
+    if expected_pid is not None and (_alive(expected_pid) or pid(out) != expected_pid):
+        return
     for fname in (PID_FILE, "usage_limit.json"):
         try:
             os.remove(os.path.join(out, fname))
@@ -365,7 +373,7 @@ def _slug(text: str) -> str:
 def defaults() -> dict:
     path = DEFAULTS_PATH if os.path.exists(DEFAULTS_PATH) else ORIGINAL_CONFIG_PATH
     try:
-        return load_config(path)
+        return with_agent_roles(load_config(path))
     except Exception:
         return {}
 
@@ -418,10 +426,11 @@ def save_config(out: str, cfg: dict) -> None:
 
 # The three model tiers the chips edit, and the agents that follow each.
 TIERS = {
-    "strategist": "Strategist and strategy judge: map the routes and decide which stay open.",
+    "strategist": "All strategist seats, strategy judge and loose prover.",
     "architect": "Decomposer, key prover, regulator; also the single prover and the verifiers. "
                  "An agent with its own effort in the settings (the regulator: high) keeps it.",
-    "worker": "Detail prover: routine steps and assembly (split mode).",
+    "worker": "Detail prover and proof assembly.",
+    "librarian": "Literature Survey and Proof Summary.",
 }
 # Roles the model wheel edits: the three model tiers (+ per-seat strategist overrides).
 ROLES = dict(TIERS)
@@ -454,15 +463,16 @@ CODEX_MODELS = {
 CATALOG = {**{k: ("claude", v) for k, v in MODELS.items()},
            **{k: ("gemini", v) for k, v in GEMINI_MODELS.items()},
            **{k: ("codex", v) for k, v in CODEX_MODELS.items()}}
-CODEX_EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
 # How each provider names its effort levels in its own interface. The saved value stays
 # the config value (Codex: model_reasoning_effort; Gemini: thinking_level, upper case).
 # Claude and Gemini docs use the config names themselves.
 EFFORT_NAMES = {"codex": {"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High",
-                          "max": "Max", "ultra": "Ultra"}}
+                          "max": "Max", "ultra": "Ultra", "persistent": "Persistent", "default": "Default"}}
 
 
-def effort_label(provider: str, value: str) -> str:
+def effort_label(provider: str, value: str, model: str = "") -> str:
+    if provider == "codex" and model.endswith("-astra") and value == "low":
+        return "Light"
     return EFFORT_NAMES.get(provider, {}).get(value, value)
 
 
@@ -481,7 +491,8 @@ def provider_of(model: str) -> str | None:
 def efforts(provider: str, model: str = "", cfg: dict | None = None) -> tuple:
     """Effort choices the provider accepts (Gemini: thinking levels, shown in lower case)."""
     if provider == "codex":
-        return CODEX_EFFORTS
+        from model_runner import codex_efforts
+        return codex_efforts(model)
     if provider == "gemini":
         agy = os.path.basename(((cfg or {}).get("gemini") or {}).get("cli_path", "agy")).lower() in ("agy", "agy.exe")
         if agy and model.lower() != "gemini-4-carbon":
@@ -509,6 +520,9 @@ def _effort_of(cfg: dict, tc: dict) -> str:
     if prov == "gemini":
         v = tc.get("thinking_level") or (cfg.get("gemini") or {}).get("thinking_level", "")
         return str(v).lower() or "default"
+    if prov == "codex":
+        from model_runner import codex_reasoning_effort
+        return codex_reasoning_effort({**(cfg.get(prov) or {}), **tc})
     glob = (cfg.get(prov) or {}).get("reasoning_effort", "")
     return tc.get("reasoning_effort") or glob or "default"
 
@@ -534,7 +548,7 @@ def strategist_lenses(count: int) -> tuple[str, ...]:
     return _STRATEGIST_LENS_MAP[max(1, min(5, int(count or 3)))]
 
 
-def _seat_cfg(cfg: dict, idx: int, create: bool = False) -> dict:
+def _seat_cfg(cfg: dict, idx: int, create: bool = False, pin: bool = True) -> dict:
     """Config dict for panel strategist seat idx (1..5), inheriting tiers.strategist."""
     base = _role_cfg(cfg, "strategist", create=create)
     strat = cfg.setdefault("decomposition", {}).setdefault("strategist", {}) if create else ((cfg.get("decomposition") or {}).get("strategist") or {})
@@ -547,22 +561,112 @@ def _seat_cfg(cfg: dict, idx: int, create: bool = False) -> dict:
             models.append({})
         if not isinstance(models[idx - 1], dict):
             models[idx - 1] = {}
-        if not models[idx - 1].get("provider"):
+        if pin and not models[idx - 1].get("provider"):
             prov, mod = _model_of(cfg, base)
             models[idx - 1]["provider"] = prov
             if mod:
                 models[idx - 1]["model"] = mod
         return models[idx - 1]
-    if isinstance(models, list) and 0 <= idx - 1 < len(models) and isinstance(models[idx - 1], dict) and (models[idx - 1].get("model") or models[idx - 1].get("provider")):
+    if isinstance(models, list) and 0 <= idx - 1 < len(models) and isinstance(models[idx - 1], dict):
         return {**base, **models[idx - 1]}
     return base
+
+
+# id -> display name, tier offered when clearing an override.
+AGENTS = {
+    "literature_survey": ("Literature Survey", "librarian"),
+    "strategy_judge": ("Strategy Judge", "strategist"),
+    "decomposer": ("Decomposer", "architect"),
+    "key_prover": ("Key Prover", "architect"),
+    "detail_prover": ("Detail Prover", "worker"),
+    "single_prover": ("Single Prover", "architect"),
+    "regulator": ("Regulator", "architect"),
+    "structural_verifier": ("Structural Verifier", "architect"),
+    "detailed_verifier": ("Detailed Verifier", "architect"),
+    "escalated_verifier": ("Escalation Verifier", "architect"),
+    "loose_prover": ("Loose Prover", "strategist"),
+    "loose_verifier": ("Writeup Verifier", "architect"),
+    "proof_writeup": ("Proof Writeup", "architect"),
+    "proof_summary": ("Proof Summary", "librarian"),
+}
+
+
+def agent_settings(cfg, role, create=False):
+    def child(d, key):
+        return d.setdefault(key, {}) if create else (d.get(key) or {})
+    if role in ("literature_survey", "proof_summary", "proof_writeup"):
+        return child(child(cfg, "pipeline"), role)
+    if role.startswith("loose_"):
+        return child(child(cfg, "loose"), role[6:])
+    return child(child(child(cfg, "decomposition"), "models"), role)
+
+
+def with_agent_roles(cfg):
+    """Upgrade legacy defaults once. Existing projects keep their saved calls until edited."""
+    tiers = cfg.setdefault("tiers", {})
+    if "librarian" not in tiers:
+        tiers["librarian"] = dict(tiers.get("worker") or {"provider": "claude"})
+        for role, (_, tier) in AGENTS.items():
+            if tier == "librarian" and role not in cfg.get("agent_pins", []):
+                _edit_agent(cfg, role, "inherit")
+    return cfg
+
+
+def agent_tier(cfg, role):
+    raw = agent_settings(cfg, role)
+    if raw.get("tier"):
+        return raw["tier"]
+    if role in _UNTIERED and role not in cfg.get("agent_pins", []):
+        return "architect"
+    if role == "escalated_verifier" and not raw:
+        return ((cfg.get("decomposition") or {}).get("verification_cascade") or {}).get("escalate_tier", "architect")
+    if not raw.get("provider") and not raw.get("model"):
+        return AGENTS[role][1]
+    return None
+
+
+def agent_config(cfg, role):
+    raw = agent_settings(cfg, role)
+    tier = agent_tier(cfg, role)
+    return {**((cfg.get("tiers") or {}).get(tier) or {}), **raw}
+
+
+def _edit_agent(cfg, role, value, effort=False):
+    current = agent_config(cfg, role)
+    raw = agent_settings(cfg, role, True)
+    if effort:
+        if not raw.get("tier") and not raw.get("provider") and not raw.get("model"):
+            raw["tier"] = agent_tier(cfg, role)
+        _set_effort(raw, current.get("provider", "claude"), value)
+        return
+    if value == "inherit":
+        tier = AGENTS[role][1]
+        if not tier:
+            raise ValueError("Select a separate model for this agent.")
+        for key in ("provider", "model", "reasoning_effort", "thinking_level", "cli_path"):
+            raw.pop(key, None)
+        raw["tier"] = tier
+        if role in cfg.get("agent_pins", []):
+            cfg["agent_pins"].remove(role)
+        return
+    provider, model = resolve(value)
+    resolved = dict(current)
+    _set_model(cfg, resolved, provider, model)
+    raw.pop("tier", None)
+    raw.pop("cli_path", None)
+    raw.update(provider=provider, model=model)
+    _set_effort(raw, provider, _effort_of(cfg, resolved))
+    if role not in cfg.setdefault("agent_pins", []):
+        cfg["agent_pins"].append(role)
 
 
 def quick(cfg: dict) -> dict:
     """Per tier: provider, model label and effort; plus per-seat strategist overrides and branches."""
     out = {}
-    for t in ROLES:
-        tc = _role_cfg(cfg, t)
+    for t in (*ROLES, *AGENTS):
+        tc = agent_config(cfg, t) if t in AGENTS else _role_cfg(cfg, t)
+        if t == "librarian" and not tc:
+            tc = _role_cfg(cfg, "worker")
         prov, model = _model_of(cfg, tc)
         out[t], out[f"{t}_provider"], out[f"{t}_model_id"] = _label(model), prov, model
         out[f"{t}_effort"] = _effort_of(cfg, tc)
@@ -574,8 +678,13 @@ def quick(cfg: dict) -> dict:
         prov, model = _model_of(cfg, tc)
         out[k], out[f"{k}_provider"], out[f"{k}_model_id"] = _label(model), prov, model
         out[f"{k}_effort"] = _effort_of(cfg, tc)
-    out["branches"] = int(((cfg.get("decomposition") or {}).get("parallel") or {}).get("branches", 1) or 1)
-    hitl_cfg = ((cfg.get("decomposition") or {}).get("hitl") or {})
+    decomp_cfg = cfg.get("decomposition") or {}
+    out["branches"] = int((decomp_cfg.get("parallel") or {}).get("branches", 1) or 1)
+    out["max_decompositions"] = max(1, min(50, int(decomp_cfg.get("max_decompositions", 3) or 3)))
+    out["max_revisions"] = max(1, min(10, int(decomp_cfg.get("max_revisions", 2) or 2)))
+    out["max_proof_attempts"] = max(1, min(10, int(decomp_cfg.get("max_proof_attempts", 3) or 3)))
+    out["loose_verify_rounds"] = max(1, min(15, int((cfg.get("loose") or {}).get("max_verify_rounds", 5) or 5)))
+    hitl_cfg = (decomp_cfg.get("hitl") or {})
     out["hitl_mode"] = "hitl" if str(hitl_cfg.get("mode", "auto")).lower() == "hitl" else "auto"
     raw_mode = str((cfg.get("prover") or {}).get("mode", "tight")).strip().lower()
     out["harness_mode"] = "loose" if raw_mode == "loose" else "tight"
@@ -588,7 +697,7 @@ _UNTIERED = ("single_prover", "structural_verifier", "detailed_verifier")
 def _untiered(cfg: dict) -> list[dict]:
     """Agents without a tier that follow the architect: single prover and verifiers."""
     roles = ((cfg.get("decomposition") or {}).get("models") or {})
-    return [roles[n] for n in _UNTIERED if isinstance(roles.get(n), dict) and "tier" not in roles[n]]
+    return [roles[n] for n in _UNTIERED if n not in cfg.get("agent_pins", []) and isinstance(roles.get(n), dict) and "tier" not in roles[n]]
 
 
 def _set_effort(d: dict, provider: str, val: str) -> None:
@@ -624,23 +733,57 @@ def apply_quick(
     hitl_mode: str | None = None,
     harness_mode: str | None = None,
     strategist_count: int | None = None,
+    max_decompositions: int | None = None,
+    max_revisions: int | None = None,
+    max_proof_attempts: int | None = None,
+    loose_verify_rounds: int | None = None,
     **chips,
 ) -> dict:
     """``strategist=``, ``strategist_1..N=``, ``architect=``, ``worker=`` set a role's model (a
     picker label or a model id; the provider follows the model);
     ``<tier>_effort=`` its effort. The architect's also apply to the agents
-    without a tier (single prover, verifiers) and, for Claude, the default
-    model. ``branches`` is the number of strategies attempted at once."""
-    claude = cfg.setdefault("claude", {})
+    without a tier (single prover, verifiers). ``branches`` is the number of strategies attempted at once."""
+    if any(key in chips for key in ("librarian", "all_agents")):
+        with_agent_roles(cfg)
+    all_model = chips.pop("all_agents", None)
+    if all_model:
+        resolve(all_model)
+        # Set inherited roles through their tiers. Keep independent agents independent.
+        chips.update(dict.fromkeys(TIERS, all_model))
+        for role in AGENTS:
+            raw = agent_settings(cfg, role)
+            if role in _UNTIERED and role not in cfg.get("agent_pins", []):
+                chips[role] = "inherit"
+            elif not agent_tier(cfg, role) or raw.get("model"):
+                chips[role] = all_model
+            elif not raw and role not in ("escalated_verifier", "proof_writeup", "loose_prover", "loose_verifier"):
+                chips[role] = "inherit"
+        for i, seat in enumerate(((cfg.get("decomposition") or {}).get("strategist") or {}).get("models") or [], 1):
+            if seat:
+                chips[f"strategist_{i}"] = all_model
+        models = cfg.setdefault("decomposition", {}).setdefault("models", {})
+        models["strategist"] = {"tier": "strategist"}
+        (cfg["decomposition"].get("verification_cascade") or {}).pop("screen_model", None)
     for key, val in chips.items():
         if not val:
+            continue
+        agent = key.removesuffix("_effort")
+        if agent in AGENTS:
+            if val == "inherit" and AGENTS[agent][1] == "librarian":
+                tiers = cfg.setdefault("tiers", {})
+                tiers.setdefault("librarian", dict(tiers.get("worker") or {"provider": "claude"}))
+            _edit_agent(cfg, agent, val, agent != key)
             continue
         m_seat = re.fullmatch(r"strategist_(\d+)(?:_(effort))?", key)
         if m_seat:
             seat_idx = max(1, min(5, int(m_seat.group(1))))
-            tc = _seat_cfg(cfg, seat_idx, create=True)
+            if val == "inherit":
+                _seat_cfg(cfg, seat_idx, create=True)
+                cfg["decomposition"]["strategist"]["models"][seat_idx - 1] = {}
+                continue
+            tc = _seat_cfg(cfg, seat_idx, create=True, pin=not m_seat.group(2))
             if m_seat.group(2) == "effort":
-                _set_effort(tc, tc.get("provider", "claude"), val)
+                _set_effort(tc, _seat_cfg(cfg, seat_idx).get("provider", "claude"), val)
             else:
                 prov, model = resolve(val)
                 _set_model(cfg, tc, prov, model)
@@ -658,10 +801,6 @@ def apply_quick(
             prov, model = resolve(val)
             for d in [tc, *followers]:
                 _set_model(cfg, d, prov, model)
-            if tier == "architect" and prov == "claude":
-                for opt in ("subscription", "api_key"):
-                    if isinstance(claude.get(opt), dict) and str(claude[opt].get("model", "")).startswith("claude-"):
-                        claude[opt]["model"] = model
     if branches:
         cfg.setdefault("decomposition", {}).setdefault("parallel", {})["branches"] = int(branches)
     if hitl_mode in ("auto", "hitl"):
@@ -674,4 +813,12 @@ def apply_quick(
         cfg.setdefault("prover", {})["mode"] = harness_mode
     if strategist_count is not None:
         cfg.setdefault("decomposition", {}).setdefault("strategist", {})["count"] = max(1, min(5, int(strategist_count)))
+    if max_decompositions is not None:
+        cfg.setdefault("decomposition", {})["max_decompositions"] = max(1, min(50, int(max_decompositions)))
+    if max_revisions is not None:
+        cfg.setdefault("decomposition", {})["max_revisions"] = max(1, min(10, int(max_revisions)))
+    if max_proof_attempts is not None:
+        cfg.setdefault("decomposition", {})["max_proof_attempts"] = max(1, min(10, int(max_proof_attempts)))
+    if loose_verify_rounds is not None:
+        cfg.setdefault("loose", {})["max_verify_rounds"] = max(1, min(15, int(loose_verify_rounds)))
     return cfg

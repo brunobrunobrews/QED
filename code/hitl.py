@@ -63,12 +63,13 @@ def _approved_ids(out: str) -> set[str]:
 
 def should_pause(out: str, config: dict | None, kind: str, gate_id: str) -> bool:
     """True only when HITL mode is active, this gate is enabled, and not yet approved."""
-    s = settings(config)
+    from live_branches import controls
+    s = controls(out).get("approval") or settings(config)
     if s["mode"] != "hitl":
         return False
     if kind == "map" and not s["pause_after_map"]:
         return False
-    if kind == "plan" and not s["pause_after_plan"]:
+    if kind in ("plan", "revision") and not s["pause_after_plan"]:
         return False
     return gate_id not in _approved_ids(out)
 

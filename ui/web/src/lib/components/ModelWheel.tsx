@@ -1,7 +1,11 @@
+import { pickerEfforts } from './astraEfforts';
 import { useEffect, useRef, useState } from 'react';
 
 export interface RoleEntry {
   id: string;
+  agent?: boolean;
+  source?: string;
+  inherit?: string;
   label: string;
   model: string;
   model_id: string;
@@ -14,10 +18,11 @@ interface ModelWheelProps {
   roles: RoleEntry[];
   models: string[];
   disabled?: boolean;
+  disableEffort?: boolean;
   onPick: (role: string, field: 'model' | 'effort', value: string) => void;
 }
 
-export function ModelWheel({ roles = [], models = [], disabled = false, onPick }: ModelWheelProps) {
+export function ModelWheel({ roles = [], models = [], disabled = false, disableEffort = false, onPick }: ModelWheelProps) {
   const [activeRoleId, setActiveRoleId] = useState(roles[0]?.id ?? '');
   const [editingCustom, setEditingCustom] = useState(false);
   const [customVal, setCustomVal] = useState('');
@@ -55,6 +60,8 @@ export function ModelWheel({ roles = [], models = [], disabled = false, onPick }
           {roles.map((r) => (
             <button
               key={r.id}
+              title={r.label + ' - ' + r.model + ' - ' + r.help}
+              style={{whiteSpace: 'normal', overflowWrap: 'anywhere'}}
               type="button"
               className={`mw-it${cur?.id === r.id ? ' on' : ''}`}
               onClick={() => {
@@ -63,6 +70,7 @@ export function ModelWheel({ roles = [], models = [], disabled = false, onPick }
               }}
             >
               {r.label}
+              <small style={{display: 'block', opacity: .85}}>{r.source ? r.source + ' / ' : ''}{r.model}</small>
             </button>
           ))}
         </div>
@@ -106,11 +114,12 @@ export function ModelWheel({ roles = [], models = [], disabled = false, onPick }
           )}
         </div>
         <div className="mw-col">
-          {(cur?.efforts ?? []).map(([val, lbl]) => (
+          {pickerEfforts(cur).map(([val, lbl]) => (
             <button
               key={val}
               type="button"
               className={`mw-it${cur?.effort === val ? ' on' : ''}`}
+              disabled={disableEffort}
               onClick={() => cur && onPick(cur.id, 'effort', val)}
             >
               {lbl}

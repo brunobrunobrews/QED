@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CopyPill } from '../components/CopyPill';
-import { MathText } from '../components/MathText';
+import { BoardMessage } from '../components/BoardMessage';
 import { Switch } from '../components/Switch';
 import { useSlidingPill } from '../useSlidingPill';
 import { api } from '../api';
@@ -272,7 +272,7 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
                       {m.ts}
                     </span>
                   </div>
-                  {m.text ? <MathText text={m.text} block /> : null}
+                  {m.text ? <BoardMessage key={m.ts} projectId={projectId} message={m} /> : null}
                 </div>
               ))
             )}

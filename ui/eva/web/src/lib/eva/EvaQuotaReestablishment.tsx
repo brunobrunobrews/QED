@@ -19,6 +19,7 @@ interface EvaQuotaReestablishmentProps {
     message?: string;
   };
   waitingUntilTs?: number;
+  retry: React.ReactNode;
   onStop?: () => void;
 }
 
@@ -42,7 +43,7 @@ function resolveTargetMs(quota: EvaQuotaReestablishmentProps['quota'], waitingUn
   return Date.now();
 }
 
-export function EvaQuotaReestablishment({ quota, waitingUntilTs, onStop }: EvaQuotaReestablishmentProps) {
+export function EvaQuotaReestablishment({ quota, waitingUntilTs, retry, onStop }: EvaQuotaReestablishmentProps) {
   const [targetMs, setTargetMs] = useState<number>(() => resolveTargetMs(quota, waitingUntilTs));
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [compact, setCompact] = useState(false);
@@ -110,9 +111,10 @@ export function EvaQuotaReestablishment({ quota, waitingUntilTs, onStop }: EvaQu
             </span>
           </div>
           <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+            {retry}
             {onStop ? (
-              <button type="button" className="eu-btn" data-variant="emergency" onClick={onStop}>
-                STOP HARNESS
+              <button type="button" className="eu-btn" data-variant="emergency" aria-haspopup="dialog" onClick={onStop}>
+                STOP...
               </button>
             ) : null}
             <button type="button" className="eu-btn" onClick={() => setCompact(false)}>
@@ -160,9 +162,10 @@ export function EvaQuotaReestablishment({ quota, waitingUntilTs, onStop }: EvaQu
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.45rem', flexWrap: 'wrap' }}>
+            {retry}
             {onStop ? (
-              <button type="button" className="eu-btn" data-variant="emergency" onClick={onStop}>
-                STOP HARNESS
+              <button type="button" className="eu-btn" data-variant="emergency" aria-haspopup="dialog" onClick={onStop}>
+                STOP...
               </button>
             ) : null}
             <button type="button" className="eu-btn" onClick={() => setCompact(true)}>

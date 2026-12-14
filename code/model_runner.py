@@ -9,6 +9,9 @@ wrapped in ``asyncio`` executors so the main event loop stays non-blocking.
 """
 
 import asyncio
+from contextvars import ContextVar
+import model_handoff
+import safe_stop
 import hashlib
 import json
 import os
@@ -213,7 +216,7 @@ def _branch() -> str:
 def write_heartbeat(ended: str = "") -> None:
     if not _HB["dir"]:
         return
-    data = {"pid": os.getpid(), "ts": time.time(), "at": datetime.now().isoformat(timespec="seconds"),
+    data = {"pid": os.getpid(), "live_effort": True, "live_agents": True, "abort_safe_stop": True, "safe_stop": True, "loose_checkpoint": True, "live_timing": True, "live_branches": True, "switch_run": _HB.get("switch_run"), "ts": time.time(), "at": datetime.now().isoformat(timespec="seconds"),
             "stage": _HB["stage"], "active": list(_ACTIVE.values()), "recent": _RECENT[-30:],
             "waiting_until": _HB.get("waiting_until") or 0}
     if ended:
@@ -235,6 +238,7 @@ def set_stage(stage: str) -> None:
 def set_run_dir(output_dir: str) -> None:
     """The run folder: heartbeat, resumable sessions and the usage-limit note live there."""
     _HB["dir"] = output_dir
+    _HB["switch_run"] = uuid.uuid4().hex
 
 
 async def heartbeat_loop(output_dir: str, every: float = 5.0) -> None:
@@ -286,7 +290,7 @@ RESUME_PROMPT = ("You were interrupted (a usage limit or a restart) before you f
 
 _RESUME_LOCK = threading.Lock()
 _GEMINI_HOME_LOCK = threading.Lock()
-DEFAULT_CALL_TIMEOUT = 1800  # 30 min default wall-clock guard per CLI call (0 = unlimited)
+DEFAULT_CALL_TIMEOUT = 28800  # 8 hr default wall-clock guard per CLI call (0 = unlimited)
 
 
 def _resume_path() -> str:
@@ -435,8 +439,30 @@ def limit_reset_time(message: str, now: datetime | None = None) -> datetime | No
 
 def _limit_settings(config: dict | None) -> dict:
     s = dict((config or {}).get("usage_limit") or {})
-    return {"on_limit": str(s.get("on_limit", "wait")).lower(), "max_wait_hours": float(s.get("max_wait_hours", 8)),
+    return {"on_limit": str(s.get("on_limit", "wait")).lower(), "max_wait_hours": float(s.get("max_wait_hours", 24)),
             "probe_minutes": float(s.get("probe_minutes", 30))}
+
+
+QUOTA_RETRY_FILE = ".qed-retry-quota"
+
+
+def request_quota_retry(root, tokens):
+    """Wake exactly the waits visible at click time, never a subsequent limit."""
+    path = os.path.join(root, QUOTA_RETRY_FILE)
+    temp = path + "." + uuid.uuid4().hex
+    with open(temp, "w", encoding="utf8") as f:
+        json.dump(tokens, f)
+    os.replace(temp, path)
+
+
+def _quota_retry_requested(root, token):
+    if not root:
+        return False
+    try:
+        with open(os.path.join(root, QUOTA_RETRY_FILE), encoding="utf8") as f:
+            return token in json.load(f)
+    except (OSError, ValueError, TypeError):
+        return False
 
 
 async def wait_for_quota(provider: str, message: str, config: dict | None, waited: float, hb: int | None = None) -> bool:
@@ -458,21 +484,35 @@ async def wait_for_quota(provider: str, message: str, config: dict | None, waite
                 json.dump(note, f)
         except OSError:
             pass
+    token = uuid.uuid4().hex
     if hb in _ACTIVE:
+        _ACTIVE[hb]["quota_token"] = token
         _ACTIVE[hb]["waiting_until"] = until.timestamp()
     _HB["waiting_until"] = max(_HB.get("waiting_until") or 0, until.timestamp())
     write_heartbeat()
     print(f"[usage limit] {provider}: {str(message)[:200]} — waiting until {until:%H:%M} and then resuming",
           flush=True)
     try:
-        await asyncio.sleep(seconds)
+        # Poll wall-clock time in short slices so OS sleep/hibernation doesn't
+        # stall resumption past the provider's quota reset timestamp.
+        while True:
+            rem = (until - datetime.now()).total_seconds()
+            if rem <= 0:
+                break
+            await safe_stop.delay(min(1.0, rem))
+            if _quota_retry_requested(_HB["dir"], token):
+                break
     finally:
         if hb in _ACTIVE:
             _ACTIVE[hb].pop("waiting_until", None)
-        if not any("waiting_until" in c for c in _ACTIVE.values()):
-            _HB["waiting_until"] = 0
-            if _HB["dir"]:
-                clear_usage_limit(_HB["dir"])
+            _ACTIVE[hb].pop("quota_token", None)
+        _HB["waiting_until"] = max((c.get("waiting_until", 0) for c in _ACTIVE.values()), default=0)
+        if not _HB["waiting_until"] and _HB["dir"]:
+            clear_usage_limit(_HB["dir"])
+            try:
+                os.remove(os.path.join(_HB["dir"], QUOTA_RETRY_FILE))
+            except OSError:
+                pass
         write_heartbeat()
     return True
 
@@ -542,6 +582,51 @@ def kill_process_tree(proc) -> None:
                 proc.kill()
     except OSError:
         pass
+
+
+class _CallProcess:
+    """One dispatch owns one CLI at a time, including retries in worker threads."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.stopped = False
+        self.proc = None
+
+    def stop(self):
+        with self.lock:
+            self.stopped = True
+            if self.proc is not None and self.proc.poll() is None:
+                kill_process_tree(self.proc)
+                self.proc.wait(timeout=10)
+
+
+_call_process = ContextVar("call_process", default=None)
+
+
+def _spawn_cli(cmd, **options):
+    owner = _call_process.get()
+    if owner is None:
+        return subprocess.Popen(cmd, **options)
+    with owner.lock:
+        if owner.stopped:
+            raise asyncio.CancelledError()
+        owner.proc = subprocess.Popen(cmd, **options)
+        return owner.proc
+
+
+def _run_gemini_process(cmd, **options):
+    if _call_process.get() is None:
+        return subprocess.run(cmd, **options)
+    timeout = options.pop("timeout")
+    text = options.pop("input", None)
+    options.pop("capture_output")
+    proc = _spawn_cli(cmd, **options, stdin=subprocess.PIPE if text else subprocess.DEVNULL,
+                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=os.name != "nt")
+    try:
+        out, err = proc.communicate(text, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kill_process_tree(proc)
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
 async def run_claude_agent(
@@ -622,7 +707,7 @@ async def run_claude_agent(
         )
         if os.name != "nt":
             popen_kw["start_new_session"] = True
-        proc = subprocess.Popen(cmd, **popen_kw)
+        proc = _spawn_cli(cmd, **popen_kw)
         running.append(proc)
         try:
             out, err = proc.communicate(input=stdin_text, timeout=call_timeout)
@@ -638,7 +723,7 @@ async def run_claude_agent(
         for k, v in u.items():
             total_usage[k] += v
 
-    MAX_RETRIES = 3
+    MAX_RETRIES = 1 if claude_opts.get("checkpoint_only") else 3
     RETRY_BACKOFF = [30, 60, 120]  # seconds between retries
 
     start = datetime.now()
@@ -650,7 +735,7 @@ async def run_claude_agent(
         attempt_start = datetime.now()
 
         try:
-            result = await asyncio.get_event_loop().run_in_executor(None, _call)
+            result = await asyncio.to_thread(_call)
         except asyncio.CancelledError:
             for proc in running:
                 kill_process_tree(proc)
@@ -669,7 +754,7 @@ async def run_claude_agent(
                 wait = RETRY_BACKOFF[attempt - 1]
                 if logger:
                     logger.log(f"[Claude] Retrying in {wait}s...")
-                await asyncio.sleep(wait)
+                await safe_stop.delay(wait)
                 resuming = True      # pick the failed session up where it stopped
                 cmd, stdin_text = _build()
                 continue
@@ -702,7 +787,7 @@ async def run_claude_agent(
             error_type = "non_zero_exit"
             response_error = f"Claude CLI exited with code {result.returncode}"
 
-        if response_error and resuming and "no conversation found" in (result.stdout + result.stderr).lower():
+        if not claude_opts.get("checkpoint_only") and response_error and resuming and "no conversation found" in (result.stdout + result.stderr).lower():
             # The saved session is gone: clear cont_sid & fixed_sid so we start cleanly afresh.
             resuming = False
             cont_sid = None
@@ -738,7 +823,7 @@ async def run_claude_agent(
                 wait = RETRY_BACKOFF[attempt - 1]
                 if logger:
                     logger.log(f"[Claude] Retrying in {wait}s...")
-                await asyncio.sleep(wait)
+                await safe_stop.delay(wait)
                 resuming = True      # pick the failed session up where it stopped
                 cmd, stdin_text = _build()
                 continue
@@ -786,19 +871,37 @@ CODEX_MODEL_MAX_EFFORT = {
 }
 
 
+CODEX_EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra", "persistent")
+
+
+def codex_efforts(model: str) -> tuple[str, ...]:
+    # Persistent is opt-in, never the default for an unattended run.
+    if model == "gpt-6.3-astra":
+        return CODEX_EFFORTS
+    cap = CODEX_MODEL_MAX_EFFORT.get(model, "ultra")
+    return CODEX_EFFORTS[:CODEX_EFFORTS.index(cap) + 1]
+
+
 def codex_reasoning_effort(config: dict) -> str:
-    model = config.get("model", DEFAULT_CODEX_MODEL)
+    model = config.get("model") or DEFAULT_CODEX_MODEL
     requested = config.get("reasoning_effort")
-    if requested and requested != "ultra":
-        return requested
-    return CODEX_MODEL_MAX_EFFORT.get(model, requested or "max")
+    if requested in (None, "", "default"):
+        return CODEX_MODEL_MAX_EFFORT.get(model, "max")
+    allowed = codex_efforts(model)
+    return allowed[-1] if requested in CODEX_EFFORTS and requested not in allowed else requested
 
 
-def codex_command(prompt: str, config: dict, working_dir: str, resume: str = "") -> list[str]:
-    head = [config.get("cli_path", "codex"), "--search", "-m", config.get("model", DEFAULT_CODEX_MODEL),
-            "-c", f'model_reasoning_effort="{codex_reasoning_effort(config)}"',
-            "--sandbox", "workspace-write", "--ask-for-approval", "never",
-            "-c", 'approval_policy="never"',
+def _codex_environment():
+    env = os.environ.copy()
+    if os.name == "nt":
+        # A standalone CLI started by QED has no desktop Core service connection.
+        # Inheriting this marker makes it refuse to provision its own sandbox.
+        env.pop("CODEX_WINDOWS_REGISTERED_CORE", None)
+    return env
+
+
+def _codex_sandbox_config(config):
+    head = ["-c", 'approval_policy="never"',
             "-c", "sandbox_workspace_write.network_access=false",
             "-c", "sandbox_workspace_write.writable_roots=[]",
             "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
@@ -810,10 +913,57 @@ def codex_command(prompt: str, config: dict, working_dir: str, resume: str = "")
         win_sb = str(config.get("windows_sandbox") or "elevated").strip()
         if win_sb:
             head += ["-c", f'windows.sandbox="{win_sb}"']
+    return head
+
+
+def codex_command(prompt: str, config: dict, working_dir: str, resume: str = "") -> list[str]:
+    head = [config.get("cli_path", "codex"), "--search", "-m", config.get("model", DEFAULT_CODEX_MODEL),
+            "-c", f'model_reasoning_effort="{codex_reasoning_effort(config)}"',
+            "--sandbox", "workspace-write", "--ask-for-approval", "never",
+            *_codex_sandbox_config(config)]
     head += ["exec", "--ignore-user-config", "--ignore-rules", "--json", "--skip-git-repo-check"]
     if resume:
         return head + ["resume", "--", resume, prompt]
     return head + ["-C", os.path.abspath(working_dir), "--", prompt]
+
+
+_probe_lock = threading.Lock()
+_probe_success = {}
+_PROVISIONING_ERROR = "app runtime provisioning service is unavailable"
+
+
+def check_codex_workspace(config, working_dir):
+    """Exercise the actual Windows sandbox without a model call. Share checks across parallel seats."""
+    if os.name != "nt":
+        return
+    root = os.path.abspath(working_dir)
+    cmd = [config.get("cli_path", "codex"), "sandbox", "-c", 'sandbox_mode="workspace-write"',
+           *_codex_sandbox_config(config)]
+    key = (root, *cmd)
+    with _probe_lock:
+        if time.monotonic() < _probe_success.get(key, 0):
+            return
+        try:
+            with tempfile.TemporaryDirectory(prefix="qed-probe-", dir=root) as folder:
+                token = uuid.uuid4().bytes
+                with open(os.path.join(folder, "input"), "wb") as f:
+                    f.write(token)
+                # Only generated relative names enter the command, even for project paths with spaces.
+                name = os.path.basename(folder)
+                shell = os.path.join(os.environ["SystemRoot"], "System32", "cmd.exe")
+                result = subprocess.run(
+                    [*cmd, "--", shell, "/d", "/c", "copy", "/b", name + r"\input", name + r"\output"],
+                    cwd=root, env=_codex_environment(), stdin=subprocess.DEVNULL,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+                if result.returncode:
+                    raise OSError((result.stderr or result.stdout or "Sandbox command failed").strip()[-500:])
+                with open(os.path.join(folder, "output"), "rb") as f:
+                    if f.read() != token:
+                        raise OSError("Sandbox returned incorrect test data")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ModelRunnerError("codex", "workspace_unavailable",
+                                   f"Sandbox read/write check failed in {root}. No model called. {exc}") from exc
+        _probe_success[key] = time.monotonic() + 120
 
 
 def run_codex_cli(prompt: str, config: dict, working_dir: str, timeout=None, resume: str = "", on_thread=None):
@@ -830,14 +980,19 @@ def run_codex_cli(prompt: str, config: dict, working_dir: str, timeout=None, res
     )
     if os.name != "nt":
         popen_kw["start_new_session"] = True
-    proc = subprocess.Popen(cmd, **popen_kw)
+    check_codex_workspace(config, working_dir)
+    proc = _spawn_cli(cmd, env=_codex_environment(), **popen_kw)
     if use_stdin and proc.stdin:
         try:
             proc.stdin.write(prompt)
             proc.stdin.close()
         except OSError:
             pass
-    timer = threading.Timer(eff_timeout, lambda: kill_process_tree(proc)) if eff_timeout else None
+    timed_out = [False]
+    def _on_timeout():
+        timed_out[0] = True
+        kill_process_tree(proc)
+    timer = threading.Timer(eff_timeout, _on_timeout) if eff_timeout else None
     if timer:
         timer.start()
     err: list[str] = []
@@ -859,7 +1014,11 @@ def run_codex_cli(prompt: str, config: dict, working_dir: str, timeout=None, res
         if timer:
             timer.cancel()
     reader.join(5)
-    return subprocess.CompletedProcess(cmd, proc.returncode, "".join(lines), "".join(err))
+    out_str = "".join(lines)
+    err_str = "".join(err)
+    if timed_out[0]:
+        raise subprocess.TimeoutExpired(cmd, eff_timeout, output=out_str, stderr=err_str)
+    return subprocess.CompletedProcess(cmd, proc.returncode, out_str, err_str)
 
 
 def parse_codex_result(result, tracker=None, call_name="", model="", elapsed=0.0) -> str:
@@ -896,6 +1055,14 @@ def parse_codex_result(result, tracker=None, call_name="", model="", elapsed=0.0
             tracker.record(call_name or "codex", input_tokens, output_tokens, elapsed,
                            provider="codex", model=model)
 
+    # Tool failures can still produce a successful turn and a normal exit code.
+    if (_PROVISIONING_ERROR in (result.stderr or "").lower()
+            or (isinstance(response, str) and _PROVISIONING_ERROR in response.lower())):
+        with _probe_lock:
+            _probe_success.clear()
+        raise ModelRunnerError("codex", "workspace_unavailable",
+                               "Codex could not provision its workspace. The affected step must be retried.",
+                               **details)
     # Some CLI versions exit nonzero after returning an assistant message.
     if not isinstance(response, str) or not response.strip():
         if result.returncode:
@@ -911,24 +1078,33 @@ async def run_codex_agent(
     logger=None,
     tracker=None,
     call_name: str = "",
+    progress_session: dict | None = None,
 ) -> str:
     model = codex_config.get("model", DEFAULT_CODEX_MODEL)
     start = datetime.now()
     key = _resume_key(call_name, prompt, None)
     prev = note_call(key, "codex", call_name, prompt)
     resume = prev.get("session", "")
-    text = RESUME_PROMPT if resume else (CONTINUE_NOTE + prompt if prev else prompt)
+    saving = bool(progress_session and progress_session.get("saving"))
+    if saving:
+        resume = progress_session.get("session_id") or ""
+    text = prompt if saving else (RESUME_PROMPT if resume else (CONTINUE_NOTE + prompt if prev else prompt))
     if logger:
         logger.log(f"[Codex] Starting {call_name} (model={model})"
                    + (f" — resuming session {resume}" if resume else " — continuing an interrupted run" if prev else ""))
     try:
         result = await asyncio.to_thread(run_codex_cli, text, codex_config, working_dir, None, resume,
                                          lambda tid: set_session(key, tid))
-        if resume and result.returncode and not result.stdout.strip():
+        if not saving and resume and result.returncode and not result.stdout.strip():
             # The saved session could not be resumed: rerun the task, building on its files.
             set_session(key, "")
             result = await asyncio.to_thread(run_codex_cli, CONTINUE_NOTE + prompt, codex_config, working_dir,
                                              None, "", lambda tid: set_session(key, tid))
+    except subprocess.TimeoutExpired as exc:
+        elapsed = (datetime.now() - start).total_seconds()
+        if tracker:
+            tracker.record(call_name or "codex", 0, 0, elapsed, provider="codex", model=model)
+        raise ModelRunnerError("codex", "timeout", str(exc)) from exc
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         elapsed = (datetime.now() - start).total_seconds()
         if tracker:
@@ -938,7 +1114,15 @@ async def run_codex_agent(
     elapsed = (datetime.now() - start).total_seconds()
     if logger and result.stderr.strip():
         logger.log(f"[Codex] stderr:\n{result.stderr.strip()}")
-    response = parse_codex_result(result, tracker, call_name, model, elapsed)
+    try:
+        response = parse_codex_result(result, tracker, call_name, model, elapsed)
+    except ModelRunnerError as exc:
+        if exc.error_type == "workspace_unavailable":
+            # A completed BLOCKED turn cannot be resumed with the generic continue prompt.
+            drop_session(key)
+        raise
+    if progress_session is not None and not saving:
+        progress_session["session_id"] = resumable_session(key) or resume
     drop_session(key)
     if logger:
         logger.log(f"[Codex] Completed {call_name} in {elapsed:.0f}s (exit code {result.returncode})")
@@ -968,8 +1152,8 @@ def gemini_homes(config: dict, working_dir=None) -> list[str]:
     return homes
 
 
-def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None, resume: str = ""):
-    """Run the selected Gemini client. Both clients return a JSON envelope."""
+def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None, resume: str = "", on_session=None):
+    """Run the selected Gemini client. Both clients return a JSON (or stream-json) envelope."""
     cli_path = config.get("cli_path", "gemini")
     model = gemini_model(config)
     approval = config.get("approval_mode", "auto_edit")
@@ -990,20 +1174,71 @@ def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None, re
     if is_antigravity_cli(cli_path):
         if budget is not None:
             raise ValueError("Antigravity CLI cannot use thinking_budget. Set thinking_level or omit both settings.")
-        cmd = [cli_path, "--model", model, "--output-format", "json"]
+        cmd = [cli_path, "--model", model, "--output-format", "stream-json"]
+        if resume:
+            cmd.extend(["--resume", resume])
         if not use_stdin:
             cmd.extend(["-p", prompt])
         if level:
             cmd.extend(["--effort", level.lower()])
-        mode = "plan" if approval == "plan" else "accept-edits"
+        # "accept-edits" auto-denies shell "command" tools in headless print mode;
+        # "auto" allows sandboxed commands and edits under --sandbox without prompting.
+        mode = "plan" if approval == "plan" else "auto"
         cmd.extend(["--sandbox", "--disable-slash-commands", "--mode", mode])
-        return subprocess.run(cmd, **options)
+        popen_kw: dict = dict(
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdin=subprocess.PIPE if use_stdin else subprocess.DEVNULL,
+            text=True, encoding="utf-8", errors="replace", cwd=working_dir, env=env,
+        )
+        if os.name != "nt":
+            popen_kw["start_new_session"] = True
+        proc = _spawn_cli(cmd, **popen_kw)
+        if use_stdin and proc.stdin:
+            try:
+                proc.stdin.write(prompt)
+                proc.stdin.close()
+            except OSError:
+                pass
+        timed_out = [False]
+        def _on_timeout():
+            timed_out[0] = True
+            kill_process_tree(proc)
+        timer = threading.Timer(eff_timeout, _on_timeout) if eff_timeout else None
+        if timer:
+            timer.start()
+        err: list[str] = []
+        reader = threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True)
+        reader.start()
+        lines: list[str] = []
+        reported_sid = False
+        try:
+            for line in proc.stdout:
+                lines.append(line)
+                if on_session and not reported_sid and '"conversation_id"' in line:
+                    try:
+                        ev = json.loads(line)
+                        cid = ev.get("conversation_id") or (ev.get("result") or {}).get("conversation_id")
+                    except ValueError:
+                        cid = None
+                    if cid:
+                        reported_sid = True
+                        on_session(cid)
+            proc.wait()
+        finally:
+            if timer:
+                timer.cancel()
+        reader.join(5)
+        out_str = "".join(lines)
+        err_str = "".join(err)
+        if timed_out[0]:
+            raise subprocess.TimeoutExpired(cmd, eff_timeout, output=out_str, stderr=err_str)
+        return subprocess.CompletedProcess(cmd, proc.returncode, out_str, err_str)
 
     mode = approval if approval in ("plan", "default") else "auto_edit"
     cmd = [cli_path, "-m", model, "--sandbox", "--approval-mode", mode, "-o", "json"]
     cmd += (["--resume", resume] if resume else []) + ([] if use_stdin else ["-p", prompt])
     if not level and budget is None:
-        return subprocess.run(cmd, **options)
+        return _run_gemini_process(cmd, **options)
     if level and budget is not None:
         raise ValueError("Select one Gemini thinking setting. Use thinking_level or thinking_budget.")
 
@@ -1023,23 +1258,50 @@ def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None, re
                 json.dump(settings, f)
             os.replace(tmp, sp)
         env["GEMINI_CLI_HOME"] = gemini_home
-        return subprocess.run(cmd, **options)
+        return _run_gemini_process(cmd, **options)
     with tempfile.TemporaryDirectory(prefix="qed-gemini-home-") as gemini_home:
         settings_dir = os.path.join(gemini_home, ".gemini")
         os.makedirs(settings_dir)
         with open(os.path.join(settings_dir, "settings.json"), "w", encoding="utf-8") as f:
             json.dump(settings, f)
         env["GEMINI_CLI_HOME"] = gemini_home
-        return subprocess.run(cmd, **options)
+        return _run_gemini_process(cmd, **options)
 
 
 def parse_gemini_result(result, tracker=None, call_name="", model="", elapsed=0.0) -> str:
-    """Return assistant text. Reject failed calls and invalid JSON envelopes."""
+    """Return assistant text. Reject failed calls and invalid JSON/stream-json envelopes."""
     details = dict(exit_code=result.returncode, stderr=result.stderr, stdout=result.stdout)
+    data = None
     try:
-        data = json.loads(result.stdout)
+        parsed = json.loads(result.stdout)
+        if isinstance(parsed, dict):
+            data = parsed.get("result") if parsed.get("event") == "result" and isinstance(parsed.get("result"), dict) else parsed
     except ValueError:
-        data = None
+        # Handle Antigravity NDJSON (--output-format stream-json): unwrap the final result event.
+        deltas: list[str] = []
+        last_usage: dict | None = None
+        for line in (result.stdout or "").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            if ev.get("event") == "result" and isinstance(ev.get("result"), dict):
+                data = ev["result"]
+            elif ev.get("event") == "error":
+                data = {"status": "ERROR", "error": ev.get("error") or ev.get("message") or str(ev)}
+            elif ev.get("event") == "step_update" and isinstance(ev.get("step_update"), dict):
+                su = ev["step_update"]
+                if su.get("step_type") == "agent_response" and isinstance(su.get("text_delta"), str):
+                    deltas.append(su["text_delta"])
+                if isinstance(su.get("usage"), dict):
+                    last_usage = su["usage"]
+        if data is None and deltas:
+            data = {"status": "SUCCESS", "response": "".join(deltas), "usage": last_usage or {}}
 
     input_tokens = output_tokens = 0
     if tracker and isinstance(data, dict):
@@ -1077,25 +1339,46 @@ async def run_gemini_agent(
     logger=None,
     tracker=None,
     call_name: str = "",
+    progress_session: dict | None = None,
 ) -> str:
     """Run Gemini and record token usage on the pipeline thread."""
     model = gemini_model(gemini_config)
     start = datetime.now()
     key = _resume_key(call_name, prompt, None)
     prev = note_call(key, "gemini", call_name, prompt)
+    is_agy = is_antigravity_cli(gemini_config.get("cli_path", "gemini"))
     resume = ""
-    if prev and not is_antigravity_cli(gemini_config.get("cli_path", "gemini")):
-        resume = find_gemini_session(prev.get("marker", ""), prev.get("started", 0),
-                                     gemini_homes(gemini_config, working_dir))
-    text = RESUME_PROMPT if resume else (CONTINUE_NOTE + prompt if prev else prompt)
+    if prev:
+        if is_agy:
+            resume = prev.get("session", "")
+        else:
+            resume = find_gemini_session(prev.get("marker", ""), prev.get("started", 0),
+                                         gemini_homes(gemini_config, working_dir))
+    saving = bool(progress_session and progress_session.get("saving"))
+    if saving:
+        resume = progress_session.get("session_id") or ""
+    text = prompt if saving else (RESUME_PROMPT if resume else (CONTINUE_NOTE + prompt if prev else prompt))
     if logger:
         logger.log(f"[Gemini] Starting {call_name} (model={model})"
                    + (f" — resuming session {resume}" if resume else " — continuing an interrupted run" if prev else ""))
     try:
-        result = await asyncio.to_thread(run_gemini_cli, text, gemini_config, working_dir, None, resume)
-        if resume and result.returncode and not is_usage_limit(result.stdout[-2000:], result.stderr[-2000:]):
+        result = await asyncio.to_thread(
+            run_gemini_cli, text, gemini_config, working_dir, None, resume,
+            (lambda sid: set_session(key, sid)) if is_agy else None,
+        )
+        if not saving and resume and result.returncode and not is_usage_limit(result.stdout[-2000:], result.stderr[-2000:]):
             # The session could not be resumed: rerun the task, building on its files.
-            result = await asyncio.to_thread(run_gemini_cli, CONTINUE_NOTE + prompt, gemini_config, working_dir)
+            if is_agy:
+                set_session(key, "")
+            result = await asyncio.to_thread(
+                run_gemini_cli, CONTINUE_NOTE + prompt, gemini_config, working_dir, None, "",
+                (lambda sid: set_session(key, sid)) if is_agy else None,
+            )
+    except subprocess.TimeoutExpired as exc:
+        elapsed = (datetime.now() - start).total_seconds()
+        if tracker:
+            tracker.record(call_name or "gemini", 0, 0, elapsed, provider="gemini", model=model)
+        raise ModelRunnerError("gemini", "timeout", str(exc)) from exc
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         elapsed = (datetime.now() - start).total_seconds()
         if tracker:
@@ -1106,6 +1389,13 @@ async def run_gemini_agent(
     if result.stderr and logger:
         logger.log(f"[Gemini] stderr:\n{result.stderr.strip()}")
     response = parse_gemini_result(result, tracker, call_name, model, elapsed)
+    if progress_session is not None and not saving:
+        progress_session["session_id"] = resumable_session(key) or resume
+        if not is_agy:
+            try:
+                progress_session["session_id"] = json.loads(result.stdout).get("session_id") or resume
+            except (ValueError, AttributeError):
+                pass
     drop_session(key)
     if logger:
         logger.log(f"[Gemini] Completed {call_name} in {elapsed:.0f}s")
@@ -1178,10 +1468,14 @@ def resolve_agent_provider_config(
             if k == "model":
                 continue
             merged[k] = v
+        if "call_timeout_seconds" not in merged and "call_timeout_seconds" in full_config:
+            merged["call_timeout_seconds"] = full_config["call_timeout_seconds"]
         return provider, merged
 
     # codex / gemini: flat dict merge
     merged = {**global_section, **overrides}
+    if "call_timeout_seconds" not in merged and "call_timeout_seconds" in full_config:
+        merged["call_timeout_seconds"] = full_config["call_timeout_seconds"]
     if provider == "gemini":
         if overrides.get("thinking_budget") is not None and "thinking_level" not in overrides:
             merged.pop("thinking_level", None)
@@ -1205,6 +1499,7 @@ async def run_model(
     tracker=None,
     call_name: str = "",
     instructions: str | None = None,
+    progress_session: dict | None = None,
 ) -> str:
     """Dispatch a prompt to the specified model provider.
 
@@ -1240,12 +1535,12 @@ async def run_model(
     elif provider == "codex":
         return await run_codex_agent(
             prompt, working_dir, config.get("codex", {}),
-            logger=logger, tracker=tracker, call_name=call_name,
+            logger=logger, tracker=tracker, call_name=call_name, progress_session=progress_session,
         )
     elif provider == "gemini":
         return await run_gemini_agent(
             prompt, working_dir, config.get("gemini", {}),
-            logger=logger, tracker=tracker, call_name=call_name,
+            logger=logger, tracker=tracker, call_name=call_name, progress_session=progress_session,
         )
     else:
         raise ValueError(f"Unknown model provider: {provider!r}. "
@@ -1257,7 +1552,7 @@ def _board_handle_for_call(call_name: str) -> str:
     cn = (call_name or "").strip().lower()
     if not cn or cn.startswith(("board_chat", "verdict", "probe", "smoke")):
         return ""
-    m = re.match(r"^(strategist_[1-5])\b", cn)
+    m = re.match(r"^(strategist_[1-5])(?=_|\b)", cn)
     if m:
         return m.group(1)
     if cn.startswith("strategy_judge"):
@@ -1301,17 +1596,100 @@ def _ingest_board_from_call(working_dir: str, call_name: str, response: str) -> 
         return
     try:
         import board as _board
-        _board.ingest_response_posts(working_dir, handle, response, call_name=call_name)
+        import subprojects
+        _board.ingest_response_posts(working_dir, handle, subprojects.BLOCK.sub("", response), call_name=call_name)
     except Exception:
         pass
 
 
-async def run_model_for_agent(
+def _model_handle(call_name):
+    if call_name == "easy_path_verify":
+        return "detailed_verifier"
+    if call_name.startswith("verify_writeup_"):
+        return "loose_verifier"
+    if call_name.startswith("proof_verify_") and call_name.endswith("_escalated"):
+        return "escalated_verifier"
+    return _board_handle_for_call(call_name)
+
+
+async def run_model_for_agent(agent_role_cfg, prompt, working_dir, config, *,
+                              claude_opts=None, logger=None, tracker=None, call_name="", instructions=None,
+                              loose_session=None):
+    """Retry only this dispatch when its role changes, preserving the branch coroutine."""
+    await safe_stop.checkpoint()
+    root, run_id = _HB["dir"], _HB.get("switch_run")
+    handle = _model_handle(call_name)
+    kwargs = dict(logger=logger, tracker=tracker, call_name=call_name, instructions=instructions,
+                  loose_session=loose_session)
+    if not root or not run_id or not handle:
+        return await _dispatch_agent(agent_role_cfg, prompt, working_dir, config,
+                                     claude_opts=claude_opts, **kwargs)
+
+    def current():
+        return model_handoff.override(root, run_id, config, handle)
+
+    interrupted = False
+    while True:
+        selected = current()
+        role_cfg, opts, role = agent_role_cfg, claude_opts, None
+        task_prompt = prompt
+        if selected:
+            role, choice = selected
+            role_cfg = {k: v for k, v in agent_role_cfg.items()
+                        if k not in ("provider", "model", "reasoning_effort", "thinking_level",
+                                     "thinking_budget", "cli_path")}
+            provider = choice["provider"]
+            role_cfg.update(provider=provider, model=choice["model"])
+            if provider == "gemini":
+                role_cfg["thinking_level"] = choice["effort"].upper()
+            else:
+                role_cfg["reasoning_effort"] = choice["effort"]
+            opts = None
+            if provider == "claude":
+                _, merged = resolve_agent_provider_config(config, role_cfg)
+                opts = make_claude_options(merged, working_dir)
+            if (claude_opts or {}).get("continue_session_id"):
+                task_prompt = "Read problem.tex and the saved proof before continuing.\n" + prompt
+            task_prompt += "\nModel switch reference: " + choice["generation"]
+
+        owner = _CallProcess()
+        token = _call_process.set(owner)
+        try:
+            task = asyncio.create_task(_dispatch_agent(
+                role_cfg, task_prompt, working_dir, config, claude_opts=opts, live_role=role, interrupted=interrupted,
+                scheduled=bool(selected and choice.get("timing") == "next"), **kwargs))
+        finally:
+            _call_process.reset(token)
+        try:
+            while True:
+                done, _ = await asyncio.wait([task], timeout=1)
+                if done:
+                    return task.result()
+                if safe_stop.requested(root, run_id):
+                    continue
+                latest = current()
+                if latest and latest != selected and latest[1].get("timing") != "next":
+                    interrupted = True
+                    if logger:
+                        logger.log(f"Model changed. Retrying {call_name} on its replacement.")
+                    break
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                await asyncio.to_thread(owner.stop)
+
+
+async def _dispatch_agent(
     agent_role_cfg: dict,
     prompt: str,
     working_dir: str,
     config: dict,
     *,
+    live_role=None,
+    loose_session=None,
+    interrupted=False,
+    scheduled=False,
     claude_opts: dict | None = None,
     logger=None,
     tracker=None,
@@ -1329,6 +1707,16 @@ async def run_model_for_agent(
     provider, merged_provider_cfg = resolve_agent_provider_config(
         config, agent_role_cfg
     )
+    if not call_name.endswith("_screen"):
+        name = agent_role_cfg.get("model") or merged_provider_cfg.get("model")
+        if not name and provider == "claude":
+            name = (claude_opts or {}).get("model") or make_claude_options(merged_provider_cfg)["model"]
+        effort = model_handoff.live_effort(_HB["dir"], _HB.get("switch_run"),
+                                           _model_handle(call_name), provider, name)
+        if effort:
+            change = {"thinking_level": effort.upper()} if provider == "gemini" else {"reasoning_effort": effort}
+            agent_role_cfg = {**agent_role_cfg, **change}
+            merged_provider_cfg = {**merged_provider_cfg, **change}
     effective_config = dict(config)
     effective_config[provider] = merged_provider_cfg
 
@@ -1337,21 +1725,44 @@ async def run_model_for_agent(
         auth_mode = merged_provider_cfg.get("provider", "subscription")
         if auth_mode in agent_role_cfg:
             effective_claude_opts.update(make_claude_options(merged_provider_cfg))
-        for key in ("cli_path", "model", "permission_mode", "reasoning_effort", "tools"):
+        for key in ("cli_path", "model", "permission_mode", "reasoning_effort", "tools", "call_timeout_seconds"):
             if key in agent_role_cfg:
                 effective_claude_opts[key] = agent_role_cfg[key]
+        if "call_timeout_seconds" not in effective_claude_opts and "call_timeout_seconds" in merged_provider_cfg:
+            effective_claude_opts["call_timeout_seconds"] = merged_provider_cfg["call_timeout_seconds"]
     else:
         effective_claude_opts = claude_opts
 
     opts = effective_claude_opts if provider == "claude" and effective_claude_opts else {}
+    model = agent_role_cfg.get("model") or opts.get("model") or merged_provider_cfg.get("model")
+    if not model and provider == "claude":
+        model = make_claude_options(merged_provider_cfg)["model"]
+    if loose_session is not None:
+        # Only the provider and model that actually handled the previous round
+        # can reuse its Claude conversation. A replacement gets the full prompt.
+        warm = (provider == "claude" and loose_session.get("session_started")
+                and loose_session.get("session_model") == model and loose_session.get("session_id"))
+        sid = str(warm or uuid.uuid4()) if provider == "claude" else None
+        if sid:
+            effective_claude_opts = dict(opts or make_claude_options(merged_provider_cfg, working_dir))
+            effective_claude_opts["continue_session_id" if warm else "fixed_session_id"] = sid
+            if warm:
+                instructions = None
+        loose_session.update(session_id=sid, session_started=bool(sid), session_model=model, session_provider=provider)
+    handoff = None if scheduled else model_handoff.pending(_HB["dir"], config, _model_handle(call_name), provider, model, live_role, interrupted)
+    if handoff:
+        prompt += handoff[2]
     hb = _call_started(provider, {**merged_provider_cfg,
                                   **{k: opts[k] for k in ("model", "reasoning_effort") if opts.get(k)},
                                   **agent_role_cfg}, call_name)
+    stop_token = safe_stop.current_call.set(hb)
     outcome = "error"
     waited = 0.0
+    timeout_retries = 0
     try:
         while True:
             try:
+                await safe_stop.checkpoint()
                 result = await run_model(
                     provider,
                     prompt,
@@ -1362,14 +1773,29 @@ async def run_model_for_agent(
                     tracker=tracker,
                     call_name=call_name,
                     instructions=instructions,
+                    **({"progress_session": loose_session} if loose_session is not None else {}),
                 )
                 outcome = "ok"
+                if handoff:
+                    model_handoff.consumed(handoff)
                 _ingest_board_from_call(working_dir, call_name, result)
                 return result
             except asyncio.CancelledError:
                 outcome = "cancelled"
                 raise
+            except safe_stop.SafeStop:
+                outcome = "stopped"
+                raise
             except ModelRunnerError as exc:
+                await safe_stop.checkpoint()
+                if exc.error_type == "workspace_unavailable":
+                    outcome = "workspace unavailable"
+                    raise
+                if exc.error_type == "timeout" and timeout_retries < 3:
+                    timeout_retries += 1
+                    if logger:
+                        logger.log(f"[{provider}] {call_name} timed out; resuming/retrying (attempt {timeout_retries + 1})")
+                    continue
                 limit = exc if isinstance(exc, UsageLimitError) else None
                 # Codex and Gemini report limits as ordinary CLI errors.
                 if limit is None and is_usage_limit(str(exc), (exc.stderr or "")[-2000:], (exc.stdout or "")[-2000:]):
@@ -1382,11 +1808,12 @@ async def run_model_for_agent(
                 if await wait_for_quota(provider, message, config, waited, hb):
                     waited += time.time() - started
                     if logger:
-                        logger.log(f"[{provider}] quota back; resuming {call_name}")
+                        logger.log(f"[{provider}] retrying {call_name} after quota wait")
                     continue          # the Claude call resumes its own session
                 outcome = "usage limit"
                 if limit is exc:
                     raise
                 raise limit from exc
     finally:
+        safe_stop.current_call.reset(stop_token)
         _call_ended(hb, outcome)

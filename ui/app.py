@@ -148,7 +148,7 @@ def save_guidance(out: str, run_active: bool) -> bool:
         who = " and ".join({"prove": "decomposer, provers and regulator", "verify": "verifiers"}[k] for k in changed)
         notify("Guidance saved", f"Read by {who} {when}.", {"tone": "ok"})
     if brief_changed:
-        notify("Brief saved", f"The librarian sorts it and routes notes {when}.", {"tone": "ok"}, seconds=6)
+        notify("Brief saved", "The strategist reads it when mapping routes.", {"tone": "ok"}, seconds=6)
     return True
 
 
@@ -396,9 +396,7 @@ def save_brief(out_dir, text: str, files) -> bool:
     return True
 
 
-BRIEF_HELP = ("Read by the strategist when mapping routes. The librarian first moves any notes for the "
-              "decomposer, provers, or regulator and rules for the verifiers into Project settings › Brief and "
-              "guidance; the rest stays here. Editable during a run.")
+BRIEF_HELP = "Read by the strategist when mapping routes. Editable during a run."
 
 
 CHIP_HELP = {

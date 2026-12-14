@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 import { api } from '../api';
@@ -52,7 +52,8 @@ function ringPath(radius: number) {
 
 const rings = Array.from({length: 16}, (_,i) => ringPath(314+i*46));
 
-function CircuitField({ beat, live }: { beat: number; live: boolean }) {
+// The clock and heartbeat update independently of the circuit geometry.
+const CircuitField = memo(function CircuitField({ live }: { live: boolean }) {
   return (
     <svg className="magi-canvas" viewBox="-600 -350 1200 700" preserveAspectRatio="xMidYMid slice" aria-hidden>
       <defs>
@@ -61,17 +62,6 @@ function CircuitField({ beat, live }: { beat: number; live: boolean }) {
           <stop offset=".52" stopColor="#968940" />
           <stop offset="1" stopColor="#922427" />
         </linearGradient>
-        <linearGradient id="magi-trough">
-          <stop stopColor="white" />
-          <stop offset=".45" stopColor="black" />
-          <stop offset=".55" stopColor="black" />
-          <stop offset="1" stopColor="white" />
-        </linearGradient>
-        <mask id="magi-ripple" maskUnits="userSpaceOnUse" x="-600" y="-350" width="1200" height="700">
-          <rect x="-600" y="-350" width="1200" height="700" fill="white" />
-          {(!live || beat > 0) && <rect key={live ? beat : 'idle'} className={live ? 'magi-trough' : 'magi-idle-wave'} x="-960" y="-350"
-            width="360" height="700" fill="url(#magi-trough)" />}
-        </mask>
       </defs>
       <g className="magi-dial" fill="none" stroke="url(#magi-spectrum)" strokeWidth="7" opacity=".78">
         {Array.from({length:30},(_,i) => (
@@ -79,7 +69,7 @@ function CircuitField({ beat, live }: { beat: number; live: boolean }) {
             pathLength="360" strokeDasharray="58 2" transform={'rotate('+i*0.45+')'} />
         ))}
       </g>
-      <g fill="none" mask="url(#magi-ripple)" stroke="#60ffb4" strokeWidth="3.7" strokeLinejoin="round" strokeLinecap="round">
+      <g fill="none" stroke="#60ffb4" strokeWidth="3.7" strokeLinejoin="round" strokeLinecap="round">
         <g className={`magi-rotor${live ? ' is-live' : ''}`}>
           {rings.map((path, i) => (
             <path key={i} d={path} style={{ animationDelay: `${(i * 0.22 - 6.8).toFixed(2)}s` }} />
@@ -88,7 +78,7 @@ function CircuitField({ beat, live }: { beat: number; live: boolean }) {
       </g>
     </svg>
   );
-}
+});
 
 const commands = [
   ['LEMMA', 'State and prove a supporting lemma for '],
@@ -254,11 +244,11 @@ export function MagiView({ project, onRefresh, onOpenRoutes }: MagiViewProps) {
   // Role config (model + effort) per MAGI unit
   const roleByHandle = useMemo(() => {
     const map: Record<string, any> = {};
-    for (const r of quick?.roles ?? []) {
+    for (const r of [...(quick?.roles ?? []), ...(quick?.agents ?? [])]) {
       map[r.id] = r;
     }
     return map;
-  }, [quick?.roles]);
+  }, [quick?.roles, quick?.agents]);
 
   // Phase detection for Top-Left corner box
   const magiPhase = useMemo(() => {
@@ -345,13 +335,13 @@ export function MagiView({ project, onRefresh, onOpenRoutes }: MagiViewProps) {
   };
 
   const changeMagiCount = async (nextCount: number) => {
-    if (!project || running || updatingCount || nextCount === strategistCount) return;
+    if (!project || updatingCount || nextCount === strategistCount) return;
     setUpdatingCount(true);
     try {
       await api.updateConfig(project.meta.id, { quick: { strategist_count: nextCount } });
       triggerSweep();
       toast.success(`MAGI topology reconfigured`, {
-        description: `${nextCount} active unit${nextCount > 1 ? 's' : ''} (${nextCount}-sided core).`,
+        description: running ? "Applies to the next strategy panel." : `${nextCount} active unit${nextCount > 1 ? 's' : ''} (${nextCount}-sided core).`,
       });
       onRefresh();
     } catch (e: any) {
@@ -410,7 +400,8 @@ export function MagiView({ project, onRefresh, onOpenRoutes }: MagiViewProps) {
 
       <div className="magi-stage">
         <div className="magi-instrument">
-          <CircuitField beat={sweepCount} live={activeStratCalls.length > 0} />
+          <CircuitField live={activeStratCalls.length > 0} />
+          {sweepCount > 0 && <div key={sweepCount} className="magi-sweep" aria-hidden="true" />}
           <CommandRotor reports={panelistByIdx} units={units} active={activeIndices} open={(unit,prompt) => {
             setSelected(unit.index);
             const key = unit.handle + prompt;
@@ -435,7 +426,7 @@ export function MagiView({ project, onRefresh, onOpenRoutes }: MagiViewProps) {
                   <button
                     key={n}
                     type="button"
-                    disabled={running || updatingCount}
+                    disabled={updatingCount}
                     className={strategistCount === n ? 'on' : undefined}
                     onClick={() => changeMagiCount(n)}
                     title={`Configure ${n} MAGI unit${n > 1 ? 's' : ''} (${n}-sided polygon)`}
@@ -580,7 +571,7 @@ export function MagiView({ project, onRefresh, onOpenRoutes }: MagiViewProps) {
                   <span className="magi-wing-lens" title={u.lens}>
                     {pInfo?.lens || u.lens}
                   </span>
-                  <span className="magi-wing-model">{pInfo?.model || roleInfo?.model || 'default'}</span>
+                  <span className="magi-wing-model">{roleInfo?.model || pInfo?.model || 'default'}</span>
                 </div>
 
                 <div className="magi-wing-compose">

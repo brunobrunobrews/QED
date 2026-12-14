@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../api';
 import { magiDisplayText } from '../magi';
-import { MathText } from '../components/MathText';
+import { BoardMessage } from '../../../../../web/src/lib/components/BoardMessage';
 
 interface Agent {
   role: string;
@@ -83,6 +83,7 @@ export function AgentChannels({ agents, calls, onConnect }: {
               <path d="M12 190H82V195H12Z" fill="currentColor"/>
             </svg>
             <b>{magiDisplayText(a.name)}</b>
+            <span className="channel-model">{a.model || 'Default'}</span>
             <small>{a.waiting ? 'QUOTA WAIT' : live ? 'LIVE' : a.calls ? a.calls + ' CALLS' : 'IDLE'}</small>
           </button>
         })}
@@ -156,7 +157,8 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
                   style={{transform: `rotateY(${360*i/agents.length}deg) translateZ(calc(-1 * var(--radius)))`}}>
                   <span className="slab-front">
                     <strong>{number(i)}</strong><b>{magiDisplayText(a.name)}</b>
-                    <small>{a.waiting ? 'QUOTA WAIT' : a.active.length ? 'LIVE' : 'STANDBY'}</small>
+                    <span className="channel-model">{a.model || 'Default'}</span>
+            <small>{a.waiting ? 'QUOTA WAIT' : a.active.length ? 'LIVE' : 'STANDBY'}</small>
                   </span>
                   <span className="slab-back"><strong>{number(i)}</strong><small>Q.E.D.</small></span>
                   <i className="edge-left" /><i className="edge-right" /><i className="edge-top" /><i className="edge-bottom" />
@@ -175,7 +177,7 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
               {!thread.length && !isReplying && <small>No board messages for this channel.</small>}
               {thread.map(m => <article key={m.id}>
                 <b>#{m.id} / {magiDisplayText(m.from)} → {m.to?.length ? m.to.map(x => '@' + magiDisplayText(x)).join(' ') : 'board'}</b>
-                <MathText text={m.text} block />
+                <BoardMessage key={m.ts} projectId={projectId} message={m} />
               </article>)}
               {isReplying && <article>
                 <b>@{magiDisplayText(handle)}</b>
@@ -239,7 +241,7 @@ export function AgentTree({
                 className="nerve-row"
                 data-active={active ? 'true' : 'false'}
                 onClick={() => onConnect(a.role)}
-                title={`${name} · ${active ? 'ACTIVE' : a.waiting ? 'QUOTA WAIT (INACTIVE)' : 'INACTIVE'} · ${a.calls} calls`}
+                title={`${name} / ${a.model || "Default"} · ${active ? 'ACTIVE' : a.waiting ? 'QUOTA WAIT (INACTIVE)' : 'INACTIVE'} · ${a.calls} calls`}
               >
                 <span className="nerve-code">A-{number(i)}</span>
                 <span className="nerve-trace" aria-hidden>
@@ -248,6 +250,7 @@ export function AgentTree({
                 <span className="nerve-slab">
                   <i className="nerve-tab" aria-hidden />
                   <span className="nerve-lbl">{name}</span>
+                  <span className="nerve-model">{a.model || 'Default'}</span>
                 </span>
               </button>
             );

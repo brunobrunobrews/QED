@@ -1,7 +1,8 @@
+import { useBoard } from '../../Workspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../api';
-import { MathText } from '../components/MathText';
+import { BoardMessage } from '../components/BoardMessage';
 import { Switch } from '../components/Switch';
 
 interface BoardViewProps {
@@ -26,13 +27,8 @@ const QUICK_TARGETS = [
 ];
 
 export function BoardView({ projectId, activity, mentions, onRefresh }: BoardViewProps) {
-  const [channel, setChannel] = useState<string>('all');
-  const [target, setTarget] = useState<string>('strategist');
-  const [showEvents, setShowEvents] = useState<boolean>(false);
-  const [draft, setDraft] = useState<string>('');
-  const [replyTo, setReplyTo] = useState<{ id: number; from: string } | null>(null);
-  const [sending, setSending] = useState<'none' | 'ask' | 'queue'>('none');
-
+  const { channel, setChannel, target, setTarget, showEvents, setShowEvents,
+    draft, setDraft, replyTo, setReplyTo, sending, setSending } = useBoard();
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -65,6 +61,8 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
   }, [chronological, showEvents, channel]);
 
   useEffect(() => {
+    // Leave the reader in place when a new update arrives during expansion.
+    if (feedEndRef.current?.parentElement?.querySelector('.board-expand[aria-expanded="true"]')) return;
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [visibleMessages.length, pendingReplies.length]);
 
@@ -258,7 +256,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
                       </button>
                     ) : null}
                   </div>
-                  {m.text ? <MathText text={m.text} block /> : null}
+                  {m.text ? <BoardMessage key={m.ts} projectId={projectId} message={m} /> : null}
                 </article>
               );
             })

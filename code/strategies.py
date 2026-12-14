@@ -182,11 +182,16 @@ def assign(out: str, attempt: int, preferred: str | None = None, keep: str | Non
         else:
             kept = get(out, keep) if keep and st["strategies"].get(keep, {}).get("status") == "active" else None
         untried = ordered_untried(out)
+        if not kept:
+            priority = next((s for s in untried if st["strategies"].get(s["id"], {}).get("revisit")), None)
+            if priority:
+                preferred = priority["id"]
         if not untried and not kept:
             return None
         pick = kept or next((s for s in untried if s["id"] == preferred), untried[0])
         entry = st["strategies"].setdefault(pick["id"], {"status": "untried", "attempts": [], "note": ""})
         entry["status"] = "active"
+        entry.pop("revisit", None)
         entry["attempts"] = sorted(set(entry.get("attempts", [])) | {attempt})
         st["assignments"][str(attempt)] = pick["id"]
         _save_status(out, st)
@@ -262,13 +267,40 @@ def last_judgment(out: str, sid: str) -> dict | None:
     return js[-1] if js else None
 
 
-def reopen(out: str, sid: str, mechanism: str) -> None:
+def resume_delegated(out, sid, previous, attempt, request):
+    """Return a blocked strategy to its own branch without making it globally untried."""
+    with _Lock(os.path.join(_dir(out), ".lock")):
+        st = _load_status(out)
+        e = st["strategies"].get(sid, {})
+        if (e.get("status") != "blocked" or max(e.get("attempts") or [0]) != previous
+                or str(attempt) in st["assignments"]):
+            return False
+        note = (f"Check the returned proof in subprojects/{request}-proof.md" if request else
+                f"Operator stopped the child. Resume from attempt {previous} without assuming its theorem.")
+        e.update(status="active", note=note)
+        e["attempts"].append(attempt)
+        st["assignments"][str(attempt)] = sid
+        _save_status(out, st)
+    render(out)
+    return True
+
+
+def reopen(out: str, sid: str, mechanism: str, *, prioritize=False) -> None:
+    import subprojects
+    if subprojects.holds(out, sid):
+        if prioritize:
+            raise ValueError("This strategy is waiting for its delegated result.")
+        return
     def fn(st):
         e = st["strategies"].get(sid)
         if e and e["status"] in ("blocked", "exhausted"):
             e["status"] = "untried"
             e["note"] = f"reopened: {mechanism}"[:200]
             e["reopened"] = e.get("reopened", 0) + 1
+            if prioritize:
+                e["revisit"] = True
+        elif prioritize:
+            raise ValueError("The strategy is no longer blocked or exhausted.")
     _update(out, fn)
     render(out)
 
@@ -338,6 +370,35 @@ def pause(out: str, attempt: int, reason: str) -> str:
     with open(pause_file(out), "w", encoding="utf-8") as f:
         json.dump({"reason": reason, "attempt": attempt, "report": path}, f)
     return path
+
+
+def untried_count(out: str) -> int:
+    """Count mapped strategies whose status is still 'untried'."""
+    m, stat = load_map(out), statuses(out)
+    return sum(
+        1 for s in m.get("strategies", [])
+        if s.get("id") and (stat.get(s["id"]) or {}).get("status", "untried") == "untried"
+    )
+
+
+def close_active_attempt(out: str, attempt: int, note: str = "") -> str | None:
+    """Mark any strategy left 'active' on *attempt* as 'blocked' so the next attempt picks a fresh one."""
+    closed: list[str] = []
+
+    def fn(st):
+        sid = (st.get("assignments") or {}).get(str(attempt))
+        if not sid:
+            return
+        entry = (st.get("strategies") or {}).get(sid)
+        if entry and entry.get("status") == "active":
+            entry["status"] = "blocked"
+            if note:
+                entry["note"] = note
+            closed.append(sid)
+
+    if os.path.exists(status_file(out)):
+        _update(out, fn)
+    return closed[0] if closed else None
 
 
 def request_continue(out: str, extra_strategies: int = 3, expand: bool = True) -> None:

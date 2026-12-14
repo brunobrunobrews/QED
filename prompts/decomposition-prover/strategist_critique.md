@@ -5,7 +5,7 @@ Your own proposal: `{own_file}`
 Peer proposals to review:
 {peer_files}
 
-Read your peers' proposals and write a crisp critique to `{output_file}` covering:
+Read the supplied proposals and return a crisp Markdown critique covering:
 1. **Endorsements:** Which peer routes look strongest and why?
 2. **Challenges & hidden assumptions:** Which routes rely on dubious claims, circularity, or unstated assumptions? What concrete counterexample or obstruction threatens them?
 3. **Duplicates & hybrids:** Which proposals are effectively the same idea, and what hybrid route combines the best mechanisms across panelists?

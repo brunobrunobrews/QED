@@ -1,5 +1,4 @@
 import { useId, useState, type CSSProperties } from 'react';
-import './field.css';
 import { MathText } from '../components/MathText';
 
 interface Strategy {

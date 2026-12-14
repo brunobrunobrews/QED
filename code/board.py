@@ -7,6 +7,7 @@ Storage lives in ``<output_dir>/board/``:
 - ``board.jsonl``  append-only log, one JSON message per line (source of truth)
 - ``BOARD.md``     human-readable view, regenerated after every post
 - ``cursors.json`` last message id each handle has seen
+- ``responses/<id>.md`` full replies behind automatic Board previews
 
 A message is ``{id, ts, from, to, type, refs, reply_to, text, context}``.
 ``to`` lists handles; mentions written as ``@handle`` in the text are added
@@ -34,6 +35,7 @@ import re
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 
 ROLES = (
     "orchestrator", "human",
@@ -155,7 +157,7 @@ def read_all(output_dir: str) -> list[dict]:
 
 def post(output_dir: str, sender: str, text: str, to=None, type: str = "info",
          refs=None, reply_to: int | None = None, context: dict | None = None,
-         parse_mentions: bool = True) -> dict:
+         parse_mentions: bool = True, *, full_text: str | None = None) -> dict:
     """Append a message and refresh BOARD.md. Returns the stored message.
 
     ``parse_mentions=False`` keeps ``@handle`` in the text from addressing the
@@ -182,6 +184,13 @@ def post(output_dir: str, sender: str, text: str, to=None, type: str = "info",
             "text": (text or "").strip(),
             "context": context or {},
         }
+        # Keep full proofs out of agent prompts and the frequently polled board log.
+        if full_text and full_text != msg["text"]:
+            folder = Path(board_dir(output_dir), "responses")
+            folder.mkdir(exist_ok=True)
+            path = folder / f"{msg['id']}.md"
+            path.write_text(full_text, encoding="utf-8", newline="\n")
+            msg["context"] = {**msg["context"], "has_full_text": True}
         with open(jsonl, "a", encoding="utf-8") as f:
             f.write(json.dumps(msg, ensure_ascii=False) + "\n")
         _render(output_dir, existing + [msg])
@@ -367,6 +376,47 @@ def _response_digest(text: str, limit: int = 650) -> str:
     return cut + "…"
 
 
+def full_response(output_dir: str, message_id: int) -> str | None:
+    """Read a single expanded reply, including older previews with a matching artifact."""
+    msg = next((m for m in read_all(output_dir) if m["id"] == message_id), None)
+    if not msg:
+        return None
+    context = msg.get("context") or {}
+    preview = msg["text"]
+    if not context.get("auto_summary"):
+        return preview
+    root = Path(output_dir).resolve()
+    if context.get("has_full_text"):
+        path = root / "board" / "responses" / f"{message_id}.md"
+        if path.is_file() and path.resolve().is_relative_to(root):
+            return path.read_text(encoding="utf-8")
+    elif not preview.endswith("…") and "[structured output written]" not in preview:
+        return preview
+
+    # Older runners kept only the digest. Never substitute a different attempt
+    # just because the author, filename or call name matches.
+    patterns = (
+        "strategies/panel/*_ideation_*.md", "strategies/panel/*_critique_*.md",
+        "strategies/*_response.md", "proof_effort_summary.md", "proof.md",
+        "related_info/related_work.md", "decomposition/attempt_*/revision_*/decomposer_response.md",
+        "decomposition/attempt_*/revision_*/proof_*/*.md",
+    )
+    found = None
+    for pattern in patterns:
+        for path in root.glob(pattern):
+            try:
+                if not path.is_file() or not path.resolve().is_relative_to(root):
+                    continue
+                text = path.read_text(encoding="utf-8").strip()
+            except (OSError, UnicodeError):
+                continue
+            if text != preview and _response_digest(text) == preview:
+                if found is not None and text != found:
+                    return None
+                found = text
+    return found
+
+
 def ingest_response_posts(
     output_dir: str,
     handle: str,
@@ -393,7 +443,9 @@ def ingest_response_posts(
     if created or not auto_summary:
         return created
 
-    digest = _response_digest(response)
+    # Survey replies contain source caveats and the list of files to review.
+    # Keep the full user-facing reply. Other agents may emit entire proofs.
+    digest = response.strip() if handle == "literature_survey" else _response_digest(response)
     if not digest:
         return []
 
@@ -421,6 +473,7 @@ def ingest_response_posts(
         reply_to=reply_to_id,
         context={"call": call_name, "auto_summary": True} if call_name else {"auto_summary": True},
         parse_mentions=False,
+        full_text=response.strip(),
     ))
     return created
 
