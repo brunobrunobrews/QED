@@ -12,6 +12,7 @@ import { Switch } from '../components/Switch';
 import { MathText } from '../components/MathText';
 import { useSlidingPill } from '../useSlidingPill';
 import { api } from '../api';
+import { useSkin } from '../skin';
 
 export interface Prefs {
   ui_scale: number;
@@ -27,6 +28,8 @@ interface SettingsViewProps {
   onPrefChange: (patch: Partial<Prefs>) => void;
   onRefresh: () => void;
   onOpenProject: (id: string | null) => void;
+  /** Called after a destructive checkpoint restore has been accepted by the server. */
+  onCheckpointRestored?: () => void;
 }
 
 function deepClone<T>(x: T): T {
@@ -41,7 +44,10 @@ export function SettingsView({
   onPrefChange,
   onRefresh,
   onOpenProject,
+  onCheckpointRestored,
 }: SettingsViewProps) {
+  const skin = useSkin();
+  const { MotionControl, destructiveAlert } = skin.settings;
   const {query, setQuery, brief, setBrief, proveG, setProveG, verifyG, setVerifyG,
     cfg, setCfg, source, setSource} = useSettings();
   const [pickedResumeIdx, setPickedResumeIdx] = useState(0);
@@ -173,6 +179,7 @@ export function SettingsView({
     setConfirmDestructive(false);
     try {
       await api.resume(project.meta.id, opt, true);
+      onCheckpointRestored?.();
       toast.success('Resuming from checkpoint', { description: opt.label });
       onRefresh();
     } catch (e: any) {
@@ -228,25 +235,29 @@ export function SettingsView({
               <div className="flbl">Appearance</div>
               <div className="seg-track" ref={themePillRef}>
                 <button type="button" className={prefs.theme === 'dark' ? 'on' : undefined} onClick={() => onPrefChange({ theme: 'dark' })}>
-                  Warm Dark
+                  {skin.copy.themeDark}
                 </button>
                 <button type="button" className={prefs.theme === 'light' ? 'on' : undefined} onClick={() => onPrefChange({ theme: 'light' })}>
-                  Warm Light
+                  {skin.copy.themeLight}
                 </button>
               </div>
             </div>
             <div className="field inline-sw">
               <div>
-                <div className="flbl">Reduce motion</div>
-                <div className="fhelp">Disable transitions and spring animations across the harness.</div>
+                <div className="flbl">{skin.copy.motionLabel}</div>
+                <div className="fhelp">{skin.copy.motionHelp}</div>
               </div>
-              <Switch checked={prefs.motion === 'off'} label="Reduce motion" onChange={(off) => onPrefChange({ motion: off ? 'off' : 'on' })} />
+              {MotionControl ? (
+                <MotionControl motion={prefs.motion} change={(motion) => onPrefChange({ motion })} />
+              ) : (
+                <Switch checked={prefs.motion === 'off'} label="Reduce motion" onChange={(off) => onPrefChange({ motion: off ? 'off' : 'on' })} />
+              )}
             </div>
           </div>
 
           <div className="kbd-strip">
             <span>
-              <kbd>1</kbd>–<kbd>4</kbd> Switch views
+              <kbd>1</kbd>–<kbd>{skin.copy.viewKeys}</kbd> Switch views
             </span>
             <span>
               <kbd>,</kbd> Project settings
@@ -271,7 +282,7 @@ export function SettingsView({
               <h3>Project Files</h3>
               <div className="folder-row">
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <CopyPill value={project.meta.folder} label="Folder" />
+                  <CopyPill doneLabel={skin.copy.copied} value={project.meta.folder} label="Folder" />
                 </div>
                 {project.meta.can_reveal ? (
                   <button type="button" className="btn-pill" onClick={() => api.reveal(project.meta.id)}>
@@ -280,9 +291,9 @@ export function SettingsView({
                 ) : null}
               </div>
               <Accordion title="Problem statement (LaTeX)">
-                <MathText text={project.meta.problem_tex} block />
+                <MathText text={project.meta.problem_tex} block className={skin.mathClass} />
                 <div style={{ marginTop: '0.5rem' }}>
-                  <CopyPill value={project.meta.statement} copyText={project.meta.problem_tex} label="Copy LaTeX" />
+                  <CopyPill doneLabel={skin.copy.copied} value={project.meta.statement} copyText={project.meta.problem_tex} label="Copy LaTeX" />
                 </div>
               </Accordion>
               <DeleteProject key={project.meta.id + project.meta.name + project.meta.running}
@@ -295,7 +306,7 @@ export function SettingsView({
               <h3>Brief & Live Guidance</h3>
               <div className="field">
                 <label className="flbl" htmlFor="s-brief">
-                  Brief for the strategist
+                  {skin.copy.briefLabel}
                 </label>
                 <textarea
                   id="s-brief"
@@ -370,6 +381,7 @@ export function SettingsView({
                       ))}
                     </select>
                   </div>
+                  {confirmDestructive && destructiveAlert ? <div className="eva-set-af">{destructiveAlert}</div> : null}
                   <div className="act-row">
                     <button
                       type="button"
@@ -434,8 +446,8 @@ export function SettingsView({
             <div className="two-col" style={{ marginTop: '0.35rem' }}>
               <div className="sw-row sub">
                 <div>
-                  <div>Optional strategist brainstorm</div>
-                  <div className="fhelp">Run the strategist panel once for read-only IDEAS.md inspiration.</div>
+                  <div>{skin.copy.brainstormTitle}</div>
+                  <div className="fhelp">{skin.copy.brainstormHelp}</div>
                 </div>
                 <Switch
                   checked={looseCfg.brainstorm !== false}
@@ -623,7 +635,7 @@ export function SettingsView({
               <span className="fhelp">Rewrite or patch the proof text while keeping the exact same step plan.</span>
             </label>
             <label className="field">
-              <span className="flbl">Strategists (panel)</span>
+              <span className="flbl">{skin.copy.panelSize}</span>
               <input
                 type="number"
                 min={1}

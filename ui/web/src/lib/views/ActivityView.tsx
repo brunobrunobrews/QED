@@ -4,10 +4,13 @@ import { BoardMessage } from '../components/BoardMessage';
 import { Switch } from '../components/Switch';
 import { useSlidingPill } from '../useSlidingPill';
 import { api } from '../api';
+import { useSkin } from '../skin';
 
 interface ActivityViewProps {
   projectId: string;
   activity: any;
+  /** Open the board conversation of a role (used by skins with clickable agent panels). */
+  onConnect?: (role: string) => void;
 }
 
 function fmtDur(s: number): string {
@@ -33,7 +36,53 @@ function shortRole(name: string): string {
   return (name || '').slice(0, 5);
 }
 
-export function ActivityView({ projectId, activity }: ActivityViewProps) {
+function RoleGrid({ agents }: { agents: any[] }) {
+  const hasActive = agents.some((a) => a.active?.length && !a.waiting);
+  return (
+    <div className={`role-grid${hasActive ? ' has-active' : ''}`}>
+      {agents.map((a) => {
+        const waiting = !!a.waiting;
+        const on = a.active?.length > 0 && !waiting;
+        return (
+          <div key={a.name} className={`role-card card${on ? ' on' : ''}${!on && !waiting && a.calls === 0 ? ' unused' : ''}`}>
+            <div className="rc-h">
+              <span className="rc-dot" style={{ background: waiting ? 'var(--warn)' : a.color }} />
+              <span className="rc-name-act">{a.name}</span>
+              <span className="mono rc-cnt">{a.calls}×</span>
+            </div>
+            <div className="rc-now">
+              {on ? (
+                <>
+                  <span className="spin" style={{ width: '0.65rem', height: '0.65rem' }} />
+                  <span className="live-txt">
+                    {a.now_text} · <b>{a.now_elapsed}</b>
+                  </span>
+                </>
+              ) : waiting ? (
+                <span className="badge warn">
+                  <i />
+                  {a.now_text || `Quota wait until ${a.waiting_until}`}
+                </span>
+              ) : a.now_text ? (
+                <span className="muted">
+                  {a.now_text} · {a.now_elapsed}
+                </span>
+              ) : (
+                <span className="dim">idle</span>
+              )}
+            </div>
+            <div className="rc-foot mono">
+              <span>{a.model || '—'}</span>
+              <span>{a.elapsed_text}</span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ActivityView({ projectId, activity, onConnect = () => {} }: ActivityViewProps) {
   const [sub, setSub] = useState<'messages' | 'trace'>('messages');
   const [showEvents, setShowEvents] = useState(false);
   const [selectedCall, setSelectedCall] = useState<any>(null);
@@ -41,14 +90,17 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
   const [lookupResult, setLookupResult] = useState<any>(null);
 
   const subRef = useSlidingPill(sub);
+  const skin = useSkin();
+  const { SwimFrame, Agents, MessagesHeader, TraceHeader } = skin.activity;
+  const roleText = skin.text;
 
   const swim = activity?.swimlane ?? { lanes: [], events: [], span: 0 };
   const agents: any[] = activity?.agents ?? [];
-  const hasActive = agents.some((a) => a.active?.length && !a.waiting);
   const messages = useMemo(
     () => (activity?.messages ?? []).filter((m: any) => showEvents || m.type !== 'event'),
     [activity?.messages, showEvents],
   );
+  const escalationCount = messages.filter((m: any) => m.type === 'escalation').length;
   const calls: any[] = activity?.calls ?? [];
 
   const commSvg = useMemo(() => {
@@ -69,6 +121,8 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
     const drawn = edges
       .filter((e) => pos[e.from] && pos[e.to])
       .map((e) => ({
+        from: e.from,
+        to: e.to,
         x1: pos[e.from].x,
         y1: pos[e.from].y,
         x2: pos[e.to].x,
@@ -95,15 +149,7 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
 
   return (
     <div className="act-page">
-      <div className="swim card">
-        <div className="swim-head">
-          <span className="sub-cap" style={{ margin: 0 }}>
-            Branch Swimlane Timeline (click any bar to inspect)
-          </span>
-          <span className="mono muted">
-            {swim.events.length} calls · {fmtDur(swim.span)}
-          </span>
-        </div>
+      <SwimFrame calls={swim.events.length} span={fmtDur(swim.span)}>
         {!swim.lanes.length ? (
           <p className="muted" style={{ margin: '0.4rem 0 0' }}>
             Execution bars appear live per branch once agents start running.
@@ -118,17 +164,17 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
                     const left = Math.max(0, Math.min(98.2, Number(ev.left_pct) || 0));
                     const rawW = Math.max(1.4, Number(ev.width_pct) || 1.4);
                     const width = Math.min(rawW, 100 - left);
-                    const lbl = width >= 18 ? ev.role_name : width >= 8 ? shortRole(ev.role_name) : '';
+                    const lbl = width >= 18 ? ev.role_name : width >= 8 ? (skin.shortRole(ev.role_name) ?? shortRole(ev.role_name)) : '';
                     return (
                       <button
                         key={ev.call || idx}
                         type="button"
                         className={`bar${ev.active ? ' live' : ''}${!ev.ok ? ' bad' : ''}${selectedCall === ev ? ' picked' : ''}${!lbl ? ' micro' : ''}`}
                         style={{ left: `${left}%`, width: `${width}%`, background: ev.color }}
-                        title={`${ev.role_name} (${ev.call}) · ${ev.model || 'default'} · ${fmtDur(ev.seconds)}`}
+                        title={`${roleText(ev.role_name)} (${ev.call}) · ${ev.model || 'default'} · ${fmtDur(ev.seconds)}`}
                         onClick={() => setSelectedCall((cur: any) => (cur === ev ? null : ev))}
                       >
-                        {lbl ? <span className="bar-lbl">{lbl}</span> : null}
+                        {lbl ? <span className="bar-lbl">{roleText(lbl)}</span> : null}
                       </button>
                     );
                   })}
@@ -142,7 +188,7 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
           <div className="call-pop">
             <div className="cp-top">
               <div className="cp-left">
-                <strong>{selectedCall.role_name}</strong>
+                <strong>{roleText(selectedCall.role_name)}</strong>
                 <span className="mono muted">{selectedCall.call}</span>
                 <span className={`badge ${selectedCall.active ? 'accent' : selectedCall.ok ? 'ok' : 'bad'}`}>
                   <i />
@@ -167,54 +213,15 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
             {selectedCall.artifacts?.length ? (
               <div className="cp-arts">
                 {selectedCall.artifacts.slice(0, 6).map((addr: string) => (
-                  <CopyPill key={addr} value={addr} />
+                  <CopyPill doneLabel={skin.copy.copied} key={addr} value={addr} />
                 ))}
               </div>
             ) : null}
           </div>
         ) : null}
-      </div>
+      </SwimFrame>
 
-      <div className={`role-grid${hasActive ? ' has-active' : ''}`}>
-        {agents.map((a) => {
-          const waiting = !!a.waiting;
-          const on = a.active?.length > 0 && !waiting;
-          return (
-            <div key={a.name} className={`role-card card${on ? ' on' : ''}${!on && !waiting && a.calls === 0 ? ' unused' : ''}`}>
-              <div className="rc-h">
-                <span className="rc-dot" style={{ background: waiting ? 'var(--warn)' : a.color }} />
-                <span className="rc-name-act">{a.name}</span>
-                <span className="mono rc-cnt">{a.calls}×</span>
-              </div>
-              <div className="rc-now">
-                {on ? (
-                  <>
-                    <span className="spin" style={{ width: '0.65rem', height: '0.65rem' }} />
-                    <span className="live-txt">
-                      {a.now_text} · <b>{a.now_elapsed}</b>
-                    </span>
-                  </>
-                ) : waiting ? (
-                  <span className="badge warn">
-                    <i />
-                    {a.now_text || `Quota wait until ${a.waiting_until}`}
-                  </span>
-                ) : a.now_text ? (
-                  <span className="muted">
-                    {a.now_text} · {a.now_elapsed}
-                  </span>
-                ) : (
-                  <span className="dim">idle</span>
-                )}
-              </div>
-              <div className="rc-foot mono">
-                <span>{a.model || '—'}</span>
-                <span>{a.elapsed_text}</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {Agents ? <Agents agents={agents} calls={calls} onConnect={onConnect} /> : <RoleGrid agents={agents} />}
 
       <div className="sub-bar">
         <div className="seg-track" ref={subRef}>
@@ -236,6 +243,7 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
       {sub === 'messages' ? (
         <div className="msg-layout">
           <div className="msg-feed">
+            {MessagesHeader ? <MessagesHeader count={messages.length} escalations={escalationCount} /> : null}
             {!messages.length ? (
               <div className="card" style={{ padding: '1.6rem', textAlign: 'center' }}>
                 <span className="muted">
@@ -245,13 +253,20 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
               </div>
             ) : (
               messages.map((m: any) => (
-                <div key={m.id} className="mcard card" style={{ borderLeftColor: m.color }}>
+                <div
+                  key={m.id}
+                  data-type={m.type}
+                  className={m === messages[0] ? 'mcard card received' : 'mcard card'}
+                  style={{ borderLeftColor: m.color }}
+                >
                   <div className="mhead">
                     <strong>
-                      #{m.id} @{m.from}
+                      #{m.id} @{roleText(m.from)}
                     </strong>
                     <span className="dim">→</span>
-                    <span className="mono acc">{m.to.length ? m.to.map((x: string) => `@${x}`).join(' ') : 'board'}</span>
+                    <span className="mono acc">
+                      {m.to.length ? m.to.map((x: string) => `@${roleText(x)}`).join(' ') : 'board'}
+                    </span>
                     <span
                       className={`badge ${
                         m.type === 'escalation'
@@ -280,11 +295,12 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
 
           {commSvg ? (
             <div className="comm-card card">
-              <div className="sub-cap">Communication Graph</div>
+              <div className="sub-cap">{skin.copy.commCaption}</div>
               <svg viewBox={`0 0 ${commSvg.W} ${commSvg.H}`} className="comm-svg">
                 {commSvg.edges.map((e, i) => (
                   <line
-                    key={i}
+                    key={`${e.from}-${e.to}-${e.count}-${i}`}
+                    className="comm-link"
                     x1={e.x1}
                     y1={e.y1}
                     x2={e.x2}
@@ -304,7 +320,14 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
                 ))}
                 {commSvg.nodes.map((n) => (
                   <g key={n.id} transform={`translate(${n.x}, ${n.y})`}>
-                    <circle r="17" fill="var(--surface-2)" stroke={n.color} strokeWidth="2.2" />
+                    <circle
+                      key={commSvg.edges.reduce((sum, e) => sum + (e.from === n.id || e.to === n.id ? e.count : 0), 0)}
+                      className="comm-hit"
+                      r="17"
+                      fill="var(--surface-2)"
+                      stroke={n.color}
+                      strokeWidth="2.2"
+                    />
                     <text y="4" textAnchor="middle" fill="var(--text)" fontSize="11" fontWeight="700">
                       {n.id.slice(0, 3)}
                     </text>
@@ -328,6 +351,7 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
         </div>
       ) : (
         <div className="trace-box card">
+          {TraceHeader ? <TraceHeader calls={calls} /> : null}
           <div className="lookup-row">
             <input
               className="act-search-pill"
@@ -352,17 +376,17 @@ export function ActivityView({ projectId, activity }: ActivityViewProps) {
                   No recorded call produced <code>{lookupResult.address}</code>.
                 </span>
               )}
-              {lookupResult.path ? <CopyPill value={lookupResult.path} label="Resolved file" /> : null}
+              {lookupResult.path ? <CopyPill doneLabel={skin.copy.copied} value={lookupResult.path} label="Resolved file" /> : null}
             </div>
           ) : null}
 
           <div className="trace-list">
             {calls.map((c, idx) => (
-              <div key={c.call || idx} className="trow">
+              <div key={c.call + idx} className="trow">
                 <span className="mono dim">{c.ts}</span>
                 <span className="trole" title={c.author}>
                   <i style={{ background: c.color }} />
-                  {c.author}
+                  {roleText(c.author)}
                 </span>
                 <span className="mono tcall" title={c.call}>{c.call}</span>
                 <span className="mono muted tmodel" title={c.model || '—'}>{c.model || '—'}</span>

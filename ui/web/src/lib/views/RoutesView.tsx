@@ -3,6 +3,7 @@ import { Accordion } from '../components/Accordion';
 import { CopyPill } from '../components/CopyPill';
 import { MathText } from '../components/MathText';
 import { useSlidingPill } from '../useSlidingPill';
+import { useSkin } from '../skin';
 
 interface RoutesViewProps {
   routes: any;
@@ -17,27 +18,14 @@ function statusTone(st: string) {
   return '';
 }
 
-function stepFill(st: string) {
-  if (st === 'verified') return 'var(--ok-bg)';
-  if (st === 'failing') return 'var(--bad-bg)';
-  if (st === 'blocked') return 'var(--warn-bg)';
-  if (st === 'proved') return 'var(--accent-bg)';
-  return 'var(--surface-2)';
-}
-
-function stepStroke(st: string, isKey: boolean) {
-  if (st === 'verified') return 'var(--ok)';
-  if (st === 'failing') return 'var(--bad)';
-  if (st === 'blocked') return 'var(--warn)';
-  if (isKey) return 'var(--accent-text)';
-  return 'var(--border)';
-}
-
 export function RoutesView({ routes, onSteer }: RoutesViewProps) {
   const [filter, setFilter] = useState<'all' | 'active' | 'closed' | 'untried'>('all');
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [pickedStep, setPickedStep] = useState<any>(null);
   const filterRef = useSlidingPill(filter);
+  const skin = useSkin();
+  const { Header, Map } = skin.routes;
+  const { Node: DagNode } = skin.routes.dag;
 
   const cards: any[] = routes?.cards ?? [];
   const filtered = useMemo(
@@ -51,7 +39,7 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
     [cards, filter],
   );
 
-  const picked = useMemo(() => cards.find((c) => c.id === pickedId) ?? filtered[0] ?? null, [cards, pickedId, filtered]);
+  const picked = useMemo(() => filtered.find((c) => c.id === pickedId) ?? filtered[0] ?? null, [pickedId, filtered]);
 
   const dagLayout = useMemo(() => {
     const dag = picked?.dag;
@@ -77,8 +65,7 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
       .map(Number)
       .sort((a, b) => a - b);
     const pos: Record<string, { x: number; y: number; n: any }> = {};
-    const colW = 152;
-    const rowH = 62;
+    const { colW, rowH, nodeHalfW, edgePath } = skin.routes.dag;
     let maxRows = 1;
     colKeys.forEach((ck, ci) => {
       const list = cols[ck];
@@ -94,11 +81,18 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
       .map(([a, b]) => {
         const p1 = pos[a];
         const p2 = pos[b];
-        const mx = (p1.x + p2.x) / 2;
-        return { d: `M ${p1.x + 52} ${p1.y} C ${mx} ${p1.y}, ${mx} ${p2.y}, ${p2.x - 52} ${p2.y}` };
+        return {
+          verified: p1.n.status === 'verified',
+          d: edgePath(p1.x + nodeHalfW, p1.y, p2.x - nodeHalfW, p2.y),
+        };
       });
     return { width, height, nodes: Object.values(pos), edges: drawnEdges };
-  }, [picked]);
+  }, [picked, skin]);
+
+  const pickFilter = (next: typeof filter) => {
+    setFilter(next);
+    setPickedStep(null);
+  };
 
   return (
     <div className="routes-page">
@@ -106,12 +100,12 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
         <div className="empty card">
           <h3>No strategy map yet</h3>
           <p>
-            Start the run to let the strategist survey literature and map candidate proof routes. You can steer preferred or
-            forbidden approaches in the bar below first.
+            {skin.copy.mapEmpty} You can steer preferred or forbidden approaches in the bar below first.
           </p>
         </div>
       ) : (
         <>
+          {Header ? <Header cards={cards} /> : null}
           <div className="top-strip">
             <div className="meter">
               <span>Routes tried</span>
@@ -124,21 +118,31 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
             </div>
 
             <div className="seg-track" ref={filterRef}>
-              <button type="button" className={filter === 'all' ? 'on' : undefined} onClick={() => setFilter('all')}>
+              <button type="button" className={filter === 'all' ? 'on' : undefined} onClick={() => pickFilter('all')}>
                 All ({cards.length})
               </button>
-              <button type="button" className={filter === 'active' ? 'on' : undefined} onClick={() => setFilter('active')}>
+              <button type="button" className={filter === 'active' ? 'on' : undefined} onClick={() => pickFilter('active')}>
                 Active & Promising
               </button>
-              <button type="button" className={filter === 'closed' ? 'on' : undefined} onClick={() => setFilter('closed')}>
+              <button type="button" className={filter === 'closed' ? 'on' : undefined} onClick={() => pickFilter('closed')}>
                 Blocked & Refuted
               </button>
-              <button type="button" className={filter === 'untried' ? 'on' : undefined} onClick={() => setFilter('untried')}>
+              <button type="button" className={filter === 'untried' ? 'on' : undefined} onClick={() => pickFilter('untried')}>
                 Untried
               </button>
             </div>
           </div>
 
+          {Map ? (
+            <Map
+              routes={filtered}
+              selected={picked}
+              pick={(id) => {
+                setPickedId(id);
+                setPickedStep(null);
+              }}
+            />
+          ) : null}
           <div className={`card-grid${picked ? ' has-pick' : ''}`}>
             {filtered.map((c) => {
               const on = picked?.id === c.id;
@@ -146,6 +150,7 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
                 <button
                   key={c.id}
                   type="button"
+                  data-state={c.status}
                   className={`rcard card${on ? ' on' : ''}`}
                   onClick={() => {
                     setPickedId(c.id);
@@ -226,35 +231,26 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
                     <div className="sub-cap">Proof Step Dependency Graph (click a step to inspect)</div>
                     <svg viewBox={`0 0 ${dagLayout.width} ${dagLayout.height}`} className="dag-svg">
                       {dagLayout.edges.map((e, i) => (
-                        <path key={i} d={e.d} fill="none" stroke="var(--border)" strokeWidth="1.6" />
+                        <g key={i}>
+                          <path d={e.d} fill="none" stroke="var(--border)" strokeWidth="1.6" />
+                          {skin.routes.dag.signal && e.verified ? (
+                            <path d={e.d} fill="none" pathLength="1" className="signal-packet" />
+                          ) : null}
+                        </g>
                       ))}
                       {dagLayout.nodes.map((item) => (
                         <g
                           key={item.n.id}
                           className="dag-node"
+                          data-status={item.n.status}
+                          aria-pressed={pickedStep?.id === item.n.id}
                           transform={`translate(${item.x}, ${item.y})`}
                           role="button"
                           tabIndex={0}
                           onClick={() => setPickedStep(item.n)}
                           onKeyDown={(e) => e.key === 'Enter' && setPickedStep(item.n)}
                         >
-                          <rect
-                            x="-52"
-                            y="-20"
-                            width="104"
-                            height="40"
-                            rx="10"
-                            fill={stepFill(item.n.status)}
-                            stroke={stepStroke(item.n.status, item.n.is_key)}
-                            strokeWidth={pickedStep?.id === item.n.id ? 2.4 : item.n.is_key ? 2 : 1.3}
-                          />
-                          <text y="-2" textAnchor="middle" fill="var(--text)" fontSize="11.5" fontWeight="600">
-                            {item.n.id}
-                          </text>
-                          <text y="12" textAnchor="middle" fill="var(--text-muted)" fontSize="9.5">
-                            {item.n.is_key ? 'key · ' : ''}
-                            {item.n.status}
-                          </text>
+                          <DagNode node={item.n} picked={pickedStep?.id === item.n.id} />
                         </g>
                       ))}
                     </svg>
@@ -337,7 +333,7 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
                         <div className="lstmt">
                           <MathText text={lem.statement} />
                         </div>
-                        <CopyPill value={lem.address} />
+                        <CopyPill doneLabel={skin.copy.copied} value={lem.address} />
                       </div>
                     ))}
                   </div>
@@ -374,12 +370,12 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
               ) : null}
               {routes.panel?.rounds?.length ? (
                 <>
-                  <div className="sub-cap">Brainstorming Panel ({routes.panel.count || 3} Strategists)</div>
+                  <div className="sub-cap">{skin.panelCaption(routes.panel.count || 3)}</div>
                   <ul className="pit-list">
                     {routes.panel.rounds.map((r: any, idx: number) => (
                       <li key={idx}>
                         <strong>{r.mode}</strong> ({r.ts}) —{' '}
-                        {(r.panelists || []).map((p: any) => `#${p.index} ${p.lens}`).join(' · ')}
+                        {(r.panelists || []).map(skin.panelist).join(' · ')}
                       </li>
                     ))}
                   </ul>

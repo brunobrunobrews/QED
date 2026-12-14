@@ -4,6 +4,8 @@ import katex from 'katex';
 interface MathTextProps {
   text?: string;
   block?: boolean;
+  /** Extra class on the block container (a skin's typesetting class). */
+  className?: string;
 }
 
 const ESC_MAP: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
@@ -102,10 +104,11 @@ function compileHtml(raw: string, block: boolean): string {
   return out.join('');
 }
 
-export const MathText = memo(function MathText({ text = '', block = false }: MathTextProps) {
+export const MathText = memo(function MathText({ text = '', block = false, className }: MathTextProps) {
   const html = useMemo(() => compileHtml(String(text || ''), block), [text, block]);
   if (block) {
-    return <div className="math-block selectable" dangerouslySetInnerHTML={{ __html: html }} />;
+    const cls = className ? `math-block ${className} selectable` : 'math-block selectable';
+    return <div className={cls} dangerouslySetInnerHTML={{ __html: html }} />;
   }
   return <span className="math-inline selectable" dangerouslySetInnerHTML={{ __html: html }} />;
 });

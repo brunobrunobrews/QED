@@ -5,9 +5,11 @@ interface CopyPillProps {
   value: string;
   label?: string;
   copyText?: string;
+  /** Feedback shown after copying. */
+  doneLabel?: string;
 }
 
-export function CopyPill({ value, label = '', copyText }: CopyPillProps) {
+export function CopyPill({ value, label = '', copyText, doneLabel = 'Copied' }: CopyPillProps) {
   const [done, setDone] = useState(false);
   const timerRef = useRef<number>(0);
 
@@ -55,7 +57,7 @@ export function CopyPill({ value, label = '', copyText }: CopyPillProps) {
               <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
             </svg>
           )}
-          <span className="qcp-pop">Copied</span>
+          <span className="qcp-pop">{doneLabel}</span>
         </button>
       </div>
     </div>

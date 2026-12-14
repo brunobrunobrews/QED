@@ -10,6 +10,7 @@ import { ModelWheel } from './ModelWheel';
 import { LimitWheel } from './LimitWheel';
 import { useSlidingPill } from '../useSlidingPill';
 import { api } from '../api';
+import { useSkin } from '../skin';
 
 export interface ComposerDockHandle {
   focusWith: (prefix: string) => void;
@@ -27,13 +28,6 @@ interface ComposerDockProps {
   onStop?: () => void;
 }
 
-const POP_MOTION = {
-  initial: { opacity: 0, y: 6, scale: 0.97 },
-  animate: { opacity: 1, y: 0, scale: 1 },
-  exit: { opacity: 0, y: 4, scale: 0.97 },
-  transition: { duration: 0.16, ease: [0.22, 1, 0.36, 1] as const },
-};
-
 function fmtTok(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return n < 100_000 ? `${(n / 1_000).toFixed(1)}k` : `${Math.round(n / 1_000)}k`;
@@ -45,6 +39,8 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   ref,
 ) {
   const { newTheorem, setNewTheorem, newBrief, setNewBrief, showBriefBox, setShowBriefBox } = useNewDraft();
+  const skin = useSkin();
+  const POP_MOTION = skin.popMotion;
   const [openPop, setOpenPop] = useState<'none' | 'models' | 'branches' | 'attempts' | 'context'>('none');
   const [previewFocused, setPreviewFocused] = useState(false);
   const [mentionItems, setMentionItems] = useState<{ name: string; desc: string }[]>([]);
@@ -254,14 +250,14 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   };
 
   return (
-    <div className="dock">
+    <div className="dock" data-transmitting={sending}>
       {switchDialog}
       <div className="dock-inner">
         <AnimatePresence>
           {previewFocused && hasTex && !mentionItems.length ? (
             <motion.div key="tex-pop" className="tex-pop" {...POP_MOTION}>
               <div className="pop-cap">LaTeX Preview</div>
-              <MathText text={activeInput} block />
+              <MathText text={activeInput} block className={skin.mathClass} />
             </motion.div>
           ) : null}
         </AnimatePresence>
@@ -279,8 +275,11 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                     applyMention(i);
                   }}
                 >
-                  <span className="m-name">@{it.name}</span>
-                  <span className="m-desc">{it.desc}</span>
+                  <span className="m-name">
+                    @{it.name}
+                    {skin.mentionSuffix(it.name)}
+                  </span>
+                  <span className="m-desc">{skin.text(it.desc)}</span>
                 </button>
               ))}
             </motion.div>
@@ -316,8 +315,8 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
               rows={2}
               placeholder={
                 hasMap
-                  ? 'Type @ to message an agent, or write guidance for all provers… (Ctrl+Enter)'
-                  : 'Brief for the strategist (routes to try or avoid, or rules for verifiers)… (Ctrl+Enter)'
+                  ? skin.copy.composerHint
+                  : skin.copy.composerBriefHint
               }
               onChange={(e) => {
                 onDraftChange(e.currentTarget.value);
@@ -345,7 +344,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 {showBriefBox ? 'Hide brief' : '+ Brief'}
               </button>
             ) : null}
-            <button type="button" className="send-btn" disabled={sending} onClick={submit} title="Send (Ctrl+Enter)">
+            <button type="button" className="send-btn" aria-busy={sending} disabled={sending} onClick={submit} title="Send (Ctrl+Enter)">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 19V5M5 12l7-7 7 7" />
               </svg>
@@ -359,7 +358,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
             value={newBrief}
             onChange={(e) => setNewBrief(e.currentTarget.value)}
             rows={2}
-            placeholder="Optional strategist brief: approaches to try or avoid, verifier rules…"
+            placeholder={skin.copy.newBriefHint}
           />
         ) : null}
 
@@ -379,7 +378,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                   {openPop === 'models' ? (
                     <motion.div key="models-pop" className="pop-card" {...POP_MOTION}>
                       <ModelWheel
-                        roles={quick.roles}
+                        roles={skin.roles(quick.roles ?? [])}
                         models={quick.models}
                         onPick={(role, field, value) => {
                           if (field === 'model' && (running || quotaExhausted)) {

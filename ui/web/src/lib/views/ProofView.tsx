@@ -5,6 +5,7 @@ import { Switch } from '../components/Switch';
 import { CopyPill } from '../components/CopyPill';
 import { useSlidingPill } from '../useSlidingPill';
 import { api } from '../api';
+import { useSkin } from '../skin';
 
 interface ProofViewProps {
   projectId: string;
@@ -19,6 +20,7 @@ function stepTone(s: string) {
 }
 
 export function ProofView({ projectId, proof }: ProofViewProps) {
+  const skin = useSkin();
   const [mode, setMode] = useState<'steps' | 'final' | 'raw'>(() =>
     proof?.proof_succeeded && (proof?.polished_proof || proof?.final_proof) ? 'final' : 'steps',
   );
@@ -138,19 +140,19 @@ export function ProofView({ projectId, proof }: ProofViewProps) {
                   <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                     {proof?.proof_tex ? (
                       <div style={{ width: '11rem' }}>
-                        <CopyPill value="Copy .tex" copyText={proof.proof_tex} />
+                        <CopyPill doneLabel={skin.copy.copied} value="Copy .tex" copyText={proof.proof_tex} />
                       </div>
                     ) : null}
                     <div style={{ width: '13rem' }}>
-                      <CopyPill value="Copy proof" copyText={proof.polished_proof || proof.final_proof} />
+                      <CopyPill doneLabel={skin.copy.copied} value="Copy proof" copyText={proof.polished_proof || proof.final_proof} />
                     </div>
                   </div>
                 </div>
-                <MathText text={proof.polished_proof || proof.final_proof} block />
+                <MathText text={proof.polished_proof || proof.final_proof} block className={skin.mathClass} />
               </div>
               {proof.effort_summary ? (
                 <Accordion title="Proof effort summary">
-                  <MathText text={proof.effort_summary} block />
+                  <MathText text={proof.effort_summary} block className={skin.mathClass} />
                 </Accordion>
               ) : null}
             </>
@@ -162,10 +164,10 @@ export function ProofView({ projectId, proof }: ProofViewProps) {
                   Original Verified Raw Proof (pre-simplification)
                 </span>
                 <div style={{ width: '13rem' }}>
-                  <CopyPill value="Copy raw proof" copyText={proof.raw_verified_proof} />
+                  <CopyPill doneLabel={skin.copy.copied} value="Copy raw proof" copyText={proof.raw_verified_proof} />
                 </div>
               </div>
-              <MathText text={proof.raw_verified_proof} block />
+              <MathText text={proof.raw_verified_proof} block className={skin.mathClass} />
             </div>
           ) : activeProof ? (
             <>
@@ -269,7 +271,7 @@ export function ProofView({ projectId, proof }: ProofViewProps) {
                           <MathText text={st.title} />
                         </span>
                         {st.is_key ? <span className="badge accent">Key step</span> : null}
-                        <span className={`badge ${stepTone(st.status)}`}>
+                        <span key={st.status} className={`badge ${stepTone(st.status)}`}>
                           <i />
                           {st.verifier_kind || st.status}
                         </span>
@@ -300,7 +302,7 @@ export function ProofView({ projectId, proof }: ProofViewProps) {
                         </div>
                       ) : null}
                       <Accordion title="Read full step proof" defaultOpen={st.status === 'failing'}>
-                        <MathText text={st.body} block />
+                        <MathText text={st.body} block className={skin.mathClass} />
                       </Accordion>
                     </div>
                   ))}
@@ -311,7 +313,7 @@ export function ProofView({ projectId, proof }: ProofViewProps) {
 
           {proof?.failure_analysis ? (
             <Accordion title="Failure analysis">
-              <MathText text={proof.failure_analysis} block />
+              <MathText text={proof.failure_analysis} block className={skin.mathClass} />
             </Accordion>
           ) : null}
 

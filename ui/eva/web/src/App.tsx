@@ -12,14 +12,16 @@ import { api } from './lib/api';
 import { useSlidingPill } from '../../../web/src/lib/useSlidingPill';
 import { Accordion } from '../../../web/src/lib/components/Accordion';
 import { MathText } from './lib/components/MathText';
-import { ComposerDock, type ComposerDockHandle } from './lib/components/ComposerDock';
+import { ComposerDock, type ComposerDockHandle } from '../../../web/src/lib/components/ComposerDock';
 import { OverviewView } from './lib/views/OverviewView';
 import { MagiView } from './lib/views/MagiView';
-import { RoutesView } from './lib/views/RoutesView';
-import { ProofView } from './lib/views/ProofView';
+import { RoutesView } from '../../../web/src/lib/views/RoutesView';
+import { ProofView } from '../../../web/src/lib/views/ProofView';
 import { BoardView } from './lib/views/BoardView';
-import { ActivityView } from './lib/views/ActivityView';
-import { SettingsView } from './lib/views/SettingsView';
+import { ActivityView } from '../../../web/src/lib/views/ActivityView';
+import { SettingsView } from '../../../web/src/lib/views/SettingsView';
+import { SkinContext } from '../../../web/src/lib/skin';
+import { evaSkin } from './lib/skin';
 import { EvaStatusPlate } from './lib/eva/EvaStatusPlate';
 import { EvaTicker } from './lib/eva/EvaTicker';
 import { EvaQuotaReestablishment } from './lib/eva/EvaQuotaReestablishment';
@@ -253,6 +255,7 @@ export default function App({session}: {session: HarnessSession}) {
   }, []);
 
   return (
+    <SkinContext.Provider value={evaSkin}>
     <MotionConfig reducedMotion={prefs.motion === 'off' ? 'always' : 'user'}>
       <Atmosphere ready={ready} project={project} motion={prefs.motion} seal={seal}/>
       <div className="shell" data-phase={phaseFor(project)} data-hide-projects={hideProjects} data-hide-dock={hideDock}>
@@ -841,7 +844,9 @@ export default function App({session}: {session: HarnessSession}) {
                       refreshList();
                     }}
                     onOpenProject={openProject}
-                    onTriggerAlert={fireAlert}
+                    onCheckpointRestored={() =>
+                      fireAlert({ variant: 'danger', word: 'DANGER', jp: '危険', tag: 'PURGE', speed: 0.22, rate: 2.0, duration: 2000 })
+                    }
                   />
                 ) : lens === 'overview' ? (
                   <OverviewView project={project} onOpenProof={() => setLens('proof')} onOpenMagi={() => setLens('magi')} onSteer={steer} />
@@ -934,5 +939,6 @@ export default function App({session}: {session: HarnessSession}) {
         />
       ) : null}
     </MotionConfig>
+    </SkinContext.Provider>
   );
 }
