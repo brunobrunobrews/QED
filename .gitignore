@@ -313,6 +313,10 @@ docs/*
 !docs/architecture.html
 !docs/architecture.es.html
 !docs/proof-cycle.svg
+!docs/setup.md
+!docs/guide.md
+!docs/upstream-results.md
+!docs/images/
 *.pyc
 
 # UI runtime data & web build dependencies
