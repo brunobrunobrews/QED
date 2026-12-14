@@ -11,7 +11,6 @@ Launch with:  python ui/server.py   (or start_ui.ps1 / start_ui.cmd)
 
 from __future__ import annotations
 
-import attempt_store
 import argparse
 import asyncio
 import contextlib
@@ -61,6 +60,7 @@ import projects
 import safe_stop
 import quota_brakes
 import selection
+import attempt_store
 import strategies
 import settings
 import chair_actions

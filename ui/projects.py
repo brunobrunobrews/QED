@@ -20,7 +20,6 @@ import time
 
 import yaml
 
-import settings
 from utils import DEFAULT_OUTPUT_ROOT, ORIGINAL_CONFIG_PATH, load_config
 
 ROOT = DEFAULT_OUTPUT_ROOT
@@ -683,6 +682,7 @@ def _edit_agent(cfg, role, value, effort=False):
 
 def quick(cfg: dict) -> dict:
     """Per tier: provider, model label and effort; plus per-seat strategist overrides and branches."""
+    import settings  # code/ is on the path once the server or runner starts
     out = {}
     for t in (*ROLES, *AGENTS):
         tc = agent_config(cfg, t) if t in AGENTS else _role_cfg(cfg, t)
@@ -765,6 +765,7 @@ def apply_quick(
     picker label or a model id; the provider follows the model);
     ``<tier>_effort=`` its effort. The architect's also apply to the agents
     without a tier (single prover, verifiers). ``branches`` is the number of strategies attempted at once."""
+    import settings  # code/ is on the path once the server or runner starts
     if any(key in chips for key in ("librarian", "all_agents")):
         with_agent_roles(cfg)
     all_model = chips.pop("all_agents", None)
