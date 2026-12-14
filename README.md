@@ -1,12 +1,17 @@
-# QED for Windows
+# QED Harness
 
-**A fork of [proofQED/QED](https://github.com/proofQED/QED)**, the open-source
-multi-agent system for proving theorems on open problems, by Chenyang An, Qihao
-Ye, Minghao Pan and Jiayun Zhang
-([paper](https://arxiv.org/abs/2604.24021)). Upstream remains the reference for
-the method and its results. This fork runs natively on Windows, runs many proof
-routes at once, uses less model time, and adds a desktop interface for steering
-a run.
+**Parallel proof search you can watch and steer.** A fork of
+[proofQED/QED](https://github.com/proofQED/QED), the open-source multi-agent
+system for proving theorems on open problems, by Chenyang An, Qihao Ye, Minghao
+Pan and Jiayun Zhang ([paper](https://arxiv.org/abs/2604.24021)). Upstream
+remains the reference for the method and its results.
+
+The fork turns one proof attempt into a search: a panel of strategists maps
+the routes to a proof, branches pursue several at once, and a blocking lemma
+can become a subproject of its own. Every step shows up live in a desktop
+interface, where you approve plans, redirect strategies and talk to the agents
+while the run continues. Context isolation and cheap pre-checks spend less
+model time on each step.
 
 <p align="center"><img src="docs/images/harness-overview.png" alt="The QED Harness Overview: a Four Color Theorem project waiting on a running subproject, its pipeline stages, and the proof map with eight strategies around the theorem" width="100%"></p>
 
@@ -19,7 +24,7 @@ and verify it before anything is accepted.
 
 | Area | What the fork adds |
 | --- | --- |
-| Running | Native Windows launchers; Safe Stop and Immediate Stop; resumable calls on every provider |
+| Running | Safe Stop and Immediate Stop; resumable calls on every provider; one-click Windows launchers |
 | Proof cycle | Strategy map before planning; split key/detail provers; targeted patches; escalation instead of improvising |
 | Loose Mode | One warm frontier session with direct tools, a shared SQLite workspace and an independent referee |
 | Verification | Cheap screens that can only reject; full-effort confirmation that alone can accept; Python verdict |
@@ -32,7 +37,7 @@ and verify it before anything is accepted.
 
 [FORK_NOTES](FORK_NOTES.md) explains each change and why it was made.
 
-## Quick start (Windows)
+## Quick start
 
 You need [Git for Windows](https://git-scm.com/download/win), Python 3.11+ and
 at least one model CLI, signed in.
@@ -51,8 +56,9 @@ Then double-click **`start_ui.cmd`**. The Harness opens on
 pick Tight or Loose mode, and start. A run keeps going when you close the
 browser; **Continue** resumes it from its last checkpoint.
 
-From a terminal, `.\run_qed.ps1` proves `problem\problem.tex`. macOS and Linux,
-API keys, models and limits are covered in [Setup and configuration](docs/setup.md).
+From a terminal, `.\run_qed.ps1` proves `problem\problem.tex`. The commands
+above are for Windows; macOS and Linux, API keys, models and limits are covered
+in [Setup and configuration](docs/setup.md).
 
 ## Documentation
 
