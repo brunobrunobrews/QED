@@ -95,7 +95,7 @@
   <a href="#ciclo">3 · Ciclo en Modo Tight</a>
   <a href="#loose">3b · Modo Loose y SQLite DB</a>
   <a href="#verificacion">4 · Verificación</a>
-  <a href="#estrategias">5 · Panel de 3 estrategas y selección</a>
+  <a href="#estrategias">5 · Panel de 3 estrategas y elección de ruta</a>
   <a href="#ramas">6 · Ramas en paralelo</a>
   <a href="#subproyectos">6b · Subproyectos y paradas</a>
   <a href="#memoria">7 · Memoria compartida</a>
@@ -436,12 +436,12 @@ que es la única que puede aceptar.</p>
 <ul>
   <li><b>Hallazgos clasificados</b> (Huang &amp; Yang, IMO 2025): <i>Critical Error</i> o <i>Justification Gap</i>, con ubicación, evidencia y reparación mínima. Tras un gap, el verificador asume el paso y sigue revisando.</li>
   <li><b>Diálogo</b>: el prover responde cada hallazgo con FIXED o un DISAGREE argumentado; el verificador lo re-juzga (Upheld / Withdrawn).</li>
-  <li><b>Veredicto determinista</b> (<code>verdict_mode: deterministic</code>): DONE/CONTINUE se lee en Python de la línea <code>Overall Verdict</code> y la tabla de fases. El agente de veredicto sólo es respaldo.</li>
+  <li><b>Veredicto determinista</b> : DONE/CONTINUE se lee en Python de la línea <code>Overall Verdict</code> y la tabla resumen. Un informe sin veredicto legible nunca aprueba.</li>
   <li><b>Pitfalls</b>: el mapa del estratega y cada juicio agregan trampas propias del problema a <code>strategies/pitfalls.md</code>, que cada verificador recibe como checklist.</li>
 </ul>
 
 <!-- ===================================================================== -->
-<h2 id="estrategias">5 · Panel de 3 estrategas y selección LLM</h2>
+<h2 id="estrategias">5 · Panel de 3 estrategas y elección de ruta</h2>
 <p>Antes de planear, un panel configurable de <b>3 estrategas</b> (<code>count: 3</code> por defecto, rango 1–5;
 <code>count: 1</code> corre una sola llamada) colabora en tres fases: ideación paralela independiente con lentes
 distintos (<i>Estructural/Algebraico</i>, <i>Analítico/Combinatorio</i>, <i>Obstrucción/Reducción</i>), una ronda
@@ -458,7 +458,7 @@ las críticas del mismo grupo y los resultados validados. Solo un REFRAME comple
   <rect class="box" x="20" y="34" width="225" height="84" rx="12" style="stroke:#b48cff"/>
   <text class="lbl" x="36" y="60">Panel de 3 Estrategas</text><text class="sm" x="36" y="80">ideación (∥) → crítica (∥)</text><text class="sm" x="36" y="96">→ Chair → strategies.yaml + IDEAS.md</text>
   <rect class="box" x="290" y="34" width="200" height="84" rx="12"/>
-  <text class="lbl" x="306" y="60">Selección LLM</text><text class="sm" x="306" y="80">el juez mantiene VIABLE;</text><text class="sm" x="306" y="96">regulador / ranking elige la siguiente</text>
+  <text class="lbl" x="306" y="60">Elección de ruta</text><text class="sm" x="306" y="80">el juez mantiene VIABLE;</text><text class="sm" x="306" y="96">regulador / ranking elige la siguiente</text>
   <rect class="box" x="535" y="34" width="195" height="84" rx="12" style="stroke:#7aa2ff"/>
   <text class="lbl" x="551" y="60">Intento N</text><text class="sm" x="551" y="80">composer → provers →</text><text class="sm" x="551" y="96">verificación → regulador</text>
   <rect class="box" x="775" y="34" width="185" height="84" rx="12" style="stroke:#b48cff"/>
@@ -661,14 +661,14 @@ y se <b>jala</b> cuando hace falta en vez de pegarse en cada prompt.</p>
 <!-- ===================================================================== -->
 <h2 id="roles">8 · Roles, tiers y modelos</h2>
 <p>Cada rol puede nombrar un <b>tier</b> que le da modelo y esfuerzo; las claves del propio rol ganan. La rueda de la
-interfaz edita los tres tiers (y cada asiento del panel de estrategas si <code>count &gt; 1</code>). El modelo decide el proveedor por su prefijo
+interfaz edita los cuatro tiers (y cada asiento del panel de estrategas si <code>count &gt; 1</code>). El modelo decide el proveedor por su prefijo
 (<code>claude-</code>, <code>gemini-</code>, <code>gpt-</code>) y el esfuerzo se traduce a cada CLI.</p>
 <table>
   <tr><th>Tier / rol</th><th>Agentes</th><th>Qué hacen</th></tr>
   <tr><td><span class="tag t-s">strategist</span></td><td>strategist (chair y asientos 1..N), strategy_judge, loose prover</td><td>Trazan y juzgan rutas (o ejecutan Modo Loose). Mezcla Claude, Gemini y Codex por asiento.</td></tr>
   <tr><td><span class="tag t-a">architect</span></td><td>decomposer, key_prover, regulator; también single_prover, verificadores y writeup</td><td>Planean, prueban los pasos clave, deciden tras un fallo, verifican y pulen. El regulador conserva su propio esfuerzo (high).</td></tr>
   <tr><td><span class="tag t-w">worker</span></td><td>detail_prover</td><td>Pasos de rutina y ensamblado (modo split).</td></tr>
-  <tr><td>sin tier</td><td>literatura, resumen, veredicto de respaldo</td><td>Esfuerzos fijos por rol: literatura high, resumen medium, veredicto low (búsqueda del banco y reparto del brief son Python puro).</td></tr>
+  <tr><td>librarian</td><td>revisión de literatura, resumen de la prueba</td><td>Revisa la literatura y resume la búsqueda. La búsqueda en el banco y el reparto del brief son Python puro, sin modelo.</td></tr>
 </table>
 <table>
   <tr><th>Proveedor</th><th>CLI</th><th>Esfuerzo</th><th>Notas</th></tr>

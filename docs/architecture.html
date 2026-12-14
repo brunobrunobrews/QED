@@ -95,7 +95,7 @@
   <a href="#cycle">3 · Tight Mode proof cycle</a>
   <a href="#loose">3b · Loose Mode &amp; SQLite DB</a>
   <a href="#verification">4 · Verification</a>
-  <a href="#strategies">5 · 3-Strategist panel &amp; selection</a>
+  <a href="#strategies">5 · 3-Strategist panel &amp; route choice</a>
   <a href="#branches">6 · Parallel branches</a>
   <a href="#subprojects">6b · Subprojects and stops</a>
   <a href="#memory">7 · Shared memory</a>
@@ -435,12 +435,12 @@ that can accept.</p>
 <ul>
   <li><b>Classified findings</b> (Huang &amp; Yang, IMO 2025): <i>Critical Error</i> or <i>Justification Gap</i>, with location, evidence and the smallest repair. After a gap, the verifier assumes the step and keeps checking.</li>
   <li><b>Dialogue</b>: the prover answers each finding with FIXED or an argued DISAGREE; the verifier judges it again (Upheld / Withdrawn).</li>
-  <li><b>Deterministic verdict</b> (<code>verdict_mode: deterministic</code>): DONE/CONTINUE is read in Python from the <code>Overall Verdict</code> line and the phase table. The verdict agent is only a fallback.</li>
+  <li><b>Deterministic verdict</b> : DONE/CONTINUE is read in Python from the <code>Overall Verdict</code> line and the summary table. A report with no readable verdict never passes.</li>
   <li><b>Pitfalls</b>: the strategist's map and each judgment add traps specific to the problem to <code>strategies/pitfalls.md</code>, which every verifier gets as a checklist.</li>
 </ul>
 
 <!-- ===================================================================== -->
-<h2 id="strategies">5 · The 3-Strategist panel &amp; LLM selection</h2>
+<h2 id="strategies">5 · The 3-Strategist panel &amp; route choice</h2>
 <p>Before planning, a configurable panel of <b>3 strategists</b> (default <code>count: 3</code>, configurable 1–5;
 <code>count: 1</code> runs a single call) collaborates through three phases: independent parallel ideation from distinct
 mathematical lenses (<i>Structural/Algebraic</i>, <i>Analytic/Combinatorial</i>, <i>Obstruction/Reduction</i>), one
@@ -457,7 +457,7 @@ validated results can be reused. Only a completed REFRAME resets the stagnation 
   <rect class="box" x="20" y="34" width="225" height="84" rx="12" style="stroke:#b48cff"/>
   <text class="lbl" x="36" y="60">3-Strategist Panel</text><text class="sm" x="36" y="80">ideate (∥) → peer critique (∥)</text><text class="sm" x="36" y="96">→ Chair → strategies.yaml + IDEAS.md</text>
   <rect class="box" x="290" y="34" width="200" height="84" rx="12"/>
-  <text class="lbl" x="306" y="60">LLM selection</text><text class="sm" x="306" y="80">judge keeps VIABLE routes;</text><text class="sm" x="306" y="96">regulator / panel rank picks next</text>
+  <text class="lbl" x="306" y="60">Route choice</text><text class="sm" x="306" y="80">judge keeps VIABLE routes;</text><text class="sm" x="306" y="96">regulator / panel rank picks next</text>
   <rect class="box" x="535" y="34" width="195" height="84" rx="12" style="stroke:#7aa2ff"/>
   <text class="lbl" x="551" y="60">Attempt N</text><text class="sm" x="551" y="80">composer → provers →</text><text class="sm" x="551" y="96">verification → regulator</text>
   <rect class="box" x="775" y="34" width="185" height="84" rx="12" style="stroke:#b48cff"/>
@@ -653,14 +653,14 @@ and is <b>pulled</b> when needed instead of pasted into every prompt.</p>
 <!-- ===================================================================== -->
 <h2 id="roles">8 · Roles, tiers and models</h2>
 <p>Each role can name a <b>tier</b> that gives it a model and an effort; the role's own keys win. The interface's
-wheel edits the three tiers (plus individual per-seat strategist models when panel count &gt; 1). The model's prefix picks the provider
+wheel edits the four tiers (plus individual per-seat strategist models when panel count &gt; 1). The model's prefix picks the provider
 (<code>claude-</code>, <code>gemini-</code>, <code>gpt-</code>) and the effort is translated for each CLI.</p>
 <table>
   <tr><th>Tier / role</th><th>Agents</th><th>What they do</th></tr>
   <tr><td><span class="tag t-s">strategist</span></td><td>strategist (chair &amp; seats 1..N), strategy_judge, loose prover</td><td>Draw and judge routes (or drive Loose Mode). Mix Claude, Gemini &amp; Codex per seat.</td></tr>
   <tr><td><span class="tag t-a">architect</span></td><td>decomposer, key_prover, regulator; also single_prover, verifiers &amp; writeup</td><td>Plan, prove the key steps, decide after a failure, verify, and polish. The regulator keeps its own effort (high).</td></tr>
   <tr><td><span class="tag t-w">worker</span></td><td>detail_prover</td><td>Routine steps and assembly (split mode).</td></tr>
-  <tr><td>no tier</td><td>literature, summary, fallback verdict</td><td>Fixed efforts per role: literature high, summary medium, verdict low (bank search &amp; brief routing are pure Python).</td></tr>
+  <tr><td>librarian</td><td>literature survey, proof summary</td><td>Survey the literature and summarise the search. Bank search and brief routing are pure Python, with no model.</td></tr>
 </table>
 <table>
   <tr><th>Provider</th><th>CLI</th><th>Effort</th><th>Notes</th></tr>
