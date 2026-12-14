@@ -8,6 +8,7 @@ import json
 import uuid
 
 import board
+import locks
 import projects
 import quota_brakes
 import subproject_manager
@@ -21,7 +22,7 @@ def _file(root):
 def _lock(root):
     folder = _file(root).parent
     folder.mkdir(exist_ok=True)
-    return board._Lock(str(folder / ".asks.lock"))
+    return locks.FileLock(str(folder / ".asks.lock"))
 
 
 def pending(root):

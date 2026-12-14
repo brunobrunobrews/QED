@@ -262,6 +262,8 @@ Fixed in passing: the top-level `proof.md` is written for every proof
 attempt, so the pipeline now checks the pause flag before deciding whether
 to run stage 2.
 
+> **Superseded (2026-12-14).** The `selection` and `selection_seed` settings were removed; see "Module seams (2026-12-14)" at the end.
+
 **Choosing the next strategy by observed progress**
 (`strategist.selection: ucb`, after ResearchMathAgent):
 - Each judged attempt gets a progress score in [0, 1]: the share of plan steps not
@@ -334,6 +336,8 @@ these addresses.
 
 Also fixed: a branch's first attempt now writes a plan from scratch (CREATE)
 rather than REWRITE.
+
+> **Superseded (2026-12-14).** The `selection` and `selection_seed` settings were removed; see "Module seams (2026-12-14)" at the end.
 
 **Learned strategy selection** (`strategist.selection: judge`;
 `code/selection.py`). This replaces UCB, which counted passed steps (that
@@ -554,8 +558,8 @@ under its parent.
   subproject records. Continue rechecks launch conditions without asking the Chair twice.
 - **Strategist panel.** Children inherit the parent’s panel size, seat models and efforts,
   including at deeper levels. A single proof branch can have several strategists proposing
-  and critiquing ideas. The Chair synthesizes their map. A live panel change applies at the
-  next planning round.
+  and critiquing ideas. The Chair synthesizes their map. A live panel change applies between phases.
+  Completed proposals survive a resize. Critiques are specific to the peer group.
 - **Strategy slots.** Each attached child uses one parent strategy slot. A historical
   delegation keeps any newer assignment intact but pauses further strategy calls on
   that slot. The runner records active calls under the same lock used to launch a child.
@@ -574,6 +578,9 @@ under its parent.
   `unproved`. HITL on either side keeps the slot reserved for a decision.
 
 ### Steering and recovery
+
+- §code/chair_actions.py§ handles one Chair decision per response from Board requests, synthesis and blocker reviews. It checks the original branch and attempt again at the checkpoint. HITL approval is bound to that specific decision. Abandonment preserves files and retires the route without marking it mathematically refuted.
+- **Continue** on a safely stopped parent checks group membership, current links and launch identities before resuming the tree. Released, independently stopped or already resumed projects stay separate. Unfinished panel reviews reuse saved proposals and critiques for that attempt.
 
 - The Harness publishes all three Tight limits in the same launch-scoped file as the branch count and approval mode. The regulator and proof loop reread them at decision boundaries.
 - A manual switch reserves its target in `strategies/status.json`. The runner parks the current assignment at a checkpoint. A switch back restores its original branch and attempt files. Other branches cannot claim the reserved target.
@@ -717,6 +724,8 @@ flowchart TD
 
 ### 4. Strategy Selection: Deterministic Priority vs. ML Bandit
 
+> **Superseded (2026-12-14).** The `selection` and `selection_seed` settings were removed; see "Module seams (2026-12-14)" at the end.
+
 Auditing `code/selection.py` showed that a 7-parameter Bayesian linear regression is over-parameterized for typical runs ($N = 2\text{--}10$ attempts), never recorded winning `reward = 1.0` attempts, left `recurrence` at zero under default `attempts_per_strategy: 2`, and tied all untried routes at one shared Thompson draw.
 
 Rather than maintaining heavy statistical machinery for tiny $N$, the recommended default replaces Thompson sampling with a **transparent deterministic priority score** (while keeping `selection: bandit` optional and bug-fixed for cross-project benchmark studies):
@@ -724,3 +733,79 @@ Rather than maintaining heavy statistical machinery for tiny $N$, the recommende
 - **Untried route:** normalized strategist `promise / cost` + `+0.15` family-novelty bonus if that mathematical family has not yet failed.
 - **Viable (previously tried) route:** monotone judge gap score (level 1 = `0.90`, level 2 = `0.75`, level 3 = `0.50`, level 4 = `0.30`) + `0.20 × key_step_progress` − `0.15 × tries_on_strategy` (gentle diminishing returns).
 - Every pick has a one-line human explanation in the UI, zero random drift, and fixes the underlying `observe()`-on-success and best-proof progress accounting bugs.
+
+## Module seams (2026-12-14)
+
+An architecture pass gave several concepts a single owner. Callers use these
+modules instead of re-deriving the rules.
+
+- **`code/settings.py`: one settings module.** It answers "value X for this run,
+  now". Precedence is the launch-scoped live overlay (`.qed-parallel.json`), then
+  the project config, then the repository `config.yaml`; clamps are applied once
+  (`settings.CLAMPS`). `config.yaml` is the only source of defaults: the code keeps
+  no copy (`DEFAULT_CONFIG`/`DEFAULT_MODELS` are gone). It replaces
+  `bank/parallel/strategist/economy_settings`, `hitl.settings`,
+  `live_branches.publish/controls/limits/count` and the UI's own clamps in
+  `projects.quick`/`apply_quick`. `live_branches.py` now holds only `Pool`.
+- **`code/roles.py`: one role resolver.** `roles.agent(config, name)` and
+  `roles.seat(config, i)` resolve tiers the same way for the runner, the panel,
+  the writeup and the UI. A seat with its own tier now resolves that tier.
+- **Run identity is public.** `model_runner.run_dir()`, `run_id()` and
+  `active_calls()` replace private `_HB`/`_ACTIVE` imports in `safe_stop`,
+  `subprojects`, `live_branches` and `loose_prover`.
+- **`code/locks.py`: the run-folder lock.** `FileLock` (was `board._Lock`) works
+  with `with` and, without blocking the event loop, with `async with`
+  (`subprojects.branch_slot` uses it). The module docstring declares the lock
+  order: subprojects, strategies, branches, then single-file locks.
+- **`code/attempt_store.py`: layout and status.** Attempt, revision and proof
+  paths come from here. The line's status is a locked JSON record
+  (`decomposition/status.json`); `STATUS.md` is rendered from it, so parallel
+  branches no longer interleave half-written status. Older runs are read from
+  `STATUS.md`.
+- **`ui/run_control.py`: stopping a project tree.** `stop_tree` (was
+  `server._stop_tree`) is shared by Stop, quota brakes, Chair review and crash
+  recovery.
+- **Route portfolio verbs in `strategies.py`.** `settle(out, sid, attempt,
+  verdict, config)` decides whether a judged strategy gets another plan (the
+  allowance rule lives next to the code that grants extra plans), and
+  `decide_switch` records the operator's answer to a pending Chair switch.
+  `chair_actions` no longer calls the private `strategies._update`.
+
+Behaviour changes in the same pass:
+
+- **No selection setting.** `strategist.selection` and `selection_seed` are gone.
+  The next strategy is the strategist's ranking unless the regulator names one
+  (`Next strategy: STn`). `selection.py` only records each attempt's verified
+  reward and the judge's gap level. The `viable` status is removed.
+- **No upper limit on parallel branches.** The runner, the live controls, the
+  server and both UIs accept any count of one or more.
+- **Extra plans add up.** Granting N more plans, whether while switching or on
+  the active strategy, raises the allowance to
+  `max(plans used, attempts_per_strategy, earlier grant) + N`. A switch used to
+  grant one plan fewer than requested.
+- **Quota retries are cancelled in one place.** Every removal of
+  `usage_limit.json` goes through `model_runner.clear_usage_limit`.
+- **One frontend build.** `ui/eva/web` no longer has its own `dist` (the server
+  never served it); `npm run build` there only type-checks. The six components
+  that were byte-identical copies now come from `ui/web/src`.
+
+### The agent seam and subagents
+
+- **`code/agent_runner.py`: the agent-call seam.** Every agent (Tight, Loose,
+  survey, writeup) asks for an answer with `agent_runner.call`. The installed
+  runner answers: the CLI runner in production, wrapped by the coordinators in
+  layers (ledger, delegated-slot wait, concurrency limit) through
+  `install`/`restore`; `agent_runner.Scripted` in tests. The coordinators no
+  longer rebind a module global. `code/test_proof_cycle.py` drives the
+  acceptance gate, the key-step integrity check, the pre-checks and the
+  verification cascade through the seam with no model.
+- **`code/subagents.py`: every agent can summon subagents.** An agent ends its
+  answer with a `qed-subagents` JSON block of up to `subagents.max_per_call`
+  tasks. The harness runs them in parallel through the same runner (on the
+  caller's model, or on `subagents.tier`), records each in
+  `<run>/subagents/<id>.json`, posts a board event, and asks the agent again with
+  the results; that second answer is the one the cycle uses. Subagents cannot
+  summon subagents, and a failed subagent never fails its caller. The Overview
+  lens lists them (`/api/project/subagents`). `subagents.enabled: false` turns
+  it off; it is a layer of the seam, so it works the same for every provider.
+

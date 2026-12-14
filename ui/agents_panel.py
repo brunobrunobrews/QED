@@ -16,9 +16,10 @@ import graphs
 import ledger
 import projects
 import theme
-from decomposition_prover import role_of_call, strategist_settings
+from decomposition_prover import role_of_call
+import roles
+import settings
 from model_runner import _board_handle_for_call
-from proof_writeup import resolve_role_cfg
 from model_handoff import role_for
 from widgets import copy_pill
 
@@ -103,7 +104,7 @@ def _ts(entry: dict) -> float:
 
 def _expected(config: dict) -> list[str]:
     d = (config or {}).get("decomposition", {}) or {}
-    strat = strategist_settings(config or {})
+    strat = settings.strategist(config or {})
     split = d.get("prover_mode", "single") == "split"
     roles = ["literature"]
     if strat["enabled"]:
@@ -137,7 +138,7 @@ def _assigned_model(cfg: dict, role: str) -> str:
     tier = role_for(cfg, role)
     if not raw and not tier:
         return ""
-    resolved = resolve_role_cfg(cfg, raw, default_tier=tier)
+    resolved = roles.apply_tier(cfg, raw, default_tier=tier)
     provider, model = projects._model_of(cfg, resolved)
     effort = projects.effort_label(provider, projects._effort_of(cfg, resolved), model)
     return " ".join(filter(None, (model, effort if effort != "default" else ""))) if model else ""

@@ -24,7 +24,7 @@ import os
 import re
 import time
 
-from board import _Lock
+from locks import FileLock
 
 _ATTEMPT = re.compile(r"decomposition[\\/]attempt_(\d+)(?:[\\/]revision_(\d+)(?:[\\/]proof_(\d+))?)?[\\/]?(.*)$")
 _ADDR = re.compile(r"^qed:a(\d+)(?:/r(\d+)(?:/p(\d+))?)?/?(.*)$")
@@ -100,7 +100,7 @@ def record(out: str, call: str, author: str, model: str, artifacts: list[str],
         + [{"address": f"qed:bank/{i}", "sha": ""} for i in bank_ids]
         + [{"address": f"qed:board/{i}", "sha": ""} for i in board_ids],
     }
-    with _Lock(path_of(out) + ".lock"):
+    with FileLock(path_of(out) + ".lock"):
         with open(path_of(out), "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return entry

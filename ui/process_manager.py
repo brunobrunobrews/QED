@@ -73,7 +73,7 @@ def start_pipeline(
         # UI server never kills an active or quota-waiting proof pipeline.
         base_flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
         breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
-        with open(log_path, "a") as log:
+        with open(log_path, "a", encoding="utf-8") as log:
             try:
                 return subprocess.Popen(
                     cmd,

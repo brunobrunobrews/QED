@@ -7,7 +7,8 @@ import './subprojects.css';
 
 type Steering = {
   routes: { id: string; name: string; status: string; owner?: string }[];
-  slots: { branch: string; attempt: number; strategy?: string; pending?: string; reserved: boolean }[];
+  slots: { branch: string; attempt: number; strategy?: string; pending?: string; reserved: boolean;
+    chair?: { id: string; pending: boolean; reason: string; action: string; previous?: string } }[];
 };
 
 function StrategyPicker({ project, data, child, refresh }: {
@@ -116,10 +117,21 @@ export function Subprojects({ project, open, refresh, board, showDrafts }: {
     !items.some(r => (['deferred', 'pending', 'queued', 'launching', 'started'].includes(r.state)
       || r.can_revisit || (r.resume && ['returned', 'stopped'].includes(r.state)))
       && t === r.strategy + ' ' + r.step)) : [];
-  const steer = project.controls.steering;
+  const steer: Steering | undefined = project.controls.steering;
   if (!data.parent && !items.length && !targets.length && !steer) return null;
   const locked = busy || project.meta.inherited_stop || project.meta.stopping;
   const pending = items.filter(r => r.state === 'pending');
+
+  async function review(slot: Steering['slots'][number], approve: boolean) {
+    if (!slot.chair) return;
+    setBusy(true);
+    try {
+      await api.chairDecision(project.meta.id, slot.branch, slot.chair.id, approve);
+      toast.success(approve ? 'Approved for the next checkpoint' : 'Strategy change declined');
+      refresh();
+    } catch (e: any) { toast.error(e.message); }
+    finally { setBusy(false); }
+  }
 
   function prepare(target: string) {
     if (draft.trim()) {
@@ -151,6 +163,20 @@ export function Subprojects({ project, open, refresh, board, showDrafts }: {
   }
 
   return <section className={'banner subprojects' + (pending.length ? ' warn' : '')}>
+    {steer?.slots.map(slot => slot.chair?.pending && <div className="chair-review" key={slot.chair.id}>
+      <strong>Chair requests approval on {slot.branch}</strong>
+      <p>{slot.chair.action === 'abandon' ? 'Abandon' : 'Pause'} {slot.chair.previous || 'normal selection'} and
+        {slot.pending === 'normal selection' ? ' let the scheduler choose the next route.' : ' switch to ' + slot.pending + '.'}</p>
+      <MathText text={slot.chair.reason} block />
+      <div className="subproject-bar">
+        <button className="btn-pill primary" disabled={locked} onClick={() => review(slot, true)}>
+          {slot.chair.action === 'abandon' ? 'Approve abandonment' : 'Approve switch'}
+        </button>
+        <button className="btn-pill" disabled={locked} onClick={() => review(slot, false)}>Decline change</button>
+      </div>
+    </div>)}
+    {!!project.meta.resume_children && <p role="status">Continue will also resume {project.meta.resume_children} attached
+      {project.meta.resume_children === 1 ? ' subproject' : ' subprojects'} from the same Safe Stop.</p>}
     {project.meta.inherited_stop && <p role="status">An ancestor is stopping this project tree. Wait for the stop to finish before continuing.</p>}
     <div className="subproject-bar">
       {data.parent && <button className="btn-pill" onClick={() => open(data.parent)}>Open parent project</button>}

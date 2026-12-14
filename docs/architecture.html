@@ -447,6 +447,9 @@ mathematical lenses (<i>Structural/Algebraic</i>, <i>Analytic/Combinatorial</i>,
 parallel peer-critique round challenging assumptions and proposing hybrids, and a Chair synthesis writing
 <code>strategies.yaml</code> (with <code>proposed_by</code>, <code>endorsements</code>, <code>dissent</code>),
 <code>pitfalls.md</code>, and a 1-page <code>IDEAS.md</code>.</p>
+<p>In Tight mode, MAP, EXPAND and REFRAME stay pending until the runner validates and publishes a complete map.
+Continue resumes the original attempt before branches choose routes. Saved proposals, matching critiques and
+validated results can be reused. Only a completed REFRAME resets the stagnation window.</p>
 <div class="fig">
 <svg viewBox="0 0 980 400" width="980">
   <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
@@ -479,10 +482,10 @@ parallel peer-critique round challenging assumptions and proposing hybrids, and 
   <text class="sm" x="20" y="378">VIABLE keeps the strategy for up to attempts_per_strategy attempts before moving on.</text>
 </svg>
 </div>
-<h3>How the next strategy is chosen (<code>selection: llm</code>)</h3>
+<h3>How the next strategy is chosen</h3>
 <ul>
-  <li><b>Direct LLM choice (no noisy bandit):</b> Because runs typically take 2–10 attempts, QED uses <code>selection: llm</code> directly—avoiding small-sample statistical drift.</li>
-  <li>A <code>VIABLE</code> route continues while it has attempts left. On <code>BLOCKED</code>, the Chair may
+  <li><b>No selection model:</b> the next route is the panel ranking unless the regulator names one (<code>Next strategy: STn</code>). There is no <code>selection</code> setting.</li>
+  <li>A <code>VIABLE</code> route continues while it has attempts left (<code>strategies.settle</code>; granted extra plans add to <code>attempts_per_strategy</code>). On <code>BLOCKED</code>, the Chair may
   <a href="#subprojects">delegate the missing theorem</a>. When switching routes, QED uses the
   regulator’s recommendation, then the panel ranking.</li>
   <li><b>Progress tracking:</b> <code>selection.py</code> still records best-proof verified progress (including <code>1.0</code> on verified proofs) for stagnation detection and UI cards.</li>
@@ -555,6 +558,11 @@ the parent branch waits for the operator to continue or stop the child.</p>
 and evidence from the failed attempt. The parent checks the returned statement and proof before use
 and must still verify its own result. A failed or declined request lets the branch move on.</p>
 <h3>Live steering and recovery</h3>
+<p>The Chair can choose a branch and switch strategies or retire a route on request or after an exceptional finding.
+HITL requires approval on that branch. Auto respects the current budget and delegated slots. Branch count,
+panel size and distinct-strategy limits are live settings.</p>
+<p>Continue on the parent restores the attached projects that shared its Safe Stop. Each uses its saved
+branch cursor. A panel resumes unfinished proposals and reviews before the Chair synthesizes the map.</p>
 <p>Fresh plans, plan edits and proof retries update at decision boundaries. A user can park one strategy
 and select another on that branch. Returning to a paused strategy restores its checkpoint. A parent can
 extend a running child’s budget or retry an unproved child on a chosen strategy after its slot becomes free.
@@ -760,7 +768,7 @@ wheel edits the three tiers (plus individual per-seat strategist models when pan
   <li><b>Context isolation</b> on every Claude call (≈ −38k fixed tokens per turn).</li>
   <li><b>Loose Mode option</b> skips decomposition/split/regulator overhead entirely for frontier models, resuming one warm session across verification rounds.</li>
   <li><b>Pre-checks &amp; cascade (Tight)</b>: zero-token Python pre-checks, incremental low-effort screens, and targeted step patches.</li>
-  <li><b>Literature digest</b> (≤ 400 words), pull-based Lemma Bank, deterministic Python verdict parsing, and <code>selection: llm</code>.</li>
+  <li><b>Literature digest</b> (≤ 400 words), pull-based Lemma Bank, and deterministic Python verdict parsing.</li>
 </ul>
 
 <!-- ===================================================================== -->
@@ -771,7 +779,7 @@ So it is handled apart from ordinary errors, which are retried (30 s, 60 s, 120 
   <li><b>Detection</b> (<code>model_runner.is_usage_limit</code>): the CLI's text says "usage limit", "hit your limit",
     "quota", "RESOURCE_EXHAUSTED", "credit balance", "resets 5pm"… A plain "rate limit" or 429 does <i>not</i> count:
     it passes and is retried. Claude is checked when reading its reply; Codex and Gemini when their call ends.</li>
-  <li><b>No retries</b>: <code>UsageLimitError</code> is raised at once, instead of burning 3½ minutes.</li>
+  <li><b>Wait, then resume</b> (<code>usage_limit.on_limit: wait</code>, the default): no 30/60/120 s retries. The call sleeps until the reset the provider names (plus 90 s), or probes every <code>probe_minutes</code>, and resumes its saved session. Only a reset beyond <code>max_wait_hours</code>, or <code>on_limit: stop</code>, raises <code>UsageLimitError</code> and stops the run as below.</li>
   <li><b>Nothing false is stored</b>: the error goes up before any result is written. No map is marked "unusable",
     no judge records a verdict, no prover writes the error as a proof, the bank and the selection get no
     observations, and the brief is not marked as sorted.</li>
@@ -800,7 +808,10 @@ So it is handled apart from ordinary errors, which are retried (30 s, 60 s, 120 
   <tr><td><code>subprojects.py</code></td><td>Validates Chair requests, saves evidence and reserves the waiting branch.</td></tr>
   <tr><td><code>safe_stop.py</code></td><td>Tracks stop ownership and enforces group cancellation at checkpoints.</td></tr>
   <tr><td><code>hitl.py</code></td><td>Automatic vs. Human-in-the-Loop approval gate state after map and proof plan.</td></tr>
-  <tr><td><code>strategies.py</code> · <code>selection.py</code></td><td>Strategy map/state, <code>selection: llm</code> choice, best-proof progress tracking, snapshots, pause/continue.</td></tr>
+  <tr><td><code>strategies.py</code> · <code>selection.py</code></td><td>Strategy map/state and route portfolio (<code>assign</code>, <code>settle</code>, <code>steer</code>/<code>apply_steering</code>, <code>decide_switch</code>), best-proof progress tracking, snapshots, pause/continue.</td></tr>
+  <tr><td><code>agent_runner.py</code> · <code>subagents.py</code></td><td>The agent-call seam (CLI runner in production, scripted runner in tests, layered ledger/slot/limit) and subagents: any agent may append a <code>qed-subagents</code> block; the harness runs the tasks, records them in <code>subagents/</code> and asks the agent again with the results.</td></tr>
+  <tr><td><code>settings.py</code> · <code>roles.py</code></td><td>One settings module (live overlay → project config → <code>config.yaml</code>, one clamp table) and one role resolver for runner, panel, writeup and UI.</td></tr>
+  <tr><td><code>attempt_store.py</code> · <code>locks.py</code></td><td>Attempt/revision/proof layout and the locked status record (<code>status.json</code>, rendered to <code>STATUS.md</code>); the run-folder file lock (sync and async) and its declared lock order.</td></tr>
   <tr><td><code>branches.py</code> · <code>lemma_bank.py</code> · <code>board.py</code> · <code>ledger.py</code></td><td>Parallel branch registry, pull-based lemma bank, @mention message board, and <code>qed:</code> provenance ledger.</td></tr>
   <tr><td><code>prechecks.py</code> · <code>model_runner.py</code> · <code>smoke_test.py</code></td><td>Zero-token pre-checks, unified Claude/Codex/Gemini CLI runner (warm <code>--resume</code>, quota wait, heartbeat), and smoke checks.</td></tr>
 </table>
@@ -808,6 +819,7 @@ So it is handled apart from ordinary errors, which are retried (30 s, 60 s, 120 
 <table>
   <tr><th>Module</th><th>Responsibility</th></tr>
   <tr><td><code>ui/subproject_manager.py</code></td><td>Links the project tree, manages approvals and returns verified results or stop notices.</td></tr>
+  <tr><td><code>ui/run_control.py</code></td><td>Stops a project tree as one group (Stop, quota brakes, Chair review, crash recovery).</td></tr>
   <tr><td><code>ui/server.py</code></td><td>Starlette + Uvicorn + Watchdog REST API, live <code>/ws</code> push, non-destructive checkpoint forking, static SPA serving.</td></tr>
   <tr><td><code>ui/web/src/</code></td><td>React 19 + Vite + TypeScript + Motion + Sonner SPA: 4 lenses (Overview, Routes, Proof, Activity), Settings, ComposerDock, ModelWheel, offline KaTeX.</td></tr>
   <tr><td><code>ui/projects.py</code> · <code>telemetry.py</code> · <code>diff_view.py</code></td><td>Project folders, config/mode quick controls, live telemetry &amp; Attention Inbox, section-level Proof-to-Proof Diffs.</td></tr>

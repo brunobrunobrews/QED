@@ -474,24 +474,12 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
                 "Strategy budget", 0, 100, int(stc.get("max_strategies_tried", 0)), key="arch_st_budget",
                 disabled=not st_on, help="Strategies to try before pausing (0 = no limit).")),
         })
-        c1, c2, c3, c4 = st.columns(4)
-        sel_opts = ["judge", "ranked"]
-        cur_sel = stc.get("selection", "judge")
+        c1, c2 = st.columns(2)
         out["strategist"].update({
-            "selection": c1.selectbox(
-                "Next strategy by", sel_opts, index=sel_opts.index(cur_sel) if cur_sel in sel_opts else 0,
-                key="arch_st_sel", disabled=not st_on,
-                format_func=lambda o: {"judge": "Learned from the judge", "ranked": "Strategist's ranking"}[o],
-                help="Learned: the judge's gap level plus measures from the plan graph predict the next "
-                     "attempt's verified outcome; the model learns per project (Thompson sampling)."),
-            "selection_seed": c2.text_input(
-                "Learn from project", value=stc.get("selection_seed", "") or "", key="arch_st_seed",
-                disabled=not st_on, placeholder="another run folder…", autocomplete="off",
-                help="Optional: start from what another project's selection model learned."),
-            "stagnation_after": int(c3.number_input(
+            "stagnation_after": int(c1.number_input(
                 "Stagnation after", 0, 20, int(stc.get("stagnation_after", 3)), key="arch_st_stag",
                 disabled=not st_on, help="Attempts without progress before a reframe review (0 = never).")),
-            "max_reframes": int(c4.number_input("Reframes", 0, 10, int(stc.get("max_reframes", 1)),
+            "max_reframes": int(c2.number_input("Reframes", 0, 10, int(stc.get("max_reframes", 1)),
                                                 key="arch_st_reframes", disabled=not st_on)),
         })
 

@@ -19,3 +19,6 @@
   border-inline-start: 2px solid var(--accent-text, currentColor);
   padding-inline-start: .85rem;
 }
+
+.chair-review { border-inline-start: 3px solid var(--accent-text); padding: .4rem .8rem; margin-bottom: .75rem; }
+.chair-review .subproject-bar { margin-top: .6rem; }

@@ -20,6 +20,7 @@ import time
 
 import yaml
 
+import settings
 from utils import DEFAULT_OUTPUT_ROOT, ORIGINAL_CONFIG_PATH, load_config
 
 ROOT = DEFAULT_OUTPUT_ROOT
@@ -298,11 +299,12 @@ def kill(out: str, *, expected_pid: int | None = None) -> None:
                 pass
     if expected_pid is not None and (_alive(expected_pid) or pid(out) != expected_pid):
         return
-    for fname in (PID_FILE, "usage_limit.json"):
-        try:
-            os.remove(os.path.join(out, fname))
-        except OSError:
-            pass
+    from model_runner import clear_usage_limit
+    clear_usage_limit(out)
+    try:
+        os.remove(os.path.join(out, PID_FILE))
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -689,25 +691,22 @@ def quick(cfg: dict) -> dict:
         prov, model = _model_of(cfg, tc)
         out[t], out[f"{t}_provider"], out[f"{t}_model_id"] = _label(model), prov, model
         out[f"{t}_effort"] = _effort_of(cfg, tc)
-    sc = max(1, min(5, int(((cfg.get("decomposition") or {}).get("strategist") or {}).get("count", 3))))
+    strat = settings.strategist(cfg)
+    sc = strat["count"]
     out["strategist_count"] = sc
+    out["max_strategies_tried"] = strat["max_strategies_tried"]
     for i in range(1, sc + 1):
         k = f"strategist_{i}"
         tc = _seat_cfg(cfg, i)
         prov, model = _model_of(cfg, tc)
         out[k], out[f"{k}_provider"], out[f"{k}_model_id"] = _label(model), prov, model
         out[f"{k}_effort"] = _effort_of(cfg, tc)
-    decomp_cfg = cfg.get("decomposition") or {}
-    out["branches"] = int((decomp_cfg.get("parallel") or {}).get("branches", 1) or 1)
-    out["auto_plan_budget"] = decomp_cfg.get("auto_plan_budget", True) is not False
-    out["max_decompositions"] = max(1, min(50, int(decomp_cfg.get("max_decompositions", 3) or 3)))
-    out["max_revisions"] = max(1, min(10, int(decomp_cfg.get("max_revisions", 2) or 2)))
-    out["max_proof_attempts"] = max(1, min(10, int(decomp_cfg.get("max_proof_attempts", 3) or 3)))
-    out["loose_verify_rounds"] = max(1, min(15, int((cfg.get("loose") or {}).get("max_verify_rounds", 5) or 5)))
-    hitl_cfg = (decomp_cfg.get("hitl") or {})
-    out["hitl_mode"] = "hitl" if str(hitl_cfg.get("mode", "auto")).lower() == "hitl" else "auto"
-    raw_mode = str((cfg.get("prover") or {}).get("mode", "tight")).strip().lower()
-    out["harness_mode"] = "loose" if raw_mode == "loose" else "tight"
+    out["branches"] = settings.parallel(cfg)["branches"]
+    out.update(settings.plans(None, cfg))
+    out["loose_verify_rounds"] = settings.clamp(
+        "loose_verify_rounds", settings.value(cfg, "loose", "max_verify_rounds", default=5), 5)
+    out["hitl_mode"] = settings.hitl(cfg)["mode"]
+    out["harness_mode"] = settings.harness_mode(cfg)
     return out
 
 
@@ -753,6 +752,7 @@ def apply_quick(
     hitl_mode: str | None = None,
     harness_mode: str | None = None,
     strategist_count: int | None = None,
+    max_strategies_tried: int | None = None,
     weekly_brakes: dict | None = None,
     auto_plan_budget: bool | None = None,
     max_decompositions: int | None = None,
@@ -823,8 +823,12 @@ def apply_quick(
             prov, model = resolve(val)
             for d in [tc, *followers]:
                 _set_model(cfg, d, prov, model)
-    if branches:
+    if branches is not None:
+        if int(branches) < 1:
+            raise ValueError("Choose at least one strategy branch.")
         cfg.setdefault("decomposition", {}).setdefault("parallel", {})["branches"] = int(branches)
+    if max_strategies_tried is not None:
+        cfg.setdefault("decomposition", {}).setdefault("strategist", {})["max_strategies_tried"] = max(0, int(max_strategies_tried))
     if hitl_mode in ("auto", "hitl"):
         hc = cfg.setdefault("decomposition", {}).setdefault("hitl", {})
         hc["mode"] = hitl_mode
@@ -834,7 +838,7 @@ def apply_quick(
     if harness_mode in ("tight", "loose"):
         cfg.setdefault("prover", {})["mode"] = harness_mode
     if strategist_count is not None:
-        cfg.setdefault("decomposition", {}).setdefault("strategist", {})["count"] = max(1, min(5, int(strategist_count)))
+        cfg.setdefault("decomposition", {}).setdefault("strategist", {})["count"] = settings.clamp("strategists", strategist_count, 3)
     if weekly_brakes is not None:
         cfg.setdefault("usage_limit", {})["weekly_brakes"] = weekly_brakes
     if auto_plan_budget is not None:
@@ -842,11 +846,11 @@ def apply_quick(
             raise ValueError("Auto plan budget must be enabled or disabled.")
         cfg.setdefault("decomposition", {})["auto_plan_budget"] = auto_plan_budget
     if max_decompositions is not None:
-        cfg.setdefault("decomposition", {})["max_decompositions"] = max(1, min(50, int(max_decompositions)))
+        cfg.setdefault("decomposition", {})["max_decompositions"] = settings.clamp("max_decompositions", max_decompositions, 3)
     if max_revisions is not None:
-        cfg.setdefault("decomposition", {})["max_revisions"] = max(1, min(10, int(max_revisions)))
+        cfg.setdefault("decomposition", {})["max_revisions"] = settings.clamp("max_revisions", max_revisions, 2)
     if max_proof_attempts is not None:
-        cfg.setdefault("decomposition", {})["max_proof_attempts"] = max(1, min(10, int(max_proof_attempts)))
+        cfg.setdefault("decomposition", {})["max_proof_attempts"] = settings.clamp("max_proof_attempts", max_proof_attempts, 3)
     if loose_verify_rounds is not None:
-        cfg.setdefault("loose", {})["max_verify_rounds"] = max(1, min(15, int(loose_verify_rounds)))
+        cfg.setdefault("loose", {})["max_verify_rounds"] = settings.clamp("loose_verify_rounds", loose_verify_rounds, 5)
     return cfg

@@ -16,6 +16,7 @@ Stage 2 Proof Effort Summary:
 
 from __future__ import annotations
 
+import agent_runner
 import json
 import os
 import re
@@ -23,22 +24,12 @@ import shutil
 import time
 from typing import Any
 
+import roles
 from model_runner import (
     make_claude_options,
     resolve_agent_provider_config,
-    run_model_for_agent,
     set_stage,
 )
-
-
-def resolve_role_cfg(config: dict, role_cfg: dict | None, default_tier: str = "architect") -> dict:
-    """Resolve a role dict (which may specify ``tier: strategist|architect|worker``) against ``config['tiers']``."""
-    raw = dict(role_cfg or {})
-    tier = raw.pop("tier", None) or (default_tier if "provider" not in raw else None)
-    base = dict(((config.get("tiers") or {}).get(tier) or {})) if tier else {}
-    merged = {**base, **raw}
-    merged.setdefault("provider", "claude")
-    return merged
 
 
 def claude_opts_for_role(config: dict, role_cfg: dict, cwd: str) -> dict:
@@ -144,7 +135,7 @@ async def run_independent_verifier(
         report_file=report_file,
     )
     opts = claude_opts_for_role(config, role_cfg, output_dir) if role_cfg.get("provider") == "claude" else claude_opts
-    reply = await run_model_for_agent(
+    reply = await agent_runner.call(
         agent_role_cfg=role_cfg,
         prompt=prompt,
         working_dir=output_dir,
@@ -198,7 +189,7 @@ async def run_proof_writeup(
     # 2. Inline cited lemma bank entries
     deps_file = _build_bank_deps(output_dir, _read(raw_file), os.path.join(log_dir, "bank_dependencies.md"))
 
-    role_cfg = resolve_role_cfg(config, wcfg, default_tier="architect")
+    role_cfg = roles.apply_tier(config, wcfg, default_tier="architect")
     opts = claude_opts_for_role(config, role_cfg, output_dir) if role_cfg.get("provider") == "claude" else claude_opts
     verify_enabled = bool(wcfg.get("verify_polished", True))
     export_tex = bool(wcfg.get("export_tex", True))
@@ -229,7 +220,7 @@ async def run_proof_writeup(
             tex_clause=tex_clause,
             repair_note=repair_note,
         )
-        reply = await run_model_for_agent(
+        reply = await agent_runner.call(
             agent_role_cfg=role_cfg,
             prompt=prompt,
             working_dir=output_dir,
@@ -248,7 +239,7 @@ async def run_proof_writeup(
             break
 
         report_file = os.path.join(log_dir, f"verify_writeup_{attempt}.md")
-        ver_role = resolve_role_cfg(config, (config.get("loose") or {}).get("verifier") or {}, default_tier="architect")
+        ver_role = roles.apply_tier(config, (config.get("loose") or {}).get("verifier") or {}, default_tier="architect")
         passed, last_report = await run_independent_verifier(
             output_dir=output_dir,
             problem_file=problem_file,

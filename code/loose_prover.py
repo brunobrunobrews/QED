@@ -12,6 +12,7 @@ regulator retries with a lightweight 4-stage pipeline:
 
 from __future__ import annotations
 
+import agent_runner
 import asyncio
 import live_branches
 import model_runner
@@ -28,22 +29,24 @@ import proof_writeup
 import qed_tool
 import strategies
 import strategist_panel
-from model_runner import UsageLimitError, run_model_for_agent, set_stage
-from proof_writeup import claude_opts_for_role, resolve_role_cfg
+from model_runner import UsageLimitError, set_stage
+from proof_writeup import claude_opts_for_role
+import roles
+import settings
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOOSE_SKILL_PATH = os.path.join(REPO_ROOT, "skill", "loose_math_skill.md")
 
 
 async def _run_logged(output_dir: str, author: str, snapshot_roots: list[str] | None = None, **kw) -> str:
-    """Invoke run_model_for_agent and record provenance cleanly in ledger.jsonl."""
+    """Invoke the installed agent runner and record provenance cleanly in ledger.jsonl."""
     call_name = str(kw.get("call_name") or author)
     roots = snapshot_roots or [os.path.join(output_dir, "loose")]
     before = ledger.snapshot(roots)
     started = time.time()
     ok = True
     try:
-        return await run_model_for_agent(**kw)
+        return await agent_runner.call(**kw)
     except Exception:
         ok = False
         raise
@@ -114,9 +117,9 @@ async def _run_optional_brainstorm(
     ideas = strategist_panel.ideas_file(output_dir)
     if _read(ideas).strip():
         return ideas
-    scfg = (config.get("decomposition") or {}).get("strategist") or {}
-    count = live_branches.count(output_dir, "strategists", max(1, min(5, int(scfg.get("count", 3)))))
-    role_cfg = resolve_role_cfg(config, ((config.get("decomposition") or {}).get("models") or {}).get("strategist") or {}, default_tier="strategist")
+    scfg = settings.strategist(config)
+    count = settings.count(output_dir, "strategists", scfg["count"])
+    role_cfg = roles.agent(config, "strategist")
 
     set_stage("brainstorming")
     qed_tool.record_milestone(output_dir, "brainstorm", f"Launching {count}-strategist brainstorm (inspiration)")
@@ -134,8 +137,8 @@ async def _run_optional_brainstorm(
             config=config,
             claude_opts=claude_opts,
             role_cfg=role_cfg,
-            min_strategies=int(scfg.get("min_strategies", 6)),
-            max_strategies=int(scfg.get("max_strategies", 15)),
+            min_strategies=scfg["min_strategies"],
+            max_strategies=scfg["max_strategies"],
             run_agent_fn=lambda **kw: _run_logged(output_dir, "strategist", **kw),
             load_prompt_fn=_load_prompt,
             instructions_fn=lambda o, role: "",
@@ -143,7 +146,7 @@ async def _run_optional_brainstorm(
             tracker=tracker,
         )
     else:
-        role_cfg = strategist_panel._seat_role_cfg(config, role_cfg, 1)
+        role_cfg = roles.seat(config, 1)
         # Single strategist fast inspiration note
         out_map = strategies.map_file(output_dir)
         opts = claude_opts_for_role(config, role_cfg, output_dir) if role_cfg.get("provider") == "claude" else claude_opts
@@ -188,8 +191,8 @@ async def _run_branch(
     max_rounds = max(1, int(lcfg.get("max_verify_rounds", 5)))
     max_cost = float(lcfg.get("max_cost_usd", 0) or 0)
 
-    prover_role = resolve_role_cfg(config, lcfg.get("prover") or {}, default_tier="strategist")
-    verifier_role = resolve_role_cfg(config, lcfg.get("verifier") or {}, default_tier="architect")
+    prover_role = roles.apply_tier(config, lcfg.get("prover") or {}, default_tier="strategist")
+    verifier_role = roles.apply_tier(config, lcfg.get("verifier") or {}, default_tier="architect")
 
     work_dir = os.path.join(_loose_dir(output_dir), branch)
     os.makedirs(work_dir, exist_ok=True)
@@ -304,7 +307,7 @@ async def _run_branch(
             _persist_branch(**session, current_round=rnd)
             reply = (reply or "").strip()
             marked = reply.partition("\n")[0].strip() in (safe_stop.PAUSED, safe_stop.READY)
-            if marked or safe_stop.requested(output_dir, model_runner._HB.get("switch_run")):
+            if marked or safe_stop.requested(output_dir, model_runner.run_id()):
                 set_stage("saving Loose Mode progress")
                 note = reply if marked else await safe_stop.save_progress(
                     output_dir, branch, rnd, session, config, tracker, reply)

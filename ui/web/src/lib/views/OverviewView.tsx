@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ProgressRing } from '../components/ProgressRing';
 import { MathText } from '../components/MathText';
+import { SubagentsPanel } from '../components/SubagentsPanel';
 import { LooseDbPanel } from '../components/LooseDbPanel';
 
 interface OverviewViewProps {
@@ -492,6 +493,8 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
           </button>
         ) : null}
       </div>
+
+      <SubagentsPanel projectId={project.meta.id} running={!!project.meta.running} />
 
       {isLoose ? (
         <div className="loose-panel card">

@@ -5,7 +5,7 @@ import { api } from '../api';
 import { magiDisplayText } from '../magi';
 import { BoardMessage } from '../../../../../web/src/lib/components/BoardMessage';
 import { QueuedAsks } from '../../../../../web/src/lib/components/QueuedAsks';
-import { Switch } from '../components/Switch';
+import { Switch } from '../../../../../web/src/lib/components/Switch';
 
 interface AgentEntry {
   role: string;

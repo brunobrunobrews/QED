@@ -6,12 +6,12 @@ import { ThemeSwitch } from '../../../../../web/src/ThemeSwitch';
 import { MotionPicker } from '../eva/Atmosphere';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Accordion } from '../components/Accordion';
+import { Accordion } from '../../../../../web/src/lib/components/Accordion';
 import { CopyPill } from '../components/CopyPill';
-import { Slider } from '../components/Slider';
-import { Switch } from '../components/Switch';
+import { Slider } from '../../../../../web/src/lib/components/Slider';
+import { Switch } from '../../../../../web/src/lib/components/Switch';
 import { MathText } from '../components/MathText';
-import { useSlidingPill } from '../useSlidingPill';
+import { useSlidingPill } from '../../../../../web/src/lib/useSlidingPill';
 import { api } from '../api';
 import { EvaAlertFlash, type AlertFlashVariant } from '../eva/AlertFlash';
 
@@ -88,7 +88,6 @@ export function SettingsView({
         count: 3,
         min_strategies: 6,
         max_strategies: 15,
-        selection: 'llm',
         stagnation_after: 3,
         max_reframes: 1,
       };
@@ -114,7 +113,7 @@ export function SettingsView({
   const decomp = cfg.decomposition || {};
   const hitlCfg = decomp.hitl || { mode: 'auto', pause_after_map: false, pause_after_plan: false };
   const vcCfg = decomp.verification_cascade || { enabled: false, screen_effort: 'medium', confirm_passes: 1 };
-  const stratCfg = decomp.strategist || { enabled: true, count: 3, selection: 'llm', stagnation_after: 3 };
+  const stratCfg = decomp.strategist || { enabled: true, count: 3, stagnation_after: 3 };
   const parCfg = decomp.parallel || { branches: 1, max_concurrent_agents: 4 };
   const lbCfg = decomp.lemma_bank || { enabled: true, hide_on_rewrite: true };
   const ecCfg = decomp.economy || { prechecks: true, incremental_screens: true, literature_digest: true, same_failure_cutoff: true };
@@ -652,13 +651,18 @@ export function SettingsView({
               />
             </label>
             <label className="field">
+              <span className="flbl">Distinct strategies to try</span>
+              <input type="number" min={0} value={stratCfg.max_strategies_tried ?? 0}
+                onChange={e => mutateDecomp(d => { d.strategist.max_strategies_tried = Math.max(0, Math.trunc(Number(e.currentTarget.value))); })} />
+              <span className="fhelp">0 means unlimited. Auto coverage still reserves a first try for each route.</span>
+            </label>
+            <label className="field">
               <span className="flbl">Parallel branches</span>
               <input
                 type="number"
                 min={1}
-                max={8}
                 value={parCfg.branches || 1}
-                onChange={(e) => mutateDecomp((d) => { d.parallel.branches = Number(e.currentTarget.value); })}
+                onChange={(e) => mutateDecomp((d) => { d.parallel.branches = Math.max(1, Math.trunc(Number(e.currentTarget.value)) || 1); })}
               />
             </label>
             <label className="field">

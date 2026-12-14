@@ -37,6 +37,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from locks import FileLock
+
 ROLES = (
     "orchestrator", "human",
     "literature_survey", "strategist",
@@ -76,49 +78,6 @@ def _paths(output_dir: str) -> tuple[str, str, str, str]:
     d = board_dir(output_dir)
     return (os.path.join(d, "board.jsonl"), os.path.join(d, "BOARD.md"),
             os.path.join(d, "cursors.json"), os.path.join(d, ".lock"))
-
-
-class _Lock:
-    """Cross-process lock via an exclusive lock file with ownership verification."""
-
-    def __init__(self, path: str, timeout: float = 10.0):
-        self.path, self.timeout = path, timeout
-        self.token = f"{os.getpid()}:{time.time_ns()}"
-        self.fd = -1
-
-    def __enter__(self):
-        deadline = time.time() + self.timeout
-        while True:
-            try:
-                self.fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(self.fd, self.token.encode("utf-8"))
-                return self
-            except FileExistsError:
-                try:  # break a stale lock left behind by a crashed writer
-                    st = os.stat(self.path)
-                    if time.time() - st.st_mtime > max(self.timeout, 15.0):
-                        stale_tok = open(self.path, encoding="utf-8", errors="ignore").read().strip()
-                        # Re-verify mtime before removing so we never unlink a freshly re-acquired lock
-                        if os.stat(self.path).st_mtime == st.st_mtime and stale_tok != self.token:
-                            os.remove(self.path)
-                            continue
-                except OSError:
-                    pass
-                if time.time() > deadline:
-                    raise TimeoutError(f"board lock busy: {self.path}")
-                time.sleep(0.05)
-
-    def __exit__(self, *exc):
-        if self.fd >= 0:
-            try:
-                os.close(self.fd)
-            except OSError:
-                pass
-        try:
-            if open(self.path, encoding="utf-8", errors="ignore").read().strip() == self.token:
-                os.remove(self.path)
-        except OSError:
-            pass
 
 
 def resolve_handles(names) -> list[str]:
@@ -171,7 +130,7 @@ def post(output_dir: str, sender: str, text: str, to=None, type: str = "info",
         recipients.append("orchestrator")
     jsonl, _, _, lock = _paths(output_dir)
     os.makedirs(board_dir(output_dir), exist_ok=True)
-    with _Lock(lock):
+    with FileLock(lock):
         existing = read_all(output_dir)
         msg = {
             "id": (existing[-1]["id"] + 1) if existing else 1,
@@ -227,7 +186,7 @@ def unread_for(output_dir: str, handle: str, mark: bool = True, cursor: str | No
 def mark_read(output_dir: str, handle: str) -> None:
     _, _, cursor_path, lock = _paths(output_dir)
     os.makedirs(board_dir(output_dir), exist_ok=True)
-    with _Lock(lock):
+    with FileLock(lock):
         all_msgs = read_all(output_dir)
         cursors = _cursors(output_dir)
         cursors[handle] = all_msgs[-1]["id"] if all_msgs else 0

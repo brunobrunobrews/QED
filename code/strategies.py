@@ -7,8 +7,8 @@ Files under ``<out>/strategies/``:
   strategies, ranking). EXPAND rewrites it; earlier versions are kept as
   ``strategies_v<N>.yaml`` and entries the strategist dropped are merged back.
 - ``status.json``: per-strategy status (untried, active, failed, succeeded)
-  and the attempt -> strategy assignment. This is the only mutable state, so
-  resume needs nothing else.
+  the attempt -> strategy assignment and any pending round.
+- ``panel/``: attempt-specific proposals, critiques and validated results.
 - ``STRATEGIES.md``: human-readable view.
 
 Assignment is idempotent per attempt, which makes resume trivial: asking for
@@ -19,19 +19,18 @@ can each take one strategy through the same ``assign`` call.
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 import shutil
+from pathlib import Path
 
 import yaml
 
-from board import _Lock  # same lock-file helper as the board
+from locks import FileLock
 
 # failed = refuted by the judge; blocked = theorem-strength gap (reopenable);
 # exhausted = still judged viable but out of attempts.
-# viable = judged VIABLE, waiting in the pool for another attempt (learned selection).
-STATUSES = ("untried", "active", "paused", "viable", "failed", "blocked", "exhausted", "succeeded")
+STATUSES = ("untried", "active", "paused", "abandoned", "failed", "blocked", "exhausted", "succeeded")
 VERDICTS = ("REFUTED", "BLOCKED", "VIABLE")
 NEXT_RE = re.compile(r"next\s+strategy\s*:\s*\**\s*(ST\d+)", re.I)
 
@@ -56,18 +55,34 @@ def load_map(out: str) -> dict:
             text = f.read()
     except FileNotFoundError:
         return {}
-    m = re.search(r"```(?:yaml)?\s*\n(.*?)```", text, re.S)
+    return parse_map(text)
+
+
+def parse_map(text: str, *, strict=False) -> dict:
+    m = re.search(r"```(?:ya?ml)?\s*\n(.*?)```", text, re.S | re.I)
     try:
         data = yaml.safe_load(m.group(1) if m else text) or {}
     except yaml.YAMLError:
         return {}
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or not isinstance(data.get("strategies"), list):
         return {}
-    data["strategies"] = [s for s in data.get("strategies") or []
+    entries = data["strategies"]
+    data["strategies"] = [s for s in entries
                           if isinstance(s, dict) and s.get("id")]
     for s in data["strategies"]:
         s["id"] = str(s["id"])
+    if strict and (data.get("complete", True) is not True or not entries
+                   or any(not s["id"].strip() for s in data["strategies"])
+                   or any(not isinstance(data.get(key) or [], list)
+                          for key in ("families", "ranking", "pitfalls", "reopen"))
+                   or len({s["id"] for s in data["strategies"]}) != len(entries)):
+        return {}
     return data
+
+
+def map_ready(out):
+    data = load_map(out)
+    return bool(data.get("strategies")) and data.get("complete", True) is True
 
 
 def _load_status(out: str) -> dict:
@@ -85,45 +100,106 @@ def _save_status(out: str, st: dict) -> None:
     os.replace(tmp, status_file(out))
 
 
-def snapshot(out: str) -> None:
-    """Keep the current map before the strategist rewrites it (EXPAND)."""
-    if os.path.exists(map_file(out)):
-        with _Lock(os.path.join(_dir(out), ".lock")):
-            st = _load_status(out)
+def pending_round(out: str) -> tuple[str, int] | None:
+    """One shared map writer, even when several branches need a route."""
+    st = _load_status(out)
+    if st.get("pending_round"):
+        return tuple(st["pending_round"])
+
+    # Legacy writers took a snapshot (and reset stagnation for REFRAME)
+    # before starting the panel. Never infer ownership from the caller.
+    reviews = [r for r in st.get("runs", []) if r["mode"] in ("REFRAME", "EXPAND")]
+    if st.get("versions", 0) <= len(reviews):
+        return None
+    import branches
+    reg = branches.registry(out)["branches"]
+    heads = {b["attempts"][-1] for b in reg.values() if b.get("attempts")}
+    if not reg:
+        heads = {max(map(int, st["assignments"]), default=0) + 1}
+    heads -= set(map(int, st["assignments"]))
+    panel = Path(_dir(out), "panel")
+    matches = [(mode, a) for a in heads for mode in ("REFRAME", "EXPAND")
+               if any(panel.glob(f"{mode.lower()}_a{a}_ideation_*.md"))
+               and not any(r["attempt"] == a and r["mode"] == mode for r in reviews)]
+    if len(matches) == 1:
+        return matches[0]
+    if (not matches and len(heads) == 1 and st.get("last_reframe_at")
+            and len(st.get("progress", [])) == st["last_reframe_at"]):
+        return "REFRAME", heads.pop()
+    return None
+
+
+def interrupted_round(out, attempt):
+    pending = pending_round(out)
+    return pending[0] if pending and pending[1] == attempt else None
+
+
+def round_tag(out, mode, attempt):
+    # A user may explicitly grant another EXPAND on this same empty attempt.
+    n = sum(r["mode"] == mode and r["attempt"] == attempt for r in runs(out))
+    return f"{mode.lower()}_a{attempt}" + (f"_r{n + 1}" if n else "")
+
+
+def result_file(out, tag):
+    return Path(_dir(out), "panel", f"{tag}_result.json")
+
+
+def completed_round(out, mode, attempt):
+    st = _load_status(out)
+    return any(r["mode"] == mode and r["attempt"] == attempt
+               and (mode != "EXPAND" or r.get("grant", 0) == st.get("budget", {}).get("extra_expansions", 0))
+               for r in st.get("runs", []))
+
+
+def snapshot(out: str, mode: str, attempt: int) -> None:
+    """Reserve a round without spending its budget or advancing stagnation."""
+    with FileLock(os.path.join(_dir(out), ".lock")):
+        st = _load_status(out)
+        pending = pending_round(out)
+        if pending and pending != (mode, attempt):
+            raise RuntimeError(f"Finish {pending[0]} on attempt {pending[1]} before another strategy round")
+        if st.get("pending_round"):
+            return
+        if not pending and mode != "MAP" and os.path.isfile(map_file(out)):
             st["versions"] = st.get("versions", 0) + 1
             shutil.copy(map_file(out), os.path.join(_dir(out), f"strategies_v{st['versions']}.yaml"))
-            _save_status(out, st)
+        st["pending_round"] = [mode, attempt]
+        _save_status(out, st)
 
 
-def merge_back(out: str) -> list[str]:
-    """After EXPAND: restore entries the strategist dropped (ids are permanent).
-    Returns the ids of new strategies."""
-    st = _load_status(out)
-    v = st.get("versions", 0)
-    old_path = os.path.join(_dir(out), f"strategies_v{v}.yaml")
-    new = load_map(out)
-    if not v or not os.path.exists(old_path) or not new:
-        return [s["id"] for s in new.get("strategies", [])]
-    with open(old_path, encoding="utf-8") as f:
-        try:
-            old = yaml.safe_load(f) or {}
-        except yaml.YAMLError:
-            old = {}
-    old_ids = [str(s["id"]) for s in old.get("strategies") or [] if isinstance(s, dict) and s.get("id")]
-    have = {s["id"] for s in new["strategies"]}
-    restored = [s for s in old.get("strategies") or [] if isinstance(s, dict) and str(s.get("id")) not in have]
-    new["strategies"] += restored
-    with open(map_file(out), "w", encoding="utf-8", newline="\n") as f:
-        yaml.safe_dump(new, f, sort_keys=False, allow_unicode=True)
-    return [s["id"] for s in new["strategies"] if s["id"] not in old_ids]
+def merge_back(out: str, mode: str, data: dict) -> list[str]:
+    """Preserve permanent IDs in the validated candidate before publishing it."""
+    ids = {s["id"] for s in data["strategies"]}
+    if mode == "MAP":
+        return list(ids)
+    v = _load_status(out).get("versions", 0)
+    old_path = Path(_dir(out), f"strategies_v{v}.yaml")
+    if not v or not old_path.is_file():
+        raise RuntimeError(f"Missing strategy snapshot for {mode}")
+    old = parse_map(old_path.read_text(encoding="utf8")).get("strategies", [])
+    data["strategies"].extend(s for s in old if s["id"] not in ids)
+    return list(ids.difference(s["id"] for s in old))
 
 
 def note_run(out: str, mode: str, attempt: int, new: int) -> None:
-    """Record a strategist call (so a failed MAP or a fruitless EXPAND is not
-    repeated on every attempt)."""
-    with _Lock(os.path.join(_dir(out), ".lock")):
+    """Commit the round and its progress watermark in the same status write."""
+    with FileLock(os.path.join(_dir(out), ".lock")):
         st = _load_status(out)
-        st.setdefault("runs", []).append({"mode": mode, "attempt": attempt, "new": new})
+        if st.get("pending_round") != [mode, attempt]:
+            if completed_round(out, mode, attempt):
+                return
+            raise RuntimeError("Strategy round no longer owns the map")
+        result = result_file(out, round_tag(out, mode, attempt))
+        if (not result.is_file() or not map_ready(out)
+                or json.loads(result.read_text(encoding="utf8"))["map"] != Path(map_file(out)).read_text(encoding="utf8")):
+            raise RuntimeError("Cannot commit before this round's validated map is published")
+        st.pop("pending_round")
+        if mode == "REFRAME":
+            st["last_reframe_at"] = len(st.get("progress", []))
+        record = {"mode": mode, "attempt": attempt, "new": new}
+        if mode == "EXPAND":
+            record["grant"] = st.get("budget", {}).get("extra_expansions", 0)
+        st.setdefault("runs", []).append(record)
         _save_status(out, st)
 
 
@@ -163,24 +239,16 @@ def assigned(out: str, attempt: int) -> str | None:
 
 
 def assign(out: str, attempt: int, preferred: str | None = None, keep: str | None = None,
-           choose: str | None = None, *, first_attempt_only=False) -> dict | None:
-    """Strategy for ``attempt`` (idempotent). ``choose``: a specific untried
-    or viable strategy (UCB). ``keep``: continue an active strategy.
+           *, first_attempt_only=False) -> dict | None:
+    """Strategy for ``attempt`` (idempotent). ``keep``: continue an active strategy.
     Otherwise ``preferred`` if untried, else the best-ranked untried one.
     None if none is left."""
-    with _Lock(os.path.join(_dir(out), ".lock")):
+    with FileLock(os.path.join(_dir(out), ".lock")):
         st = _load_status(out)
         sid = st["assignments"].get(str(attempt))
         if sid:
             return get(out, sid)
-        if choose:
-            chosen = get(out, choose)
-            if chosen and st["strategies"].get(choose, {}).get("status", "untried") in ("untried", "viable"):
-                kept = chosen
-            else:
-                return None
-        else:
-            kept = get(out, keep) if keep and st["strategies"].get(keep, {}).get("status") == "active" else None
+        kept = get(out, keep) if keep and st["strategies"].get(keep, {}).get("status") == "active" else None
         reserved = {req["strategy"] for req in st.get("steering", {}).values()}
         if kept and kept["id"] in reserved:
             return None
@@ -207,7 +275,7 @@ def assign(out: str, attempt: int, preferred: str | None = None, keep: str | Non
 
 def mark(out: str, sid: str, status: str, note: str = "") -> None:
     assert status in STATUSES
-    with _Lock(os.path.join(_dir(out), ".lock")):
+    with FileLock(os.path.join(_dir(out), ".lock")):
         st = _load_status(out)
         entry = st["strategies"].setdefault(sid, {"status": "untried", "attempts": [], "note": ""})
         entry["status"] = status
@@ -219,7 +287,7 @@ def mark(out: str, sid: str, status: str, note: str = "") -> None:
 
 def retire_refuted(out, sid, attempt, note):
     """A late child finding cannot retire a newer attempt or another strategy."""
-    with _Lock(os.path.join(_dir(out), ".lock")):
+    with FileLock(os.path.join(_dir(out), ".lock")):
         st = _load_status(out)
         entry = st["strategies"].get(sid, {})
         if entry.get("status") != "blocked" or max(entry.get("attempts") or [0]) != attempt:
@@ -231,7 +299,7 @@ def retire_refuted(out, sid, attempt, note):
 
 
 def _update(out: str, fn) -> None:
-    with _Lock(os.path.join(_dir(out), ".lock")):
+    with FileLock(os.path.join(_dir(out), ".lock")):
         st = _load_status(out)
         fn(st)
         _save_status(out, st)
@@ -241,11 +309,45 @@ def steering(out):
     return _load_status(out).get("steering", {})
 
 
-def steer(out, branch, sid, expected, *, extra=0, config=None):
+def chair_source(out, head):
+    """During a review the next attempt is empty. Only its own predecessor is eligible."""
+    import branches
+    sid = assigned(out, head)
+    if sid or not head:
+        return sid
+    previous = branches.previous(out, head)
+    sid = assigned(out, previous) if previous else None
+    entry = _load_status(out)["strategies"].get(sid, {})
+    if entry.get("status") in ("active", "blocked", "exhausted") and entry.get("attempts", [])[-1:] == [previous]:
+        return sid
+
+
+def route_cap(out, config):
+    import settings
+    limit = settings.plans(out, config)["max_strategies_tried"]
+    return limit + budget(out)["extra_strategies"] if limit else 0
+
+
+def _chair_allowed(out, config, sid, target, chair):
+    if not sid or target.get("status") == "paused":
+        return True
+    if not chair["operator"] and target.get("status", "untried") != "untried":
+        return False
+    plans = plan_budget(out, config)
+    cap = route_cap(out, config)
+    first = not target.get("attempts")
+    if first and cap and not plans["active"] and len(tried(out)) >= cap:
+        return False
+    reserve = plans["fresh"] if plans["active"] and not first else 0
+    return plans["used"] + reserve < plans["limit"]
+
+
+def steer(out, branch, sid, expected, *, extra=0, config=None, chair=None):
     """Reserve an explicit route. Only the runner moves its own branch cursor."""
     import branches
     import subprojects
-    if not get(out, sid) or subprojects.holds(out, sid):
+    abandon_only = chair and chair["action"] == "abandon" and not sid
+    if not abandon_only and (not get(out, sid) or subprojects.holds(out, sid)):
         raise ValueError("Strategy missing or waiting on a delegation.")
     if any(subprojects.slot(r) == branch and r["state"] in subprojects.SLOT_STATES
            for r in subprojects.requests(out)):
@@ -262,9 +364,13 @@ def steer(out, branch, sid, expected, *, extra=0, config=None):
             raise ValueError("Cannot switch to an active, refuted or successful strategy.")
         if target.get("status") == "paused" and target.get("parked_branch") != branch:
             raise ValueError("Resume this checkpoint on its original branch.")
+        if chair and not _chair_allowed(out, config, sid, target, chair):
+            raise ValueError("The requested strategy is unavailable within the remaining budget.")
         if extra:
             _grant(st, plan_budget(out, config), extra)
         requests[branch] = dict(strategy=sid, source=expected, extra=extra)
+        if chair:
+            requests[branch]["chair"] = chair
     _update(out, reserve)
 
 
@@ -272,6 +378,45 @@ def _grant(st, budget, extra):
     st["granted_limit"] = max(budget["limit"], budget["used"]) + extra
     grants = st.setdefault("budget", {"extra_strategies": 0, "extra_expansions": 0})
     grants["extra_strategies"] += extra
+
+
+def _allow_more(entry, config, extra, used=None):
+    """Grant ``extra`` plans on top of what the strategy may already use (never fewer)."""
+    import settings
+    base = settings.strategist(config)["attempts_per_strategy"]
+    used = len(entry.get("attempts", [])) if used is None else used
+    entry["manual_until"] = max(used, base, entry.get("manual_until", 0)) + extra
+
+
+def settle(out, sid, attempt, verdict, config):
+    """After the judge: keep ``sid`` for another plan, or close it.
+
+    A strategy continues while the judge says VIABLE/UNKNOWN and it has used fewer
+    plans than its allowance (``attempts_per_strategy``, or more when the operator
+    granted extra plans). Returns None to keep it, else the status it was closed with.
+    """
+    import settings
+    entry = statuses(out)[sid]
+    allowance = max(settings.strategist(config)["attempts_per_strategy"], entry.get("manual_until", 0))
+    if verdict in ("VIABLE", "UNKNOWN") and len(entry["attempts"]) < allowance:
+        return None
+    status = {"REFUTED": "failed", "BLOCKED": "blocked"}.get(verdict, "exhausted")
+    mark(out, sid, status, f"attempt {attempt}: {verdict}")
+    return status
+
+
+def decide_switch(out, branch, decision_id, approved):
+    """The operator approves or declines a pending Chair switch on ``branch``."""
+    def update(st):
+        request = st.get("steering", {}).get(branch, {})
+        chair = request.get("chair") or {}
+        if not chair.get("pending") or chair["id"] != decision_id:
+            raise ValueError("This decision has already changed.")
+        if approved:
+            chair.update(pending=False, approved=True)
+        else:
+            del st["steering"][branch]
+    _update(out, update)
 
 
 def grant_active(out, config, sid, extra):
@@ -285,8 +430,7 @@ def grant_active(out, config, sid, extra):
         if entry.get("status") != "active":
             raise ValueError("The active strategy changed. Refresh the child.")
         _grant(st, plan_budget(out, config), extra)
-        base = config["decomposition"]["strategist"].get("attempts_per_strategy", 2)
-        entry["manual_until"] = max(len(entry["attempts"]), int(base), entry.get("manual_until", 0)) + extra
+        _allow_more(entry, config, extra)
     _update(out, extend)
 
 
@@ -300,26 +444,48 @@ def apply_steering(out, branch, config):
         if any(subprojects.slot(r) == branch and r["state"] in subprojects.SLOT_STATES
                for r in subprojects.requests(out)):
             return False
-        with _Lock(os.path.join(_dir(out), ".lock")):
+        with FileLock(os.path.join(_dir(out), ".lock")):
             st = _load_status(out)
-            req = st.get("steering", {}).pop(branch, None)
+            req = st.get("steering", {}).get(branch)
             if not req:
                 return False
-            sid = req["strategy"]
+            sid, chair = req["strategy"], req.get("chair")
             entries = st["strategies"]
-            target = entries.setdefault(sid, {"attempts": [], "status": "untried"})
-            if (not get(out, sid) or subprojects.holds(out, sid)
-                    or target["status"] in ("active", "failed", "succeeded")):
-                _save_status(out, st)
-                return False
+            target = entries.get(sid, {"attempts": [], "status": "untried"})
+            used_before = len(target["attempts"])
             current = branches.current(out, branch)
             old = st["assignments"].get(str(current))
+            invalid = sid and (not get(out, sid) or subprojects.holds(out, sid)
+                               or target["status"] in ("active", "failed", "succeeded"))
+            if chair:
+                import chair_actions
+                old = chair_source(out, current)
+                invalid = (invalid or current != req["source"] or old != chair["previous"]
+                           or (old and subprojects.holds(out, old))
+                           or not _chair_allowed(out, config, sid, target, chair))
+                if not invalid and not chair.get("approved"):
+                    if chair["pending"]:
+                        return False
+                    if chair_actions.needs_review(out, config):
+                        chair["pending"] = True
+                        _save_status(out, st)
+                        return False
+            del st["steering"][branch]
+            if invalid:
+                _save_status(out, st)
+                import board
+                board.post(out, "orchestrator", f"Skipped stale or unavailable change on {branch}.",
+                           to=["human", "strategist"], type="event", parse_mentions=False)
+                return False
             if not old and current:
                 old = st["assignments"].get(str(branches.previous(out, current)))
-            if old and entries[old]["status"] == "active":
-                entries[old].update(status="paused", parked_branch=branch,
-                                    note="Paused by operator for " + sid)
-            if target["status"] == "paused":
+            if old and chair and chair["action"] == "abandon":
+                entries[old].update(status="abandoned", note=chair["reason"])
+            elif old and entries[old]["status"] == "active":
+                entries[old].update(status="paused", parked_branch=branch, note="Paused for " + sid)
+            if not sid:
+                attempt = (branches.allocate(out, branch) if str(current) in st["assignments"] else current)
+            elif target["status"] == "paused":
                 attempt = target["attempts"][-1]
                 branches.resume_attempt(out, branch, attempt)
                 target.pop("parked_branch", None)
@@ -334,14 +500,16 @@ def apply_steering(out, branch, config):
                 target["attempts"].append(attempt)
                 st["assignments"][str(attempt)] = sid
             if req["extra"]:
-                target["manual_until"] = len(target["attempts"]) + req["extra"] - 1
-            target.update(status="active", note="Selected by operator")
+                _allow_more(target, config, req["extra"], used=used_before)
+            if sid:
+                entries[sid] = target
+                target.update(status="active", note=chair["reason"] if chair else "Selected by operator")
             target.pop("revisit", None)
             _save_status(out, st)
         branches.set_status(out, branch, "running")
     render(out)
     import board
-    board.post(out, "orchestrator", f"{branch} switched to {sid} at attempt {attempt}. "
+    board.post(out, "orchestrator", f"{branch} switched to {sid or 'normal selection'} at attempt {attempt}. "
                "Prior work is preserved.", to=["human", "strategist", "decomposer"],
                type="event", parse_mentions=False)
     return True
@@ -407,7 +575,7 @@ def last_judgment(out: str, sid: str) -> dict | None:
 
 def resume_delegated(out, sid, previous, attempt, request, *, parked=None):
     """Return a blocked strategy to its own branch without making it globally untried."""
-    with _Lock(os.path.join(_dir(out), ".lock")):
+    with FileLock(os.path.join(_dir(out), ".lock")):
         st = _load_status(out)
         e = st["strategies"].get(sid, {})
         if (e.get("status") != "blocked" or max(e.get("attempts") or [0]) != previous
@@ -462,7 +630,8 @@ def add_pitfalls(out: str, items: list[str], source: str) -> int:
     path = pitfalls_file(out)
     have = open(path, encoding="utf-8").read() if os.path.exists(path) else \
         "# Problem-specific pitfalls\n\nCheck every candidate proof against these.\n\n"
-    norm = {re.sub(r"\W+", " ", ln).strip().lower() for ln in have.splitlines()}
+    # Ignore the appended source when replaying a checkpointed synthesis.
+    norm = {re.sub(r"\W+", " ", ln.split(" *(")[0]).strip().lower() for ln in have.splitlines()}
     new = [i.strip() for i in items if i and i.strip()
            and re.sub(r"\W+", " ", "- " + i.strip()).strip().lower() not in norm]
     if new:
@@ -491,24 +660,20 @@ def plan_budget(out, config):
     A reserved but unassigned attempt number does not consume a plan. Retain room
     for first attempts even after a live mode change, a revisit or a map expansion.
     """
-    import hitl
-    import live_branches
-    dec = config.get("decomposition") or {}
-    live = live_branches.controls(out) if out else {}
-    limits = live.get("plans") or {}
-    base = max(1, int(limits.get("max_decompositions", dec.get("max_decompositions")) or 3))
-    enabled = limits.get("auto_plan_budget", dec.get("auto_plan_budget", True))
-    mode = (live.get("approval") or hitl.settings(config))["mode"]
-    mapped = (dec.get("strategist") or {}).get("enabled", False)
+    import settings
+    limits = settings.plans(out or None, config)
+    base, enabled = limits["max_decompositions"], limits["auto_plan_budget"]
+    mode = settings.approval(out or None, config)["mode"]
+    mapped = settings.strategist(config)["enabled"]
     has_map = mapped and out and os.path.isfile(os.path.join(out, "strategies", "strategies.yaml"))
-    routes = {s["id"] for s in load_map(out).get("strategies", [])} if has_map else set()
+    smap = load_map(out) if has_map else {}
+    routes = {s["id"] for s in smap.get("strategies", [])} if smap.get("complete", True) is True else set()
     st = _load_status(out) if routes else {}
     entries = st.get("strategies", {})
     fresh = sum(1 for sid in routes if not entries.get(sid, {}).get("attempts")
                 and entries.get(sid, {}).get("status", "untried") == "untried")
     used = len(st.get("assignments", {}))
-    active = bool(enabled and routes and mode == "auto" and
-                  (config.get("prover") or {}).get("mode", "tight") in ("tight", "decomposition"))
+    active = bool(enabled and routes and mode == "auto" and settings.harness_mode(config) == "tight")
     limit = max(base, (3 * len(routes) + 1) // 2, used + fresh) if active else base
     limit = max(limit, int(st.get("granted_limit", 0)))
     return dict(active=active, count=len(routes), fresh=fresh, used=used, limit=limit)
@@ -651,7 +816,7 @@ def exhaustion_report(out: str, reason: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-# --- observed reward per attempt (selection itself lives in selection.py) ---
+# --- observed reward per attempt (progress tracking lives in selection.py) ---
 
 def record_reward(out: str, sid: str, attempt: int, reward: float) -> None:
     def fn(st):
@@ -680,12 +845,6 @@ def stagnating(out: str, window: int) -> bool:
         return False
     best_before = max(x["reward"] for x in log[:-window])
     return max(x["reward"] for x in log[-window:]) <= best_before
-
-
-def note_reframe(out: str) -> None:
-    def fn(st):
-        st["last_reframe_at"] = len(st.get("progress", []))
-    _update(out, fn)
 
 
 def preferred_from(text: str) -> str | None:
@@ -777,7 +936,7 @@ def render(out: str) -> None:
     m, stat = load_map(out), statuses(out)
     if not m:
         return
-    lines = ["# Strategy map", "", m.get("coverage_note", "") or "", "",
+    lines = ["# Strategy map", "", str(m.get("coverage_note") or ""), "",
              "| Id | Name | Family | Promise | Cost | Status | Attempts | Last verdict | Gap / note |",
              "|---|---|---|---|---|---|---|---|---|"]
     for s in m.get("strategies", []):

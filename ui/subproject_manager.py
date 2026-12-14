@@ -11,6 +11,7 @@ import hitl
 import projects
 import run_watch
 import safe_stop
+import settings
 import strategies
 import subprojects as sp
 
@@ -96,10 +97,58 @@ def retire_rewound(root, option):
                 sp.save(root, row)
 
 
+def stopped_together(root):
+    """Follow only still-attached dependencies in this exact cooperative stop."""
+    def group(path, inherited):
+        state = sp.read_object(Path(path, ".qed-stop-state"))
+        run = state.get("run")
+        if (not run or bool(state.get("inherited")) != inherited
+                or not safe_stop.requested(path, run)):
+            return None
+        # Before group IDs, all members shared the same precise abort deadline.
+        if "group" not in state and state.get("until") and state.get("members", 0) > 1:
+            return (state["until"], state["members"])
+        return state.get("group")
+
+    key = group(root, False)
+    beat = sp.read_object(Path(root, "heartbeat.json"))
+    if not key or beat.get("ended") != "stopped" or not safe_stop.requested(root, beat.get("switch_run")):
+        return []
+    result, seen = [], {root}
+    stack = [root]
+    while stack:
+        parent = stack.pop()
+        for row in sp.requests(parent):
+            if row["state"] != "started" or row.get("refutation") or not linked(row, parent):
+                continue
+            child = str(child_path(row))
+            if child in seen or group(child, True) != key:
+                continue
+            seen.add(child)
+            beat = sp.read_object(Path(child, "heartbeat.json"))
+            if not safe_stop.requested(child, beat.get("switch_run")):
+                continue
+            if projects.running(child):
+                if stopping(child):
+                    raise ValueError("Wait for all members of the Safe Stop to finish saving.")
+                continue
+            if (beat.get("ended") != "stopped" or projects.usage_limit(child) or hitl.active_gate(child)
+                    or strategies.paused(child) or Path(child, "subproject_result.json").exists()
+                    or projects.status(child) != "Stopped"):
+                continue
+            if sp.canonical(sp.read(Path(child, "problem.tex"))) != sp.canonical(row["theorem"]):
+                raise ValueError("The delegated theorem changed. Review the child before continuing.")
+            result.append(child)
+            stack.append(child)
+    return result
+
+
 def stop_info(root, beat=None):
     parent, row = parent_request(root)
     active = [d for d in descendants(root) if projects.running(d) or projects.usage_limit(d)]
     info = {"stop_children": len(active), "pending_stop": None}
+    if not active and not projects.running(root):
+        info["resume_children"] = len(stopped_together(root))
     run = (beat or {}).get("switch_run")
     info["inherited_stop"] = bool(run and safe_stop.requested(root, run)
                                   and not safe_stop.direct_request(root, run))
@@ -234,7 +283,8 @@ def steering_controls(root, cfg):
         head = branches.current(root, branch)
         if head and branches.status(root, branch) != "done":
             slots.append(dict(branch=branch, attempt=head, strategy=current_strategy(root, head),
-                              reserved=branch in busy, pending=pending.get(branch, {}).get("strategy")))
+                              reserved=branch in busy, chair=pending.get(branch, {}).get("chair"),
+                              pending=(pending[branch]["strategy"] or "normal selection") if branch in pending else None))
     return dict(routes=choices, slots=slots) if slots else None
 
 
@@ -509,7 +559,7 @@ def _budget_outcome(root, row, start):
     tried = len(strategies.tried(child))
     message = f"Child tried {tried} of {plans['count']} strategies without a verified proof."
     row["budget_seen"] = stamp
-    if any(hitl.settings(c)["mode"] == "hitl" for c in (cfg, projects.config(root))):
+    if any(settings.hitl(c)["mode"] == "hitl" for c in (cfg, projects.config(root))):
         report_budget(root, row, message + " Awaiting your decision on the child's budget.")
         return
     if not (plans["active"] and plans["fresh"]):
@@ -703,7 +753,7 @@ def sync(root, start, *, request_id=None, action=None):
             reasons = []
             if draining:
                 reasons.append("Project tree is stopping")
-            if not sp.enabled(root, cfg) or hitl.settings(cfg)["mode"] == "hitl":
+            if not sp.enabled(root, cfg) or settings.hitl(cfg)["mode"] == "hitl":
                 reasons.append("Operator approval required")
             if not r["direct"] and not projects.running(root):
                 reasons.append("Parent is no longer running")

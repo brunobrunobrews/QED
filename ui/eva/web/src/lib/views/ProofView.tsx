@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Accordion } from '../components/Accordion';
+import { Accordion } from '../../../../../web/src/lib/components/Accordion';
 import { MathText } from '../components/MathText';
-import { Switch } from '../components/Switch';
+import { Switch } from '../../../../../web/src/lib/components/Switch';
 import { CopyPill } from '../components/CopyPill';
-import { useSlidingPill } from '../useSlidingPill';
+import { useSlidingPill } from '../../../../../web/src/lib/useSlidingPill';
 import { api } from '../api';
 
 interface ProofViewProps {

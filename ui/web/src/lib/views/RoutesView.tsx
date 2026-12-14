@@ -11,7 +11,7 @@ interface RoutesViewProps {
 
 function statusTone(st: string) {
   if (st === 'succeeded') return 'ok';
-  if (st === 'active' || st === 'viable') return 'accent';
+  if (st === 'active') return 'accent';
   if (st === 'exhausted' || st === 'blocked') return 'warn';
   if (st === 'refuted' || st === 'failed') return 'bad';
   return '';
@@ -44,7 +44,7 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
     () =>
       cards.filter((c) => {
         if (filter === 'all') return true;
-        if (filter === 'active') return c.status === 'waiting for child' || c.status === 'active' || c.status === 'viable' || c.status === 'succeeded';
+        if (filter === 'active') return c.status === 'waiting for child' || c.status === 'active' || c.status === 'succeeded';
         if (filter === 'closed') return c.status === 'exhausted' || c.status === 'refuted' || c.status === 'blocked';
         return c.status === 'untried';
       }),
@@ -383,21 +383,6 @@ export function RoutesView({ routes, onSteer }: RoutesViewProps) {
                       </li>
                     ))}
                   </ul>
-                </>
-              ) : null}
-              {routes.selection?.weights?.length ? (
-                <>
-                  <div className="sub-cap">Learned Selection Model ({routes.selection.n} attempts)</div>
-                  <div className="wt-grid">
-                    {routes.selection.weights.map((w: any, i: number) => (
-                      <div key={i} className="wt-chip">
-                        <span className="wt-f">{w.feature}</span>
-                        <span className="mono">
-                          {w.weight} ± {w.unc}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
                 </>
               ) : null}
             </Accordion>

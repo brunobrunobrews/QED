@@ -448,6 +448,9 @@ distintos (<i>Estructural/Algebraico</i>, <i>Analítico/Combinatorio</i>, <i>Obs
 paralela de crítica cruzada para desafiar supuestos y proponer híbridos, y una síntesis del Chair hacia
 <code>strategies.yaml</code> (con <code>proposed_by</code>, <code>endorsements</code>, <code>dissent</code>),
 <code>pitfalls.md</code> e <code>IDEAS.md</code>.</p>
+<p>En modo Tight, MAP, EXPAND y REFRAME quedan pendientes hasta que QED valida y publica un mapa completo.
+Al continuar, QED retoma el intento original antes de que las ramas elijan rutas. Reutiliza las propuestas guardadas,
+las críticas del mismo grupo y los resultados validados. Solo un REFRAME completo reinicia el contador de estancamiento.</p>
 <div class="fig">
 <svg viewBox="0 0 980 400" width="980">
   <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
@@ -480,10 +483,10 @@ paralela de crítica cruzada para desafiar supuestos y proponer híbridos, y una
   <text class="sm" x="20" y="378">VIABLE mantiene la estrategia hasta attempts_per_strategy intentos antes de pasar a la siguiente.</text>
 </svg>
 </div>
-<h3>Cómo se elige la siguiente estrategia (<code>selection: llm</code>)</h3>
+<h3>Cómo se elige la siguiente estrategia</h3>
 <ul>
-  <li><b>Decisión directa por LLM (sin bandido ruidoso):</b> Con 2–10 intentos por corrida, QED usa <code>selection: llm</code> directamente para evitar sobreajuste con muestras mínimas.</li>
-  <li>Si quedan intentos, una ruta <code>VIABLE</code> continúa. Con <code>BLOCKED</code>, el Chair puede
+  <li><b>Sin modelo de selección:</b> la siguiente ruta es la del orden del panel, salvo que el regulador nombre otra (<code>Next strategy: STn</code>). No existe el ajuste <code>selection</code>.</li>
+  <li>Si quedan intentos, una ruta <code>VIABLE</code> continúa (<code>strategies.settle</code>; los planes extra concedidos se suman a <code>attempts_per_strategy</code>). Con <code>BLOCKED</code>, el Chair puede
   <a href="#subproyectos">delegar el teorema pendiente</a>. Cuando toca cambiar de ruta, QED sigue la
   sugerencia del regulador o, en su defecto, el orden del panel.</li>
   <li><b>Seguimiento de avance:</b> <code>selection.py</code> conserva la contabilidad de progreso verificado (incluyendo <code>1.0</code> al verificar una prueba) para detectar estancamiento y alimentar la UI.</li>
@@ -559,6 +562,12 @@ reanude o detenga el subproyecto.</p>
 evidencia del intento fallido. El proyecto padre revisa el enunciado y la prueba antes de usarlos y
 aún debe verificar su propio resultado. Si la solicitud falla o se rechaza, la rama puede pasar a otra estrategia.</p>
 <h3>Cambios en vivo y recuperación</h3>
+<p>El Chair puede cambiar de estrategia en una rama o abandonar una ruta por indicación del usuario o ante
+un hallazgo excepcional. HITL exige aprobación en esa rama. Auto respeta el presupuesto y las ramas delegadas.
+Se pueden ajustar en vivo el número de ramas, el tamaño del panel y el límite de estrategias distintas.</p>
+<p>Al pulsar Continue en el proyecto padre se reanudan los subproyectos vinculados que compartieron la misma
+parada segura. Cada rama recupera su punto guardado. El panel completa las propuestas y revisiones pendientes
+antes de que el Chair sintetice el mapa.</p>
 <p>Los límites de planes, revisiones e intentos de prueba se actualizan en cada decisión. El usuario puede
 pausar una estrategia y seleccionar otra en la misma rama. Al volver se recupera el punto guardado.
 El proyecto padre puede ampliar el presupuesto de un subproyecto activo o reintentar una estrategia
@@ -766,7 +775,7 @@ prueban):</p>
   <li><b>Aislamiento de contexto</b> en cada llamada a Claude (≈ −38k tokens fijos por turno).</li>
   <li><b>Opción de Modo Loose</b> que evita la ceremonia de descomposición/regulador y reanuda una sola sesión caliente ante críticas del árbitro.</li>
   <li><b>Pre-checks y cascada (Tight)</b>: validación en Python a 0 tokens, screens incrementales y parches dirigidos.</li>
-  <li><b>Digest de literatura</b> (≤ 400 palabras), Banco por demanda, veredicto determinista en Python y <code>selection: llm</code>.</li>
+  <li><b>Digest de literatura</b> (≤ 400 palabras), Banco por demanda y veredicto determinista en Python.</li>
 </ul>
 
 <!-- ===================================================================== -->
@@ -777,7 +786,7 @@ Por eso se trata aparte de los errores normales, que sí se reintentan (30 s, 60
   <li><b>Detección</b> (<code>model_runner.is_usage_limit</code>): el texto del CLI dice "usage limit", "hit your limit",
     "quota", "RESOURCE_EXHAUSTED", "credit balance", "resets 5pm"… Un simple "rate limit" o 429 <i>no</i> cuenta:
     pasa solo y se reintenta. Claude se revisa al leer la respuesta; Codex y Gemini al salir de su llamada.</li>
-  <li><b>Sin reintentos</b>: se lanza <code>UsageLimitError</code> de inmediato, en lugar de quemar 3½ minutos.</li>
+  <li><b>Esperar y reanudar</b> (<code>usage_limit.on_limit: wait</code>, el valor por defecto): sin reintentos de 30/60/120 s. La llamada duerme hasta el reinicio que indica el proveedor (más 90 s), o sondea cada <code>probe_minutes</code>, y reanuda su sesión guardada. Solo un reinicio más allá de <code>max_wait_hours</code>, u <code>on_limit: stop</code>, lanza <code>UsageLimitError</code> y detiene la ejecución como se describe abajo.</li>
   <li><b>Nada falso queda guardado</b>: la excepción sube antes de que se escriba cualquier resultado. Ningún mapa se
     marca "inutilizable", ningún juez registra veredicto, ningún prover escribe el error como prueba, el banco y la
     selección no reciben observaciones, y el brief no se marca como repartido.</li>
@@ -806,7 +815,10 @@ Por eso se trata aparte de los errores normales, que sí se reintentan (30 s, 60
   <tr><td><code>subprojects.py</code></td><td>Valida solicitudes del Chair, guarda evidencia y reserva la rama en espera.</td></tr>
   <tr><td><code>safe_stop.py</code></td><td>Controla qué proyecto puede cancelar la parada del grupo antes de que se confirme.</td></tr>
   <tr><td><code>hitl.py</code></td><td>Compuertas de aprobación Automático vs. HITL tras mapa de estrategias y plan.</td></tr>
-  <tr><td><code>strategies.py</code> · <code>selection.py</code></td><td>Mapa y estado de estrategias, selección <code>selection: llm</code>, seguimiento de progreso verificado, snapshots y pausa/continuar.</td></tr>
+  <tr><td><code>strategies.py</code> · <code>selection.py</code></td><td>Mapa y estado de estrategias y cartera de rutas (<code>assign</code>, <code>settle</code>, <code>steer</code>/<code>apply_steering</code>, <code>decide_switch</code>), seguimiento de progreso verificado, snapshots y pausa/continuar.</td></tr>
+  <tr><td><code>agent_runner.py</code> · <code>subagents.py</code></td><td>La costura de llamadas a agentes (runner CLI en producción, runner guionizado en tests, capas de ledger/slot/límite) y los subagentes: cualquier agente puede añadir un bloque <code>qed-subagents</code>; el harness ejecuta las tareas, las registra en <code>subagents/</code> y vuelve a preguntar al agente con los resultados.</td></tr>
+  <tr><td><code>settings.py</code> · <code>roles.py</code></td><td>Un único módulo de ajustes (overlay en vivo → config del proyecto → <code>config.yaml</code>, una tabla de límites) y un único resolutor de roles para runner, panel, redacción y UI.</td></tr>
+  <tr><td><code>attempt_store.py</code> · <code>locks.py</code></td><td>Estructura de intentos/revisiones/pruebas y registro de estado con lock (<code>status.json</code>, renderizado a <code>STATUS.md</code>); el lock de archivos de la corrida (síncrono y asíncrono) con su orden declarado.</td></tr>
   <tr><td><code>branches.py</code> · <code>lemma_bank.py</code> · <code>board.py</code> · <code>ledger.py</code></td><td>Registro de ramas paralelas, banco de lemas por demanda, tablero @menciones y ledger <code>qed:</code>.</td></tr>
   <tr><td><code>prechecks.py</code> · <code>model_runner.py</code> · <code>smoke_test.py</code></td><td>Pre-checks sin tokens, runner unificado Claude/Codex/Gemini (<code>--resume</code>, cuota, heartbeat) y smoke test.</td></tr>
 </table>
@@ -814,6 +826,7 @@ Por eso se trata aparte de los errores normales, que sí se reintentan (30 s, 60
 <table>
   <tr><th>Módulo</th><th>Responsabilidad</th></tr>
   <tr><td><code>ui/subproject_manager.py</code></td><td>Vincula el árbol de proyectos, gestiona aprobaciones y devuelve pruebas verificadas o avisos de parada.</td></tr>
+  <tr><td><code>ui/run_control.py</code></td><td>Detiene un árbol de proyectos como un grupo (Stop, frenos de cuota, revisión del Chair, recuperación tras caída).</td></tr>
   <tr><td><code>ui/server.py</code></td><td>API REST en Starlette + Uvicorn + Watchdog, push en vivo por <code>/ws</code>, fork no destructivo y servicio de la SPA.</td></tr>
   <tr><td><code>ui/web/src/</code></td><td>SPA React 19 + Vite + TypeScript + Motion + Sonner: 4 vistas (Overview, Routes, Proof, Activity), Settings, ComposerDock, ModelWheel, KaTeX offline.</td></tr>
   <tr><td><code>ui/projects.py</code> · <code>telemetry.py</code> · <code>diff_view.py</code></td><td>Carpetas de proyectos, controles rápidos, telemetría e Inbox de atención, Diffs por sección.</td></tr>

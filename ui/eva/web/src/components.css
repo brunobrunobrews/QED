@@ -404,9 +404,6 @@
 .lstmt { font-size: 0.8rem; color: var(--text-secondary); line-height: 1.45; }
 .pit-list { margin: 0 0 0.75rem; padding-left: 1.1rem; font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5; }
 .pit-list li { margin: 0.25rem 0; }
-.wt-grid { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.wt-chip { display: inline-flex; gap: 0.45rem; padding: 0.25rem 0.6rem; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border-subtle); font-size: 0.76rem; }
-.wt-f { color: var(--text-muted); }
 
 /* ProofView */
 .proof-page { display: flex; flex-direction: column; gap: 0.8rem; padding-bottom: 1.5rem; }

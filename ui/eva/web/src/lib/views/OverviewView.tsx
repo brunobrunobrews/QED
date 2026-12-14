@@ -6,7 +6,8 @@ import { Gauge } from '../eva/Atmosphere';
 import { AnimatePresence, motion } from 'motion/react';
 
 import { MathText } from '../components/MathText';
-import { LooseDbPanel } from '../components/LooseDbPanel';
+import { SubagentsPanel } from '../../../../../web/src/lib/components/SubagentsPanel';
+import { LooseDbPanel } from '../../../../../web/src/lib/components/LooseDbPanel';
 import { EvaLevelBars } from '../eva/EvaLevelBars';
 import { EvaWaveformStrip } from '../eva/EvaWaveformStrip';
 import { getMagiUnits, magiDisplayText, strategistIndexFromCall } from '../magi';
@@ -91,6 +92,8 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
           </button>
         ) : null}
       </div>
+
+      <SubagentsPanel projectId={project.meta.id} running={!!project.meta.running} />
 
       {isLoose ? (
         <div className="loose-panel card">

@@ -24,14 +24,16 @@ from model_runner import (DEFAULT_CODEX_MODEL, check_codex_workspace, claude_cli
                           codex_reasoning_effort, gemini_model, is_antigravity_cli,
                           make_claude_options, parse_codex_result, parse_gemini_result,
                           resolve_agent_provider_config, run_codex_cli, run_gemini_cli)
-from decomposition_prover import DEFAULT_MODELS, apply_tier, load_prompt as decomp_load_prompt
+from decomposition_prover import load_prompt as decomp_load_prompt
+from roles import apply_tier
+import roles
 
 
 def check_claude_settings(provider: str) -> None:
     """Reject user settings that would change the configured Claude provider."""
     path = os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             settings_env = json.load(f).get("env", {})
     except (OSError, ValueError, AttributeError):
         return
@@ -293,7 +295,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     print("\n=== Test 4: Skill loading ===")
     math_skill_path = os.path.join(skill_dir, "super_math_skill.md")
     try:
-        with open(math_skill_path) as f:
+        with open(math_skill_path, encoding="utf-8") as f:
             math_skill = f.read()
         check("Math skill loads", len(math_skill) > 100)
     except Exception as e:
@@ -360,10 +362,10 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
         _validate_role("loose.prover", loose_cfg.get("prover") or {"tier": "strategist"}, active=True)
         _validate_role("loose.verifier", loose_cfg.get("verifier") or {"tier": "architect"}, active=True)
         if loose_cfg.get("brainstorm"):
-            _validate_role("decomposition.models.strategist", decomp_models.get("strategist", DEFAULT_MODELS["strategist"]), active=True)
+            _validate_role("decomposition.models.strategist", decomp_models.get("strategist") or roles.raw({}, "strategist"), active=True)
     else:
-        for agent, default_role in DEFAULT_MODELS.items():
-            _validate_role(f"decomposition.models.{agent}", decomp_models.get(agent, default_role), active=True)
+        for agent in roles.AGENTS:
+            _validate_role(f"decomposition.models.{agent}", decomp_models.get(agent) or roles.raw({}, agent), active=True)
 
     # Validate optional per-seat strategist panel overrides
     strat_seats = (decomp_cfg.get("strategist") or {}).get("models")
@@ -477,7 +479,7 @@ async def main():
     project_base = os.path.dirname(script_dir)
     config_path = args.config or os.path.join(project_base, "config.yaml")
 
-    with open(config_path) as f:
+    with open(config_path, encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
     ok = await run_smoke_test(config, config_path)

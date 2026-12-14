@@ -1,9 +1,10 @@
-"""Strategy selection & attempt progress tracking (`selection: llm`).
+"""Attempt progress tracking.
 
-Strategy selection is driven directly by the LLM strategist ranking and
-regulator/judge recommendations (`choose_llm`), with verifier-derived progress
-metrics (`reward`, `context_after`) persisted per project in
-``<out>/strategies/selection.json`` for the UI and attempt history.
+The next strategy is chosen by the strategist's ranking and the regulator's
+``Next strategy`` (``strategies.assign``). This module records what each judged
+attempt achieved, from the verifiers only (``reward``), and the judge's gap level
+per strategy (``context_after``), in ``<out>/strategies/selection.json``. The
+stagnation check and the UI's route cards read them.
 """
 
 from __future__ import annotations
@@ -11,14 +12,12 @@ from __future__ import annotations
 import difflib
 import json
 import os
-import random
 import re
 
 import yaml
 
-from board import _Lock
+from locks import FileLock
 
-FEATURES = ("first", "actionable", "open", "closed", "dependents", "recurrence", "verified")
 GROUP = {1: "actionable", 2: "actionable", 3: "open", 4: "open", 5: "closed", 6: "closed"}
 
 
@@ -42,7 +41,7 @@ def load(out: str) -> dict:
 
 def _update(out: str, fn) -> dict:
     os.makedirs(os.path.dirname(_file(out)), exist_ok=True)
-    with _Lock(_file(out) + ".lock"):
+    with FileLock(_file(out) + ".lock"):
         d = load(out)
         fn(d)
         with open(_file(out), "w", encoding="utf-8", newline="\n") as f:
@@ -223,41 +222,7 @@ def reward(out: str, attempt: int) -> float:
     return round(min(0.8, 0.6 * facts["verified"] + (0.2 if new_bank else 0.0)), 3)
 
 
-def vector(ctx: dict) -> list[float]:
-    return [float(ctx.get(k, 0) or 0) for k in FEATURES]
-
-
-# --- selection & bookkeeping -----------------------------------------------------
-
-def observations(out: str, seed: str = "") -> list[dict]:
-    obs = list(load(out)["observations"])
-    if seed and os.path.isdir(seed):
-        obs += load(seed)["observations"]
-    return obs
-
-
-def choose_llm(candidates: list[str], rank: list[str], preferred: str | None = None) -> tuple[str | None, dict]:
-    """LLM-driven selection: honor the LLM regulator/judge pick (`preferred`) when eligible,
-    otherwise pick the top strategist-ranked candidate. Zero random bandit drift."""
-    if not candidates:
-        return None, {}
-    order: dict[str, int] = {}
-    for i, sid in enumerate(rank):
-        order.setdefault(sid, i)
-    if preferred and preferred in candidates:
-        best = preferred
-    else:
-        best = min(candidates, key=lambda s: order.get(s, 999))
-    scores = {sid: (1.0 if sid == best else round(max(0.1, 0.9 - 0.05 * order.get(sid, 20)), 3))
-              for sid in candidates}
-    return best, scores
-
-
-def choose(out: str, candidates: list[str], rank: list[str], preferred: str | None = None,
-           seed: str = "", rng: random.Random | None = None) -> tuple[str | None, dict]:
-    """Strategy selection (delegates to clean LLM-driven choice)."""
-    return choose_llm(candidates, rank, preferred)
-
+# --- bookkeeping -----------------------------------------------------------------
 
 def note_choice(out: str, attempt: int, sid: str) -> None:
     def fn(d):
@@ -274,12 +239,7 @@ def observe(out: str, sid: str, attempt: int, earlier: list[int], level: int | N
     def fn(d):
         used = d["used"].get(str(attempt), {}).get("context") or first_context()
         if not any(o["attempt"] == attempt for o in d["observations"]):
-            d["observations"].append({"attempt": attempt, "strategy": sid, "x": vector(used), "reward": r})
+            d["observations"].append({"attempt": attempt, "strategy": sid, "reward": r})
         d["contexts"][sid] = ctx
     _update(out, fn)
     return r
-
-
-def summary(out: str, seed: str = "") -> dict:
-    obs = observations(out, seed)
-    return {"mode": "llm", "n": len(obs), "weights": {}}

@@ -30,8 +30,7 @@ PHASES = {
     "REGULATING": (4, "Regulator is deciding the next move"),
     "ANALYZING_FAILURE": (4, "Analyzing why the attempt failed"),
 }
-_COLOR = {"succeeded": "ok", "failed": "bad", "blocked": "bad", "exhausted": "bad", "active": "run",
-          "viable": "info"}
+_COLOR = {"succeeded": "ok", "failed": "bad", "blocked": "bad", "exhausted": "bad", "active": "run"}
 _SETTLED = {"succeeded": ("verified", "ok"), "failed": ("refuted", "bad"),
             "blocked": ("blocked at a gap", "bad"), "exhausted": ("out of attempts", "bad")}
 

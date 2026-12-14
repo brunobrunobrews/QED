@@ -1,0 +1,68 @@
+"""Role resolution: which provider, model and effort an agent uses.
+
+One resolver for the runner, the strategist panel, Loose Mode, the writeup and
+the UI. A role's own keys win over its tier; the tier comes from the project's
+``tiers:`` and, failing that, from config.yaml. Call-time overlays (a live model
+handoff or effort change) are applied later by ``model_runner``.
+"""
+from __future__ import annotations
+
+import settings
+
+# The Tight Mode agents configured under decomposition.models.
+AGENTS = ("decomposer", "single_prover", "regulator", "structural_verifier", "detailed_verifier",
+          "key_prover", "detail_prover", "strategist", "strategy_judge")
+
+
+def tier(config: dict | None, name: str) -> dict | None:
+    """The tier's settings, or None when neither the project nor config.yaml defines it."""
+    own = ((config or {}).get("tiers") or {})
+    if name in own:
+        return dict(own[name] or {})
+    base = settings.value({}, "tiers", name, default=None)
+    return dict(base) if isinstance(base, dict) else None
+
+
+def apply_tier(config: dict | None, role_cfg: dict | None, default_tier: str | None = None) -> dict:
+    """Resolve ``tier:`` (or ``default_tier`` when the role names no provider).
+
+    Raises ValueError for a tier nobody defines.
+    """
+    raw = dict(role_cfg or {})
+    name = raw.pop("tier", None) or (default_tier if "provider" not in raw else None)
+    if not name:
+        return {"provider": "claude", **raw} if raw else raw
+    base = tier(config, name)
+    if base is None:
+        raise ValueError(f"Unknown tier {name!r}; define it under tiers: in config.yaml.")
+    return {"provider": "claude", **base, **raw}
+
+
+def raw(config: dict | None, name: str) -> dict:
+    """The unresolved settings of a Tight Mode agent (project, else config.yaml)."""
+    own = (((config or {}).get("decomposition") or {}).get("models") or {}).get(name)
+    if own:
+        return dict(own)
+    base = settings.value({}, "decomposition", "models", name, default=None)
+    return dict(base) if isinstance(base, dict) else {"provider": "claude"}
+
+
+def agent(config: dict | None, name: str) -> dict:
+    """The resolved settings of a Tight Mode agent; always has a provider."""
+    role = apply_tier(config, raw(config, name))
+    if not isinstance(role, dict) or "provider" not in role:
+        raise ValueError(f"decomposition.models.{name} must name a provider or a tier.")
+    return role
+
+
+def seat(config: dict | None, idx: int) -> dict:
+    """Strategist panel seat ``idx`` (1-based): the strategist role with the seat's overrides.
+
+    A seat that names its own tier is resolved against that tier.
+    """
+    seats = settings.section(config, "decomposition", "strategist").get("models")
+    override = seats[idx - 1] if isinstance(seats, list) and 0 <= idx - 1 < len(seats) else None
+    override = dict(override) if isinstance(override, dict) else {}
+    if override.get("tier"):
+        return apply_tier(config, override)
+    return {**agent(config, "strategist"), **override}

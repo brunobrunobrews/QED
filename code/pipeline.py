@@ -20,7 +20,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import threading
 from datetime import datetime
@@ -29,8 +28,7 @@ from pathlib import Path
 import yaml
 
 from safe_stop import SafeStop
-from model_runner import (CLAUDE_MODEL, claude_environment, claude_result_text,
-                          make_claude_options, redact_config, UsageLimitError,
+from model_runner import (make_claude_options, redact_config, UsageLimitError,
                           record_usage_limit, clear_usage_limit, heartbeat_loop, set_stage, set_run_dir,
                           write_heartbeat)
 
@@ -42,42 +40,42 @@ from model_runner import (CLAUDE_MODEL, claude_environment, claude_result_text,
 def load_prompt(prompts_dir: str, name: str, **kwargs) -> str:
     """Load a prompt template and fill placeholders."""
     path = os.path.join(prompts_dir, name)
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         template = f.read()
     return template.format(**kwargs)
 
 
 def check_prerequisites(config: dict):
     """Check only the CLIs used by the configured pipeline roles."""
-    from decomposition_prover import DEFAULT_MODELS, apply_tier, get_agent_role_cfg
+    import roles as role_rules
     from model_runner import resolve_agent_provider_config
 
     prover_mode = str((config.get("prover") or {}).get("mode", "tight")).strip().lower()
     pipeline_cfg = config.get("pipeline") or {}
-    roles: list[dict] = []
+    needed: list[dict] = []
     if prover_mode == "loose":
         loose_cfg = config.get("loose") or {}
-        roles.append(apply_tier(config, loose_cfg.get("prover") or {"tier": "strategist"}))
-        roles.append(apply_tier(config, loose_cfg.get("verifier") or {"tier": "architect"}))
+        needed.append(role_rules.apply_tier(config, loose_cfg.get("prover") or {"tier": "strategist"}))
+        needed.append(role_rules.apply_tier(config, loose_cfg.get("verifier") or {"tier": "architect"}))
         if loose_cfg.get("brainstorm"):
-            roles.append(get_agent_role_cfg(config, "strategist"))
+            needed.append(role_rules.agent(config, "strategist"))
     else:
-        roles.append(apply_tier(config, pipeline_cfg.get("literature_survey") or {}))
-        roles.extend(get_agent_role_cfg(config, name) for name in DEFAULT_MODELS)
+        needed.append(role_rules.apply_tier(config, pipeline_cfg.get("literature_survey") or {}))
+        needed.extend(role_rules.agent(config, name) for name in role_rules.AGENTS)
     if pipeline_cfg.get("proof_summary"):
-        roles.append(apply_tier(config, pipeline_cfg["proof_summary"]))
+        needed.append(role_rules.apply_tier(config, pipeline_cfg["proof_summary"]))
     wu_cfg = pipeline_cfg.get("proof_writeup") or {}
     if wu_cfg.get("enabled", True):
         wu_role = {k: v for k, v in wu_cfg.items() if k in ("provider", "model", "tier", "reasoning_effort", "thinking_level")} or {"tier": "architect"}
-        roles.append(apply_tier(config, wu_role))
+        needed.append(role_rules.apply_tier(config, wu_role))
     strat_seats = ((config.get("decomposition") or {}).get("strategist") or {}).get("models")
     if isinstance(strat_seats, list):
         for seat in strat_seats:
             if isinstance(seat, dict) and (seat.get("provider") or seat.get("model") or seat.get("tier")):
-                roles.append(apply_tier(config, seat))
+                needed.append(role_rules.apply_tier(config, seat))
 
     commands = set()
-    for role in roles:
+    for role in needed:
         if not isinstance(role, dict) or not role:
             continue
         provider, provider_cfg = resolve_agent_provider_config(config, role)
@@ -142,7 +140,7 @@ def _fallback_save_response(
     for path in primary_files:
         if not os.path.exists(path) and response.strip():
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write(response)
             fallback_used.append(path)
             if logger:
@@ -159,13 +157,13 @@ def _fallback_save_response(
         notice += f"\nThe content may not be properly formatted for this file.\n"
         for path in error_files:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "a") as f:
+            with open(path, "a", encoding="utf-8") as f:
                 f.write(notice)
     else:
         for path in error_files:
             if not os.path.exists(path):
                 os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path, "w") as f:
+                with open(path, "w", encoding="utf-8") as f:
                     f.write("")
 
 
@@ -247,9 +245,9 @@ class PipelineLogger:
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         history = ""
         if os.path.exists(self.history_file):
-            with open(self.history_file) as f:
+            with open(self.history_file, encoding="utf-8") as f:
                 history = f.read()
-        with open(self.status_file, "w") as f:
+        with open(self.status_file, "w", encoding="utf-8") as f:
             f.write(f"# {self.phase} - Auto Status\n\n")
             f.write("| Field | Value |\n|-------|-------|\n")
             f.write(f"| **Status** | {state} |\n")
@@ -263,12 +261,12 @@ class PipelineLogger:
 
     def append_history(self, msg: str):
         now = datetime.now().strftime("%H:%M:%S")
-        with open(self.history_file, "a") as f:
+        with open(self.history_file, "a", encoding="utf-8") as f:
             f.write(f"- [{now}] {msg}\n")
 
     def log(self, msg: str):
         print(msg)
-        with open(self.log_file, "a") as f:
+        with open(self.log_file, "a", encoding="utf-8") as f:
             f.write(msg + "\n")
 
     def finalize(self, iteration: int, max_iter: int, exit_state: str, details: str):
@@ -490,12 +488,12 @@ async def run_auxiliary_agent(
     The chosen provider's global section is overlaid with these overrides
     before the call.
     """
-    from model_runner import run_model_for_agent
+    import agent_runner
 
     if logger:
         logger.log(f"[Auxiliary] Running {call_name} with role config={redact_config(agent_role_cfg)}")
 
-    return await run_model_for_agent(
+    return await agent_runner.call(
         agent_role_cfg=agent_role_cfg,
         prompt=prompt,
         working_dir=working_dir,
@@ -538,7 +536,7 @@ async def run_literature_survey(
     logger = PipelineLogger(log_dir, "Literature Survey")
     logger.update_status(1, 1, "Literature Survey", "RUNNING", "Running literature survey agent...")
 
-    from decomposition_prover import apply_tier
+    from roles import apply_tier
     agent_role_cfg = apply_tier(config, config.get("pipeline", {}).get("literature_survey", {}))
 
     proof_file = os.path.join(output_dir, "proof.md")
@@ -638,7 +636,7 @@ async def main():
     parser.add_argument("--config", required=True, help="Path to config.yaml")
     args = parser.parse_args()
 
-    with open(args.config) as f:
+    with open(args.config, encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
     check_prerequisites(config)
@@ -695,9 +693,11 @@ async def main():
     print(f"  Problem:    {problem_file}")
     print(f"  Output:     {output_dir}")
     print(f"  Mode:       {prover_mode}")
-    print(f"  Max proof attempts:    {decomp_cfg.get('max_proof_attempts', 2)}")
-    print(f"  Max revisions:         {decomp_cfg.get('max_revisions', 2)}")
-    print(f"  Max decompositions:    {decomp_cfg.get('max_decompositions', 2)}")
+    import settings
+    limits = settings.limits(None, config)
+    for key, label in (("max_proof_attempts", "Max proof attempts"), ("max_revisions", "Max revisions"),
+                       ("max_decompositions", "Max decompositions")):
+        print(f"  {label + ':':<23}{limits[key]}")
     print(f"  Token log:  {tracker.md_path}")
     if skip_survey:
         print()
@@ -711,7 +711,7 @@ async def main():
         print(f"  ({path})")
         print("=" * 60)
         if os.path.exists(path):
-            with open(path) as fh:
+            with open(path, encoding="utf-8") as fh:
                 content = fh.read()
             print(content if content.strip() else "(empty)")
         else:
@@ -781,11 +781,8 @@ async def main():
             print("EASY PATH: Survey agent produced proof directly — verifying independently")
             print("=" * 60)
             set_stage("verifying easy proof")
-            ver_role = proof_writeup.resolve_role_cfg(
-                config,
-                ((config.get("decomposition") or {}).get("models") or {}).get("detailed_verifier"),
-                default_tier="architect",
-            )
+            import roles
+            ver_role = roles.agent(config, "detailed_verifier")
             easy_report = os.path.join(related_info_dir, "easy_verification.md")
             easy_ok, _ = await proof_writeup.run_independent_verifier(
                 output_dir=output_dir,
@@ -904,7 +901,7 @@ async def main():
         summary_log_dir = os.path.join(output_dir, "summary_log")
         summary_logger = PipelineLogger(summary_log_dir, "Proof Effort Summary")
 
-        from decomposition_prover import apply_tier
+        from roles import apply_tier
         summary_role_cfg = apply_tier(config, config.get("pipeline", {}).get("proof_summary", {}))
         summary_logger.update_status(1, 1, "Summary", "RUNNING",
                                      f"Writing proof effort summary ({summary_role_cfg.get('provider', '?')})...")

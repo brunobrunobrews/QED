@@ -13,8 +13,8 @@ import uuid
 import yaml
 
 import board
+import locks
 import branches
-import hitl
 import safe_stop
 import strategies
 
@@ -133,7 +133,7 @@ def save(root, row):
 def lock(root):
     folder = Path(root, "subprojects")
     folder.mkdir(exist_ok=True)
-    return board._Lock(str(folder / ".lock"))
+    return locks.FileLock(str(folder / ".lock"))
 
 
 WAITING = {"deferred", "pending", "queued", "launching", "started"}
@@ -164,17 +164,17 @@ def busy(root, branch, run):
 @asynccontextmanager
 async def branch_slot(root, branch):
     """Drain active calls before handing their slot to a child. No lock across awaits."""
-    from model_runner import _HB
-    run = _HB.get("switch_run")
+    from model_runner import run_id
+    run = run_id(root)
     branch = branch or "b1"
     owner = (str(root), branch, run)
-    if not run or str(root) != str(_HB.get("dir")) or _held_slot.get() == owner:
+    if not run or _held_slot.get() == owner:
         yield
         return
     path = _claims(root, branch)
     while True:
         await safe_stop.checkpoint()
-        with lock(root):
+        async with lock(root):
             if not any(slot(r) == branch and r["state"] in SLOT_STATES for r in requests(root)):
                 marker = read_object(path)
                 count = marker.get("calls", 0) if marker.get("run") == run else 0
@@ -186,7 +186,7 @@ async def branch_slot(root, branch):
         yield
     finally:
         _held_slot.reset(token)
-        with lock(root):
+        async with lock(root):
             marker = read_object(path)
             if marker.get("run") == run:
                 if marker["calls"] > 1:
@@ -351,16 +351,15 @@ def propose(root, cfg, actor, payload, *, expected=None, direct=False, review=Fa
                 return other, False
         if sum(r["state"] in ("deferred", "queued", "pending") for r in existing) >= 6:
             raise ValueError("Review the pending subprojects before adding more.")
-        import live_branches
-        approval = live_branches.controls(root).get("approval") or hitl.settings(cfg)
+        import settings
+        approval = settings.approval(root, cfg)
         needs_review = review or approval["mode"] == "hitl" or any(
             r["strategy"] == sid or r["digest"] == digest for r in existing)
         row = dict(id=uuid.uuid4().hex[:16], actor=actor, created=time.time(), theorem=theorem,
                    justification=case,
                    parent_digest=lineage(root)[-1], context=context, strategy=sid, step=step, attempt=attempt, revision=revision, branch=branch,
                    state="pending" if needs_review else "deferred" if defer else "queued", digest=digest, direct=direct)
-        parallel = (cfg.get("decomposition") or {}).get("parallel") or {}
-        limit = live_branches.count(root, "branches", int(parallel.get("branches") or 1))
+        limit = settings.branches(root, cfg)
         row["slot"] = branch if branch in branches.names(limit) else "b1"
         if parent_pid is not None:
             row["parent_pid"] = parent_pid

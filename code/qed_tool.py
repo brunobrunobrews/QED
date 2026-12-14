@@ -28,6 +28,7 @@ if CODE_DIR not in sys.path:
 
 import yaml
 import board
+import locks
 
 
 # ---------------------------------------------------------------------------
@@ -49,7 +50,7 @@ def record_milestone(run_dir: str, kind: str, title: str, detail: str = "", bran
         "title": title.strip(),
         "detail": detail.strip(),
     }
-    with board._Lock(path + ".lock"):
+    with locks.FileLock(path + ".lock"):
         with open(path, "a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return entry
@@ -397,7 +398,8 @@ def _cmd_verify(args) -> int:
     idx = len(existing) + 1
     report_file = os.path.join(vdir, f"verify_{idx}.md")
 
-    ver_role = proof_writeup.resolve_role_cfg(config, (config.get("loose") or {}).get("verifier") or {}, default_tier="architect")
+    import roles
+    ver_role = roles.apply_tier(config, (config.get("loose") or {}).get("verifier") or {}, default_tier="architect")
     claude_opts = make_claude_options(config.get("claude") or {}, cwd=run_dir)
     tracker = TokenTracker(run_dir, str(ver_role.get("model") or claude_opts.get("model") or ""))
     passed, report = asyncio.run(

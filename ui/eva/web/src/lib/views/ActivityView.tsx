@@ -3,8 +3,8 @@ import { useMemo, useState } from 'react';
 import { AgentChannels, AgentTree } from '../eva/AgentCouncil';
 import { CopyPill } from '../components/CopyPill';
 import { BoardMessage } from '../../../../../web/src/lib/components/BoardMessage';
-import { Switch } from '../components/Switch';
-import { useSlidingPill } from '../useSlidingPill';
+import { Switch } from '../../../../../web/src/lib/components/Switch';
+import { useSlidingPill } from '../../../../../web/src/lib/useSlidingPill';
 import { api } from '../api';
 import { magiDisplayText } from '../magi';
 

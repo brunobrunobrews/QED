@@ -13,21 +13,6 @@ import os
 import time
 
 
-def settings(config: dict | None) -> dict:
-    """Resolve HITL settings from config; defaults to Automatic mode."""
-    decomp = (config or {}).get("decomposition", {}) or {}
-    raw = decomp.get("hitl", {}) or {}
-    mode = str(raw.get("mode", "auto") or "auto").lower()
-    if mode not in ("auto", "hitl"):
-        mode = "auto"
-    default_gates = mode == "hitl"
-    return {
-        "mode": mode,
-        "pause_after_map": bool(raw.get("pause_after_map", default_gates)) if mode == "hitl" else False,
-        "pause_after_plan": bool(raw.get("pause_after_plan", default_gates)) if mode == "hitl" else False,
-    }
-
-
 def _dir(out: str) -> str:
     return os.path.join(out, "decomposition")
 
@@ -63,8 +48,8 @@ def _approved_ids(out: str) -> set[str]:
 
 def should_pause(out: str, config: dict | None, kind: str, gate_id: str) -> bool:
     """True only when HITL mode is active, this gate is enabled, and not yet approved."""
-    from live_branches import controls
-    s = controls(out).get("approval") or settings(config)
+    import settings as run_settings
+    s = run_settings.approval(out, config)
     if s["mode"] != "hitl":
         return False
     if kind == "map" and not s["pause_after_map"]:

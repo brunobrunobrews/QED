@@ -22,6 +22,7 @@ Proofs cite a bank lemma as ``[[bank:L3]]``.
 
 from __future__ import annotations
 
+import attempt_store
 import argparse
 import json
 import math
@@ -30,7 +31,7 @@ import re
 import sys
 from datetime import datetime
 
-from board import _Lock
+from locks import FileLock
 
 CITE = re.compile(r"\[\[bank:(L\d+)\]\]")
 # Tolerates markdown decoration: "Lemma **L3**: VERIFIED", "Lemma [[bank:L3]]: `REFUTED`".
@@ -101,9 +102,9 @@ def bump_round(output_dir: str) -> int:
     return stats["round"]
 
 
-def _lock(output_dir: str) -> _Lock:
+def _lock(output_dir: str) -> FileLock:
     os.makedirs(bank_dir(output_dir), exist_ok=True)
-    return _Lock(_path(output_dir, ".lock"))
+    return FileLock(_path(output_dir, ".lock"))
 
 
 def _save(output_dir: str, lemmas: list[dict]) -> None:
@@ -178,8 +179,7 @@ def prune_missing(output_dir: str) -> list[str]:
     manual "Resume From..." deleted it) and usage tags of deleted proofs."""
     def exists(tag: str) -> bool:
         m = re.fullmatch(r"a(\d+)r(\d+)p(\d+)", tag)
-        return bool(m) and os.path.isdir(os.path.join(
-            output_dir, "decomposition", f"attempt_{m.group(1)}",
+        return bool(m) and os.path.isdir(os.path.join(attempt_store.attempt_dir(output_dir, m.group(1)),
             f"revision_{m.group(2)}", f"proof_{m.group(3)}"))
     if not os.path.isdir(bank_dir(output_dir)):
         return []
@@ -405,7 +405,7 @@ def new_for(output_dir: str, handle: str, attempt: int, hide_on_rewrite: bool = 
 
 def source_file(output_dir: str, lem: dict) -> str:
     s = lem["source"]
-    return os.path.join(output_dir, "decomposition", f"attempt_{s['attempt']}",
+    return os.path.join(attempt_store.attempt_dir(output_dir, s['attempt']),
                         f"revision_{s['revision']}", f"proof_{s['proof']}", "proof.md")
 
 

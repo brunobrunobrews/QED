@@ -52,7 +52,7 @@ PROMPT_CHECK_PROBLEM = os.path.join(SCRIPT_DIR, "prompt_check_problem.md")
 # ---------------------------------------------------------------------------
 
 def load_config(path: str) -> dict:
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 
@@ -99,7 +99,7 @@ def merge_provider_section(config: dict, role_cfg: dict) -> tuple[str, dict]:
 # ---------------------------------------------------------------------------
 
 def load_prompt(path: str, **kwargs) -> str:
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         template = f.read()
     return template.format(**kwargs)
 
@@ -270,7 +270,7 @@ def assemble_report(difficulty: str, judge_output: str,
 def write_report(report: str, output_path: str | None):
     """Write report to file or stdout."""
     if output_path:
-        with open(output_path, "w") as f:
+        with open(output_path, "w", encoding="utf-8") as f:
             f.write(report)
         print(f"Report written to {output_path}", file=sys.stderr)
     else:
@@ -283,7 +283,7 @@ def run_problem_only(args):
         print(f"Error: problem file not found: {args.problem}", file=sys.stderr)
         sys.exit(1)
 
-    with open(args.problem) as f:
+    with open(args.problem, encoding="utf-8") as f:
         problem_text = f.read()
 
     config = load_config(args.config)
@@ -309,9 +309,9 @@ def output_dir_from_args(args) -> str | None:
 
 def run_verification(args):
     """Full verification mode: problem + proof."""
-    with open(args.problem) as f:
+    with open(args.problem, encoding="utf-8") as f:
         problem_text = f.read()
-    with open(args.proof) as f:
+    with open(args.proof, encoding="utf-8") as f:
         proof_text = f.read()
 
     config = load_config(args.config)

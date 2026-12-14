@@ -204,6 +204,34 @@ _RECENT: list[dict] = []
 _HB = {"dir": "", "stage": "", "seq": 0}
 
 
+# What this runner supports live; the UI reads these flags from the heartbeat.
+CAPABILITIES = ("live_effort", "live_agents", "abort_safe_stop", "safe_stop", "loose_checkpoint", "live_timing",
+                "live_branches", "live_plan_budget", "live_strategy_controls")
+
+
+def run_dir() -> str:
+    """The run folder this process works in ("" outside a run)."""
+    return _HB.get("dir") or ""
+
+
+def run_id(root: str | None = None) -> str | None:
+    """This launch's identity; None outside a run, or when ``root`` is another folder."""
+    run = _HB.get("switch_run")
+    if not run or (root is not None and str(root) != str(_HB.get("dir"))):
+        return None
+    return run
+
+
+def active_calls() -> dict[int, dict]:
+    """The calls in flight in this process (live; Safe Stop marks the ones waiting at a checkpoint)."""
+    return _ACTIVE
+
+
+def branch() -> str:
+    """The parallel branch of the calling task ("" for a single line)."""
+    return _branch()
+
+
 def _branch() -> str:
     # The orchestrator keeps the branch in a context variable; read it without importing it.
     var = getattr(sys.modules.get("decomposition_prover"), "CURRENT_BRANCH", None)
@@ -216,7 +244,8 @@ def _branch() -> str:
 def write_heartbeat(ended: str = "") -> None:
     if not _HB["dir"]:
         return
-    data = {"pid": os.getpid(), "live_effort": True, "live_agents": True, "abort_safe_stop": True, "safe_stop": True, "loose_checkpoint": True, "live_timing": True, "live_branches": True, "live_plan_budget": True, "live_strategy_controls": True, "switch_run": _HB.get("switch_run"), "ts": time.time(), "at": datetime.now().isoformat(timespec="seconds"),
+    data = {"pid": os.getpid(), **dict.fromkeys(CAPABILITIES, True), "switch_run": _HB.get("switch_run"),
+            "ts": time.time(), "at": datetime.now().isoformat(timespec="seconds"),
             "stage": _HB["stage"], "active": list(_ACTIVE.values()), "recent": _RECENT[-30:],
             "waiting_until": _HB.get("waiting_until") or 0}
     if ended:
@@ -437,12 +466,6 @@ def limit_reset_time(message: str, now: datetime | None = None) -> datetime | No
     return t.astimezone().replace(tzinfo=None) if tz else t
 
 
-def _limit_settings(config: dict | None) -> dict:
-    s = dict((config or {}).get("usage_limit") or {})
-    return {"on_limit": str(s.get("on_limit", "wait")).lower(), "max_wait_hours": float(s.get("max_wait_hours", 24)),
-            "probe_minutes": float(s.get("probe_minutes", 30))}
-
-
 QUOTA_RETRY_FILE = ".qed-retry-quota"
 
 
@@ -467,7 +490,8 @@ def _quota_retry_requested(root, token):
 
 async def wait_for_quota(provider: str, message: str, config: dict | None, waited: float, hb: int | None = None) -> bool:
     """Sleep until the limit resets (plus a margin). False: do not wait (stop the run instead)."""
-    s = _limit_settings(config)
+    import settings
+    s = settings.usage_limit(config)
     if s["on_limit"] != "wait":
         return False
     reset = limit_reset_time(message)

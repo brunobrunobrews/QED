@@ -11,6 +11,7 @@ import server
 import branches
 import decomposition_prover as dp
 import live_branches
+import settings
 import model_runner
 import projects
 import run_watch
@@ -130,9 +131,9 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
         self.write_map(8)
         with patch.dict(model_runner._HB, dir=self.root, switch_run="abc"):
             for mode, enabled, limit in (("hitl", True, 3), ("auto", False, 3), ("auto", True, 12)):
-                live_branches.publish(self.root, "abc", 1, 3, {"mode": mode}, {"auto_plan_budget": enabled})
+                settings.publish(self.root, "abc", 1, 3, {"mode": mode}, {"auto_plan_budget": enabled})
                 self.assertEqual(self.budget()["limit"], limit)
-            live_branches.publish(self.root, "old", 1, 3, {"mode":"hitl"})
+            settings.publish(self.root, "old", 1, 3, {"mode":"hitl"})
             self.assertEqual(self.budget()["limit"], 12)
 
     async def test_regulator_persists_rewrite_unless_theorem_is_refuted(self):
@@ -144,7 +145,7 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
         for text, expected in (("Decision: GIVE_UP\nBudget exhausted.", "REWRITE"),
                                ("Decision: GIVE_UP\nVerified theorem counterexample: YES\nWitness.", "GIVE_UP")):
             path.write_text(text)
-            with patch.object(dp, "run_model_for_agent", AsyncMock(return_value=text)), patch.object(
+            with patch.object(model_runner, "run_model_for_agent", AsyncMock(return_value=text)), patch.object(
                     dp, "load_prompt", return_value="prompt") as load:
                 decision = await dp.run_regulator(state, "", "", self.cfg, "", {})
             self.assertEqual(load.call_args.kwargs["max_decompositions"], 8)
@@ -162,11 +163,11 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
                 projects, "heartbeat", return_value=beat), patch.dict(model_runner._HB, dir=self.root, switch_run="new"):
             response = await server.api_update_config(request)
             self.assertEqual(response.status_code, 200, response.body)
-            self.assertEqual(live_branches.limits(self.root, self.cfg), patch_limits)
+            self.assertEqual(settings.limits(self.root, self.cfg), patch_limits)
             self.assertEqual(self.budget()["limit"], 22)
             state = dp.DecompositionState(self.root)
             Path(state.get_proof_dir()).mkdir(parents=True, exist_ok=True)
-            with patch.object(dp, "run_model_for_agent", AsyncMock(return_value="Decision: REWRITE")), patch.object(
+            with patch.object(model_runner, "run_model_for_agent", AsyncMock(return_value="Decision: REWRITE")), patch.object(
                     dp, "load_prompt", return_value="prompt") as prompt:
                 await dp.run_regulator(state, "", "", self.cfg, "", {})
             for name, value in patch_limits.items():
@@ -197,6 +198,31 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(branches.status(self.root, "b2"), "stopped")
         self.assertFalse(strategies.paused(self.root))
         self.assertFalse(dp.safe_stop.requested(self.root, "new"))
+
+    async def test_live_branch_count_and_distinct_limit(self):
+        self.write_map(6)
+        projects.save_config(self.root, self.cfg)
+        beat = dict(switch_run="new", live_strategy_controls=True, live_branches=True)
+        req = AsyncMock()
+        req.json.return_value = dict(id=self.root, quick=dict(branches=8, strategist_count=4,
+                                     auto_plan_budget=False, max_strategies_tried=1))
+        with patch.object(server, "_resolve_project", return_value=self.root), patch.object(
+                projects, "heartbeat", return_value=beat), patch.dict(model_runner._HB, dir=self.root, switch_run="new"):
+            pool = live_branches.Pool(self.root, 1, lambda _: asyncio.create_task(asyncio.sleep(0)))
+            await pool.start()
+            self.assertEqual((await server.api_update_config(req)).status_code, 200)
+            await pool.next()
+            self.assertEqual(pool.size, 8)
+            self.assertEqual(settings.count(self.root, "strategists", 1), 4)
+            await pool.close()
+            self.assertEqual(strategies.route_cap(self.root, self.cfg), 1)
+            strategies.assign(self.root, 1)
+            strategies.mark(self.root, "ST1", "blocked")
+            with self.assertRaises(dp.StrategiesExhausted):
+                await self.choose(2)
+            req.json.return_value = dict(id=self.root, quick=dict(max_strategies_tried=4))
+            await server.api_update_config(req)
+            self.assertEqual(await self.choose(2), "ST2")
 
     def test_legacy_reload_only_after_cooperative_exit_once(self):
         root = self.root
@@ -231,3 +257,71 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
             run_watch.inspect_launch(root, stop, resume)
             stop.assert_called_once()
         resume.assert_not_called()
+
+
+class ExtraPlansTest(unittest.TestCase):
+    """"Grant N more plans" adds N to what the strategy may already use, on every path."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.cfg = {"prover": {"mode": "tight"}, "decomposition": {
+            "strategist": {"enabled": True, "attempts_per_strategy": 2}}}
+        rows = [{"id": f"ST{i}", "name": f"Route {i}"} for i in (1, 2)]
+        Path(strategies.map_file(self.root)).write_text(yaml.safe_dump({"strategies": rows}), "utf8")
+
+    def allowance(self, sid):
+        entry = strategies.statuses(self.root)[sid]
+        return max(2, entry.get("manual_until", 0))
+
+    def test_switch_and_live_grant_add_the_same_plans(self):
+        head = branches.allocate(self.root, "b1")
+        strategies.steer(self.root, "b1", "ST2", head, extra=3, config=self.cfg)
+        self.assertTrue(strategies.apply_steering(self.root, "b1", self.cfg))
+        self.assertEqual(strategies.statuses(self.root)["ST2"]["attempts"], [head])
+        self.assertEqual(self.allowance("ST2"), 2 + 3)       # base two, plus three more
+        strategies.grant_active(self.root, self.cfg, "ST2", 2)
+        self.assertEqual(self.allowance("ST2"), 2 + 3 + 2)   # never shrinks, adds on top
+
+
+class BranchLimitTest(unittest.TestCase):
+    def test_branches_have_no_upper_limit(self):
+        cfg = {"decomposition": {"parallel": {"branches": 12}}}
+        self.assertEqual(projects.quick(cfg)["branches"], 12)
+        projects.apply_quick(cfg, branches=20)
+        self.assertEqual(projects.quick(cfg)["branches"], 20)
+        with self.assertRaises(ValueError):
+            projects.apply_quick(cfg, branches=0)
+
+
+class SettleTest(unittest.TestCase):
+    """The route portfolio decides alone whether a judged strategy gets another plan."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.cfg = {"decomposition": {"strategist": {"enabled": True, "attempts_per_strategy": 2}}}
+        Path(strategies.map_file(self.root)).write_text(
+            yaml.safe_dump({"strategies": [{"id": "ST1", "name": "Route"}]}), "utf8")
+
+    def test_viable_keeps_until_the_allowance_then_closes(self):
+        strategies.assign(self.root, 1)
+        self.assertIsNone(strategies.settle(self.root, "ST1", 1, "VIABLE", self.cfg))
+        strategies.assign(self.root, 2, keep="ST1")
+        self.assertEqual(strategies.settle(self.root, "ST1", 2, "VIABLE", self.cfg), "exhausted")
+
+    def test_refuted_closes_at_once(self):
+        strategies.assign(self.root, 1)
+        self.assertEqual(strategies.settle(self.root, "ST1", 1, "REFUTED", self.cfg), "failed")
+        self.assertEqual(strategies.statuses(self.root)["ST1"]["status"], "failed")
+
+    def test_declined_chair_switch_drops_the_request(self):
+        head = branches.allocate(self.root, "b1")
+        strategies.steer(self.root, "b1", "ST1", head, config=self.cfg,
+                         chair={"id": "d1", "action": "switch", "reason": "r", "previous": None, "pending": True, "operator": True})
+        with self.assertRaises(ValueError):
+            strategies.decide_switch(self.root, "b1", "other", True)
+        strategies.decide_switch(self.root, "b1", "d1", False)
+        self.assertNotIn("b1", strategies.steering(self.root))

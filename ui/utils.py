@@ -49,7 +49,7 @@ CODEX_REASONING_LEVELS = ("ultra", "max", "xhigh", "high", "medium", "low")
 
 def load_config(path: str) -> dict:
     """Read a YAML config file and return the parsed dict."""
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 
 
@@ -82,7 +82,7 @@ def file_nonempty(path: str) -> bool:
     if not os.path.exists(path):
         return False
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return bool(f.read().strip())
     except OSError:
         return False
@@ -152,7 +152,8 @@ def decomp_root(output_dir: str) -> str:
 
 
 def attempt_dir(output_dir: str, n: int) -> str:
-    return os.path.join(decomp_root(output_dir), f"attempt_{n}")
+    import attempt_store
+    return attempt_store.attempt_dir(output_dir, n)
 
 
 def revision_dir(output_dir: str, n: int, m: int) -> str:
@@ -187,54 +188,11 @@ _LAST_UPDATED_RE = re.compile(r"\*\*Last Updated:\*\*\s*(.+)")
 
 
 def parse_status_md(output_dir: str) -> dict:
-    """Parse ``decomposition/STATUS.md`` into a dict.
-
-    Looks for a markdown table with rows for State/Attempt/Revision/Proof
-    and a ``Recent Activity`` section. Returns sentinel values when fields
-    are missing.
-    """
-    path = os.path.join(decomp_root(output_dir), "STATUS.md")
-    result = {
-        "state": "",
-        "attempt": None,
-        "revision": None,
-        "proof": None,
-        "last_updated": "",
-        "recent_activity": "",
-        "raw": "",
-    }
-    raw = read_file(path)
-    if not raw.strip():
-        return result
-    result["raw"] = raw
-
-    last_match = _LAST_UPDATED_RE.search(raw)
-    if last_match:
-        result["last_updated"] = last_match.group(1).strip()
-
-    # Walk the lines, picking out table rows
-    for line in raw.splitlines():
-        m = _STATUS_ROW_RE.match(line)
-        if not m:
-            continue
-        key = m.group(1).strip().lower()
-        value = m.group(2).strip()
-        if key == "state":
-            result["state"] = value
-        elif key in ("attempt", "revision", "proof"):
-            try:
-                result[key] = int(value)
-            except ValueError:
-                pass
-
-    # Recent Activity = paragraph after the "## Recent Activity" header
-    activity_pos = raw.lower().find("## recent activity")
-    if activity_pos != -1:
-        tail = raw[activity_pos:].split("\n", 1)
-        if len(tail) > 1:
-            result["recent_activity"] = tail[1].strip()
-
-    return result
+    """The proof line's status (attempt_store.status) in the UI's field names."""
+    import attempt_store
+    s = attempt_store.status(output_dir)
+    return {"state": s["state"], "attempt": s["attempt"], "revision": s["revision"], "proof": s["proof"],
+            "last_updated": s["last_update"], "recent_activity": s["recent_activity"]}
 
 
 def is_summary_complete(output_dir: str) -> bool:
@@ -316,7 +274,7 @@ def parse_token_usage(output_dir: str) -> dict | None:
     if not os.path.exists(path):
         return None
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except (json.JSONDecodeError, OSError):
         return None

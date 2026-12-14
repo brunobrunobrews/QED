@@ -4,7 +4,7 @@ from contextlib import ExitStack
 from contextvars import ContextVar
 import json
 import time
-from board import _Lock
+from locks import FileLock
 import os
 from pathlib import Path
 import uuid
@@ -32,7 +32,7 @@ def _state(root, run_id):
 
 
 def request(root, run_id, *, reversible=False):
-    with _Lock(str(Path(root) / ".qed-stop.lock")):
+    with FileLock(str(Path(root) / ".qed-stop.lock")):
         if requested(root, run_id):
             return pending_id(root, run_id)
         token = uuid.uuid4().hex if reversible else None
@@ -67,7 +67,7 @@ def request_tree(leader, runs, *, immediate=False, crash=False):
     """An ancestor owns the entire stop, including any earlier child requests."""
     with ExitStack() as locks:
         for path in sorted(runs):
-            locks.enter_context(_Lock(str(Path(path, ".qed-stop.lock"))))
+            locks.enter_context(FileLock(str(Path(path, ".qed-stop.lock"))))
         ids = {path: beat.get("switch_run") for path, beat in runs.items()}
         previous = {path: _state(path, run) for path, run in ids.items() if requested(path, run)}
         if previous.get(leader, {}).get("inherited") and not immediate:
@@ -80,6 +80,7 @@ def request_tree(leader, runs, *, immediate=False, crash=False):
                       and all(b.get("abort_safe_stop") for b in runs.values())
                       and all(state.get("token") for state in previous.values()))
         token = uuid.uuid4().hex if reversible else None
+        group = uuid.uuid4().hex if not immediate and not crash else None
         until = time.time() + 5 if token else 0
         written = []
         try:
@@ -87,7 +88,7 @@ def request_tree(leader, runs, *, immediate=False, crash=False):
                 # Immediate Stop only invalidates pending requests before processes exit.
                 if immediate and path not in previous:
                     continue
-                state = dict(run=run, token=token, until=until, members=len(ids),
+                state = dict(run=run, token=token, until=until, members=len(ids), group=group,
                              inherited=path != leader or bool(previous.get(path, {}).get("inherited")))
                 _write(Path(path, ".qed-stop-state"), json.dumps(state))
                 written.append(path)
@@ -108,7 +109,7 @@ def abort_tree(leader, run, token, runs):
         return False
     with ExitStack() as locks:
         for path in sorted(runs):
-            locks.enter_context(_Lock(str(Path(path, ".qed-stop.lock"))))
+            locks.enter_context(FileLock(str(Path(path, ".qed-stop.lock"))))
         # Another Harness process may have adopted this stop while we waited for locks.
         if pending_tree(leader, run, runs) != token:
             return False
@@ -127,7 +128,7 @@ def abort(root, run_id, token):
 
 
 def commit(root, run_id, token):
-    with _Lock(str(Path(root) / ".qed-stop.lock")):
+    with FileLock(str(Path(root) / ".qed-stop.lock")):
         if not requested(root, run_id):
             return False
         state = _state(root, run_id)
@@ -150,8 +151,8 @@ def requested(root, run_id):
 
 async def checkpoint():
     """Hold queued calls at their boundary until withdrawal or final shutdown."""
-    from model_runner import _HB, _ACTIVE
-    root, run_id = _HB["dir"], _HB.get("switch_run")
+    import model_runner
+    root, run_id, _ACTIVE = model_runner.run_dir(), model_runner.run_id(), model_runner.active_calls()
     if not requested(root, run_id):
         return
     own = _ACTIVE.get(current_call.get(), {})
@@ -183,8 +184,8 @@ async def delay(seconds):
 
 def crash_stop(error):
     """Stop taking new work while other calls reach their save points."""
-    from model_runner import _HB
-    root, run = _HB.get("dir"), _HB.get("switch_run")
+    import model_runner
+    root, run = model_runner.run_dir(), model_runner.run_id()
     if not root or not run:
         return
     _write(Path(root, ".qed-crash.json"), json.dumps({

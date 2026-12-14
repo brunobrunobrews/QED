@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { MathText } from './MathText';
 import { ModelWheel } from './ModelWheel';
 import { LimitWheel } from '../../../../../web/src/lib/components/LimitWheel';
-import { useSlidingPill } from '../useSlidingPill';
+import { useSlidingPill } from '../../../../../web/src/lib/useSlidingPill';
 import { api } from '../api';
 import { magiDisplayText, magiRoleLabel } from '../magi';
 
@@ -223,11 +223,6 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
         }
         if (result.effortTiming) toast.success(result.effortTiming === 'next'
           ? 'Effort updated for the next call' : 'Effort saved for the next start or resume');
-        if (running && patch.branches) {
-          toast.success(project.meta.live_branches
-            ? 'Parallel strategy count updated'
-            : 'Strategy count saved for the next run');
-        }
         if (running && patch.hitl_mode) {
           toast.success(project.meta.live_timing
             ? 'Approval mode updated for the next checkpoint'
@@ -420,15 +415,13 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 </button>
                 <AnimatePresence>
                   {openPop === 'branches' ? (
-                    <motion.div key="br-pop" className="pop-card br-pop" {...POP_MOTION}>
+                    <motion.div key="br-pop" className="pop-card br-pop" style={{ maxHeight: 'min(55vh, 27rem)', overflowY: 'auto' }} {...POP_MOTION}>
                       <div className="pop-cap">Parallel Branches</div>
                       <div className="muted">Each attached subproject uses one parent slot.</div>
-                      {[
-                        { v: 1, lbl: '1 strategy (serial)' },
-                        { v: 2, lbl: '2 parallel branches' },
-                        { v: 3, lbl: '3 parallel branches' },
-                        { v: 4, lbl: '4 parallel branches' },
-                      ].map((opt) => (
+                      {/* No upper limit: the list always reaches four past the current count. */}
+                      {Array.from({ length: Math.max(8, quick.branches + 4) }, (_, i) => i + 1).map((v) => ({
+                        v, lbl: v === 1 ? '1 strategy (serial)' : `${v} parallel branches`,
+                      })).map((opt) => (
                         <button
                           key={opt.v}
                           type="button"
@@ -619,7 +612,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 </button>
               ) : (
                 <button type="button" className="btn-pill primary" disabled={project?.meta?.inherited_stop} onClick={startRun}>
-                  {started ? 'Continue' : 'Start'}
+                  {project?.meta.resume_children ? 'Continue (+' + project.meta.resume_children + ')' : started ? 'Continue' : 'Start'}
                 </button>
               )}
             </>

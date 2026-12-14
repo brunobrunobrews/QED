@@ -4,8 +4,8 @@ import unittest
 import server
 import projects
 import model_handoff
-from decomposition_prover import get_agent_role_cfg, apply_tier, reports_pass
-from strategist_panel import _seat_role_cfg
+from decomposition_prover import reports_pass
+from roles import apply_tier, seat
 
 
 class AgentRoles(unittest.TestCase):
@@ -29,7 +29,7 @@ class AgentRoles(unittest.TestCase):
     def test_seats_and_all(self):
         c = projects.apply_quick(self.cfg, strategist_count=5, strategist="gpt-test")
         for i in range(1, 6):
-            self.assertEqual(_seat_role_cfg(c, get_agent_role_cfg(c, "strategist"), i)["model"], "gpt-test")
+            self.assertEqual(seat(c, i)["model"], "gpt-test")
         projects.apply_quick(c, strategist_3="gpt-custom", regulator="gpt-custom")
         projects.apply_quick(c, all_agents="gpt-6.3-astra")
         q = server._quick_controls(c)
@@ -69,6 +69,6 @@ class AgentRoles(unittest.TestCase):
     def test_effort_does_not_pin_strategist_model(self):
         c = projects.apply_quick(self.cfg, strategist="gpt-first", strategist_1_effort="medium")
         projects.apply_quick(c, strategist="gpt-second")
-        role = _seat_role_cfg(c, get_agent_role_cfg(c, "strategist"), 1)
+        role = seat(c, 1)
         self.assertEqual(role["model"], "gpt-second")
         self.assertEqual(role["reasoning_effort"], "medium")

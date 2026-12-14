@@ -536,6 +536,20 @@ For Codex, update with `npm install -g @openai/codex@latest` if your CLI does no
 
 After completing either track, run the [Runtime Checks](#runtime-checks), then use the shared [UI](#quick-start-ui-mode--recommended), [terminal](#quick-start-terminal--alternative), or [standalone verifier](#standalone-proof-verifier) instructions above. The live check consumes usage under the authentication method you selected.
 
+### Subagents
+
+Every agent can hand independent side tasks to subagents (checking a special case, computing an example, looking for a counterexample). It ends its answer with a `qed-subagents` block; the harness runs the tasks in parallel, records them in `<run>/subagents/`, posts a board event and asks the agent again with the results. The Overview lens lists each subagent with its caller, state, model and result. Configure it in `config.yaml`:
+
+```yaml
+subagents:
+  enabled: true
+  max_per_call: 3   # subagents one answer may start
+  max_rounds: 1     # rounds before the agent must answer
+  tier: ""          # "" = the caller's model, or a tier name
+```
+
+Each subagent is a model call, and the caller is asked a second time, so heavy use increases quota usage.
+
 ### Per-Agent Model Selection
 
 Every agent role is configured as a dict with at least a `provider` field. Any other field overrides the corresponding knob from the global `claude:` / `codex:` / `gemini:` section for that one agent. Knobs you don't set fall back to the global section.
@@ -594,6 +608,12 @@ In Tight mode, **Fresh plans**, **Plan edits** and **Proof retries** apply at th
 Open **Steer strategy**, choose the branch and destination, and confirm **Switch at checkpoint**. The current stage finishes before the branch parks its attempt. Selecting a paused strategy on its original branch resumes the saved files. Selecting a blocked, exhausted or new route authorizes a fresh plan, even if the previous budget was spent. Active, refuted and delegated routes are unavailable. A stopped project queues the switch for **Continue**.
 
 For example, while STEP8 owns the only 4CT slot, the parent waits. After an unproved return, use **Steer strategy** on 4CT to switch from ST2 to ST1, or use **Grant child more plans** on STEP8 to retry the same child. Select its strategy and the number of additional plans. The child waits for its parent slot before spending quota. A running child can receive more plans on its active strategy. The judge can still move on when the route is blocked or refuted. A stopped parent queues a retry until Continue.
+
+**Steering through the Chair.** On the Board, ask §@strategist§ directly, for example “Switch b2 to ST3” or “Abandon ST4 on b1 and try ST7”. The Chair can also suggest a change during synthesis or a blocker review if it finds concrete evidence of a dead end. A switch parks the current checkpoint. Abandonment keeps the files but takes the route out of automatic selection. The Chair cannot override a delegated slot, take another branch’s assignment, or grant itself more budget. HITL waits for approval or rejection on the affected branch. Other branches can continue.
+
+**Live counts.** The strategy pill sets concurrent branches (one or more, with no upper limit). Settings also controls the number of panelists (1–5) and the distinct-strategy limit (0 means unlimited). Coverage in Auto still reserves the first try on each route. Increasing a count can increase quota usage.
+
+**Interrupted strategy reviews.** In Tight mode, Continue finishes a pending strategy map, expansion or stagnation review on its original attempt before branches choose routes. QED reuses saved proposals and matching critiques. If the Chair’s validated result is already saved, QED finishes applying it locally. A partial draft never spends a review or triggers map approval.
 
 **Crash recovery.** A branch crash requests Safe Stop so surviving work can checkpoint. A running Harness server watches for crashes and unexpected process exits and stops the attached project tree. Check the Board and Activity before continuing. A process that already exited can only resume from its last saved work.
 
@@ -695,14 +715,14 @@ Replace both IDs with those from your project. QED reads the blocked strategy's 
 
 If the Chair confirms the finding, QED requests Safe Stop for that child and its attached descendants and alerts the immediate parent Chair. After the stop, QED rechecks the delegation, retires only the original blocked attempt’s strategy and saves the reasoning in `subprojects/<request>-refutation.md`. Other strategies keep their assignments. A stopped parent stays stopped. A nested finding goes up one level. Each further escalation requires its own evidence and review.
 
-**Handoff and return.** Each child inherits the parent’s full strategist panel, including each seat’s model and effort, the Chair and the approval settings. The panel proposes and critiques ideas in parallel before the Chair synthesizes the map. The child pursues one strategy at a time. Its initial three-strategy cap extends to cover its map when **Cover every strategy in Auto** is on. Changing panel size affects the next planning round. The Chair's statement becomes its problem. Its brief links to `human_help/brief_files/parent-context.md` with the parent theorem, constraints, original plan, judgment and excerpts of prior proof work. The parent stores request records and evidence in `subprojects/`. Only a matching verified child result returns a proof there. The waiting branch retries the same strategy with a fresh attempt and must check the proof and hypotheses. For an older strategy whose branch has moved on, choose **Revisit ST1** after the proof returns to prioritize it for the next free assignment. Existing assignments and overall budget stay intact. The parent still needs its own verification.
+**Handoff and return.** Each child inherits the parent’s full strategist panel, including each seat’s model and effort, the Chair and the approval settings. The panel proposes and critiques ideas in parallel before the Chair synthesizes the map. The child pursues one strategy at a time. Its initial three-strategy cap extends to cover its map when **Cover every strategy in Auto** is on. A size change during a panel takes effect between phases. QED keeps completed proposals and refreshes critiques if the peer group changes. The Chair's statement becomes its problem. Its brief links to `human_help/brief_files/parent-context.md` with the parent theorem, constraints, original plan, judgment and excerpts of prior proof work. The parent stores request records and evidence in `subprojects/`. Only a matching verified child result returns a proof there. The waiting branch retries the same strategy with a fresh attempt and must check the proof and hypotheses. For an older strategy whose branch has moved on, choose **Revisit ST1** after the proof returns to prioritize it for the next free assignment. Existing assignments and overall budget stay intact. The parent still needs its own verification.
 
 ### Nested subprojects and stopping a branch
 
 A child can have its own blocked theorem. Its Chair can delegate that theorem to a grandchild under the same rules. The parent branch waits for the child, and the child branch waits for the grandchild. Each proof returns one level at a time. QED checks for repeated ancestor statements and asks for approval beyond three generations of automatic delegation. There is no hard depth limit. HITL applies at every level.
 
 - **Stop a subproject directly** to return the unresolved step to the waiting branch. The dialog names the parent strategy and explains the effect. When the stop takes effect, QED tells the parent Chair on the Board and resumes the same strategy from its saved attempt in a new attempt slot. The branch gets no proof credit. If the parent itself is stopped, the branch resumes when you continue it. If the original branch has moved on, use **Revisit** to prioritize the historical strategy.
-- **Stop a parent** to apply your choice to its attached descendants, including grandchildren. Immediate Stop interrupts active calls. Safe Stop allows active calls to checkpoint, and fails before issuing any stops if a live runner cannot accept it. Only the initiating project can abort the group, and only until one member commits. If a parent requests Safe Stop while a child’s stop is pending, the parent takes control. The child’s old Abort button can no longer cancel the stop. A stop inherited from a parent preserves the dependency. To continue the whole tree later, resume the stopped projects from their sidebar entries. Independent children released with **Release child** are outside the cascade.
+- **Stop a parent** to apply your choice to its attached descendants, including grandchildren. Immediate Stop interrupts active calls. Safe Stop allows active calls to checkpoint, and fails before issuing any stops if a live runner cannot accept it. Only the initiating project can abort the group, and only until one member commits. If a parent requests Safe Stop while a child’s stop is pending, the parent takes control. The child’s old Abort button can no longer cancel the stop. A stop inherited from a parent preserves the dependency. Use **Continue** on the parent to resume the attached projects that took part in the same Safe Stop. The button shows the number of children that will resume. Projects stopped separately, completed projects and approval or quota waits keep their own state. Independent children released with **Release child** are outside the cascade.
 - **Stop an intermediate project** to do both. Its descendants stop and its own parent receives the unresolved handoff. Siblings keep running.
 
 ## Resuming a Run
@@ -731,7 +751,8 @@ Each pipeline stage writes logs to its own directory under `<output>/`:
 | `AUTO_RUN_STATUS.md.history` | Same directories | Append-only event history with timestamps. |
 | `AUTO_RUN_LOG.txt` | Same directories | Full streaming output from all agent calls — tool invocations, model responses, token stats. |
 | `TOKEN_USAGE.md` | `<output>/` root | Running total of tokens used, broken down per call and per provider. Updated after every agent call. |
-| `STATUS.md` | `decomposition/` | Current decomposition state — attempt, revision, proof number, current activity. |
+| `status.json` | `decomposition/` | Current decomposition state — attempt, revision, proof number, current activity. Updated under a lock. |
+| `STATUS.md` | `decomposition/` | The same state rendered for reading. |
 | `log.txt` | `decomposition/` | Timeline of all decomposition agent calls. |
 
 ## Output Structure
@@ -750,7 +771,8 @@ For Medium / Hard problems the full layout below is produced. **Easy** problems 
 │   └── related_work.md                   #   Applicable theorems (Medium / Hard only)
 ├── summary_log/                          # Stage 2 logs (Medium / Hard only)
 └── decomposition/                        # Stage 1 artifacts (Medium / Hard only)
-    ├── STATUS.md                         # Current state (attempt, revision, proof, activity)
+    ├── status.json                       # Current state (attempt, revision, proof, activity)
+    ├── STATUS.md                         # The same state, rendered for reading
     ├── log.txt                           # Timeline of all agent calls
     ├── failure_analysis.md               # Written when all retry limits exhausted
     └── attempt_N/

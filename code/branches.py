@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import os
 
-from board import _Lock
+from locks import FileLock
 
 STATUSES = ("running", "exhausted", "done", "stopped")
 
@@ -43,8 +43,8 @@ def _save(out: str, reg: dict) -> None:
     os.replace(tmp, _path(out))
 
 
-def _lock(out: str) -> _Lock:
-    return _Lock(_path(out) + ".lock")
+def _lock(out: str) -> FileLock:
+    return FileLock(_path(out) + ".lock")
 
 
 def registry(out: str) -> dict:

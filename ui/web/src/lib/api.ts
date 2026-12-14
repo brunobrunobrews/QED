@@ -1,5 +1,19 @@
 // Typed fetch & WebSocket bridge to ui/server.py
 
+export interface Subagent {
+  id: string;
+  parent: string;
+  branch: string;
+  task: string;
+  context: string;
+  state: 'running' | 'done' | 'failed' | 'cancelled';
+  provider: string;
+  model: string;
+  started: number;
+  ended: number | null;
+  result: string;
+}
+
 async function req<T = any>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   const data = await res.json().catch(() => ({}));
@@ -52,6 +66,7 @@ export const api = {
     ),
   getFile: (id: string, rel: string) =>
     req<{ rel: string; content: string }>(`/api/file?id=${encodeURIComponent(id)}&rel=${encodeURIComponent(rel)}`),
+  subagents: (id: string) => req<{ subagents: Subagent[] }>(`/api/project/subagents?id=${encodeURIComponent(id)}`),
   lookupLedger: (id: string, addr: string) =>
     req<{ address: string; makers: any[]; path: string | null }>(
       `/api/ledger/lookup?id=${encodeURIComponent(id)}&addr=${encodeURIComponent(addr)}`,
@@ -89,6 +104,8 @@ export const api = {
       jsonInit('POST', { id, text, ...opts }),
     ),
   start: (id: string, prioritize?: string) => req('/api/project/start', jsonInit('POST', { id, prioritize })),
+  chairDecision: (id: string, branch: string, decision: string, approve: boolean) =>
+    req('/api/project/chair-decision', jsonInit('POST', { id, branch, decision, approve })),
   steer: (id: string, branch: string, attempt: number, strategy: string, extra: number, request?: string) =>
     req('/api/project/steer', jsonInit('POST', { id, branch, attempt, strategy, extra, request })),
   subproject: (id: string, request: string, action: 'approve' | 'decline' | 'reopen' | 'release') =>

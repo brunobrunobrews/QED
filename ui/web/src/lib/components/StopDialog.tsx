@@ -109,7 +109,7 @@ export function StopDialog({ target, close, refresh, onImmediate }: {
       </p>}
       {!target.inherited_stop && children > 0 && <p role="alert">
         <strong>{children} active {children === 1 ? 'subproject' : 'subprojects'}</strong> will also stop,
-        including nested runs. Your choice applies to all of them. Waiting branches stay paused.
+        including nested runs. Waiting branches stay paused. After Safe Stop, Continue resumes the attached runs that stopped together.
         {target.pending_stop && ' Abort applies to the group until the first run commits.'}
       </p>}
       {!target.inherited_stop && <>

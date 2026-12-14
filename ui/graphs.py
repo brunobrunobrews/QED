@@ -44,7 +44,7 @@ H = {
 }
 STATUS_COLOR = {"verified": H["ok"], "accepted": H["ok"], "succeeded": H["ok"], "failing": H["bad"],
                 "failed": H["bad"], "refuted": H["bad"], "blocked": H["warn"], "active": H["accent"],
-                "proposed": H["violet"], "viable": H["violet"], "exhausted": H["dim"],
+                "proposed": H["violet"], "exhausted": H["dim"],
                 "archived": H["dim"], "untried": H["dim"], "proved by architect": H["warn"]}
 NODE = ('node [shape=box, style="rounded,filled", fontname="Open Sans", fontsize=11, margin="0.16,0.08", '
         f'penwidth=1.3, color="{H["line"]}", fillcolor="{H["panel2"]}", fontcolor="{H["text"]}"];')
@@ -330,7 +330,7 @@ def render_project_graph(out_dir: str) -> None:
         return
     st.graphviz_chart(project_graph_dot(out_dir, steps, untried, bank, allrev), width="stretch")
     st.caption("Clusters: strategies (blue active, green succeeded, red refuted, amber blocked, "
-               "violet viable, gray out of attempts, dashed untried). Attempts (with branch) are outlined "
+               "gray out of attempts, dashed untried). Attempts (with branch) are outlined "
                "blue, red when failing, green when accepted. "
                "Notes: partial results, counterexamples, and failed approaches from the bank. "
                "Use the chart's fullscreen button to enlarge it.")
@@ -530,7 +530,6 @@ def render_comm(out_dir: str) -> None:
 STATUS_ICON = {
     "untried": "○ untried",
     "active": "● active",
-    "viable": "◐ viable",
     "failed": "✕ refuted",
     "blocked": "▲ blocked",
     "exhausted": "◌ exhausted",
@@ -541,7 +540,7 @@ STATUS_ICON = {
 def render_strategies(out_dir: str) -> None:
     import streamlit as st
     import strategies
-    theme.section_header("Strategies", "Candidate proof routes, judge verdicts, and learned selection scores.")
+    theme.section_header("Strategies", "Candidate proof routes and judge verdicts.")
     if not out_dir or not os.path.isdir(out_dir):
         theme.empty_state("No project selected", "Pick or start a project to inspect its strategies.")
         return
@@ -555,7 +554,6 @@ def render_strategies(out_dir: str) -> None:
     stat = strategies.statuses(out_dir)
     order = {s["id"]: i for i, s in enumerate(strategies.ordered_untried(out_dir))}
     import selection
-    mean, _ = selection.posterior(selection.observations(out_dir))
     ctxs = selection.load(out_dir)["contexts"]
     level_name = {1: "1 repair", 2: "2 lemma + support", 3: "3 lemma", 4: "4 idea", 5: "5 as strong", 6: "6 false"}
     rows = []
@@ -568,8 +566,6 @@ def render_strategies(out_dir: str) -> None:
                      "Attempts": ", ".join(map(str, v["attempts"])),
                      "Reward": ", ".join(f"{r['reward']:.2f}" for r in v.get("rewards", [])),
                      "Gap level": level_name.get((ctxs.get(s["id"]) or {}).get("level"), ""),
-                     "Predicted": round(selection.predicted(ctxs.get(s["id"]) or selection.first_context(), mean), 2)
-                     if v["status"] in ("untried", "viable") else None,
                      "Verdict": (v.get("judgments") or [{}])[-1].get("verdict", ""),
                      "Gap / note": (v.get("judgments") or [{}])[-1].get("gap") or v["note"]})
     counts = {k: sum(1 for v in stat.values() if v["status"] == k) for k in strategies.STATUSES}
@@ -586,16 +582,8 @@ def render_strategies(out_dir: str) -> None:
     st.caption("**Next**: position in the strategist's ranking. **Reward**: verifiers' outcome of each "
                "attempt, 0 to 1 (1 = verified proof; otherwise the verified share of the plan, key steps "
                "double, plus a little for a verified bank entry). **Gap level**: the judge's level for the "
-               "last attempt (1 a repair … 6 false). **Predicted**: reward the selection model predicts "
-               "for the next attempt; each decision draws from the posterior, so the highest usually, "
-               "not always, goes next.")
-    summ = selection.summary(out_dir)
-    with st.expander(f"Selection model: learned from {summ['n']} attempt(s) of this project"):
-        st.caption("Weight of each feature in the predicted reward (mean ± uncertainty). The level groups "
-                   "are base values; the graph measures add or subtract. With few attempts the prior "
-                   "dominates: it says actionable gaps resolve more often than open ones.")
-        st.dataframe([{"Feature": f, "Weight": w, "±": u} for f, (w, u) in summ["weights"].items()],
-                     hide_index=True)
+               "last attempt (1 a repair … 6 false). "
+               "**Next** follows the strategist's ranking unless the regulator names a strategy.")
     log = strategies.progress_log(out_dir)
     if len(log) > 1:
         st.caption("Reward per judged attempt (a flat line triggers the stagnation review).")

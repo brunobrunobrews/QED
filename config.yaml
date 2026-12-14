@@ -159,6 +159,16 @@ usage_limit:
   max_wait_hours: 24
   probe_minutes: 30
 
+# Subagents: any agent may hand independent side tasks (check a special case,
+# compute an example, look for a counterexample) to subagents by appending a
+# qed-subagents block. The harness runs them, records them in <run>/subagents/
+# (the UI lists them) and asks the agent again with their results.
+# tier: "" runs each subagent on its caller's model; or name a tier.
+subagents:
+  enabled: true
+  max_per_call: 3     # subagents one agent answer may start
+  max_rounds: 1       # rounds of subagents before the agent must answer
+
 tiers:
   # Highest tier: the strategist and the strategy judge decide what the whole
   # run tries. Put your strongest model here (e.g. claude-fable-5-2 if you
@@ -247,13 +257,6 @@ decomposition:
     max_expansions: 1            # EXPAND rounds before pausing for the user
     attempts_per_strategy: 2     # plan attempts a strategy gets while the judge says VIABLE
     max_strategies_tried: 0      # strategies to try before pausing (0 = no limit)
-    # Strategy selection: "llm" (default) — the Strategy Judge keeps VIABLE routes and
-    # the Regulator / Strategist ranking chooses the next route directly.
-    selection: "llm"
-    selection_seed: ""
-    # Stagnation protocol: if the last N judged attempts did not beat the best
-    # progress so far, the strategist reviews the failed routes, names the
-    # assumptions they share and adds strategies that drop them.
     stagnation_after: 3
     max_reframes: 1
     # When the strategy budget runs out the run pauses with a report
