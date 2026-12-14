@@ -73,6 +73,109 @@ function StrategyPicker({ project, data, child, refresh }: {
   </details>;
 }
 
+/** A running child drawn as the chain it belongs to: the waiting parent route,
+ *  the delegated step and the child, with what each outcome does to the parent. */
+function ChildLineage({ project, r, locked, open, release, prioritize, refresh }: {
+  project: any; r: Request; locked: boolean; open: () => void; release: () => void; prioritize: () => void; refresh: () => void;
+}) {
+  const [show, setShow] = useState<'' | 'statement' | 'report'>('');
+  const [granting, setGranting] = useState(false);
+  const [extra, setExtra] = useState('3');
+  const [busy, setBusy] = useState(false);
+  const slot = r.retry?.slots[0];
+  const routes = r.retry?.routes ?? [];
+  const openRoutes = routes.filter(x => x.status === 'untried' || x.status === 'active').length;
+  const parentState = project.meta.status === 'Waiting' ? 'waiting' : project.meta.running ? 'running' : 'stopped';
+  const resume = r.priority_from ? ` attempt ${r.priority_from}` : '';
+  const valid = Number.isInteger(+extra) && +extra > 0 && +extra <= 50;
+  const toggle = (part: 'statement' | 'report') => setShow(s => (s === part ? '' : part));
+
+  async function grant() {
+    if (!slot || !valid) return;
+    if (!window.confirm(`Grant ${extra} more plans to ${r.step} on ${slot.strategy || 'the strategy map'}? The child can spend additional quota.`)) return;
+    setBusy(true);
+    try {
+      await api.steer(project.meta.id, slot.branch, slot.attempt, slot.strategy || '', +extra, r.id);
+      toast.success('Additional plans authorized');
+      setGranting(false);
+      refresh();
+    } catch (e: any) { toast.error(e.message); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="lin">
+    <div className="lin-chain">
+      <div className="lin-node">
+        <span className="lin-kicker">Parent · {parentState}</span>
+        <strong>{r.strategy} on {r.branch}</strong>
+        <span className="lin-sub">{r.attempt ? `attempt ${r.attempt} · ` : ''}paused at {r.step}</span>
+      </div>
+      <div className="lin-wire" aria-hidden="true">
+        <span className="lin-wire-label">slot {r.slot}</span>
+        <span className="lin-pulse" />
+      </div>
+      <div className="lin-node lin-step">
+        <span className="lin-kicker">Delegated step</span>
+        <strong>{r.step}</strong>
+        <span className="lin-sub">{[r.attempt && 'attempt ' + r.attempt, r.revision && 'revision ' + r.revision].filter(Boolean).join(' · ') || r.strategy}</span>
+      </div>
+      <div className="lin-wire" aria-hidden="true"><span className="lin-pulse late" /></div>
+      <button className="lin-node lin-child" onClick={open} title="Open the child project">
+        <span className="lin-kicker"><span className="lin-dot" /> Child · {(r.status || 'unavailable').toLowerCase()}</span>
+        <strong>{slot?.strategy ? `${slot.strategy} · attempt ${slot.attempt}` : 'Choosing a route'}</strong>
+        <span className="lin-sub">{routes.length ? `${openRoutes} of ${routes.length} routes open` : 'Mapping routes'}</span>
+        <span className="lin-open">Open ↗</span>
+      </button>
+    </div>
+
+    <ul className="lin-forks">
+      <li><span className="lin-fork ok" />A verified proof returns: {r.branch} retries {r.strategy} with it first{resume ? `, ahead of${resume}` : ''}.</li>
+      <li><span className="lin-fork" />The child runs out of routes: {r.branch} resumes{resume} with {r.step} unproved.</li>
+      <li><span className="lin-fork warn" />You release it: {r.branch} moves on now; the child continues on its own.</li>
+    </ul>
+    {parentState === 'stopped' && <p className="lin-note">The parent is stopped. A child result will be saved for the next Continue.</p>}
+    {parentState === 'running' && <p className="lin-note">{r.slot} waits for {r.step}. Other available slots can continue.</p>}
+
+    <div className="lin-actions">
+      {slot && r.status === 'Running' && (granting
+        ? <div className="lin-grant">
+            <label>Extra plans <input type="number" min={1} max={50} value={extra} onChange={e => setExtra(e.currentTarget.value)} /></label>
+            <button className="btn-pill primary" disabled={locked || busy || !valid} onClick={grant}>Grant {valid ? extra : ''}</button>
+            <button className="btn-pill" onClick={() => setGranting(false)}>Cancel</button>
+          </div>
+        : <button className="btn-pill" onClick={() => setGranting(true)}>Grant more plans</button>)}
+      {r.can_prioritize && !r.priority_from && <button className="btn-pill" disabled={locked}
+        title="Start the parent and wait on this slot. A verified proof takes priority over the current checkpoint."
+        onClick={prioritize}>Wait &amp; prioritize {r.strategy}</button>}
+      <button className="btn-pill" aria-expanded={show === 'statement'} onClick={() => toggle('statement')}>Statement and handoff</button>
+      {r.budget_evidence && <button className="btn-pill" aria-expanded={show === 'report'} onClick={() => toggle('report')}>Progress report</button>}
+      <button className="btn-pill lin-release" disabled={locked}
+        title="Release the strategy without importing a proof. The child remains independent."
+        onClick={release}>Release child</button>
+    </div>
+    {r.retry && r.status !== 'Running' && <StrategyPicker project={project} data={r.retry} child={r} refresh={refresh} />}
+    <div className="lin-collapse" data-open={show === 'statement' || undefined}><div><Handoff r={r} /></div></div>
+    <div className="lin-collapse" data-open={show === 'report' || undefined}><div>
+      {r.budget_evidence && <MathText text={r.budget_evidence} block />}
+    </div></div>
+  </div>;
+}
+
+function Handoff({ r }: { r: Request }) {
+  return <div className="lin-handoff">
+    {r.justification && <>
+      <strong>Why this theorem matters</strong>
+      <MathText text={r.justification.reduction} block />
+      <strong>What would remain</strong>
+      <MathText text={r.justification.remaining_work} block />
+      <strong>Cheaper alternatives tried</strong>
+      <MathText text={r.justification.alternatives} block />
+    </>}
+    <MathText text={r.theorem} block />
+    <MathText text={r.context} block />
+  </div>;
+}
+
 interface Request {
   retry?: Steering;
   id: string;
@@ -187,7 +290,12 @@ export function Subprojects({ project, open, refresh, board, showDrafts }: {
         Draft {t} for Chair
       </button>)}
     </div>
-    {items.map(r => <div className="subproject-item" key={r.id}>
+    {items.map(r => r.state === 'started' && r.child && !r.waiting_slot ? <div className="subproject-item" key={r.id}>
+      <ChildLineage project={project} r={r} locked={!!locked} open={() => open(r.child!)}
+        release={() => decide(r, 'release')} prioritize={() => decide(r, 'prioritize')} refresh={refresh} />
+      {r.review_status && <p role="status">{r.review_status}</p>}
+      {r.error && <p role="alert">{r.error}</p>}
+    </div> : <div className="subproject-item" key={r.id}>
       <div className="subproject-bar">
         <span><b>{r.strategy} {r.step}</b> @{r.actor} {r.attempt && ' · attempt ' + r.attempt}
           {' · '}{r.state === 'started' ? r.status || 'Child unavailable' : r.state === 'deferred' ? 'Queued for Continue' : r.state}</span>
@@ -210,16 +318,7 @@ export function Subprojects({ project, open, refresh, board, showDrafts }: {
       {r.retry && <StrategyPicker project={project} data={r.retry} child={r} refresh={refresh} />}
       <details open={r.state === 'pending'}>
         <summary>Statement and handoff</summary>
-        {r.justification && <>
-          <strong>Why this theorem matters</strong>
-          <MathText text={r.justification.reduction} block />
-          <strong>What would remain</strong>
-          <MathText text={r.justification.remaining_work} block />
-          <strong>Cheaper alternatives tried</strong>
-          <MathText text={r.justification.alternatives} block />
-        </>}
-        <MathText text={r.theorem} block />
-        <MathText text={r.context} block />
+        <Handoff r={r} />
       </details>
       {r.state === 'deferred' && <p>When you continue this project, QED will recheck the handoff and current approval settings before starting a separate run.</p>}
       {r.state === 'started' && <p>
