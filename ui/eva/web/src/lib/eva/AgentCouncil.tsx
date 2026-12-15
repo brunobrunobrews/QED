@@ -3,15 +3,18 @@ import { toast } from 'sonner';
 import { api } from '../api';
 import { magiDisplayText } from '../magi';
 import { BoardMessage } from '../../../../../web/src/lib/components/BoardMessage';
+import { roleName } from '../../../../../web/src/lib/roles';
 
 interface Agent {
   role: string;
   name: string;
   active: unknown[];
   waiting?: boolean;
+  disabled?: boolean;
   waiting_until?: string;
   calls: number;
   now_text: string;
+  mode?: string;
   now_elapsed: string;
   elapsed_text: string;
   model: string;
@@ -84,7 +87,7 @@ export function AgentChannels({ agents, calls, onConnect }: {
             </svg>
             <b>{magiDisplayText(a.name)}</b>
             <span className="channel-model">{a.model || 'Default'}</span>
-            <small>{a.waiting ? 'QUOTA WAIT' : live ? 'LIVE' : a.calls ? a.calls + ' CALLS' : 'IDLE'}</small>
+            <small>{a.waiting ? 'QUOTA WAIT' : live ? a.mode || 'LIVE' : a.disabled ? 'OFF' : a.calls ? a.calls + ' CALLS' : 'IDLE'}</small>
           </button>
         })}
       </div>
@@ -159,7 +162,7 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
                   <span className="slab-front">
                     <strong>{number(i)}</strong><b>{magiDisplayText(a.name)}</b>
                     <span className="channel-model">{a.model || 'Default'}</span>
-            <small>{a.waiting ? 'QUOTA WAIT' : a.active.length ? 'LIVE' : 'STANDBY'}</small>
+            <small>{a.waiting ? 'QUOTA WAIT' : a.active.length ? a.mode || 'LIVE' : 'STANDBY'}</small>
                   </span>
                   <span className="slab-back"><strong>{number(i)}</strong><small>Q.E.D.</small></span>
                   <i className="edge-left" /><i className="edge-right" /><i className="edge-top" /><i className="edge-bottom" />
@@ -177,7 +180,7 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
             <div className="channel-log selectable" key={role}>
               {!thread.length && !isReplying && <small>No board messages for this channel.</small>}
               {thread.map(m => <article key={m.id}>
-                <b>#{m.id} / {magiDisplayText(m.from)} → {m.to?.length ? m.to.map(x => '@' + magiDisplayText(x)).join(' ') : 'board'}</b>
+                <b>#{m.id} / {magiDisplayText(roleName(m.from))} → {m.to?.length ? m.to.map(x => magiDisplayText(roleName(x))).join(', ') : 'board'}</b>
                 <BoardMessage key={m.ts} projectId={projectId} message={m} />
               </article>)}
               {isReplying && <article>
@@ -242,7 +245,7 @@ export function AgentTree({
                 className="nerve-row"
                 data-active={active ? 'true' : 'false'}
                 onClick={() => onConnect(a.role)}
-                title={`${name} / ${a.model || "Default"} · ${active ? 'ACTIVE' : a.waiting ? 'QUOTA WAIT (INACTIVE)' : 'INACTIVE'} · ${a.calls} calls`}
+                title={`${name} / ${a.model || "Default"} · ${active ? 'ACTIVE' : a.waiting ? 'QUOTA WAIT (INACTIVE)' : a.disabled ? 'OFF IN SETTINGS' : 'INACTIVE'} · ${a.calls} calls`}
               >
                 <span className="nerve-code">A-{number(i)}</span>
                 <span className="nerve-trace" aria-hidden>
@@ -250,7 +253,7 @@ export function AgentTree({
                 </span>
                 <span className="nerve-slab">
                   <i className="nerve-tab" aria-hidden />
-                  <span className="nerve-lbl">{name}</span>
+                  <span className="nerve-lbl">{name}{a.disabled && " (off)"}</span>
                   <span className="nerve-model">{a.model || 'Default'}</span>
                 </span>
               </button>

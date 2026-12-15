@@ -3,7 +3,7 @@ import asyncio
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import decomposition_prover as dp
 import strategist_panel
@@ -24,6 +24,7 @@ class StatusDisplay(unittest.TestCase):
             dp.DecompositionLogger(out, "b1")
             self.assertEqual(status(out), ("STARTING", 4))
 
+    @patch("knowledge.map_event", AsyncMock(return_value=""))
     def test_panel_reports_its_own_attempt(self):
         with tempfile.TemporaryDirectory() as out:
             log = dp.DecompositionLogger(out, "b1")

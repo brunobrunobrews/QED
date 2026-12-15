@@ -18,6 +18,12 @@ def save(root, role, provider, model, summary):
 def role_for(config, handle):
     if not handle:
         return None
+    import roles
+    if handle in roles.SPECIALISTS:
+        agent = roles.raw(config, handle)
+        if agent.get("model") or agent.get("provider") and not agent.get("tier"):
+            return None
+        return agent.get("tier") or roles.raw({}, handle).get("tier")
     decomp = config.get("decomposition") or {}
     if handle in ("literature_survey", "proof_summary", "proof_writeup"):
         agent = (config.get("pipeline") or {}).get(handle) or {}

@@ -7,6 +7,9 @@ from unittest.mock import patch
 from starlette.requests import Request
 
 import server
+import diff_view
+import strategies
+import telemetry
 import board
 
 
@@ -55,3 +58,55 @@ class BoardExpansionTests(unittest.TestCase):
         (panel / "map_a3_ideation_1.md").write_text(reply + " twice", encoding="utf8")
         self.assertEqual(self.fetch(msg["id"]).status_code, 404)
         self.assertEqual(self.fetch("invalid").status_code, 400)
+
+    def test_long_prose_in_board_and_inbox(self):
+        reply = "A finding with details. " * 86 + "Exception at the end."
+        item, = board.ingest_response_posts(self.root, "proof_summary", reply)
+        self.assertEqual(item["text"], reply)
+        self.assertEqual(telemetry.inbox_items(str(self.root))[0]["detail"], reply)
+        self.assertEqual(json.loads(self.fetch(item["id"]).body)["text"], reply)
+
+    def test_strategy_fields_survive_storage_and_table_rendering(self):
+        Path(strategies.map_file(self.root)).write_text("strategies: [{id: ST1}]", encoding="utf8")
+        strategies.assign(self.root, 1)
+        long = ("Concrete evidence " * 130) + "Final hypothesis."
+        judgment = dict.fromkeys(("gap", "strongest", "next", "reopen_if", "level_evidence",
+                                  "other_gaps", "if_proved"), long)
+        judgment.update(verdict="BLOCKED")
+        strategies.record_judgment(self.root, "ST1", 1, judgment)
+        stored = strategies.last_judgment(self.root, "ST1")
+        for field, value in judgment.items():
+            self.assertEqual(stored[field], value)
+        strategies.render(self.root)
+        self.assertIn(long, (self.root / "strategies/STRATEGIES.md").read_text("utf8"))
+
+    def test_legacy_judge_message_and_route_recover_only_matching_artifact(self):
+        Path(strategies.map_file(self.root)).write_text("strategies: [{id: ST1}]", encoding="utf8")
+        strategies.assign(self.root, 1)
+        result = "Partial result " * 40 + "Final result."
+        gap = "Boundary case " * 11 + "claim " + "More detail " * 50 + "Final gap."
+        advice = "Check parity " * 50 + "Final advice."
+        Path(strategies.judgment_file(self.root, 1, "ST1")).write_text(
+            f"VERDICT: BLOCKED\n**Strongest result:** {result}\n**Exact gap:** {gap}\n"
+            f"**Next attempt:** {advice}\n", encoding="utf8")
+        strategies.record_judgment(self.root, "ST1", 1, dict(
+            verdict="BLOCKED", gap=gap[:400], strongest=result[:400], next=advice[:400]))
+        card = server._build_routes(str(self.root))["cards"][0]
+        self.assertIn("Final result.", card["strongest"])
+        self.assertIn("Final gap.", card["blocker"])
+        self.assertEqual(card["judgments"][0]["next"], advice)
+        msg = board.post(self.root, "strategy_judge", "[b1] Strategy ST1 after attempt 1: BLOCKED. Gap: " + gap[:160])
+        self.assertIn("Final gap.", server._board_text(self.root, msg))
+        self.assertEqual(len(gap[:160].rstrip()), 159)
+        msg["from"] = "orchestrator"
+        self.assertIn("Final gap.", server._board_text(self.root, msg))
+        for wrong in (gap[:160].replace("Boundary", "Unrelated"), "x" * 160):
+            msg["text"] = "[b1] Strategy ST1 after attempt 1: BLOCKED. Gap: " + wrong
+            self.assertNotIn("Final gap.", server._board_text(self.root, msg))
+
+    def test_proof_step_notes_keep_final_lines(self):
+        long = "Consider the other endpoint. " * 50 + "Final constraint."
+        findings = diff_view.parse_verifier_findings(f"### STEP1\n**Verdict:** FAIL\n**Issues:** {long}")
+        self.assertEqual(findings["STEP1"]["issues"], long)
+        response = diff_view.parse_prover_responses(f"STEP1 FIXED: {long}")
+        self.assertEqual(response["STEP1"]["note"], long)

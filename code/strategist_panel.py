@@ -15,6 +15,7 @@ import asyncio
 import safe_stop
 from locks import replace_file
 import roles
+import lemma_bank
 import settings
 import json
 import os
@@ -164,9 +165,11 @@ def save_synthesis(out, mode, tag, reply, draft, choices, summary=None):
     import chair_actions
     import strategies
     reply = reply or ""
+    import board
     body = chair_actions.BLOCK.sub("", reply)
     if _blocked(body):
         raise RuntimeError("Strategy synthesis blocked. Resume to retry synthesis.")
+    body = board.strip_posts(body)
     block = re.search(r"(?is)```ya?ml\s*\n(.*?)```", body)
     text = _read(draft).strip() or (block.group(1) if block else body).strip()
     data = strategies.parse_map(text, strict=True)
@@ -215,6 +218,16 @@ def load_summary(out: str) -> dict[str, Any]:
         return {}
 
 
+def review_bank(out, attempt, mode, config):
+    if mode not in ("EXPAND", "REFRAME") or not settings.bank(config)["enabled"]:
+        return ""
+    try:
+        return lemma_bank.agent_view(out, attempt)
+    except (OSError, ValueError, TimeoutError) as exc:
+        print(f"[Strategist] Lemma bank unavailable: {exc}")
+        return ""
+
+
 async def run_panel(
     *,
     out: str,
@@ -248,11 +261,16 @@ async def run_panel(
     brief_file = os.path.join(out, "human_help", "strategist_brief.md")
     strat_file = strategies.map_file(out) if mode != "MAP" else ""
     status_file = os.path.join(out, "strategies", "STRATEGIES.md") if mode != "MAP" else ""
-    bank_file = os.path.join(out, "lemmas", "LEMMAS.md") if mode in ("EXPAND", "REFRAME") else ""
+    bank_file = review_bank(out, attempt, mode, config)
 
     opts = claude_opts_for_role_fn(config, role_cfg) if role_cfg.get("provider") == "claude" else claude_opts
     max_conc = max(1, int(((config.get("decomposition") or {}).get("parallel") or {}).get("max_concurrent_agents", 4)))
     sem = asyncio.Semaphore(max_conc)
+
+    import knowledge
+    chart = await knowledge.map_event(out, config, tracker, "before-" + tag,
+        dict(brief=_read(brief_file), survey=_read(related_work_file) if related_work_file else "",
+             history=_read(status_file) if status_file else ""))
 
     async def _ideate(p: dict) -> str:
         idx = p["index"]
@@ -275,6 +293,7 @@ async def run_panel(
         )
         prompt = _inline(prompt, _sources(
             [problem_file, brief_file, related_work_file, strat_file, status_file, bank_file]), brief_file)
+        prompt += chart
         async with sem:
             reply = await run_agent_fn(
                 agent_role_cfg=p["role_cfg"],
@@ -408,6 +427,8 @@ async def run_panel(
                      + packet + "\n" + _sources(critique_files + [brief_file, strat_file, status_file, bank_file])
                      + "\nEnd of reference documents. Return a fenced yaml block containing the full map "
                      "followed by the Markdown summary. The harness saves both. " + _brief_access(brief_file))
+    synth_prompt += await knowledge.map_event(out, config, tracker, "proposals-" + tag,
+        {f"Strategist {i}":_read(path) for i,path in enumerate(ideation_files,1)})
     reply = await run_agent_fn(
         agent_role_cfg=role_cfg,
         prompt=synth_prompt + chair_actions.instructions(out, choices),

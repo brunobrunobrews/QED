@@ -180,32 +180,8 @@ def pid(out: str) -> int | None:
 
 
 def _alive(p: int) -> bool:
-    if os.name == "nt":
-        # Avoid a blocking tasklist subprocess on every UI poll.
-        import _winapi
-        if not 0 < p <= 0xffffffff:
-            return False
-        try:
-            handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, p)
-        except OSError as exc:
-            # Only discard the PID file when Windows says the PID is invalid.
-            return exc.winerror != 87
-        try:
-            return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
-        finally:
-            _winapi.CloseHandle(handle)
-    try:
-        # Check /proc/<pid>/stat on Linux to avoid treating zombie children as alive
-        stat_p = f"/proc/{p}/stat"
-        if os.path.exists(stat_p):
-            st = open(stat_p, encoding="utf-8", errors="ignore").read()
-            rp = st.rfind(")")
-            if rp != -1 and st[rp + 2:rp + 3] == "Z":
-                return False
-        os.kill(p, 0)
-        return True
-    except OSError:
-        return False
+    from launch_guard import alive
+    return alive(p)
 
 
 def running(out: str) -> bool:
@@ -390,7 +366,14 @@ def _slug(text: str) -> str:
 def defaults() -> dict:
     path = DEFAULTS_PATH if os.path.exists(DEFAULTS_PATH) else ORIGINAL_CONFIG_PATH
     try:
-        return with_agent_roles(load_config(path))
+        cfg = with_agent_roles(load_config(path))
+        # Only migrate the template for newly created projects. This function
+        # can run before the UI adds code/ to sys.path.
+        dec = cfg.setdefault("decomposition", {})
+        if "research" not in dec and path != ORIGINAL_CONFIG_PATH:
+            original = load_config(ORIGINAL_CONFIG_PATH)
+            dec["research"] = dict(original.get("decomposition", {}).get("research", {}))
+        return cfg
     except Exception:
         return {}
 
@@ -447,11 +430,11 @@ def save_config(out: str, cfg: dict) -> None:
 
 # The three model tiers the chips edit, and the agents that follow each.
 TIERS = {
-    "strategist": "All strategist seats, strategy judge and loose prover.",
-    "architect": "Decomposer, key prover, regulator; also the single prover and the verifiers. "
+    "strategist": "Chair, strategist seats, Strategy Judge, Loose Prover and Loose Researcher.",
+    "architect": "Decomposer, Cartographer, Key Prover, Regulator, Single Prover and reviewers. "
                  "An agent with its own effort in the settings (the regulator: high) keeps it.",
-    "worker": "Detail prover and proof assembly.",
-    "librarian": "Literature Survey and Proof Summary.",
+    "worker": "Detail Prover, proof assembly and Evidence Extractor.",
+    "librarian": "Literature Survey, Proof Summary, Teacher and Connector.",
 }
 # Roles the model wheel edits: the three model tiers (+ per-seat strategist overrides).
 ROLES = dict(TIERS)
@@ -597,6 +580,13 @@ def _seat_cfg(cfg: dict, idx: int, create: bool = False, pin: bool = True) -> di
 AGENTS = {
     "literature_survey": ("Literature Survey", "librarian"),
     "strategy_judge": ("Strategy Judge", "strategist"),
+    "teacher": ("Teacher", "librarian"),
+    "connector": ("Connector", "librarian"),
+    "cartographer": ("Cartographer", "architect"),
+    "lemma_verifier": ("Lemma Verifier", "architect"),
+    "adversarial_reviewer": ("Adversarial Reviewer", "architect"),
+    "extractor": ("Evidence Extractor", "worker"),
+    "researcher": ("Loose Researcher", "strategist"),
     "decomposer": ("Decomposer", "architect"),
     "key_prover": ("Key Prover", "architect"),
     "detail_prover": ("Detail Prover", "worker"),
@@ -649,6 +639,9 @@ def agent_tier(cfg, role):
 def agent_config(cfg, role):
     raw = agent_settings(cfg, role)
     tier = agent_tier(cfg, role)
+    import roles
+    if role in roles.SPECIALISTS:
+        return roles.agent(cfg, role)
     return {**((cfg.get("tiers") or {}).get(tier) or {}), **raw}
 
 
@@ -703,6 +696,8 @@ def quick(cfg: dict) -> dict:
         out[k], out[f"{k}_provider"], out[f"{k}_model_id"] = _label(model), prov, model
         out[f"{k}_effort"] = _effort_of(cfg, tc)
     out["branches"] = settings.parallel(cfg)["branches"]
+    out.update(settings.research(cfg))
+    out["lightbulb"] = settings.parallel(cfg)["lightbulb"]
     out.update(settings.plans(None, cfg))
     out["loose_verify_rounds"] = settings.clamp(
         "loose_verify_rounds", settings.value(cfg, "loose", "max_verify_rounds", default=5), 5)
@@ -756,6 +751,13 @@ def apply_quick(
     max_strategies_tried: int | None = None,
     weekly_brakes: dict | None = None,
     auto_plan_budget: bool | None = None,
+    lightbulb: bool | None = None,
+    quota_only: bool | None = None,
+    adversarial: bool | None = None,
+    seminar: bool | None = None,
+    conference: bool | None = None,  # Older Harness clients.
+    hybrid: bool | None = None,
+    competing: bool | None = None,
     max_decompositions: int | None = None,
     max_revisions: int | None = None,
     max_proof_attempts: int | None = None,
@@ -843,6 +845,25 @@ def apply_quick(
         cfg.setdefault("decomposition", {}).setdefault("strategist", {})["count"] = settings.clamp("strategists", strategist_count, 3)
     if weekly_brakes is not None:
         cfg.setdefault("usage_limit", {})["weekly_brakes"] = weekly_brakes
+    if seminar is None:
+        seminar = conference
+    # Accept stale clients' quota_only key without letting it turn off Chair reviews.
+    for key, value in (("adversarial", adversarial), ("seminar", seminar),
+                       ("hybrid", hybrid), ("competing", competing)):
+        if value is not None:
+            if not isinstance(value, bool):
+                raise ValueError(f"Expected a switch for {key}.")
+            policy = cfg.setdefault("decomposition", {}).setdefault("research", {})
+            policy[key] = value
+            if not value and key == "hybrid":
+                policy["competing"] = False
+                policy["hybrid"] = False
+            if value and not settings.research(cfg)[key]:
+                raise ValueError("Enable mapped Tight research and its parent switches first.")
+    if lightbulb is not None:
+        if not isinstance(lightbulb, bool):
+            raise ValueError("Connector must be on or off.")
+        cfg.setdefault("decomposition", {}).setdefault("parallel", {})["lightbulb"] = lightbulb
     if auto_plan_budget is not None:
         if not isinstance(auto_plan_budget, bool):
             raise ValueError("Auto plan budget must be enabled or disabled.")

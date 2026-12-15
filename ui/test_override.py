@@ -42,7 +42,7 @@ class OverrideTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(branches.current(self.root, "b1"), 2)
         self.assertEqual(detect_decomposition_resume(self.root, 2)["resume_point"], "decompose")
         self.assertEqual(detect_decomposition_resume(self.root, 1)["resume_point"], "give_up")
-        self.assertEqual(strategies.consume_continue(self.root)["extra_strategies"], 3)
+        self.assertEqual(strategies.consume_continue(self.root)["extra_strategies"], 0)
 
     async def test_parallel(self):
         self.failed("b1")

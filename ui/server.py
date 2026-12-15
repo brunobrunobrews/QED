@@ -64,10 +64,13 @@ import attempt_store
 import strategies
 import settings
 import chair_actions
+import chair_control
 import run_control
 import run_watch
 import subprojects
+import knowledge
 import subproject_manager
+import family_chair
 import refutation_review
 import telemetry
 import tex
@@ -81,27 +84,33 @@ BRIEF_FILES = "## Attached files"
 
 MENTION_HANDLES = [
     {"name": "all", "desc": "every agent"},
-    {"name": "architect", "desc": "strategist, decomposer, key prover, regulator"},
-    {"name": "provers", "desc": "key, detail, and single prover"},
-    {"name": "verifiers", "desc": "structural and detailed verifier"},
-    {"name": "worker", "desc": "detail and single prover"},
-    {"name": "strategist", "desc": "maps proof routes (Chair)"},
-    {"name": "strategist_1", "desc": "panelist 1 (Structural & Algebraic)"},
-    {"name": "strategist_2", "desc": "panelist 2 (Analytic, Extremal & Combinatorial)"},
-    {"name": "strategist_3", "desc": "panelist 3 (Obstruction, Reduction & Duality)"},
-    {"name": "strategist_4", "desc": "panelist 4 (Geometric & Topological)"},
-    {"name": "strategist_5", "desc": "panelist 5 (Computational & Constructive)"},
-    {"name": "strategy_judge", "desc": "judges strategies after attempts"},
-    {"name": "decomposer", "desc": "writes the step plan"},
-    {"name": "key_prover", "desc": "proves key steps"},
-    {"name": "detail_prover", "desc": "proves routine steps"},
-    {"name": "single_prover", "desc": "writes whole proofs"},
-    {"name": "regulator", "desc": "decides after failures"},
-    {"name": "structural_verifier", "desc": "checks plan structure"},
-    {"name": "detailed_verifier", "desc": "checks every step"},
-    {"name": "literature_survey", "desc": "surveys related work"},
-    {"name": "proof_summary", "desc": "writes final summary"},
-    {"name": "manager", "desc": "the orchestrator"},
+    {"name": "architect", "desc": "Chair, Decomposer, Key Prover, Regulator"},
+    {"name": "provers", "desc": "Key, Detail and Single Prover"},
+    {"name": "verifiers", "desc": "Structural and Detailed Verifier"},
+    {"name": "worker", "desc": "Detail and Single Prover"},
+    {"name": "chair", "desc": "Chair: leads the strategist panel, maps routes, steers the run"},
+    {"name": "strategist_1", "desc": "Strategist 1 (Structural & Algebraic)"},
+    {"name": "strategist_2", "desc": "Strategist 2 (Analytic, Extremal & Combinatorial)"},
+    {"name": "strategist_3", "desc": "Strategist 3 (Obstruction, Reduction & Duality)"},
+    {"name": "strategist_4", "desc": "Strategist 4 (Geometric & Topological)"},
+    {"name": "strategist_5", "desc": "Strategist 5 (Computational & Constructive)"},
+    {"name": "teacher", "desc": "Teacher / family Knowledge Bank"},
+    {"name": "cartographer", "desc": "Cartographer / shared dependencies"},
+    {"name": "connector", "desc": "Connector / timely links"},
+    {"name": "loose_prover", "desc": "Loose prover"},
+    {"name": "loose_verifier", "desc": "Loose verifier"},
+    {"name": "proof_writeup", "desc": "Proof writeup"},
+    {"name": "judge", "desc": "Strategy Judge: rules on a strategy after each attempt"},
+    {"name": "decomposer", "desc": "Decomposer: writes the step plan"},
+    {"name": "key_prover", "desc": "Key Prover: proves the key steps"},
+    {"name": "detail_prover", "desc": "Detail Prover: proves the routine steps"},
+    {"name": "single_prover", "desc": "Single Prover: writes whole proofs"},
+    {"name": "regulator", "desc": "Regulator: decides what to do after a failed verification"},
+    {"name": "structural_verifier", "desc": "Structural Verifier: checks the proof's structure"},
+    {"name": "detailed_verifier", "desc": "Detailed Verifier: checks every step"},
+    {"name": "literature_survey", "desc": "Literature Survey: surveys related work"},
+    {"name": "proof_summary", "desc": "Proof Summary: writes the final summary"},
+    {"name": "harness", "desc": "Harness: QED itself, posts events and routes escalations"},
 ]
 
 
@@ -212,12 +221,9 @@ def _reap_finished_procs() -> None:
             _PROCS.pop(key, None)
 
 
-def _project_conflict(path, *, destructive=False, launching=True):
-    if launching and Path(path, "subproject_origin.json").is_file():
-        parent, row = subproject_manager.parent_request(path, waiting_only=False)
-        if parent and row["state"] in ("unproved", "deferred", "queued", "launching"):
-            return JSONResponse({"error": "Use Grant child more plans in the parent to reserve its slot, "
-                                  "or release the child before continuing independently."}, status_code=409)
+def _project_conflict(path, *, destructive=False, launching=True, resuming=()):
+    if launching and (reason := subproject_manager.launch_blocker(path, resuming=resuming)):
+        return JSONResponse({"error": reason}, status_code=409)
     if launching and (reason := quota_brakes.reason(path)):
         return JSONResponse({"error": reason}, status_code=409)
     if subproject_manager.stopping(path):
@@ -239,13 +245,48 @@ def _start_run(path: str) -> int:
     if subproject_manager.stopping(path):
         raise RuntimeError("The project tree is stopping.")
     _reap_finished_procs()
-    clear_usage_limit(path)
-    cfg = projects.config(path)
-    proc = start_pipeline(os.path.join(path, "problem.tex"), path, cfg)
-    _PROCS[os.path.abspath(path)] = proc
-    projects.save_pid(path, proc.pid)
-    run_watch.track(path)
-    return proc.pid
+    chain = subproject_manager.parent_chain(path, launching=True)
+    parents = [entry[0] for entry in chain]
+
+    def launch(token):
+        clear_usage_limit(path)
+        proc = start_pipeline(os.path.join(path, "problem.tex"), path, projects.config(path),
+                              board_gate=token, parents=chain)
+        _PROCS[os.path.abspath(path)] = proc
+        projects.save_pid(path, proc.pid)
+        run_watch.track(path)
+        return proc.pid
+
+    pid, token = board_queue.launch(path, launch, wait_parent=any(board_queue.starting(p) for p in parents))
+    if token:
+        asyncio.create_task(_finish_launch(path, pid, token, parents))
+    return pid
+
+
+async def _finish_launch(root, pid, token, parents):
+    """The proof subprocess waits in run.sh, before any calls or smoke tests."""
+    success = False
+    try:
+        while any(board_queue.starting(p) for p in parents):
+            if not projects.running(root) or projects.pid(root) != pid:
+                return
+            await asyncio.sleep(.15)
+        while board_queue.active(root, pid):
+            if not await _dispatch_queued_asks(root, pid):
+                return
+            if not board_queue.active(root, pid):
+                return
+            if board_queue.finish_start(root, pid, token, True):
+                success = True
+                return
+    finally:
+        if not success:
+            board_queue.finish_start(root, pid, token, False)
+            if projects.running(root) and projects.pid(root) == pid:
+                board.post(root, "orchestrator", "Startup paused before proof work. Check queued messages and "
+                           "Continue to retry or cancel the pending request.", to=["human"],
+                           type="event", parse_mentions=False)
+        await HUB.broadcast({"type": "changed"})
 
 
 _SECRET_KEYS = {"key", "api_key", "token", "secret"}
@@ -416,7 +457,7 @@ def _build_routes(out_dir: str) -> dict:
                     for inp in stp.get("inputs") or []:
                         dag_edges.append([str(inp), st_id])
 
-        judgments = v.get("judgments") or []
+        judgments = [strategies.full_report(out_dir, sid, j) for j in v.get("judgments") or []]
         last_j = judgments[-1] if judgments else {}
         rewards = [float(r.get("reward", 0.0)) for r in (v.get("rewards") or [])]
         best_reward = max(rewards) if rewards else 0.0
@@ -446,7 +487,8 @@ def _build_routes(out_dir: str) -> dict:
             "predicted": pred,
             "gap_level": level_name.get((ctxs.get(sid) or {}).get("level"), ""),
             "last_verdict": last_j.get("verdict", ""),
-            "blocker": tex.auto(str(last_j.get("gap") or v.get("note") or "")),
+            "blocker": tex.auto(str((v.get("note") if status == "paused" else last_j.get("gap"))
+                                    or v.get("note") or "")),
             "strongest": tex.auto(str(last_j.get("strongest") or "")),
             "judgments": judgments,
             "steps": steps_summary,
@@ -564,7 +606,7 @@ def _parse_proof_steps(proof_dir: str, plan: dict | None, plan_state: dict | Non
         claim = " ".join(claim_m.group(1).split()) if claim_m else (str(pstep.get("statement") or ""))
         if not claim:
             first_para = next((p.strip() for p in body.split("\n\n") if p.strip()), "")
-            claim = first_para[:220]
+            claim = first_para
 
         verdict_up = (fnd.get("verdict") or "").upper()
         if accepted or verdict_up == "PASS":
@@ -579,7 +621,7 @@ def _parse_proof_steps(proof_dir: str, plan: dict | None, plan_state: dict | Non
         cards.append({
             "step_id": sid or title[:24],
             "title": _safe_tex(title),
-            "claim": _safe_tex(claim[:420]),
+            "claim": _safe_tex(claim),
             "body": _safe_tex(body),
             "status": status,
             "is_key": bool(sid and sid in keys),
@@ -692,22 +734,49 @@ def _build_proof_view(out_dir: str, scan: dict) -> dict:
     }
 
 
+def _board_text(out_dir, message):
+    """Restore old 160-character judge posts from their exact saved report."""
+    text = message.get("text") or ""
+    if (message.get("from") in ("strategy_judge", "orchestrator")
+            and not (message.get("context") or {}).get("auto_summary")):
+        m = re.fullmatch(r"(?:\[b\d+\] )?Strategy (ST\d+) after attempt (\d+): "
+                         r"(VIABLE|BLOCKED|REFUTED|UNKNOWN)\. Gap: (.{1,160})", text, re.S)
+        if m:
+            sid, attempt, verdict, gap = m.groups()
+            summary = dict(attempt=int(attempt), verdict=verdict, gap=gap)
+            full = strategies.full_report(out_dir, sid, summary, board_post=True)
+            text = text[:m.start(4)] + full["gap"]
+    return tex.md(text)
+
+
 def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
     """Graphical Activity lens: swimlanes, role grid, messages, comm edges, provenance calls."""
     tl = agents_panel.timeline_lanes(out_dir, hb)
-    waiting_calls = {a.get("call") for a in hb.get("active", []) if a.get("waiting_until")}
     for ev in tl["events"]:
+        ev.update(agents_panel.assignment(ev, cfg))
         ev["color"] = graphs._role_color(ev["role"]) if ev["role"] != "summary" else graphs.H["mute"]
-        if ev.get("active") and ev.get("call") in waiting_calls:
+        if ev.get("active") and ev.get("waiting"):
             ev["active"] = False
             ev["waiting"] = True
 
     rows = agents_panel.agent_rows(out_dir, hb, cfg)
+    work = []
+    for row in rows:
+        for active in row["active"]:
+            work.append(dict(name=row["name"], mode=active["mode"], task=active["task"], subject=active["subject"],
+                             waiting=bool(active.get("waiting_until")), elapsed=telemetry.fmt_duration(active["elapsed"]),
+                             model=" ".join(v for v in (active.get("model"), active.get("effort")) if v)))
+    for pending in _PENDING_BOARD_CHATS.get(os.path.abspath(out_dir), []):
+        role = pending["role"]
+        label = pending.get("task") or f"Replying to Board message #{pending['id']}"
+        work.append(dict(name=agents_panel.NAME.get(role, role), mode="BOARD", task=label,
+                         elapsed=telemetry.fmt_duration(time.time() - pending["started"])))
     for r in rows:
         r["color"] = graphs._role_color(r["role"]) if r["role"] != "summary" else graphs.H["mute"]
         r["elapsed_text"] = telemetry.fmt_duration(r["seconds"]) if r["seconds"] else "—"
         if r["active"]:
-            a0 = r["active"][0]
+            a0 = next((a for a in r["active"] if not a.get("waiting_until")), r["active"][0])
+            r["mode"] = a0["mode"]
             all_waiting = all(bool(x.get("waiting_until")) for x in r["active"])
             w_ts = max((x.get("waiting_until") or 0 for x in r["active"]), default=0)
             w_hm = time.strftime("%H:%M", time.localtime(w_ts)) if w_ts else ""
@@ -717,10 +786,11 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
                 r["now_text"] = f"Quota limit — resumes at {w_hm}" if w_hm else "Waiting for quota reset"
                 r["now_elapsed"] = ""
             else:
-                r["now_text"] = agents_panel.doing(a0.get("call", ""), a0.get("branch", ""))
+                r["now_text"] = a0["mode"] + " / " + a0["task"]
                 r["now_elapsed"] = telemetry.fmt_duration(a0.get("elapsed", 0))
         elif r["last"]:
-            r["now_text"] = agents_panel.doing(r["last"].get("call", ""), r["last"].get("branch", ""))
+            last = agents_panel.assignment(r["last"], cfg)
+            r["now_text"] = last["mode"] + " / " + last["task"]
             r["now_elapsed"] = telemetry.fmt_duration(time.time() - r["last"]["ended"]) + " ago" if r["last"].get("ended") else ""
             r["waiting"] = False
             r["waiting_until"] = ""
@@ -746,7 +816,7 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
             "ts": (m.get("ts") or "")[11:],
             "refs": m.get("refs") or [],
             "reply_to": m.get("reply_to"),
-            "text": tex.md(m.get("text") or ""),
+            "text": _board_text(out_dir, m),
             "context": m.get("context") or {},
         })
         if mtype != "event":
@@ -766,8 +836,8 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
         {
             "ts": (e.get("ts") or "")[11:],
             "author": "@" + (e.get("author") or ""),
-            "role": agents_panel.role_of(e.get("call", "")),
-            "color": graphs._role_color(agents_panel.role_of(e.get("call", ""))),
+            "role": agents_panel.call_role(e),
+            "color": graphs._role_color(agents_panel.call_role(e)),
             "call": e.get("call", ""),
             "model": e.get("model", ""),
             "seconds": round(float(e.get("seconds") or 0.0), 1),
@@ -781,19 +851,21 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
     for a in hb.get("active", []):
         if a.get("waiting_until"):
             continue
-        role = agents_panel.role_of(a.get("call", ""))
+        role = agents_panel.call_role(a)
         rname = agents_panel.NAME.get(role, role)
         active_avatars.append({"initial": rname[:1].upper(), "name": rname, "color": graphs._role_color(role)})
 
     return {
         "heartbeat": hb,
         "active_avatars": active_avatars,
+        "work": work,
         "swimlane": tl,
         "agents": rows,
         "messages": list(reversed(messages[-160:])),
         "total_messages": len(raw_msgs),
-        "queued_asks": board_queue.pending(out_dir),
-        "can_ask_now": board_queue.active(out_dir),
+        "queued_asks": [dict(item, sending=bool(item.get("sending") and board_queue.starting(out_dir)
+                                               and projects.running(out_dir))) for item in board_queue.pending(out_dir)],
+        "can_ask_now": board_queue.active(out_dir) and not board_queue.starting(out_dir),
         "pending_replies": list(_PENDING_BOARD_CHATS.get(os.path.abspath(out_dir), [])),
         "comm": {"nodes": [{"id": n, "color": graphs._role_color(n)} for n in comm_nodes], "edges": comm_edges},
         "calls": calls[:200],
@@ -858,6 +930,8 @@ def _quick_controls(cfg: dict, out_dir=None) -> dict:
         "max_strategies_tried": q["max_strategies_tried"],
         "max_decompositions": q.get("max_decompositions", 3),
         "auto_plan_budget": q["auto_plan_budget"],
+        "lightbulb": q["lightbulb"],
+        **{k: q[k] for k in ("quota_only", *settings.LIVE_RESEARCH, "review_every", "seminar_chance")},
         "plan_budget": strategies.plan_budget(out_dir, cfg),
         "quota_brakes": quota_brakes.snapshot(cfg, out_dir),
         "max_revisions": q.get("max_revisions", 2),
@@ -1120,7 +1194,8 @@ async def _check_quota_auto_resume() -> bool:
             continue
         if now < until_ts:
             continue
-        if quota_brakes.reason(d) or subproject_manager.stopping(d) or _AUTO_RESUMED_UNTIL.get(key) == until_str:
+        if (subproject_manager.launch_blocker(d) or quota_brakes.reason(d) or subproject_manager.stopping(d)
+                or _AUTO_RESUMED_UNTIL.get(key) == until_str):
             continue
         _AUTO_RESUMED_UNTIL[key] = until_str
         async with _launch_lock(d):
@@ -1169,6 +1244,18 @@ def _crash_stop(path, reason):
                    to=["human", "strategist"], type="event", parse_mentions=False)
 
 
+def _stop_orphan(path):
+    if (not Path(path, "subproject_origin.json").exists() or not projects.running(path)
+            or subproject_manager.stopping(path)):
+        return
+    if reason := subproject_manager.launch_blocker(path):
+        beat = projects.heartbeat(path)
+        mode = "safe" if beat.get("safe_stop") and beat.get("switch_run") else "immediate"
+        run_control.stop_tree(path, {"pid": projects.pid(path)}, mode, crash=True)
+        board.post(path, "orchestrator", "Child stopped. " + reason, to=["human", "strategist"],
+                   type="event", parse_mentions=False)
+
+
 async def _ticker() -> None:
     """Gentle 2s ticker while any project is running so timers stay live and children are reaped."""
     while True:
@@ -1178,6 +1265,7 @@ async def _ticker() -> None:
             try:
                 async with _launch_lock(path):
                     run_watch.inspect_launch(path, _crash_stop, _continue_project)
+                    _stop_orphan(path)
             except Exception as exc:
                 print(f"[run watcher] {path}: {exc}", flush=True)
         await _check_brakes()
@@ -1185,7 +1273,10 @@ async def _ticker() -> None:
             if not Path(root, "subprojects").is_dir():
                 continue
             try:
-                refutation_review.schedule(root, _review_obstruction)
+                if board_queue.starting(root):
+                    continue
+                if projects.running(root):
+                    refutation_review.schedule(root, _review_obstruction)
                 if not subproject_manager.needs_sync(root):
                     continue
                 async with _launch_lock(root):
@@ -1272,11 +1363,11 @@ async def api_get_defaults(request: Request) -> JSONResponse:
 async def api_put_defaults(request: Request) -> JSONResponse:
     body = await request.json()
     existing = projects.defaults()
-    if "quick" in body:
-        cfg = projects.apply_quick(existing, **body["quick"])
-    else:
-        cfg = _merge_preserved_secrets(existing, body.get("config") or {})
     try:
+        if "quick" in body:
+            cfg = projects.apply_quick(existing, **body["quick"])
+        else:
+            cfg = _merge_preserved_secrets(existing, body.get("config") or {})
         quota_brakes.rules(cfg)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
@@ -1460,7 +1551,7 @@ async def _summarize_run(path, cfg, role, provider, model):
             raise
     if not reply or not reply.strip() or mr.is_usage_limit(reply):
         raise ValueError("No usable handoff")
-    return reply.strip()[:6000]
+    return reply.strip()
 
 
 def _publish_effort_settings(path, beat, quick, changed):
@@ -1595,12 +1686,18 @@ def _save_settings(out_dir, body):
     try:
         existing = projects.config(out_dir)
         before = projects.quick(existing)
+        reviewed = {k: settings.strategist(existing)[k] for k in settings.REVIEW_KEYS}
         if "quick" in body:
             cfg = projects.apply_quick(copy.deepcopy(existing), **body["quick"])
         else:
             cfg = _merge_preserved_secrets(existing, body.get("config") or {})
         quota_brakes.rules(cfg)
         after = projects.quick(cfg)
+        if projects.running(out_dir) and before["quota_only"] != after["quota_only"]:
+            raise ValueError("Stop the project before changing the proof mode or strategy map.")
+        if (not after["quota_only"] or not subprojects.enabled(out_dir, cfg)) and any(
+                row["state"] in subprojects.WAITING for row in subprojects.requests(out_dir)):
+            raise ValueError("Resolve pending subprojects before disabling the parent strategy map.")
         if before["branches"] != after["branches"]:
             if after["branches"] < 1:
                 raise ValueError("Choose at least one strategy branch.")
@@ -1612,7 +1709,7 @@ def _save_settings(out_dir, body):
             if set(strategies.steering(out_dir)) - set(permitted):
                 raise ValueError("Finish the pending strategy change before removing that branch.")
             for row in subprojects.requests(out_dir):
-                if row["state"] in subprojects.SLOT_STATES and subprojects.slot(row) not in permitted:
+                if row["state"] in subprojects.WAITING and subprojects.slot(row) not in permitted:
                     return JSONResponse({"error": f"{subprojects.slot(row)} is reserved for "
                                          f"{row['strategy']} {row['step']}. Finish or release the delegation "
                                          "before removing that slot."}, status_code=409)
@@ -1635,7 +1732,8 @@ def _save_settings(out_dir, body):
                 projects.save_config(out_dir, existing)
                 return JSONResponse({"error": "Could not send effort settings to the runner."}, status_code=409)
         limits = {k: after[k] for k in (*settings.PLAN_KEYS, "max_strategies_tried")}
-        if any(after[k] != before[k] for k in ("branches", "strategist_count", "hitl_mode", *limits)):
+        review_changed = reviewed != {k: settings.strategist(cfg)[k] for k in settings.REVIEW_KEYS}
+        if review_changed or any(after[k] != before[k] for k in ("branches", "strategist_count", "hitl_mode", "lightbulb", *settings.LIVE_RESEARCH, *limits)):
             beat = projects.heartbeat(out_dir)
             if beat.get("live_branches") and beat.get("switch_run"):
                 try:
@@ -1703,13 +1801,17 @@ _PENDING_BOARD_CHATS: dict[str, list[dict]] = {}
 
 def _resolve_chat_role_cfg(cfg: dict, target: str, *, review=False) -> dict:
     """Resolve a board handle to a read-only, responsive model role config."""
+    import roles
+    target = roles.model_role(target)
     tiers = cfg.get("tiers") or {}
     decomp_models = (cfg.get("decomposition") or {}).get("models") or {}
     pipe_cfg = cfg.get("pipeline") or {}
     loose_cfg = cfg.get("loose") or {}
 
     raw: dict | None = None
-    if re.match(r"^strategist_[1-5]$", target):
+    if target in roles.SPECIALISTS:
+        raw = roles.agent(cfg, target)
+    elif re.match(r"^strategist_[1-5]$", target):
         seat_idx = int(target.split("_")[1]) - 1
         panel_models = ((cfg.get("decomposition") or {}).get("strategist") or {}).get("models") or []
         if seat_idx < len(panel_models) and isinstance(panel_models[seat_idx], dict):
@@ -1744,7 +1846,7 @@ def _resolve_chat_role_cfg(cfg: dict, target: str, *, review=False) -> dict:
         resolved["tools"] = ["Read", "Glob", "Grep"]
     elif prov == "gemini":
         resolved["approval_mode"] = "plan"
-    if not review:
+    if not review and target not in roles.SPECIALISTS:
         if prov in ("claude", "codex"):
             resolved["reasoning_effort"] = "medium"
         elif prov == "gemini":
@@ -1768,6 +1870,8 @@ def _chat_context_snapshot(out_dir: str, target: str) -> str:
         ("Human Brief", os.path.join("human_help", "strategist_brief.md"), 900),
         ("Prove Guidance", os.path.join("human_help", "additional_prove_human_help_global.md"), 900),
     ):
+        if target == "strategist" and label in ("Human Brief", "Prove Guidance"):
+            continue  # The Chair gets the entire current Brief with dispatch instructions.
         txt = read_file(os.path.join(out_dir, rel)).strip()
         if txt:
             parts.append(f"## {label}\n{txt[:cap]}")
@@ -1787,18 +1891,26 @@ def _chat_context_snapshot(out_dir: str, target: str) -> str:
 
 
 def _continue_project(root):
-    """Only a successful, explicit continuation may release work from a stopped project."""
+    """Recheck deferred delegations only after the parent launch succeeds."""
     pid = _start_run(root)
     subproject_manager.continued(root, pid)
-    if board_queue.pending(root):
-        asyncio.create_task(_dispatch_queued_asks(root, pid))
 
 
 async def _dispatch_queued_asks(root, pid):
     while (claimed := board_queue.claim(root, pid)):
         item, msg = claimed
-        await _run_board_chat(root, item["target"], msg["id"], msg["text"],
-                              pid=pid, review=item["review"])
+        delivered = False
+        try:
+            if item.get("post_type") or item.get("answered"):
+                delivered = True
+            else:
+                delivered = await _run_board_chat(root, item["target"], msg["id"], msg["text"],
+                                                  pid=pid, review=item["review"]) is not False
+        finally:
+            board_queue.acknowledge(root, item, pid, delivered=delivered)
+        if not delivered:
+            return False
+    return not board_queue.pending(root)
 
 
 async def _perform_override_give_up(
@@ -1813,6 +1925,8 @@ async def _perform_override_give_up(
     """Override a GIVE_UP / failed-proof state, preserve prior attempts, grant +extra attempts, and launch."""
     extra = max(1, min(50, int(extra)))
     async with _launch_lock(out_dir):
+        if reason := subproject_manager.launch_blocker(out_dir):
+            raise RuntimeError(reason)
         if reason := quota_brakes.reason(out_dir):
             raise RuntimeError(reason)
         if subproject_manager.stopping(out_dir):
@@ -1844,11 +1958,16 @@ async def _perform_override_give_up(
                 fresh = [branches.restart_attempt(out_dir, name, latest) for _, name in targets]
                 next_attempt = fresh[0]
 
-        cur_max = strategies.plan_budget(out_dir, cfg)["limit"]
-        new_max = max(cur_max, latest, next_attempt - 1) + extra
-        decomp_cfg["max_decompositions"] = new_max
-        cfg["decomposition"] = decomp_cfg
-        projects.save_config(out_dir, cfg)
+        managed = settings.research(cfg)["quota_only"]
+        if managed:
+            new_max = None
+            extra = 0
+        else:
+            cur_max = strategies.plan_budget(out_dir, cfg)["limit"]
+            new_max = max(cur_max, latest, next_attempt - 1) + extra
+            decomp_cfg["max_decompositions"] = new_max
+            cfg["decomposition"] = decomp_cfg
+            projects.save_config(out_dir, cfg)
 
         closed = [strategies.close_active_attempt(
             out_dir, a, note=f"attempt {a}: GIVE_UP (overridden by @{actor})"
@@ -1880,7 +1999,7 @@ async def _perform_override_give_up(
             exist_ok=True,
         )
         actor_label = "Human" if actor == "human" else f"@{actor}"
-        note = (
+        note = (f"{actor_label} overrode GIVE_UP. Continuing at attempt {next_attempt} under Chair review." if managed else
             f"{actor_label} overrode GIVE_UP and granted +{extra} attempts "
             f"(budget now {new_max}; advancing to attempt {next_attempt}"
             + (f", assigned {assigned_sid}" if assigned_sid else "")
@@ -1918,7 +2037,64 @@ async def _board_agent(out_dir, cfg, role, prompt, call_name):
     return await agent_runner.with_tools(answer, (), named, read_only=True)
 
 
-async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text: str, *, pid=None, review=False) -> None:
+def _apply_chair_controls(out_dir, actions, reason, choices) -> str:
+    """Carry out the Chair's validated qed-control actions for the operator; report each."""
+    done = []
+    if settings.research(projects.config(out_dir))["quota_only"]:
+        allowed = [a for a in actions if a["do"] != "grant_plans"
+                   and not (a["do"] == "set" and a["key"] in chair_control.LEGACY_LIMITS)]
+        if len(allowed) != len(actions):
+            done.extend(f"Skipped {a.get('key', a['do'])}. The Chair reviews further work without a count limit."
+                        for a in actions if a not in allowed)
+        actions = allowed
+    quick = {a["key"]: a["value"] for a in actions if a["do"] == "set" and a["key"] in chair_control.QUICK}
+    review = {a["key"]: a["value"] for a in actions if a["do"] == "set" and a["key"] not in chair_control.QUICK}
+    if quick or review:
+        if _launch_lock(out_dir).locked():
+            done.append("Settings not changed: the project is starting or stopping. Ask again in a moment.")
+        else:
+            with locks.FileLock(str(Path(out_dir, ".qed-config.lock"))):
+                for body in ([{"quick": quick}] if quick else []) + ([{"review": review}] if review else []):
+                    if "review" in body:
+                        cfg = copy.deepcopy(projects.config(out_dir))
+                        section = cfg.setdefault("decomposition", {}).setdefault("strategist", {})
+                        section.update(body.pop("review"))
+                        body = {"config": cfg}
+                    response = _save_settings(out_dir, body)
+                    changed = ", ".join(f"{k} = {v}" for k, v in (quick if "quick" in body else review).items())
+                    if response.status_code == 200:
+                        done.append(f"Set {changed}.")
+                    else:
+                        done.append(f"Not set ({changed}): {json.loads(response.body).get('error', 'rejected')}")
+    for a in actions:
+        try:
+            if a["do"] == "convene":
+                chair_control.request_round(out_dir, a["mode"], reason)
+                done.append(f"The panel will meet for {a['mode']} at the next branch checkpoint.")
+            elif a["do"] == "jump":
+                chair_control.request_jump(out_dir, a["branch"], a["to"], reason)
+                done.append(f"{a['branch']} will move to {a['to'].replace('_', ' ')} after its current agent call.")
+            elif a["do"] == "grant_plans":
+                slot = choices[a["branch"]]
+                if not slot.get("current"):
+                    raise ValueError(f"{a['branch']} has no current strategy to extend.")
+                with subprojects.lock(out_dir):
+                    strategies.steer(out_dir, a["branch"], slot["current"], slot["attempt"],
+                                     extra=a["plans"], config=projects.config(out_dir))
+                if projects.running(out_dir):
+                    run_watch.upgrade(out_dir, projects.heartbeat(out_dir))
+                done.append(f"{slot['current']} on {a['branch']} gets {a['plans']} more plans.")
+        except (ValueError, OSError, KeyError) as exc:
+            done.append(f"Not applied ({a['do']}): {exc}")
+    if not projects.running(out_dir) and any(a["do"] in ("convene", "jump") for a in actions):
+        done.append("The project is not running: these take effect when you Continue.")
+    note = "**Chair actions.** " + " ".join(done)
+    board.post(out_dir, "orchestrator", note + "\n" + reason, to=["human", "strategist"], type="event",
+               parse_mentions=False)
+    return note
+
+
+async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text: str, *, pid=None, review=False) -> bool | None:
     key = os.path.abspath(out_dir)
     entry = {"id": msg_id, "role": target, "started": time.time()}
     _PENDING_BOARD_CHATS.setdefault(key, []).append(entry)
@@ -1934,7 +2110,7 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
         if target == "strategist" and subprojects.enabled(out_dir, cfg):
             expected, direct = subprojects.delegation_target(out_dir, question_text)
         elif command:
-            raise ValueError("Ask the Top Strategist (@strategist) in a tight-mode parent project.")
+            raise ValueError("Ask the Chair (@chair) in a tight-mode parent project.")
         if expected:
             try:
                 delegation = (subprojects.review_prompt(out_dir, *expected)
@@ -1949,6 +2125,8 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
                 delegation = ""
         choices = (chair_actions.portfolio(out_dir, cfg)
                    if target == "strategist" and not delegation and not command else {})
+        controls = (chair_control.instructions(out_dir, cfg, sorted(choices))
+                    if target == "strategist" and not delegation and not command else "")
         ctx_text = _chat_context_snapshot(out_dir, target)
         prompt = (
             f"You are `@{target}` on the QED Mathematical Proof Harness Agent Board.\n"
@@ -1958,10 +2136,25 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
             f"a focused bullet list). Stay grounded in the current workspace files and conversation below. "
             f"Do NOT modify or write any project files — just reply with your answer text."
             "\n\n"
-            f"{ctx_text}\n{delegation}" + chair_actions.instructions(out_dir, choices, chat=True)
+            f"{ctx_text}\n{delegation}" + chair_actions.instructions(out_dir, choices, chat=True) + controls
         )
+        if target == "strategist":
+            prompt += "\n" + board.chair_guidance(out_dir)
         reply = await _board_agent(out_dir, cfg, role_cfg, prompt, f"board_chat_{target}_{msg_id}")
         reply_text = (reply or "").strip() or "(empty response)"
+        if target == "strategist" and board.parse_response_posts(reply_text):
+            sent = board.dispatch(out_dir, board.parse_response_posts(reply_text), f"chat/{msg_id}")
+            reply_text = board.strip_posts(reply_text)
+            reply_text += ("\n\nGuidance queued for " + ", ".join("@" + h for h in dict.fromkeys(sent))
+                           if sent else "\n\nNo agent guidance was queued.")
+        if controls and chair_control.BLOCK.search(reply_text):
+            original = reply_text
+            reply_text = chair_control.BLOCK.sub("", reply_text).strip()
+            try:
+                actions, reason = chair_control.parse(original, sorted(choices))
+                reply_text += "\n\n" + _apply_chair_controls(out_dir, actions, reason, choices)
+            except ValueError as exc:
+                reply_text += f"\n\nNo control action. {exc}"
         proposals = subprojects.BLOCK.findall(reply_text)
         if chair_actions.BLOCK.search(reply_text):
             original = reply_text
@@ -1983,8 +2176,8 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
                     raise ValueError("Request only one theorem at a time.")
                 payload = json.loads(proposals[0])
                 latest = projects.config(out_dir)
-                row, created = subprojects.propose(
-                    out_dir, latest, target, payload, expected=expected, direct=direct,
+                row, created = await family_chair.delegate(
+                    out_dir, latest, None, payload, expected=expected, direct=direct,
                     parent_pid=pid, review=review or not direct or settings.hitl(cfg)["mode"] == "hitl",
                     defer=not board_queue.active(out_dir, pid))
                 if created:
@@ -2015,13 +2208,14 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
         board.post(
             out_dir,
             "orchestrator",
-            f"`@{target}` could not reply right now: {type(exc).__name__}: {str(exc)[:300]}",
+            f"`@{target}` could not reply right now: {type(exc).__name__}: {exc}",
             to=["human"],
             type="info",
             reply_to=msg_id,
             context={"live_chat_error": True},
             parse_mentions=False,
         )
+        return False
     finally:
         lst = _PENDING_BOARD_CHATS.get(key)
         if lst:
@@ -2045,14 +2239,14 @@ def api_board_message(request: Request) -> JSONResponse:
     return JSONResponse({"text": tex.md(text)})
 
 
-async def _submit_ask(root, target, text, recipients, reply_to):
+async def _submit_ask(root, target, text, recipients, reply_to, *, post_type=None):
     async with _launch_lock(root):
         review = settings.hitl(projects.config(root))["mode"] == "hitl"
-        msg, pid = board_queue.submit(root, target, text, recipients, reply_to, review)
-        if msg:
+        msg, pid = board_queue.submit(root, target, text, recipients, reply_to, review, post_type=post_type)
+        if msg and not post_type:
             asyncio.create_task(_run_board_chat(root, target, msg["id"], text, pid=pid, review=review))
     await HUB.broadcast({"type": "changed"})
-    return JSONResponse({"ok": True, "mode": "ask" if msg else "queued",
+    return JSONResponse({"ok": True, "mode": ("board" if post_type else "ask") if msg else "queued",
                          "id": msg["id"] if msg else None, "target": target, "to": recipients})
 
 
@@ -2080,6 +2274,10 @@ async def api_board_post(request: Request) -> JSONResponse:
     reply_to = body.get("reply_to")
     recipients = [to] if isinstance(to, str) else list(to or [])
     resolved = board.resolve_handles(recipients) or board.mentions(text)
+    if (resolved or body.get("force_board")) and (not board_queue.active(out_dir) or board_queue.starting(out_dir)):
+        target = next((r for r in resolved if r not in ("all", "human", "orchestrator")), None)
+        post_type = mtype if body.get("force_board") or not target else None
+        return await _submit_ask(out_dir, target or "all", text, resolved or ["all"], reply_to, post_type=post_type)
     if not body.get("force_board"):
         if subprojects.COMMAND.match(text):
             target = resolved[0] if resolved else "strategist"
@@ -2101,7 +2299,7 @@ async def api_board_post(request: Request) -> JSONResponse:
 
 
 async def api_board_ask(request: Request) -> JSONResponse:
-    """Ask a live agent or hold the request until an explicit start."""
+    """Ask a live agent or hold the request for the next launch."""
     body = await request.json()
     out_dir = _resolve_project(body.get("id"))
     if not out_dir:
@@ -2143,7 +2341,7 @@ async def api_steer(request: Request) -> JSONResponse:
     attempt, extra = body.get("attempt"), body.get("extra", 0)
     child_request = body.get("request")
     if (not isinstance(sid, str) or type(attempt) is not int or type(extra) is not int
-            or not 0 <= extra <= 50 or (child_request and not extra)):
+            or not 0 <= extra <= 50):
         return JSONResponse({"error": "Check the assignment and number of attempts."}, status_code=400)
     async with _launch_lock(root):
         try:
@@ -2184,7 +2382,7 @@ async def api_subproject(request: Request) -> JSONResponse:
     root = _resolve_project(body.get("id"))
     if not root:
         return JSONResponse({"error": "Project not found."}, status_code=404)
-    if body.get("action") not in ("approve", "decline", "reopen", "release"):
+    if body.get("action") not in ("approve", "decline", "reopen", "release", "restore"):
         return JSONResponse({"error": "Invalid action."}, status_code=400)
     async with _launch_lock(root):
         try:
@@ -2213,7 +2411,7 @@ async def api_start(request: Request) -> JSONResponse:
                 if not projects.running(out_dir):
                     paths = [out_dir, *subproject_manager.stopped_together(out_dir)]
                     for member in paths[1:]:
-                        if blocked := _project_conflict(member):
+                        if blocked := _project_conflict(member, resuming=paths):
                             return blocked
                     for member in paths:
                         if not projects.running(member):
@@ -2298,7 +2496,7 @@ async def _review_obstruction(root, rid):
         cfg = projects.config(child)
         role = _resolve_chat_role_cfg(cfg, "strategist", review=True)
         key = os.path.abspath(child)
-        entry = {"id": report_id, "role": "strategist", "started": time.time()}
+        entry = {"id": report_id, "role": "strategist", "task": "Reviewing a child obstruction report", "started": time.time()}
         _PENDING_BOARD_CHATS.setdefault(key, []).append(entry)
         try:
             return await asyncio.wait_for(
@@ -2357,7 +2555,9 @@ async def api_pause_action(request: Request) -> JSONResponse:
         if projects.running(out_dir) or not strategies.paused(out_dir):
             return JSONResponse({"error": "The strategy pause changed. Refresh the project."}, status_code=409)
         if action == "continue":
-            strategies.request_continue(out_dir, int(body.get("extra", 3)), bool(body.get("expand", True)))
+            managed = settings.research(projects.config(out_dir))["quota_only"]
+            strategies.request_continue(out_dir, 0 if managed else int(body.get("extra", 3)),
+                                        not managed and bool(body.get("expand", True)))
             _continue_project(out_dir)
         else:
             subproject_manager.mark_direct_stop(out_dir)
@@ -2461,6 +2661,17 @@ async def api_reveal(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True})
 
 
+async def api_project_knowledge(request: Request) -> JSONResponse:
+    out = _resolve_project(request.query_params.get("id"))
+    if not out:
+        return JSONResponse({"error": "Project not found."}, status_code=404)
+    # Read the same live family projection as the Teacher, outside the heartbeat poll.
+    items = await asyncio.to_thread(lambda: list(knowledge.records(out)))
+    # Surface cross-attempt lessons before individual ledger entries in large families.
+    items.sort(key=lambda item: "/teacher-child-" not in item["id"])
+    return JSONResponse({"local": Path(out).resolve().name, "entries": items})
+
+
 async def api_project_subagents(request: Request) -> JSONResponse:
     out_dir = _resolve_project(request.query_params.get("id"))
     if not out_dir:
@@ -2520,6 +2731,7 @@ routes = [
     Route("/api/defaults", api_get_defaults, methods=["GET"]),
     Route("/api/defaults", api_put_defaults, methods=["PUT"]),
     Route("/api/project", api_project_snapshot, methods=["GET"]),
+    Route("/api/project/knowledge", api_project_knowledge, methods=["GET"]),
     Route("/api/project/db", api_project_db, methods=["GET"]),
     Route("/api/project/subagents", api_project_subagents, methods=["GET"]),
     Route("/api/diff", api_diff, methods=["GET"]),

@@ -63,6 +63,7 @@ def check_prerequisites(config: dict):
     else:
         needed.append(role_rules.apply_tier(config, pipeline_cfg.get("literature_survey") or {}))
         needed.extend(role_rules.agent(config, name) for name in role_rules.AGENTS)
+    needed.extend(role_rules.agent(config, name) for name in role_rules.active_specialists(config))
     if pipeline_cfg.get("proof_summary"):
         needed.append(role_rules.apply_tier(config, pipeline_cfg["proof_summary"]))
     wu_cfg = pipeline_cfg.get("proof_writeup") or {}
@@ -697,9 +698,12 @@ async def main():
     print(f"  Mode:       {prover_mode}")
     import settings
     limits = settings.limits(None, config)
-    for key, label in (("max_proof_attempts", "Max proof attempts"), ("max_revisions", "Max revisions"),
-                       ("max_decompositions", "Max decompositions")):
-        print(f"  {label + ':':<23}{limits[key]}")
+    if settings.research(config)["quota_only"]:
+        print("  Spending governed by Chair reviews and enabled quota brakes.")
+    else:
+        for key, label in (("max_proof_attempts", "Max proof attempts"), ("max_revisions", "Max revisions"),
+                           ("max_decompositions", "Max decompositions")):
+            print(f"  {label + ':':<23}{limits[key]}")
     print(f"  Token log:  {tracker.md_path}")
     if skip_survey:
         print()
@@ -908,7 +912,7 @@ async def main():
         summary_logger.update_status(1, 1, "Summary", "RUNNING",
                                      f"Writing proof effort summary ({summary_role_cfg.get('provider', '?')})...")
 
-        max_attempts = strategies.plan_budget(output_dir, config)["limit"]
+        max_attempts = strategies.plan_budget(output_dir, config)["limit"] or "quota-based"
         summary_prompt = load_prompt(
             prompts_dir, "proof_effort_summary.md",
             output_dir=output_dir,

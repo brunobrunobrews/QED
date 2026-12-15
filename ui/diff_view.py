@@ -71,7 +71,7 @@ def parse_verifier_findings(report_md: str) -> dict[str, dict]:
         elif re.search(r"Justification Gap", body, re.I):
             kind = "Justification Gap"
         if verdict or (issues and issues.lower() not in ("none", "none.")):
-            findings[sid] = {"verdict": verdict, "issues": issues[:320], "kind": kind}
+            findings[sid] = {"verdict": verdict, "issues": issues, "kind": kind}
     return findings
 
 
@@ -86,7 +86,7 @@ def parse_prover_responses(response_md: str) -> dict[str, dict]:
             continue
         sid = step_id(line)
         if sid:
-            out[sid] = {"status": m.group(1).upper(), "note": m.group(2).strip()[:240]}
+            out[sid] = {"status": m.group(1).upper(), "note": m.group(2).strip()}
     return out
 
 

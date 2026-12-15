@@ -17,6 +17,8 @@ Map distinct proof strategies (`{mode}` mode) for the theorem in `{problem_file}
 - `EXPAND`: Keep every existing strategy ID intact; add new distinct routes (each citing `differs_from`) and optionally list `reopen: [{{id, mechanism}}]` for blocked routes with a genuinely new mechanism.
 
 ### Output YAML Schema (`{output_file}`)
+Preserve genuinely incompatible mechanisms as separate strategies, including routes with opposing assumptions or different invariants. Use consistent family labels for variants. Do not merge routes into a hybrid before independent attempts establish their strengths and gaps.
+
 ```yaml
 complete: true
 families:

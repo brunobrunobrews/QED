@@ -1,0 +1,1656 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1562 13327" width="1562" height="13327" role="group" aria-labelledby="title desc">
+<title id="title">QED · The life of a proof</title>
+<desc id="desc">Eleven linked chapters. Start at S0 or select a section in the index. In each chapter, follow arrows between stages and use named links to reach distant steps. Solid lines carry the flow. Dashes identify evidence and controls.</desc>
+<rect width="1562" height="13327" fill="#091321"/>
+<g font-family="Segoe UI, Arial, sans-serif">
+<style>
+text{font-family:"Segoe UI",Arial,sans-serif}
+a{cursor:pointer;text-decoration:none}
+a:hover .link, a:focus .link{stroke:#d9e7f8;stroke-width:2}
+.station:target .face,.station:hover .face{stroke:#e7f2ff;stroke-width:2.8}
+svg:root{width:100%;height:auto}
+</style>
+<defs>
+<marker id="tipa" markerWidth="7" markerHeight="7" refX="6.5" refY="3.5" orient="auto"><path fill="#c7acff" d="M0 0L7 3.5 0 7z"/></marker>
+<marker id="tipb" markerWidth="7" markerHeight="7" refX="6.5" refY="3.5" orient="auto"><path fill="#87baff" d="M0 0L7 3.5 0 7z"/></marker>
+<marker id="tipv" markerWidth="7" markerHeight="7" refX="6.5" refY="3.5" orient="auto"><path fill="#64dfcb" d="M0 0L7 3.5 0 7z"/></marker>
+<marker id="tiph" markerWidth="7" markerHeight="7" refX="6.5" refY="3.5" orient="auto"><path fill="#f9c372" d="M0 0L7 3.5 0 7z"/></marker>
+<marker id="tipp" markerWidth="7" markerHeight="7" refX="6.5" refY="3.5" orient="auto"><path fill="#8ee6a2" d="M0 0L7 3.5 0 7z"/></marker>
+<marker id="tipr" markerWidth="7" markerHeight="7" refX="6.5" refY="3.5" orient="auto"><path fill="#ff9890" d="M0 0L7 3.5 0 7z"/></marker>
+<marker id="tips" markerWidth="7" markerHeight="7" refX="6.5" refY="3.5" orient="auto"><path fill="#a8bbcf" d="M0 0L7 3.5 0 7z"/></marker>
+<marker id="tipc" markerWidth="7" markerHeight="7" refX="6.5" refY="3.5" orient="auto"><path fill="#f1a2da" d="M0 0L7 3.5 0 7z"/></marker>
+</defs>
+<g id="index">
+<text x="58" y="57" font-size="19" fill="#64dfcb" font-weight="700">QED     /     ARCHITECTURE MAP</text>
+<text x="54" y="121" font-size="52" fill="#f4f7ff" font-weight="700">The life of a proof</text>
+<text x="651" y="78" font-size="21" fill="#dbe5f0" font-weight="400">Start at S0 and follow the arrows. Dashes carry evidence or control.</text>
+<a href="#part11" xlink:href="#part11"><rect x="650" y="97" width="498" height="42" rx="9" fill="#183641" stroke="#37837b" class="link"/>
+<text x="668" y="125" font-size="20" fill="#64dfcb" font-weight="700">11　Research decisions and shared knowledge →</text></a>
+<a href="#part1" xlink:href="#part1" aria-label="Start a project"><title>Start a project</title>
+<rect x="56" y="163" width="278" height="72" rx="10" fill="#142338" stroke="#32465f" class="link"/>
+<text x="74" y="206" font-size="19" fill="#64dfcb" font-weight="700">01</text>
+<text x="119" y="207" font-size="20" fill="#eef4ff" font-weight="700">Project setup</text>
+</a>
+<a href="#part2" xlink:href="#part2" aria-label="Build the strategy map"><title>Build the strategy map</title>
+<rect x="349" y="163" width="278" height="72" rx="10" fill="#142338" stroke="#32465f" class="link"/>
+<text x="367" y="206" font-size="19" fill="#64dfcb" font-weight="700">02</text>
+<text x="412" y="207" font-size="20" fill="#eef4ff" font-weight="700">Strategy map</text>
+</a>
+<a href="#part3" xlink:href="#part3" aria-label="Develop one proof"><title>Develop one proof</title>
+<rect x="642" y="163" width="278" height="72" rx="10" fill="#142338" stroke="#32465f" class="link"/>
+<text x="660" y="206" font-size="19" fill="#64dfcb" font-weight="700">03</text>
+<text x="705" y="207" font-size="20" fill="#eef4ff" font-weight="700">Proof attempt</text>
+</a>
+<a href="#part4" xlink:href="#part4" aria-label="Check the proof"><title>Check the proof</title>
+<rect x="935" y="163" width="278" height="72" rx="10" fill="#142338" stroke="#32465f" class="link"/>
+<text x="953" y="206" font-size="19" fill="#64dfcb" font-weight="700">04</text>
+<text x="998" y="207" font-size="20" fill="#eef4ff" font-weight="700">Full verification</text>
+</a>
+<a href="#part5" xlink:href="#part5" aria-label="Repair the argument"><title>Repair the argument</title>
+<rect x="1228" y="163" width="278" height="72" rx="10" fill="#142338" stroke="#32465f" class="link"/>
+<text x="1246" y="206" font-size="19" fill="#64dfcb" font-weight="700">05</text>
+<text x="1291" y="207" font-size="20" fill="#eef4ff" font-weight="700">Regulator</text>
+</a>
+<a href="#part6" xlink:href="#part6" aria-label="Revisit the portfolio"><title>Revisit the portfolio</title>
+<rect x="56" y="249" width="278" height="72" rx="10" fill="#142338" stroke="#32465f" class="link"/>
+<text x="74" y="292" font-size="19" fill="#64dfcb" font-weight="700">06</text>
+<text x="119" y="293" font-size="20" fill="#eef4ff" font-weight="700">Route choice</text>
+</a>
+<a href="#part7" xlink:href="#part7" aria-label="Delegate a blocker"><title>Delegate a blocker</title>
+<rect x="349" y="249" width="278" height="72" rx="10" fill="#142338" stroke="#32465f" class="link"/>
+<text x="367" y="292" font-size="19" fill="#64dfcb" font-weight="700">07</text>
+<text x="412" y="293" font-size="20" fill="#eef4ff" font-weight="700">Subprojects</text>
+</a>
+<a href="#part8" xlink:href="#part8" aria-label="Follow a new finding"><title>Follow a new finding</title>
+<rect x="642" y="249" width="278" height="72" rx="10" fill="#142338" stroke="#32465f" class="link"/>
+<text x="660" y="292" font-size="19" fill="#64dfcb" font-weight="700">08</text>
+<text x="705" y="293" font-size="20" fill="#eef4ff" font-weight="700">Connector</text>
+</a>
+<a href="#part9" xlink:href="#part9" aria-label="Check a lemma"><title>Check a lemma</title>
+<rect x="935" y="249" width="278" height="72" rx="10" fill="#142338" stroke="#32465f" class="link"/>
+<text x="953" y="292" font-size="19" fill="#64dfcb" font-weight="700">09</text>
+<text x="998" y="293" font-size="20" fill="#eef4ff" font-weight="700">Knowledge Bank</text>
+</a>
+<a href="#part10" xlink:href="#part10" aria-label="Finish or resume"><title>Finish or resume</title>
+<rect x="1228" y="249" width="278" height="72" rx="10" fill="#142338" stroke="#32465f" class="link"/>
+<text x="1246" y="292" font-size="19" fill="#64dfcb" font-weight="700">10</text>
+<text x="1291" y="293" font-size="20" fill="#eef4ff" font-weight="700">Outcomes &amp; stops</text>
+</a>
+<rect x="57" y="367" width="13" height="13" rx="4" fill="#a8bbcf" />
+<text x="80" y="380" font-size="17" fill="#c5d3e5" font-weight="700">Harness</text>
+<rect x="197" y="367" width="13" height="13" rx="4" fill="#c7acff" />
+<text x="220" y="380" font-size="17" fill="#c5d3e5" font-weight="700">Strategy</text>
+<rect x="344" y="367" width="13" height="13" rx="4" fill="#87baff" />
+<text x="367" y="380" font-size="17" fill="#c5d3e5" font-weight="700">Provers</text>
+<rect x="481" y="367" width="13" height="13" rx="4" fill="#64dfcb" />
+<text x="504" y="380" font-size="17" fill="#c5d3e5" font-weight="700">Review &amp; memory</text>
+<rect x="707" y="367" width="13" height="13" rx="4" fill="#f9c372" />
+<text x="730" y="380" font-size="17" fill="#c5d3e5" font-weight="700">Operator</text>
+<rect x="858" y="367" width="13" height="13" rx="4" fill="#f1a2da" />
+<text x="881" y="380" font-size="17" fill="#c5d3e5" font-weight="700">Subproject</text>
+<rect x="1024" y="367" width="13" height="13" rx="4" fill="#ff9890" />
+<text x="1047" y="380" font-size="17" fill="#c5d3e5" font-weight="700">Retry or stop</text>
+<rect x="1207" y="367" width="13" height="13" rx="4" fill="#8ee6a2" />
+<text x="1230" y="380" font-size="17" fill="#c5d3e5" font-weight="700">Verified path</text>
+</g>
+<g id="part1">
+<rect x="24" y="458" width="1514" height="1215" rx="22" fill="#101d2e" stroke="#273b51"/>
+<rect x="57" y="485" width="56" height="45" rx="9" fill="#183641" />
+<text x="72" y="515" font-size="22" fill="#64dfcb" font-weight="700">01</text>
+<text x="135" y="517" font-size="31" fill="#f0f6ff" font-weight="700">Start a project</text>
+<text x="59" y="557" font-size="18" fill="#aabdd4" font-weight="400">Choose a mode. Both can use the workspace and helpers.</text>
+<a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
+<rect x="1363" y="488" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
+<text x="1400" y="513" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
+</a>
+</g>
+<g id="part2">
+<rect x="24" y="1726" width="1514" height="1215" rx="22" fill="#101d2e" stroke="#273b51"/>
+<rect x="57" y="1753" width="56" height="45" rx="9" fill="#183641" />
+<text x="72" y="1783" font-size="22" fill="#64dfcb" font-weight="700">02</text>
+<text x="135" y="1785" font-size="31" fill="#f0f6ff" font-weight="700">Build the strategy map</text>
+<text x="59" y="1825" font-size="18" fill="#aabdd4" font-weight="400">Tight mode begins with independent proposals and peer review.</text>
+<a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
+<rect x="1363" y="1756" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
+<text x="1400" y="1781" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
+</a>
+</g>
+<g id="part3">
+<rect x="24" y="2994" width="1514" height="1215" rx="22" fill="#101d2e" stroke="#273b51"/>
+<rect x="57" y="3021" width="56" height="45" rx="9" fill="#183641" />
+<text x="72" y="3051" font-size="22" fill="#64dfcb" font-weight="700">03</text>
+<text x="135" y="3053" font-size="31" fill="#f0f6ff" font-weight="700">Develop one proof</text>
+<text x="59" y="3093" font-size="18" fill="#aabdd4" font-weight="400">Start from a plan. Follow the right column for a split proof.</text>
+<a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
+<rect x="1363" y="3024" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
+<text x="1400" y="3049" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
+</a>
+</g>
+<g id="part4">
+<rect x="24" y="4262" width="1514" height="939" rx="22" fill="#101d2e" stroke="#273b51"/>
+<rect x="57" y="4289" width="56" height="45" rx="9" fill="#183641" />
+<text x="72" y="4319" font-size="22" fill="#64dfcb" font-weight="700">04</text>
+<text x="135" y="4321" font-size="31" fill="#f0f6ff" font-weight="700">Check the proof</text>
+<text x="59" y="4361" font-size="18" fill="#aabdd4" font-weight="400">Early rejection saves work. Only the full cascade can accept a proof.</text>
+<a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
+<rect x="1363" y="4292" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
+<text x="1400" y="4317" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
+</a>
+</g>
+<g id="part5">
+<rect x="24" y="5254" width="1514" height="939" rx="22" fill="#101d2e" stroke="#273b51"/>
+<rect x="57" y="5281" width="56" height="45" rx="9" fill="#183641" />
+<text x="72" y="5311" font-size="22" fill="#64dfcb" font-weight="700">05</text>
+<text x="135" y="5313" font-size="31" fill="#f0f6ff" font-weight="700">Repair the argument</text>
+<text x="59" y="5353" font-size="18" fill="#aabdd4" font-weight="400">The Regulator chooses the scope of a retry or ends this line.</text>
+<a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
+<rect x="1363" y="5284" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
+<text x="1400" y="5309" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
+</a>
+</g>
+<g id="part6">
+<rect x="24" y="6246" width="1514" height="1215" rx="22" fill="#101d2e" stroke="#273b51"/>
+<rect x="57" y="6273" width="56" height="45" rx="9" fill="#183641" />
+<text x="72" y="6303" font-size="22" fill="#64dfcb" font-weight="700">06</text>
+<text x="135" y="6305" font-size="31" fill="#f0f6ff" font-weight="700">Revisit the portfolio</text>
+<text x="59" y="6345" font-size="18" fill="#aabdd4" font-weight="400">At the next attempt, judge the previous route before choosing another.</text>
+<a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
+<rect x="1363" y="6276" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
+<text x="1400" y="6301" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
+</a>
+</g>
+<g id="part7">
+<rect x="24" y="7514" width="1514" height="663" rx="22" fill="#101d2e" stroke="#273b51"/>
+<rect x="57" y="7541" width="56" height="45" rx="9" fill="#183641" />
+<text x="72" y="7571" font-size="22" fill="#64dfcb" font-weight="700">07</text>
+<text x="135" y="7573" font-size="31" fill="#f0f6ff" font-weight="700">Delegate a blocker</text>
+<text x="59" y="7613" font-size="18" fill="#aabdd4" font-weight="400">Only the Chair delegates. Only the owning branch waits.</text>
+<a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
+<rect x="1363" y="7544" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
+<text x="1400" y="7569" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
+</a>
+</g>
+<g id="part8">
+<rect x="24" y="8230" width="1514" height="1215" rx="22" fill="#101d2e" stroke="#273b51"/>
+<rect x="57" y="8257" width="56" height="45" rx="9" fill="#183641" />
+<text x="72" y="8287" font-size="22" fill="#64dfcb" font-weight="700">08</text>
+<text x="135" y="8289" font-size="31" fill="#f0f6ff" font-weight="700">Follow a new finding</text>
+<text x="59" y="8329" font-size="18" fill="#aabdd4" font-weight="400">The monitor identifies a lead. Only the Chair can propose a switch.</text>
+<a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
+<rect x="1363" y="8260" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
+<text x="1400" y="8285" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
+</a>
+</g>
+<g id="part9">
+<rect x="24" y="9498" width="1514" height="1215" rx="22" fill="#101d2e" stroke="#273b51"/>
+<rect x="57" y="9525" width="56" height="45" rx="9" fill="#183641" />
+<text x="72" y="9555" font-size="22" fill="#64dfcb" font-weight="700">09</text>
+<text x="135" y="9557" font-size="31" fill="#f0f6ff" font-weight="700">Check a lemma</text>
+<text x="59" y="9597" font-size="18" fill="#aabdd4" font-weight="400">An agent can ask at any time. A rejected proof can still yield a result.</text>
+<a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
+<rect x="1363" y="9528" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
+<text x="1400" y="9553" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
+</a>
+</g>
+<g id="part10">
+<rect x="24" y="10766" width="1514" height="1215" rx="22" fill="#101d2e" stroke="#273b51"/>
+<rect x="57" y="10793" width="56" height="45" rx="9" fill="#183641" />
+<text x="72" y="10823" font-size="22" fill="#64dfcb" font-weight="700">10</text>
+<text x="135" y="10825" font-size="31" fill="#f0f6ff" font-weight="700">Finish or resume</text>
+<text x="59" y="10865" font-size="18" fill="#aabdd4" font-weight="400">A completed run gets a summary. A stopped run keeps its place.</text>
+<a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
+<rect x="1363" y="10796" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
+<text x="1400" y="10821" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
+</a>
+</g>
+<g class="station" id="S0"><title>S0 · Problem and brief</title>
+<rect x="57" y="584" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="608" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="93" y="630" font-size="17" fill="#a8bbcf" font-weight="700">S0</text>
+<text x="141" y="631" font-size="21" fill="#f4f7fe" font-weight="700">Problem and brief</text>
+<text x="79" y="676" font-size="18" fill="#ccd8e8" font-weight="400">Save problem.tex, your brief and</text>
+<text x="79" y="702" font-size="18" fill="#ccd8e8" font-weight="400">attachments. Route guidance to the relevant</text>
+<text x="79" y="728" font-size="18" fill="#ccd8e8" font-weight="400">roles.</text>
+</g>
+<g class="station" id="S1"><title>S1 · Configure the run</title>
+<rect x="581" y="584" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="608" width="54" height="32" rx="8" fill="#f9c372" fill-opacity=".14"/>
+<text x="617" y="630" font-size="17" fill="#f9c372" font-weight="700">S1</text>
+<text x="665" y="631" font-size="21" fill="#f4f7fe" font-weight="700">Configure the run</text>
+<text x="603" y="684" font-size="18" fill="#ccd8e8" font-weight="400">Assign models and effort. Set limits and</text>
+<text x="603" y="710" font-size="18" fill="#ccd8e8" font-weight="400">choose Auto or human approval (HITL).</text>
+</g>
+<g class="station" id="S2"><title>S2 · Which mode?</title>
+<path class="face" d="M1126 584h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#a8bbcf" stroke-width="2"/>
+<rect x="1124" y="608" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="1141" y="630" font-size="17" fill="#a8bbcf" font-weight="700">S2</text>
+<text x="1189" y="631" font-size="21" fill="#f4f7fe" font-weight="700">Which mode?</text>
+<text x="1127" y="684" font-size="18" fill="#ccd8e8" font-weight="400">Choose a structured portfolio or a single</text>
+<text x="1127" y="710" font-size="18" fill="#ccd8e8" font-weight="400">research session.</text>
+</g>
+<g class="station" id="S5"><title>S5 · Project workspace</title>
+<rect x="57" y="860" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="884" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="93" y="906" font-size="17" fill="#a8bbcf" font-weight="700">S5</text>
+<text x="141" y="907" font-size="21" fill="#f4f7fe" font-weight="700">Project workspace</text>
+<text x="79" y="960" font-size="18" fill="#ccd8e8" font-weight="400">Python, SQLite, files and bounded helpers.</text>
+<text x="79" y="986" font-size="18" fill="#ccd8e8" font-weight="400">Each helper reports to its caller.</text>
+</g>
+<g class="station" id="S7"><title>S7 · Literature Survey</title>
+<rect x="581" y="860" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="884" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="617" y="906" font-size="17" fill="#c7acff" font-weight="700">S7</text>
+<text x="665" y="907" font-size="21" fill="#f4f7fe" font-weight="700">Literature Survey</text>
+<text x="603" y="960" font-size="18" fill="#ccd8e8" font-weight="400">Find relevant prior work, assess difficulty</text>
+<text x="603" y="986" font-size="18" fill="#ccd8e8" font-weight="400">and attempt an Easy proof.</text>
+</g>
+<g class="station" id="S3"><title>S3 · Loose Prover</title>
+<rect x="1105" y="860" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="884" width="54" height="32" rx="8" fill="#87baff" fill-opacity=".14"/>
+<text x="1141" y="906" font-size="17" fill="#87baff" font-weight="700">S3</text>
+<text x="1189" y="907" font-size="21" fill="#f4f7fe" font-weight="700">Loose Prover</text>
+<text x="1127" y="960" font-size="18" fill="#ccd8e8" font-weight="400">Optional panel brainstorm, then a warm</text>
+<text x="1127" y="986" font-size="18" fill="#ccd8e8" font-weight="400">research session with tools and helpers.</text>
+</g>
+<g class="station" id="S6"><title>S6 · Shared context</title>
+<rect x="57" y="1136" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="1160" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="93" y="1182" font-size="17" fill="#64dfcb" font-weight="700">S6</text>
+<text x="141" y="1183" font-size="21" fill="#f4f7fe" font-weight="700">Shared context</text>
+<text x="79" y="1236" font-size="18" fill="#ccd8e8" font-weight="400">Brief, survey, pitfalls and role guidance.</text>
+<text x="79" y="1262" font-size="18" fill="#ccd8e8" font-weight="400">Chair → agents via Board · call ledger.</text>
+</g>
+<g class="station" id="S8"><title>S8 · Easy proof gate</title>
+<rect x="581" y="1136" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="1151" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="617" y="1173" font-size="17" fill="#64dfcb" font-weight="700">S8</text>
+<text x="665" y="1174" font-size="21" fill="#f4f7fe" font-weight="700">Easy proof gate</text>
+<text x="603" y="1220" font-size="18" fill="#ccd8e8" font-weight="400">Writeup Verifier checks the survey’s proof.</text>
+<text x="603" y="1246" font-size="18" fill="#ccd8e8" font-weight="400">Failure enters the full pipeline.</text>
+<a href="#W1" xlink:href="#W1" aria-label="Go to W1 · Proof Writeup"><title>Go to W1 · Proof Writeup</title>
+<g data-edge="S8 W1" data-kind="flow">
+<rect x="601" y="1280" width="176" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="612" y="1302" font-size="16" fill="#8ee6a2" font-weight="700">Verified proof → W1</text>
+</g>
+</a>
+</g>
+<g class="station" id="S4"><title>S4 · Writeup Verifier</title>
+<rect x="1105" y="1136" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="1151" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="1141" y="1173" font-size="17" fill="#64dfcb" font-weight="700">S4</text>
+<text x="1189" y="1174" font-size="21" fill="#f4f7fe" font-weight="700">Writeup Verifier</text>
+<text x="1127" y="1220" font-size="18" fill="#ccd8e8" font-weight="400">Check the Loose candidate. Return precise</text>
+<text x="1127" y="1246" font-size="18" fill="#ccd8e8" font-weight="400">objections for the next referee round.</text>
+<a href="#W1" xlink:href="#W1" aria-label="Go to W1 · Proof Writeup"><title>Go to W1 · Proof Writeup</title>
+<g data-edge="S4 W1" data-kind="flow">
+<rect x="1125" y="1280" width="176" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="1136" y="1302" font-size="16" fill="#8ee6a2" font-weight="700">Verified proof → W1</text>
+</g>
+</a>
+</g>
+<g class="station" id="S9"><title>S9 · Loose limit reached</title>
+<rect x="1105" y="1412" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="1427" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
+<text x="1141" y="1449" font-size="17" fill="#ff9890" font-weight="700">S9</text>
+<text x="1189" y="1450" font-size="21" fill="#f4f7fe" font-weight="700">Loose limit reached</text>
+<text x="1127" y="1496" font-size="18" fill="#ccd8e8" font-weight="400">On exhaustion, retain the work and report</text>
+<text x="1127" y="1522" font-size="18" fill="#ccd8e8" font-weight="400">the unresolved gaps in the summary (W4).</text>
+<a href="#W4" xlink:href="#W4" aria-label="Go to W4 · Proof Summary"><title>Go to W4 · Proof Summary</title>
+<g data-edge="S9 W4" data-kind="flow">
+<rect x="1125" y="1556" width="155" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="1136" y="1578" font-size="16" fill="#a8bbcf" font-weight="700">Summarize → W4</text>
+</g>
+</a>
+</g>
+<g class="station" id="A1"><title>A1 · Strategist panel · MAP</title>
+<rect x="57" y="1852" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="1876" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="92" y="1898" font-size="17" fill="#c7acff" font-weight="700">A1</text>
+<text x="141" y="1899" font-size="21" fill="#f4f7fe" font-weight="700">Strategist panel · MAP</text>
+<text x="79" y="1944" font-size="18" fill="#ccd8e8" font-weight="400">Each of 1–N strategists proposes routes</text>
+<text x="79" y="1970" font-size="18" fill="#ccd8e8" font-weight="400">independently. Keep distinct mechanisms</text>
+<text x="79" y="1996" font-size="18" fill="#ccd8e8" font-weight="400">alive.</text>
+</g>
+<g class="station" id="A2"><title>A2 · Peer critique</title>
+<rect x="581" y="1852" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="1876" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="616" y="1898" font-size="17" fill="#c7acff" font-weight="700">A2</text>
+<text x="665" y="1899" font-size="21" fill="#f4f7fe" font-weight="700">Peer critique</text>
+<text x="603" y="1944" font-size="18" fill="#ccd8e8" font-weight="400">Critique proposals in parallel. Review</text>
+<text x="603" y="1970" font-size="18" fill="#ccd8e8" font-weight="400">assumptions, risks, separating tests and</text>
+<text x="603" y="1996" font-size="18" fill="#ccd8e8" font-weight="400">objections.</text>
+</g>
+<g class="station" id="A3"><title>A3 · Chair synthesis</title>
+<rect x="1105" y="1852" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="1876" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="1140" y="1898" font-size="17" fill="#c7acff" font-weight="700">A3</text>
+<text x="1189" y="1899" font-size="21" fill="#f4f7fe" font-weight="700">Chair synthesis</text>
+<text x="1127" y="1952" font-size="18" fill="#ccd8e8" font-weight="400">Rank proof families. Publish strategies.yaml</text>
+<text x="1127" y="1978" font-size="18" fill="#ccd8e8" font-weight="400">and IDEAS.md with stable IDs and dissent.</text>
+</g>
+<g class="station" id="A8"><title>A8 · Review research spending</title>
+<rect x="57" y="2128" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="2152" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="92" y="2174" font-size="17" fill="#a8bbcf" font-weight="700">A8</text>
+<text x="141" y="2175" font-size="21" fill="#f4f7fe" font-weight="700">Review research spending</text>
+<text x="79" y="2228" font-size="18" fill="#ccd8e8" font-weight="400">Chair reviews → Q4 on every mapped run.</text>
+<text x="79" y="2254" font-size="18" fill="#ccd8e8" font-weight="400">Model reserves trigger family Safe Stop.</text>
+</g>
+<g class="station" id="A5"><title>A5 · Branch scheduler</title>
+<rect x="581" y="2128" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="2152" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="616" y="2174" font-size="17" fill="#a8bbcf" font-weight="700">A5</text>
+<text x="665" y="2175" font-size="21" fill="#f4f7fe" font-weight="700">Branch scheduler</text>
+<text x="603" y="2228" font-size="18" fill="#ccd8e8" font-weight="400">Run 1–8 parallel branches with one shared</text>
+<text x="603" y="2254" font-size="18" fill="#ccd8e8" font-weight="400">map and model cap. Serialize panel rounds.</text>
+</g>
+<g class="station" id="A4"><title>A4 · Map approval</title>
+<rect x="1105" y="2128" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="2152" width="54" height="32" rx="8" fill="#f9c372" fill-opacity=".14"/>
+<text x="1140" y="2174" font-size="17" fill="#f9c372" font-weight="700">A4</text>
+<text x="1189" y="2175" font-size="21" fill="#f4f7fe" font-weight="700">Map approval</text>
+<text x="1127" y="2228" font-size="18" fill="#ccd8e8" font-weight="400">HITL waits for you to approve the map. Auto</text>
+<text x="1127" y="2254" font-size="18" fill="#ccd8e8" font-weight="400">continues directly to route selection.</text>
+</g>
+<g class="station" id="A9"><title>A9 · Check limits</title>
+<rect x="57" y="2404" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="2428" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="92" y="2450" font-size="17" fill="#a8bbcf" font-weight="700">A9</text>
+<text x="141" y="2451" font-size="21" fill="#f4f7fe" font-weight="700">Check limits</text>
+<text x="79" y="2504" font-size="18" fill="#ccd8e8" font-weight="400">Check quota and the Chair’s next test.</text>
+<text x="79" y="2530" font-size="18" fill="#ccd8e8" font-weight="400">Plan and retry counts record history.</text>
+</g>
+<g class="station" id="A11"><title>A11 · Which route next?</title>
+<path class="face" d="M602 2404h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#c7acff" stroke-width="2"/>
+<rect x="600" y="2419" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="611" y="2441" font-size="17" fill="#c7acff" font-weight="700">A11</text>
+<text x="665" y="2442" font-size="21" fill="#f4f7fe" font-weight="700">Which route next?</text>
+<text x="603" y="2488" font-size="18" fill="#ccd8e8" font-weight="400">Weigh panel rank, the Regulator’s</text>
+<text x="603" y="2514" font-size="18" fill="#ccd8e8" font-weight="400">suggestion, family diversity and progress.</text>
+<a href="#A13" xlink:href="#A13" aria-label="Go to A13 · Chair checkpoint"><title>Go to A13 · Chair checkpoint</title>
+<g data-edge="A11 A13" data-kind="flow">
+<rect x="601" y="2548" width="188" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="612" y="2570" font-size="16" fill="#c7acff" font-weight="700">Stuck or empty → A13</text>
+</g>
+</a>
+</g>
+<g class="station" id="A10"><title>A10 · Await operator</title>
+<rect x="57" y="2680" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="2704" width="54" height="32" rx="8" fill="#f9c372" fill-opacity=".14"/>
+<text x="87" y="2726" font-size="17" fill="#f9c372" font-weight="700">A10</text>
+<text x="141" y="2727" font-size="21" fill="#f4f7fe" font-weight="700">Await operator</text>
+<text x="79" y="2772" font-size="18" fill="#ccd8e8" font-weight="400">Review EXHAUSTION_REPORT.md. Ask for</text>
+<text x="79" y="2798" font-size="18" fill="#ccd8e8" font-weight="400">a new review, steer to a route or stop</text>
+<text x="79" y="2824" font-size="18" fill="#ccd8e8" font-weight="400">(F1).</text>
+</g>
+<g class="station" id="A17"><title>A17 · Assign or resume</title>
+<rect x="581" y="2680" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="2704" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="611" y="2726" font-size="17" fill="#a8bbcf" font-weight="700">A17</text>
+<text x="665" y="2727" font-size="21" fill="#f4f7fe" font-weight="700">Assign or resume</text>
+<text x="603" y="2772" font-size="18" fill="#ccd8e8" font-weight="400">Keep the route ID and plan history.</text>
+<text x="603" y="2798" font-size="18" fill="#ccd8e8" font-weight="400">Restore the saved step or start a fresh</text>
+<text x="603" y="2824" font-size="18" fill="#ccd8e8" font-weight="400">attempt under the same route ID.</text>
+</g>
+<g class="station" id="A18"><title>A18 · Safe switching point</title>
+<rect x="1105" y="2680" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="2704" width="54" height="32" rx="8" fill="#f9c372" fill-opacity=".14"/>
+<text x="1135" y="2726" font-size="17" fill="#f9c372" font-weight="700">A18</text>
+<text x="1189" y="2727" font-size="21" fill="#f4f7fe" font-weight="700">Safe switching point</text>
+<text x="1127" y="2772" font-size="18" fill="#ccd8e8" font-weight="400">HITL approves a Chair switch. Pause the</text>
+<text x="1127" y="2798" font-size="18" fill="#ccd8e8" font-weight="400">source and run the target. After judgment,</text>
+<text x="1127" y="2824" font-size="18" fill="#ccd8e8" font-weight="400">revisit the choice at A12.</text>
+</g>
+<g class="station" id="C1"><title>C1 · Operator and Board</title>
+<rect x="57" y="3120" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="3144" width="54" height="32" rx="8" fill="#f9c372" fill-opacity=".14"/>
+<text x="92" y="3166" font-size="17" fill="#f9c372" font-weight="700">C1</text>
+<text x="141" y="3167" font-size="21" fill="#f4f7fe" font-weight="700">Operator and Board</text>
+<text x="79" y="3212" font-size="18" fill="#ccd8e8" font-weight="400">Queue messages while stopped. Send</text>
+<text x="79" y="3238" font-size="18" fill="#ccd8e8" font-weight="400">in order before checks and proof work.</text>
+<text x="79" y="3264" font-size="18" fill="#ccd8e8" font-weight="400">Wait for direct replies.</text>
+</g>
+<g class="station" id="C2"><title>C2 · @chair controls</title>
+<rect x="581" y="3120" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="3144" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="616" y="3166" font-size="17" fill="#c7acff" font-weight="700">C2</text>
+<text x="665" y="3167" font-size="21" fill="#f4f7fe" font-weight="700">@chair controls</text>
+<text x="603" y="3212" font-size="18" fill="#ccd8e8" font-weight="400">Select or abandon a route,</text>
+<text x="603" y="3238" font-size="18" fill="#ccd8e8" font-weight="400">change limits, convene A14 or A15, or jump</text>
+<text x="603" y="3264" font-size="18" fill="#ccd8e8" font-weight="400">to a saved stage.</text>
+</g>
+<g class="station" id="B1"><title>B1 · Decomposer</title>
+<rect x="1105" y="3120" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="3144" width="54" height="32" rx="8" fill="#87baff" fill-opacity=".14"/>
+<text x="1140" y="3166" font-size="17" fill="#87baff" font-weight="700">B1</text>
+<text x="1189" y="3167" font-size="21" fill="#f4f7fe" font-weight="700">Decomposer</text>
+<text x="1127" y="3212" font-size="18" fill="#ccd8e8" font-weight="400">Plan a graph of claims and dependencies.</text>
+<text x="1127" y="3238" font-size="18" fill="#ccd8e8" font-weight="400">Mark key steps and consult this strategy’s</text>
+<text x="1127" y="3264" font-size="18" fill="#ccd8e8" font-weight="400">prior attempts.</text>
+</g>
+<g class="station" id="C3"><title>C3 · Live settings</title>
+<rect x="57" y="3396" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="3411" width="54" height="32" rx="8" fill="#f9c372" fill-opacity=".14"/>
+<text x="92" y="3433" font-size="17" fill="#f9c372" font-weight="700">C3</text>
+<text x="141" y="3434" font-size="21" fill="#f4f7fe" font-weight="700">Live settings</text>
+<text x="79" y="3472" font-size="18" fill="#ccd8e8" font-weight="400">Change Auto or HITL, branch count, models</text>
+<text x="79" y="3498" font-size="18" fill="#ccd8e8" font-weight="400">and effort. Choose next step or immediate</text>
+<text x="79" y="3524" font-size="18" fill="#ccd8e8" font-weight="400">with a warning.</text>
+<a href="#H1" xlink:href="#H1" aria-label="Go to H1 · Stop…"><title>Go to H1 · Stop…</title>
+<g data-edge="C3 H1" data-kind="signal">
+<rect x="77" y="3540" width="162" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="88" y="3562" font-size="16" fill="#f9c372" font-weight="700">Stop options → H1</text>
+</g>
+</a>
+</g>
+<g class="station" id="C4"><title>C4 · Apply changes</title>
+<rect x="581" y="3396" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="3420" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="616" y="3442" font-size="17" fill="#a8bbcf" font-weight="700">C4</text>
+<text x="665" y="3443" font-size="21" fill="#f4f7fe" font-weight="700">Apply changes</text>
+<text x="603" y="3488" font-size="18" fill="#ccd8e8" font-weight="400">Read updated settings at the next eligible</text>
+<text x="603" y="3514" font-size="18" fill="#ccd8e8" font-weight="400">boundary. Interrupt only dependent work</text>
+<text x="603" y="3540" font-size="18" fill="#ccd8e8" font-weight="400">for immediate swaps.</text>
+</g>
+<g class="station" id="B2"><title>B2 · Plan approval</title>
+<path class="face" d="M1126 3396h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#f9c372" stroke-width="2"/>
+<rect x="1124" y="3420" width="54" height="32" rx="8" fill="#f9c372" fill-opacity=".14"/>
+<text x="1140" y="3442" font-size="17" fill="#f9c372" font-weight="700">B2</text>
+<text x="1189" y="3443" font-size="21" fill="#f4f7fe" font-weight="700">Plan approval</text>
+<text x="1127" y="3496" font-size="18" fill="#ccd8e8" font-weight="400">HITL waits for approval. Auto proceeds.</text>
+<text x="1127" y="3522" font-size="18" fill="#ccd8e8" font-weight="400">Select split or single proving.</text>
+</g>
+<g class="station" id="B6"><title>B6 · Integrity check</title>
+<rect x="57" y="3672" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="3687" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="92" y="3709" font-size="17" fill="#a8bbcf" font-weight="700">B6</text>
+<text x="141" y="3710" font-size="21" fill="#f4f7fe" font-weight="700">Integrity check</text>
+<text x="79" y="3756" font-size="18" fill="#ccd8e8" font-weight="400">A broken plan or unresolved key step can</text>
+<text x="79" y="3782" font-size="18" fill="#ccd8e8" font-weight="400">escalate directly to the Regulator.</text>
+<a href="#R1" xlink:href="#R1" aria-label="Go to R1 · Regulator"><title>Go to R1 · Regulator</title>
+<g data-edge="B6 R1" data-kind="signal">
+<rect x="77" y="3816" width="124" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="88" y="3838" font-size="16" fill="#ff9890" font-weight="700">Blocked → R1</text>
+</g>
+</a>
+</g>
+<g class="station" id="B5"><title>B5 · Single Prover</title>
+<rect x="581" y="3672" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="3696" width="54" height="32" rx="8" fill="#87baff" fill-opacity=".14"/>
+<text x="616" y="3718" font-size="17" fill="#87baff" font-weight="700">B5</text>
+<text x="665" y="3719" font-size="21" fill="#f4f7fe" font-weight="700">Single Prover</text>
+<text x="603" y="3772" font-size="18" fill="#ccd8e8" font-weight="400">Write the complete proof in one call path</text>
+<text x="603" y="3798" font-size="18" fill="#ccd8e8" font-weight="400">when split proving is disabled.</text>
+</g>
+<g class="station" id="B3"><title>B3 · Key Prover</title>
+<rect x="1105" y="3672" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="3687" width="54" height="32" rx="8" fill="#87baff" fill-opacity=".14"/>
+<text x="1140" y="3709" font-size="17" fill="#87baff" font-weight="700">B3</text>
+<text x="1189" y="3710" font-size="21" fill="#f4f7fe" font-weight="700">Key Prover</text>
+<text x="1127" y="3748" font-size="18" fill="#ccd8e8" font-weight="400">Solve the key steps. Save key_steps.md</text>
+<text x="1127" y="3774" font-size="18" fill="#ccd8e8" font-weight="400">before handing the remaining work to the</text>
+<text x="1127" y="3800" font-size="18" fill="#ccd8e8" font-weight="400">Worker.</text>
+<a href="#L1" xlink:href="#L1" aria-label="Go to L1 · Saved findings"><title>Go to L1 · Saved findings</title>
+<g data-edge="B3 L1" data-kind="signal">
+<rect x="1125" y="3816" width="164" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="1136" y="3838" font-size="16" fill="#64dfcb" font-weight="700">Share finding → L1</text>
+</g>
+</a>
+</g>
+<g class="station" id="B7"><title>B7 · Deterministic pre-checks</title>
+<path class="face" d="M602 3948h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#a8bbcf" stroke-width="2"/>
+<rect x="600" y="3963" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="616" y="3985" font-size="17" fill="#a8bbcf" font-weight="700">B7</text>
+<text x="665" y="3986" font-size="21" fill="#f4f7fe" font-weight="700">Deterministic pre-checks</text>
+<text x="603" y="4032" font-size="18" fill="#ccd8e8" font-weight="400">Check structure and references. Obvious</text>
+<text x="603" y="4058" font-size="18" fill="#ccd8e8" font-weight="400">defects can trigger an automatic proof retry.</text>
+<a href="#R1" xlink:href="#R1" aria-label="Go to R1 · Regulator"><title>Go to R1 · Regulator</title>
+<g data-edge="B7 R1" data-kind="flow">
+<rect x="601" y="4092" width="103" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="612" y="4114" font-size="16" fill="#ff9890" font-weight="700">Retry → R1</text>
+</g>
+</a>
+<a href="#V4" xlink:href="#V4" aria-label="Go to V4 · Independent recovery"><title>Go to V4 · Independent recovery</title>
+<g data-edge="B7 V4" data-kind="signal">
+<rect x="713" y="4092" width="124" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="724" y="4114" font-size="16" fill="#64dfcb" font-weight="700">Salvage → V4</text>
+</g>
+</a>
+</g>
+<g class="station" id="B4"><title>B4 · Worker Prover</title>
+<rect x="1105" y="3948" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="3963" width="54" height="32" rx="8" fill="#87baff" fill-opacity=".14"/>
+<text x="1140" y="3985" font-size="17" fill="#87baff" font-weight="700">B4</text>
+<text x="1189" y="3986" font-size="21" fill="#f4f7fe" font-weight="700">Worker Prover</text>
+<text x="1127" y="4032" font-size="18" fill="#ccd8e8" font-weight="400">Complete the details, integrate the key steps</text>
+<text x="1127" y="4058" font-size="18" fill="#ccd8e8" font-weight="400">and save proof.md. Report integrity issues.</text>
+<a href="#L1" xlink:href="#L1" aria-label="Go to L1 · Saved findings"><title>Go to L1 · Saved findings</title>
+<g data-edge="B4 L1" data-kind="signal">
+<rect x="1125" y="4092" width="119" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="1136" y="4114" font-size="16" fill="#64dfcb" font-weight="700">Finding → L1</text>
+</g>
+</a>
+<a href="#V1" xlink:href="#V1" aria-label="Go to V1 · Any agent · private checks"><title>Go to V1 · Any agent · private checks</title>
+<g data-edge="B4 V1" data-kind="signal">
+<rect x="1253" y="4092" width="125" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="1264" y="4114" font-size="16" fill="#87baff" font-weight="700">Request → V1</text>
+</g>
+</a>
+</g>
+<g class="station" id="B8"><title>B8 · Cheap screens</title>
+<rect x="57" y="4388" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="4403" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="92" y="4425" font-size="17" fill="#64dfcb" font-weight="700">B8</text>
+<text x="141" y="4426" font-size="21" fill="#f4f7fe" font-weight="700">Cheap screens</text>
+<text x="79" y="4464" font-size="18" fill="#ccd8e8" font-weight="400">Optional structural and detailed screens can</text>
+<text x="79" y="4490" font-size="18" fill="#ccd8e8" font-weight="400">reject early. Neither can certify a proof or a</text>
+<text x="79" y="4516" font-size="18" fill="#ccd8e8" font-weight="400">lemma.</text>
+<a href="#V4" xlink:href="#V4" aria-label="Go to V4 · Independent recovery"><title>Go to V4 · Independent recovery</title>
+<g data-edge="B8 V4" data-kind="signal">
+<rect x="77" y="4532" width="124" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="88" y="4554" font-size="16" fill="#64dfcb" font-weight="700">Salvage → V4</text>
+</g>
+</a>
+</g>
+<g class="station" id="B9"><title>B9 · Structural Verifier</title>
+<rect x="581" y="4388" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="4412" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="616" y="4434" font-size="17" fill="#64dfcb" font-weight="700">B9</text>
+<text x="665" y="4435" font-size="21" fill="#f4f7fe" font-weight="700">Structural Verifier</text>
+<text x="603" y="4480" font-size="18" fill="#ccd8e8" font-weight="400">Check the plan, dependencies, logical</text>
+<text x="603" y="4506" font-size="18" fill="#ccd8e8" font-weight="400">structure and coverage of the original</text>
+<text x="603" y="4532" font-size="18" fill="#ccd8e8" font-weight="400">problem.</text>
+</g>
+<g class="station" id="R7"><title>R7 · Escalation Verifier</title>
+<rect x="1105" y="4388" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="4412" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="1140" y="4434" font-size="17" fill="#64dfcb" font-weight="700">R7</text>
+<text x="1189" y="4435" font-size="21" fill="#f4f7fe" font-weight="700">Escalation Verifier</text>
+<text x="1127" y="4480" font-size="18" fill="#ccd8e8" font-weight="400">An unclear pass can be rerun by a stronger</text>
+<text x="1127" y="4506" font-size="18" fill="#ccd8e8" font-weight="400">verifier. Return the new verdict to the</text>
+<text x="1127" y="4532" font-size="18" fill="#ccd8e8" font-weight="400">cascade.</text>
+</g>
+<g class="station" id="R6"><title>R6 · Rejection report</title>
+<rect x="57" y="4664" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="4688" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
+<text x="92" y="4710" font-size="17" fill="#ff9890" font-weight="700">R6</text>
+<text x="141" y="4711" font-size="21" fill="#f4f7fe" font-weight="700">Rejection report</text>
+<text x="79" y="4756" font-size="18" fill="#ccd8e8" font-weight="400">Collect the failing pass and its evidence.</text>
+<text x="79" y="4782" font-size="18" fill="#ccd8e8" font-weight="400">Salvage individual results via V4 even after</text>
+<text x="79" y="4808" font-size="18" fill="#ccd8e8" font-weight="400">early rejection.</text>
+</g>
+<g class="station" id="B10"><title>B10 · Detailed Verifier</title>
+<rect x="581" y="4664" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="4679" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="612" y="4701" font-size="17" fill="#64dfcb" font-weight="700">B10</text>
+<text x="665" y="4702" font-size="21" fill="#f4f7fe" font-weight="700">Detailed Verifier</text>
+<text x="603" y="4748" font-size="18" fill="#ccd8e8" font-weight="400">Check each mathematical step and cited</text>
+<text x="603" y="4774" font-size="18" fill="#ccd8e8" font-weight="400">lemma. Require the configured clean passes.</text>
+<a href="#V6" xlink:href="#V6" aria-label="Go to V6 · Knowledge Bank"><title>Go to V6 · Knowledge Bank</title>
+<g data-edge="B10 V6" data-kind="signal">
+<rect x="601" y="4808" width="174" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="612" y="4830" font-size="16" fill="#64dfcb" font-weight="700">Judge lemmas → V6</text>
+</g>
+</a>
+</g>
+<g class="station" id="R8"><title>R8 · Cited bank results</title>
+<rect x="1105" y="4664" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="4688" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="1140" y="4710" font-size="17" fill="#64dfcb" font-weight="700">R8</text>
+<text x="1189" y="4711" font-size="21" fill="#f4f7fe" font-weight="700">Cited bank results</text>
+<text x="1127" y="4756" font-size="18" fill="#ccd8e8" font-weight="400">Read the exact statements for [[bank:L…]]</text>
+<text x="1127" y="4782" font-size="18" fill="#ccd8e8" font-weight="400">references. Judge proposed lemmas</text>
+<text x="1127" y="4808" font-size="18" fill="#ccd8e8" font-weight="400">explicitly.</text>
+</g>
+<g class="station" id="B11"><title>B11 · Confirmation</title>
+<path class="face" d="M602 4940h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#64dfcb" stroke-width="2"/>
+<rect x="600" y="4955" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="612" y="4977" font-size="17" fill="#64dfcb" font-weight="700">B11</text>
+<text x="665" y="4978" font-size="21" fill="#f4f7fe" font-weight="700">Confirmation</text>
+<text x="603" y="5024" font-size="18" fill="#ccd8e8" font-weight="400">Apply any configured second review. Only</text>
+<text x="603" y="5050" font-size="18" fill="#ccd8e8" font-weight="400">the full cascade can accept this Tight proof.</text>
+<a href="#W1" xlink:href="#W1" aria-label="Go to W1 · Proof Writeup"><title>Go to W1 · Proof Writeup</title>
+<g data-edge="B11 W1" data-kind="flow">
+<rect x="601" y="5084" width="130" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="612" y="5106" font-size="16" fill="#8ee6a2" font-weight="700">Verified → W1</text>
+</g>
+</a>
+</g>
+<g class="station" id="R2"><title>R2 · REVISE_PROOF</title>
+<rect x="57" y="5380" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="5395" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
+<text x="92" y="5417" font-size="17" fill="#ff9890" font-weight="700">R2</text>
+<text x="141" y="5418" font-size="21" fill="#f4f7fe" font-weight="700">REVISE_PROOF</text>
+<text x="79" y="5456" font-size="18" fill="#ccd8e8" font-weight="400">Retry a sound plan with a better argument.</text>
+<text x="79" y="5482" font-size="18" fill="#ccd8e8" font-weight="400">The Chair reviews failed checks, including</text>
+<text x="79" y="5508" font-size="18" fill="#ccd8e8" font-weight="400">automatic pre-check retries.</text>
+<a href="#B2" xlink:href="#B2" aria-label="Go to B2 · Plan approval"><title>Go to B2 · Plan approval</title>
+<g data-edge="R2 B2" data-kind="flow">
+<rect x="77" y="5524" width="149" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="88" y="5546" font-size="16" fill="#ff9890" font-weight="700">Retry proof → B2</text>
+</g>
+</a>
+</g>
+<g class="station" id="R1"><title>R1 · Regulator</title>
+<path class="face" d="M602 5380h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#ff9890" stroke-width="2"/>
+<rect x="600" y="5404" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
+<text x="616" y="5426" font-size="17" fill="#ff9890" font-weight="700">R1</text>
+<text x="665" y="5427" font-size="21" fill="#f4f7fe" font-weight="700">Regulator</text>
+<text x="603" y="5480" font-size="18" fill="#ccd8e8" font-weight="400">Review the report and prior failures.</text>
+<text x="603" y="5506" font-size="18" fill="#ccd8e8" font-weight="400">Choose the smallest viable repair.</text>
+</g>
+<g class="station" id="R4"><title>R4 · REWRITE</title>
+<rect x="1105" y="5380" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="5395" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
+<text x="1140" y="5417" font-size="17" fill="#ff9890" font-weight="700">R4</text>
+<text x="1189" y="5418" font-size="21" fill="#f4f7fe" font-weight="700">REWRITE</text>
+<text x="1127" y="5464" font-size="18" fill="#ccd8e8" font-weight="400">Start a fresh attempt. Judge the preceding</text>
+<text x="1127" y="5490" font-size="18" fill="#ccd8e8" font-weight="400">strategy before assigning a new plan.</text>
+<a href="#A6" xlink:href="#A6" aria-label="Go to A6 · Strategy Judge"><title>Go to A6 · Strategy Judge</title>
+<g data-edge="R4 A6" data-kind="flow">
+<rect x="1125" y="5524" width="166" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="1136" y="5546" font-size="16" fill="#ff9890" font-weight="700">Next attempt → A6</text>
+</g>
+</a>
+</g>
+<g class="station" id="R3"><title>R3 · REVISE_PLAN</title>
+<rect x="57" y="5656" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="5671" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
+<text x="92" y="5693" font-size="17" fill="#ff9890" font-weight="700">R3</text>
+<text x="141" y="5694" font-size="21" fill="#f4f7fe" font-weight="700">REVISE_PLAN</text>
+<text x="79" y="5740" font-size="18" fill="#ccd8e8" font-weight="400">Edit the decomposition, then re-prove.</text>
+<text x="79" y="5766" font-size="18" fill="#ccd8e8" font-weight="400">Edits are history. There is no edit cap.</text>
+<a href="#B1" xlink:href="#B1" aria-label="Go to B1 · Decomposer"><title>Go to B1 · Decomposer</title>
+<g data-edge="R3 B1" data-kind="flow">
+<rect x="77" y="5800" width="131" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="88" y="5822" font-size="16" fill="#ff9890" font-weight="700">Edit plan → B1</text>
+</g>
+</a>
+</g>
+<g class="station" id="R5"><title>R5 · GIVE_UP</title>
+<rect x="581" y="5656" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="5680" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
+<text x="616" y="5702" font-size="17" fill="#ff9890" font-weight="700">R5</text>
+<text x="665" y="5703" font-size="21" fill="#f4f7fe" font-weight="700">GIVE_UP</text>
+<text x="603" y="5748" font-size="18" fill="#ccd8e8" font-weight="400">Recheck the Chair decision, remaining</text>
+<text x="603" y="5774" font-size="18" fill="#ccd8e8" font-weight="400">routes and any parked source. Preserve a</text>
+<text x="603" y="5800" font-size="18" fill="#ccd8e8" font-weight="400">verified counterexample.</text>
+</g>
+<g class="station" id="R9"><title>R9 · Branch outcome</title>
+<rect x="1105" y="5656" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="5680" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="1140" y="5702" font-size="17" fill="#a8bbcf" font-weight="700">R9</text>
+<text x="1189" y="5703" font-size="21" fill="#f4f7fe" font-weight="700">Branch outcome</text>
+<text x="1127" y="5748" font-size="18" fill="#ccd8e8" font-weight="400">A stopped branch keeps its cursor. On</text>
+<text x="1127" y="5774" font-size="18" fill="#ccd8e8" font-weight="400">exhaustion, wait for siblings or finish without</text>
+<text x="1127" y="5800" font-size="18" fill="#ccd8e8" font-weight="400">a proof.</text>
+</g>
+<g class="station" id="R10"><title>R10 · Failure analysis</title>
+<rect x="581" y="5932" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="5947" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
+<text x="612" y="5969" font-size="17" fill="#ff9890" font-weight="700">R10</text>
+<text x="665" y="5970" font-size="21" fill="#f4f7fe" font-weight="700">Failure analysis</text>
+<text x="603" y="6008" font-size="18" fill="#ccd8e8" font-weight="400">The Regulator records unresolved obstacles</text>
+<text x="603" y="6034" font-size="18" fill="#ccd8e8" font-weight="400">and viable next steps when no branch</text>
+<text x="603" y="6060" font-size="18" fill="#ccd8e8" font-weight="400">succeeds.</text>
+<a href="#F1" xlink:href="#F1" aria-label="Go to F1 · No proof"><title>Go to F1 · No proof</title>
+<g data-edge="R10 F1" data-kind="flow">
+<rect x="601" y="6076" width="130" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="612" y="6098" font-size="16" fill="#ff9890" font-weight="700">No proof → F1</text>
+</g>
+</a>
+</g>
+<g class="station" id="R11"><title>R11 · Outcome history</title>
+<rect x="1105" y="5932" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="5956" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="1136" y="5978" font-size="17" fill="#a8bbcf" font-weight="700">R11</text>
+<text x="1189" y="5979" font-size="21" fill="#f4f7fe" font-weight="700">Outcome history</text>
+<text x="1127" y="6024" font-size="18" fill="#ccd8e8" font-weight="400">Record trial results, usage and citations.</text>
+<text x="1127" y="6050" font-size="18" fill="#ccd8e8" font-weight="400">Archive stale proposals repeatedly cited in</text>
+<text x="1127" y="6076" font-size="18" fill="#ccd8e8" font-weight="400">failures.</text>
+</g>
+<g class="station" id="A6"><title>A6 · Strategy Judge</title>
+<rect x="57" y="6372" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="6396" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="92" y="6418" font-size="17" fill="#c7acff" font-weight="700">A6</text>
+<text x="141" y="6419" font-size="21" fill="#f4f7fe" font-weight="700">Strategy Judge</text>
+<text x="79" y="6464" font-size="18" fill="#ccd8e8" font-weight="400">At the next fresh attempt, record the</text>
+<text x="79" y="6490" font-size="18" fill="#ccd8e8" font-weight="400">preceding result, precise gap, severity and</text>
+<text x="79" y="6516" font-size="18" fill="#ccd8e8" font-weight="400">reopening condition.</text>
+</g>
+<g class="station" id="D1"><title>D1 · Gap registry</title>
+<rect x="581" y="6372" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="6387" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="616" y="6409" font-size="17" fill="#c7acff" font-weight="700">D1</text>
+<text x="665" y="6410" font-size="21" fill="#f4f7fe" font-weight="700">Gap registry</text>
+<text x="603" y="6448" font-size="18" fill="#ccd8e8" font-weight="400">Index the latest judged gaps. Skip refuted</text>
+<text x="603" y="6474" font-size="18" fill="#ccd8e8" font-weight="400">and delegated routes. Feed private matching</text>
+<text x="603" y="6500" font-size="18" fill="#ccd8e8" font-weight="400">at L2.</text>
+<a href="#L5" xlink:href="#L5" aria-label="Go to L5 · Eligible gaps from D1"><title>Go to L5 · Eligible gaps from D1</title>
+<g data-edge="D1 L5" data-kind="signal">
+<rect x="601" y="6516" width="139" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="612" y="6538" font-size="16" fill="#c7acff" font-weight="700">Send gaps → L5</text>
+</g>
+</a>
+</g>
+<g class="station" id="D0"><title>D0 · Optional exchange</title>
+<rect x="1105" y="6372" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="6396" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="1140" y="6418" font-size="17" fill="#c7acff" font-weight="700">D0</text>
+<text x="1189" y="6419" font-size="21" fill="#f4f7fe" font-weight="700">Optional exchange</text>
+<text x="1127" y="6464" font-size="18" fill="#ccd8e8" font-weight="400">Cross-pollination is off by default. Both</text>
+<text x="1127" y="6490" font-size="18" fill="#ccd8e8" font-weight="400">routes need a judged result and precise gap</text>
+<text x="1127" y="6516" font-size="18" fill="#ccd8e8" font-weight="400">before sharing.</text>
+</g>
+<g class="station" id="A7"><title>A7 · Settle the route</title>
+<path class="face" d="M78 6648h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#c7acff" stroke-width="2"/>
+<rect x="76" y="6663" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="92" y="6685" font-size="17" fill="#c7acff" font-weight="700">A7</text>
+<text x="141" y="6686" font-size="21" fill="#f4f7fe" font-weight="700">Settle the route</text>
+<text x="79" y="6732" font-size="18" fill="#ccd8e8" font-weight="400">Rotate viable routes. Retire refuted routes.</text>
+<text x="79" y="6758" font-size="18" fill="#ccd8e8" font-weight="400">Save failed approaches and partial results.</text>
+<a href="#D2" xlink:href="#D2" aria-label="Go to D2 · Decisive blocker?"><title>Go to D2 · Decisive blocker?</title>
+<g data-edge="A7 D2" data-kind="flow">
+<rect x="77" y="6792" width="126" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="88" y="6814" font-size="16" fill="#c7acff" font-weight="700">Blocked → D2</text>
+</g>
+</a>
+</g>
+<g class="station" id="D9"><title>D9 · Judgment history</title>
+<rect x="581" y="6648" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="6672" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="616" y="6694" font-size="17" fill="#a8bbcf" font-weight="700">D9</text>
+<text x="665" y="6695" font-size="21" fill="#f4f7fe" font-weight="700">Judgment history</text>
+<text x="603" y="6740" font-size="18" fill="#ccd8e8" font-weight="400">Track the strongest verified progress for</text>
+<text x="603" y="6766" font-size="18" fill="#ccd8e8" font-weight="400">each route. Repeated stagnation can trigger</text>
+<text x="603" y="6792" font-size="18" fill="#ccd8e8" font-weight="400">A13.</text>
+</g>
+<g class="station" id="D8"><title>D8 · Scoped route memory</title>
+<rect x="1105" y="6648" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="6672" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="1140" y="6694" font-size="17" fill="#64dfcb" font-weight="700">D8</text>
+<text x="1189" y="6695" font-size="21" fill="#f4f7fe" font-weight="700">Scoped route memory</text>
+<text x="1127" y="6740" font-size="18" fill="#ccd8e8" font-weight="400">Freeze admitted evidence at assignment. A</text>
+<text x="1127" y="6766" font-size="18" fill="#ccd8e8" font-weight="400">later round can test an idea against its own</text>
+<text x="1127" y="6792" font-size="18" fill="#ccd8e8" font-weight="400">hypotheses.</text>
+</g>
+<g class="station" id="A12"><title>A12 · Chair · paused routes</title>
+<rect x="57" y="6924" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="6939" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="87" y="6961" font-size="17" fill="#c7acff" font-weight="700">A12</text>
+<text x="141" y="6962" font-size="21" fill="#f4f7fe" font-weight="700">Chair · paused routes</text>
+<text x="79" y="7000" font-size="18" fill="#ccd8e8" font-weight="400">After a detour, resume paused work at its</text>
+<text x="79" y="7026" font-size="18" fill="#ccd8e8" font-weight="400">saved step or defer with a reason before</text>
+<text x="79" y="7052" font-size="18" fill="#ccd8e8" font-weight="400">selecting another route.</text>
+<a href="#A11" xlink:href="#A11" aria-label="Go to A11 · Which route next?"><title>Go to A11 · Which route next?</title>
+<g data-edge="A12 A11" data-kind="flow">
+<rect x="77" y="7068" width="178" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="88" y="7090" font-size="16" fill="#a8bbcf" font-weight="700">Defer or none → A11</text>
+</g>
+</a>
+<a href="#A17" xlink:href="#A17" aria-label="Go to A17 · Assign or resume"><title>Go to A17 · Assign or resume</title>
+<g data-edge="A12 A17" data-kind="flow">
+<rect x="264" y="7068" width="133" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="275" y="7090" font-size="16" fill="#c7acff" font-weight="700">Resume → A17</text>
+</g>
+</a>
+</g>
+<g class="station" id="A13"><title>A13 · Chair checkpoint</title>
+<path class="face" d="M602 6924h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#c7acff" stroke-width="2"/>
+<rect x="600" y="6939" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="611" y="6961" font-size="17" fill="#c7acff" font-weight="700">A13</text>
+<text x="665" y="6962" font-size="21" fill="#f4f7fe" font-weight="700">Chair checkpoint</text>
+<text x="603" y="7000" font-size="18" fill="#ccd8e8" font-weight="400">Review gaps and bookmarks. Require a new</text>
+<text x="603" y="7026" font-size="18" fill="#ccd8e8" font-weight="400">mechanism and an affordable test to</text>
+<text x="603" y="7052" font-size="18" fill="#ccd8e8" font-weight="400">return.</text>
+<a href="#A17" xlink:href="#A17" aria-label="Go to A17 · Assign or resume"><title>Go to A17 · Assign or resume</title>
+<g data-edge="A13 A17" data-kind="flow">
+<rect x="601" y="7068" width="189" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="612" y="7090" font-size="16" fill="#c7acff" font-weight="700">Return to route → A17</text>
+</g>
+</a>
+</g>
+<g class="station" id="A14"><title>A14 · Panel · REFRAME</title>
+<rect x="1105" y="6924" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="6948" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="1135" y="6970" font-size="17" fill="#c7acff" font-weight="700">A14</text>
+<text x="1189" y="6971" font-size="21" fill="#f4f7fe" font-weight="700">Panel · REFRAME</text>
+<text x="1127" y="7016" font-size="18" fill="#ccd8e8" font-weight="400">After stagnation, question shared</text>
+<text x="1127" y="7042" font-size="18" fill="#ccd8e8" font-weight="400">assumptions. Add strategies that drop or</text>
+<text x="1127" y="7068" font-size="18" fill="#ccd8e8" font-weight="400">reverse them.</text>
+</g>
+<g class="station" id="A15"><title>A15 · Panel · EXPAND</title>
+<rect x="581" y="7200" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="7224" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="611" y="7246" font-size="17" fill="#c7acff" font-weight="700">A15</text>
+<text x="665" y="7247" font-size="21" fill="#f4f7fe" font-weight="700">Panel · EXPAND</text>
+<text x="603" y="7292" font-size="18" fill="#ccd8e8" font-weight="400">If no eligible route remains, propose new</text>
+<text x="603" y="7318" font-size="18" fill="#ccd8e8" font-weight="400">ones. Justify differences or reopen a blocked</text>
+<text x="603" y="7344" font-size="18" fill="#ccd8e8" font-weight="400">route.</text>
+</g>
+<g class="station" id="A16"><title>A16 · Validate the map</title>
+<rect x="1105" y="7200" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="7215" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="1135" y="7237" font-size="17" fill="#a8bbcf" font-weight="700">A16</text>
+<text x="1189" y="7238" font-size="21" fill="#f4f7fe" font-weight="700">Validate the map</text>
+<text x="1127" y="7276" font-size="18" fill="#ccd8e8" font-weight="400">Publish only a complete round. Recover</text>
+<text x="1127" y="7302" font-size="18" fill="#ccd8e8" font-weight="400">pending work on Continue. Review routes</text>
+<text x="1127" y="7328" font-size="18" fill="#ccd8e8" font-weight="400">and ranking.</text>
+<a href="#A9" xlink:href="#A9" aria-label="Go to A9 · Check limits"><title>Go to A9 · Check limits</title>
+<g data-edge="A16 A9" data-kind="flow">
+<rect x="1125" y="7344" width="174" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="1136" y="7366" font-size="16" fill="#a8bbcf" font-weight="700">Recheck limits → A9</text>
+</g>
+</a>
+</g>
+<g class="station" id="D2"><title>D2 · Decisive blocker?</title>
+<path class="face" d="M78 7640h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#c7acff" stroke-width="2"/>
+<rect x="76" y="7655" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="92" y="7677" font-size="17" fill="#c7acff" font-weight="700">D2</text>
+<text x="141" y="7678" font-size="21" fill="#f4f7fe" font-weight="700">Decisive blocker?</text>
+<text x="79" y="7724" font-size="18" fill="#ccd8e8" font-weight="400">Local Chair proposes an essential theorem.</text>
+<text x="79" y="7750" font-size="18" fill="#ccd8e8" font-weight="400">Family Chair authorizes at every depth.</text>
+<a href="#A12" xlink:href="#A12" aria-label="Go to A12 · Chair · paused routes"><title>Go to A12 · Chair · paused routes</title>
+<g data-edge="D2 A12" data-kind="flow">
+<rect x="77" y="7784" width="140" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="88" y="7806" font-size="16" fill="#c7acff" font-weight="700">Move on → A12</text>
+</g>
+</a>
+</g>
+<g class="station" id="D3"><title>D3 · Approve delegation</title>
+<rect x="581" y="7640" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="7664" width="54" height="32" rx="8" fill="#f9c372" fill-opacity=".14"/>
+<text x="616" y="7686" font-size="17" fill="#f9c372" font-weight="700">D3</text>
+<text x="665" y="7687" font-size="21" fill="#f4f7fe" font-weight="700">Approve delegation</text>
+<text x="603" y="7740" font-size="18" fill="#ccd8e8" font-weight="400">HITL asks first. Supply the theorem,</text>
+<text x="603" y="7766" font-size="18" fill="#ccd8e8" font-weight="400">assumptions, evidence and success criteria.</text>
+</g>
+<g class="station" id="D4"><title>D4 · Nested child project</title>
+<rect x="1105" y="7640" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="7664" width="54" height="32" rx="8" fill="#f1a2da" fill-opacity=".14"/>
+<text x="1140" y="7686" font-size="17" fill="#f1a2da" font-weight="700">D4</text>
+<text x="1189" y="7687" font-size="21" fill="#f4f7fe" font-weight="700">Nested child project</text>
+<text x="1127" y="7732" font-size="18" fill="#ccd8e8" font-weight="400">Pause the owning branch only. Run S0</text>
+<text x="1127" y="7758" font-size="18" fill="#ccd8e8" font-weight="400">onward with a full panel. A child can</text>
+<text x="1127" y="7784" font-size="18" fill="#ccd8e8" font-weight="400">delegate again.</text>
+</g>
+<g class="station" id="D7"><title>D7 · Parent controls</title>
+<rect x="57" y="7916" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="7940" width="54" height="32" rx="8" fill="#f1a2da" fill-opacity=".14"/>
+<text x="92" y="7962" font-size="17" fill="#f1a2da" font-weight="700">D7</text>
+<text x="141" y="7963" font-size="21" fill="#f4f7fe" font-weight="700">Parent controls</text>
+<text x="79" y="8008" font-size="18" fill="#ccd8e8" font-weight="400">Require a live parent and reserved slot.</text>
+<text x="79" y="8034" font-size="18" fill="#ccd8e8" font-weight="400">Stop descendants together. Only the</text>
+<text x="79" y="8060" font-size="18" fill="#ccd8e8" font-weight="400">initiator can abort.</text>
+</g>
+<g class="station" id="D6"><title>D6 · Child controls</title>
+<rect x="581" y="7916" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="7940" width="54" height="32" rx="8" fill="#f1a2da" fill-opacity=".14"/>
+<text x="616" y="7962" font-size="17" fill="#f1a2da" font-weight="700">D6</text>
+<text x="665" y="7963" font-size="21" fill="#f4f7fe" font-weight="700">Child controls</text>
+<text x="603" y="8008" font-size="18" fill="#ccd8e8" font-weight="400">Stop a child to release its slot. Queue</text>
+<text x="603" y="8034" font-size="18" fill="#ccd8e8" font-weight="400">the saved child from its parent or let</text>
+<text x="603" y="8060" font-size="18" fill="#ccd8e8" font-weight="400">the branch move on.</text>
+</g>
+<g class="station" id="D5"><title>D5 · Report to parent Chair</title>
+<rect x="1105" y="7916" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="7931" width="54" height="32" rx="8" fill="#f1a2da" fill-opacity=".14"/>
+<text x="1140" y="7953" font-size="17" fill="#f1a2da" font-weight="700">D5</text>
+<text x="1189" y="7954" font-size="21" fill="#f4f7fe" font-weight="700">Report to parent Chair</text>
+<text x="1127" y="7992" font-size="18" fill="#ccd8e8" font-weight="400">Return a proved lemma or explain a</text>
+<text x="1127" y="8018" font-size="18" fill="#ccd8e8" font-weight="400">disproof, stop or exhaustion. Release the</text>
+<text x="1127" y="8044" font-size="18" fill="#ccd8e8" font-weight="400">waiting slot.</text>
+<a href="#A12" xlink:href="#A12" aria-label="Go to A12 · Chair · paused routes"><title>Go to A12 · Chair · paused routes</title>
+<g data-edge="D5 A12" data-kind="flow">
+<rect x="1125" y="8060" width="188" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="1136" y="8082" font-size="16" fill="#f1a2da" font-weight="700">Release branch → A12</text>
+</g>
+</a>
+</g>
+<g class="station" id="L1"><title>L1 · Saved findings</title>
+<rect x="57" y="8356" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="8380" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="94" y="8402" font-size="17" fill="#64dfcb" font-weight="700">L1</text>
+<text x="141" y="8403" font-size="21" fill="#f4f7fe" font-weight="700">Saved findings</text>
+<text x="79" y="8448" font-size="18" fill="#ccd8e8" font-weight="400">Read ordinary proof and key-step outputs,</text>
+<text x="79" y="8474" font-size="18" fill="#ccd8e8" font-weight="400">Python results and verified on-demand</text>
+<text x="79" y="8500" font-size="18" fill="#ccd8e8" font-weight="400">claims.</text>
+</g>
+<g class="station" id="L2"><title>L2 · Private monitor</title>
+<path class="face" d="M602 8356h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#64dfcb" stroke-width="2"/>
+<rect x="600" y="8380" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="618" y="8402" font-size="17" fill="#64dfcb" font-weight="700">L2</text>
+<text x="665" y="8403" font-size="21" fill="#f4f7fe" font-weight="700">Private monitor</text>
+<text x="603" y="8456" font-size="18" fill="#ccd8e8" font-weight="400">Match exact evidence to a gap. Require a</text>
+<text x="603" y="8482" font-size="18" fill="#ccd8e8" font-weight="400">mechanism and a falsifiable test.</text>
+</g>
+<g class="station" id="L5"><title>L5 · Eligible gaps from D1</title>
+<rect x="1105" y="8356" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="8380" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="1142" y="8402" font-size="17" fill="#64dfcb" font-weight="700">L5</text>
+<text x="1189" y="8403" font-size="21" fill="#f4f7fe" font-weight="700">Eligible gaps from D1</text>
+<text x="1127" y="8448" font-size="18" fill="#ccd8e8" font-weight="400">Exclude the source, delegated and refuted</text>
+<text x="1127" y="8474" font-size="18" fill="#ccd8e8" font-weight="400">routes. Deduplicate by target, gap and</text>
+<text x="1127" y="8500" font-size="18" fill="#ccd8e8" font-weight="400">evidence.</text>
+</g>
+<g class="station" id="L8"><title>L8 · Bookmark</title>
+<rect x="57" y="8632" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="8647" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="94" y="8669" font-size="17" fill="#c7acff" font-weight="700">L8</text>
+<text x="141" y="8670" font-size="21" fill="#f4f7fe" font-weight="700">Bookmark</text>
+<text x="79" y="8716" font-size="18" fill="#ccd8e8" font-weight="400">Save the lead for A13. An explicit request to</text>
+<text x="79" y="8742" font-size="18" fill="#ccd8e8" font-weight="400">convene the panel still takes precedence.</text>
+<a href="#A13" xlink:href="#A13" aria-label="Go to A13 · Chair checkpoint"><title>Go to A13 · Chair checkpoint</title>
+<g data-edge="L8 A13" data-kind="signal">
+<rect x="77" y="8776" width="165" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="88" y="8798" font-size="16" fill="#c7acff" font-weight="700">Next review → A13</text>
+</g>
+</a>
+</g>
+<g class="station" id="L3"><title>L3 · Chair · immediate review</title>
+<path class="face" d="M602 8632h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#c7acff" stroke-width="2"/>
+<rect x="600" y="8656" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="618" y="8678" font-size="17" fill="#c7acff" font-weight="700">L3</text>
+<text x="665" y="8679" font-size="21" fill="#f4f7fe" font-weight="700">Chair · immediate review</text>
+<text x="603" y="8724" font-size="18" fill="#ccd8e8" font-weight="400">Dismiss, bookmark, investigate or return.</text>
+<text x="603" y="8750" font-size="18" fill="#ccd8e8" font-weight="400">Treat the finding as a lead. Consider the cost</text>
+<text x="603" y="8776" font-size="18" fill="#ccd8e8" font-weight="400">of switching.</text>
+</g>
+<g class="station" id="L6"><title>L6 · Continue the source</title>
+<rect x="1105" y="8632" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="8656" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="1142" y="8678" font-size="17" fill="#a8bbcf" font-weight="700">L6</text>
+<text x="1189" y="8679" font-size="21" fill="#f4f7fe" font-weight="700">Continue the source</text>
+<text x="1127" y="8724" font-size="18" fill="#ccd8e8" font-weight="400">No match or a dismissed idea leaves the</text>
+<text x="1127" y="8750" font-size="18" fill="#ccd8e8" font-weight="400">current route running. A disproof ends the</text>
+<text x="1127" y="8776" font-size="18" fill="#ccd8e8" font-weight="400">lead.</text>
+</g>
+<g class="station" id="L0"><title>L0 · Return to a route</title>
+<rect x="57" y="8908" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="8923" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="94" y="8945" font-size="17" fill="#c7acff" font-weight="700">L0</text>
+<text x="141" y="8946" font-size="21" fill="#f4f7fe" font-weight="700">Return to a route</text>
+<text x="79" y="8992" font-size="18" fill="#ccd8e8" font-weight="400">Recheck the target, gap, child holds, budget</text>
+<text x="79" y="9018" font-size="18" fill="#ccd8e8" font-weight="400">and pending steering. Skip stale requests.</text>
+<a href="#A18" xlink:href="#A18" aria-label="Go to A18 · Safe switching point"><title>Go to A18 · Safe switching point</title>
+<g data-edge="L0 A18" data-kind="flow">
+<rect x="77" y="9052" width="124" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
+<text x="88" y="9074" font-size="16" fill="#f9c372" font-weight="700">Switch → A18</text>
+</g>
+</a>
+</g>
+<g class="station" id="L4"><title>L4 · Target already active?</title>
+<path class="face" d="M602 8908h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#c7acff" stroke-width="2"/>
+<rect x="600" y="8932" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
+<text x="618" y="8954" font-size="17" fill="#c7acff" font-weight="700">L4</text>
+<text x="665" y="8955" font-size="21" fill="#f4f7fe" font-weight="700">Target already active?</text>
+<text x="603" y="9008" font-size="18" fill="#ccd8e8" font-weight="400">Direct a private lead to its next eligible call or</text>
+<text x="603" y="9034" font-size="18" fill="#ccd8e8" font-weight="400">queue a switch at a safe boundary.</text>
+</g>
+<g class="station" id="L7"><title>L7 · Investigate</title>
+<rect x="1105" y="8908" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="8932" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="1142" y="8954" font-size="17" fill="#64dfcb" font-weight="700">L7</text>
+<text x="1189" y="8955" font-size="21" fill="#f4f7fe" font-weight="700">Investigate</text>
+<text x="1127" y="9000" font-size="18" fill="#ccd8e8" font-weight="400">Use V2 to check the claim without revealing</text>
+<text x="1127" y="9026" font-size="18" fill="#ccd8e8" font-weight="400">the target gap. Give the Chair the result for a</text>
+<text x="1127" y="9052" font-size="18" fill="#ccd8e8" font-weight="400">final decision.</text>
+</g>
+<g class="station" id="L9"><title>L9 · Private handoff</title>
+<rect x="581" y="9184" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="9208" width="54" height="32" rx="8" fill="#87baff" fill-opacity=".14"/>
+<text x="618" y="9230" font-size="17" fill="#87baff" font-weight="700">L9</text>
+<text x="665" y="9231" font-size="21" fill="#f4f7fe" font-weight="700">Private handoff</text>
+<text x="603" y="9276" font-size="18" fill="#ccd8e8" font-weight="400">Only the target receives the lead. Test</text>
+<text x="603" y="9302" font-size="18" fill="#ccd8e8" font-weight="400">assumptions and prove the claim</text>
+<text x="603" y="9328" font-size="18" fill="#ccd8e8" font-weight="400">independently. No duplicate branch.</text>
+</g>
+<g class="station" id="V0"><title>V0 · Request checkpoint</title>
+<rect x="57" y="9624" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="9648" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="92" y="9670" font-size="17" fill="#a8bbcf" font-weight="700">V0</text>
+<text x="141" y="9671" font-size="21" fill="#f4f7fe" font-weight="700">Request checkpoint</text>
+<text x="79" y="9716" font-size="18" fill="#ccd8e8" font-weight="400">Save the request before dispatch. Replay the</text>
+<text x="79" y="9742" font-size="18" fill="#ccd8e8" font-weight="400">receipt after a Safe Stop. Reuse identical</text>
+<text x="79" y="9768" font-size="18" fill="#ccd8e8" font-weight="400">checks. Review new evidence as needed.</text>
+</g>
+<g class="station" id="V1"><title>V1 · Any agent · private checks</title>
+<rect x="581" y="9624" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="9648" width="54" height="32" rx="8" fill="#87baff" fill-opacity=".14"/>
+<text x="616" y="9670" font-size="17" fill="#87baff" font-weight="700">V1</text>
+<text x="665" y="9671" font-size="21" fill="#f4f7fe" font-weight="700">Any agent · private checks</text>
+<text x="603" y="9716" font-size="18" fill="#ccd8e8" font-weight="400">@adversarial seeks a counterexample.</text>
+<text x="603" y="9742" font-size="18" fill="#ccd8e8" font-weight="400">@verifier checks a claim with a proof</text>
+<text x="603" y="9768" font-size="18" fill="#ccd8e8" font-weight="400">and verified dependencies.</text>
+</g>
+<g class="station" id="V3"><title>V3 · Resume the requester</title>
+<rect x="57" y="9900" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="9924" width="54" height="32" rx="8" fill="#87baff" fill-opacity=".14"/>
+<text x="92" y="9946" font-size="17" fill="#87baff" font-weight="700">V3</text>
+<text x="141" y="9947" font-size="21" fill="#f4f7fe" font-weight="700">Resume the requester</text>
+<text x="79" y="9992" font-size="18" fill="#ccd8e8" font-weight="400">Return the verdict and justification privately.</text>
+<text x="79" y="10018" font-size="18" fill="#ccd8e8" font-weight="400">Resume the same assignment with the</text>
+<text x="79" y="10044" font-size="18" fill="#ccd8e8" font-weight="400">submitted evidence.</text>
+</g>
+<g class="station" id="V2"><title>V2 · Independent reviewer</title>
+<rect x="581" y="9900" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="9924" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="616" y="9946" font-size="17" fill="#64dfcb" font-weight="700">V2</text>
+<text x="665" y="9947" font-size="21" fill="#f4f7fe" font-weight="700">Independent reviewer</text>
+<text x="603" y="9992" font-size="18" fill="#ccd8e8" font-weight="400">Use a fresh, isolated context. Challenges</text>
+<text x="603" y="10018" font-size="18" fill="#ccd8e8" font-weight="400">stay provisional. Only verification can</text>
+<text x="603" y="10044" font-size="18" fill="#ccd8e8" font-weight="400">change a lemma’s status.</text>
+</g>
+<g class="station" id="V4"><title>V4 · Independent recovery</title>
+<rect x="1105" y="9900" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="9924" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="1140" y="9946" font-size="17" fill="#64dfcb" font-weight="700">V4</text>
+<text x="1189" y="9947" font-size="21" fill="#f4f7fe" font-weight="700">Independent recovery</text>
+<text x="1127" y="9992" font-size="18" fill="#ccd8e8" font-weight="400">After rejection or a Judge’s partial result,</text>
+<text x="1127" y="10018" font-size="18" fill="#ccd8e8" font-weight="400">extract the claim’s verbatim proof. Check</text>
+<text x="1127" y="10044" font-size="18" fill="#ccd8e8" font-weight="400">dependencies in order.</text>
+</g>
+<g class="station" id="V5"><title>V5 · Commit tagged reviews</title>
+<rect x="57" y="10176" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="10200" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="92" y="10222" font-size="17" fill="#64dfcb" font-weight="700">V5</text>
+<text x="141" y="10223" font-size="21" fill="#f4f7fe" font-weight="700">Commit tagged reviews</text>
+<text x="79" y="10268" font-size="18" fill="#ccd8e8" font-weight="400">Match the statement, evidence and</text>
+<text x="79" y="10294" font-size="18" fill="#ccd8e8" font-weight="400">dependency snapshot to the bank proposal.</text>
+<text x="79" y="10320" font-size="18" fill="#ccd8e8" font-weight="400">Keep untagged replies private.</text>
+</g>
+<g class="station" id="V6"><title>V6 · Knowledge Bank</title>
+<rect x="581" y="10176" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="10200" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="616" y="10222" font-size="17" fill="#64dfcb" font-weight="700">V6</text>
+<text x="665" y="10223" font-size="21" fill="#f4f7fe" font-weight="700">Knowledge Bank</text>
+<text x="603" y="10268" font-size="18" fill="#ccd8e8" font-weight="400">VERIFIED requires a proof. REFUTED requires</text>
+<text x="603" y="10294" font-size="18" fill="#ccd8e8" font-weight="400">a disproof. An insufficient argument leaves</text>
+<text x="603" y="10320" font-size="18" fill="#ccd8e8" font-weight="400">the claim open.</text>
+</g>
+<g class="station" id="V7"><title>V7 · Cascade refutations</title>
+<rect x="1105" y="10176" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="10200" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
+<text x="1140" y="10222" font-size="17" fill="#ff9890" font-weight="700">V7</text>
+<text x="1189" y="10223" font-size="21" fill="#f4f7fe" font-weight="700">Cascade refutations</text>
+<text x="1127" y="10268" font-size="18" fill="#ccd8e8" font-weight="400">Demote dependent results transitively.</text>
+<text x="1127" y="10294" font-size="18" fill="#ccd8e8" font-weight="400">Conflicts, missing evidence or cycles cannot</text>
+<text x="1127" y="10320" font-size="18" fill="#ccd8e8" font-weight="400">promote a proposal.</text>
+</g>
+<g class="station" id="V8"><title>V8 · Reuse by strategy</title>
+<rect x="581" y="10452" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="10476" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="616" y="10498" font-size="17" fill="#64dfcb" font-weight="700">V8</text>
+<text x="665" y="10499" font-size="21" fill="#f4f7fe" font-weight="700">Reuse by strategy</text>
+<text x="603" y="10544" font-size="18" fill="#ccd8e8" font-weight="400">Show scoped entries and verified</text>
+<text x="603" y="10570" font-size="18" fill="#ccd8e8" font-weight="400">dependencies. Supply proofs for citations</text>
+<text x="603" y="10596" font-size="18" fill="#ccd8e8" font-weight="400">before writeup.</text>
+</g>
+<g class="station" id="V9"><title>V9 · Review receipts</title>
+<rect x="1105" y="10452" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="10476" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="1140" y="10498" font-size="17" fill="#a8bbcf" font-weight="700">V9</text>
+<text x="1189" y="10499" font-size="21" fill="#f4f7fe" font-weight="700">Review receipts</text>
+<text x="1127" y="10544" font-size="18" fill="#ccd8e8" font-weight="400">Keep the exact evidence and reasons for</text>
+<text x="1127" y="10570" font-size="18" fill="#ccd8e8" font-weight="400">bank decisions. A lemma verdict cannot</text>
+<text x="1127" y="10596" font-size="18" fill="#ccd8e8" font-weight="400">accept the theorem.</text>
+</g>
+<g class="station" id="W1"><title>W1 · Proof Writeup</title>
+<rect x="57" y="10892" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="10916" width="54" height="32" rx="8" fill="#8ee6a2" fill-opacity=".14"/>
+<text x="90" y="10938" font-size="17" fill="#8ee6a2" font-weight="700">W1</text>
+<text x="141" y="10939" font-size="21" fill="#f4f7fe" font-weight="700">Proof Writeup</text>
+<text x="79" y="10984" font-size="18" fill="#ccd8e8" font-weight="400">Polish and simplify the proof. Inline</text>
+<text x="79" y="11010" font-size="18" fill="#ccd8e8" font-weight="400">supporting arguments. Keep the original</text>
+<text x="79" y="11036" font-size="18" fill="#ccd8e8" font-weight="400">verified version.</text>
+</g>
+<g class="station" id="W2"><title>W2 · Writeup Verifier</title>
+<path class="face" d="M602 10892h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#64dfcb" stroke-width="2"/>
+<rect x="600" y="10916" width="54" height="32" rx="8" fill="#64dfcb" fill-opacity=".14"/>
+<text x="614" y="10938" font-size="17" fill="#64dfcb" font-weight="700">W2</text>
+<text x="665" y="10939" font-size="21" fill="#f4f7fe" font-weight="700">Writeup Verifier</text>
+<text x="603" y="10984" font-size="18" fill="#ccd8e8" font-weight="400">Verify the revision independently. A failed</text>
+<text x="603" y="11010" font-size="18" fill="#ccd8e8" font-weight="400">revision falls back to the original verified</text>
+<text x="603" y="11036" font-size="18" fill="#ccd8e8" font-weight="400">proof.</text>
+</g>
+<g class="station" id="W3"><title>W3 · Verified result</title>
+<rect x="1105" y="10892" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="10916" width="54" height="32" rx="8" fill="#8ee6a2" fill-opacity=".14"/>
+<text x="1138" y="10938" font-size="17" fill="#8ee6a2" font-weight="700">W3</text>
+<text x="1189" y="10939" font-size="21" fill="#f4f7fe" font-weight="700">Verified result</text>
+<text x="1127" y="10992" font-size="18" fill="#ccd8e8" font-weight="400">Publish the accepted version and preserve</text>
+<text x="1127" y="11018" font-size="18" fill="#ccd8e8" font-weight="400">the original proof and verification history.</text>
+</g>
+<g class="station" id="F1"><title>F1 · No proof</title>
+<rect x="57" y="11168" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="11192" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
+<text x="94" y="11214" font-size="17" fill="#ff9890" font-weight="700">F1</text>
+<text x="141" y="11215" font-size="21" fill="#f4f7fe" font-weight="700">No proof</text>
+<text x="79" y="11260" font-size="18" fill="#ccd8e8" font-weight="400">Preserve unresolved claims, reports and the</text>
+<text x="79" y="11286" font-size="18" fill="#ccd8e8" font-weight="400">best partial results. Distinguish exhaustion</text>
+<text x="79" y="11312" font-size="18" fill="#ccd8e8" font-weight="400">from a stop.</text>
+</g>
+<g class="station" id="W4"><title>W4 · Proof Summary</title>
+<rect x="581" y="11168" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="11192" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="614" y="11214" font-size="17" fill="#a8bbcf" font-weight="700">W4</text>
+<text x="665" y="11215" font-size="21" fill="#f4f7fe" font-weight="700">Proof Summary</text>
+<text x="603" y="11268" font-size="18" fill="#ccd8e8" font-weight="400">Summarize completed work with or without</text>
+<text x="603" y="11294" font-size="18" fill="#ccd8e8" font-weight="400">a proof. Save proof_effort_summary.md.</text>
+</g>
+<g class="station" id="H1"><title>H1 · Stop…</title>
+<rect x="57" y="11444" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="11468" width="54" height="32" rx="8" fill="#f9c372" fill-opacity=".14"/>
+<text x="92" y="11490" font-size="17" fill="#f9c372" font-weight="700">H1</text>
+<text x="141" y="11491" font-size="21" fill="#f4f7fe" font-weight="700">Stop…</text>
+<text x="79" y="11536" font-size="18" fill="#ccd8e8" font-weight="400">Choose Immediate Stop to interrupt work or</text>
+<text x="79" y="11562" font-size="18" fill="#ccd8e8" font-weight="400">Safe Stop to checkpoint it. Abort a pending</text>
+<text x="79" y="11588" font-size="18" fill="#ccd8e8" font-weight="400">Safe Stop at its origin.</text>
+</g>
+<g class="station" id="H2"><title>H2 · Safe Stop</title>
+<rect x="581" y="11444" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="11468" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="616" y="11490" font-size="17" fill="#a8bbcf" font-weight="700">H2</text>
+<text x="665" y="11491" font-size="21" fill="#f4f7fe" font-weight="700">Safe Stop</text>
+<text x="603" y="11536" font-size="18" fill="#ccd8e8" font-weight="400">Finish eligible calls. Ask the Loose Prover to</text>
+<text x="603" y="11562" font-size="18" fill="#ccd8e8" font-weight="400">save progress. Checkpoint each branch and</text>
+<text x="603" y="11588" font-size="18" fill="#ccd8e8" font-weight="400">child.</text>
+</g>
+<g class="station" id="H5"><title>H5 · Quota brake or crash</title>
+<rect x="1105" y="11444" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="1124" y="11468" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
+<text x="1140" y="11490" font-size="17" fill="#ff9890" font-weight="700">H5</text>
+<text x="1189" y="11491" font-size="21" fill="#f4f7fe" font-weight="700">Quota brake or crash</text>
+<text x="1127" y="11536" font-size="18" fill="#ccd8e8" font-weight="400">A configured per-model threshold stops the</text>
+<text x="1127" y="11562" font-size="18" fill="#ccd8e8" font-weight="400">tree. Surface crashes and preserve</text>
+<text x="1127" y="11588" font-size="18" fill="#ccd8e8" font-weight="400">completed work for recovery.</text>
+</g>
+<g class="station" id="H4"><title>H4 · Continue</title>
+<rect x="57" y="11720" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="76" y="11744" width="54" height="32" rx="8" fill="#f9c372" fill-opacity=".14"/>
+<text x="92" y="11766" font-size="17" fill="#f9c372" font-weight="700">H4</text>
+<text x="141" y="11767" font-size="21" fill="#f4f7fe" font-weight="700">Continue</text>
+<text x="79" y="11812" font-size="18" fill="#ccd8e8" font-weight="400">Check quota and settings. Resume the saved</text>
+<text x="79" y="11838" font-size="18" fill="#ccd8e8" font-weight="400">phase. Replay a finished review before</text>
+<text x="79" y="11864" font-size="18" fill="#ccd8e8" font-weight="400">asking the requester to finish.</text>
+</g>
+<g class="station" id="H3"><title>H3 · Persist state</title>
+<rect x="581" y="11720" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
+<rect x="600" y="11744" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
+<text x="616" y="11766" font-size="17" fill="#a8bbcf" font-weight="700">H3</text>
+<text x="665" y="11767" font-size="21" fill="#f4f7fe" font-weight="700">Persist state</text>
+<text x="603" y="11812" font-size="18" fill="#ccd8e8" font-weight="400">Keep attempt, revision, proof, panel</text>
+<text x="603" y="11838" font-size="18" fill="#ccd8e8" font-weight="400">snapshots, review receipts and pending</text>
+<text x="603" y="11864" font-size="18" fill="#ccd8e8" font-weight="400">requests on disk.</text>
+</g>
+<path d="M1205 776 L1205 818 L781 818 L781 860" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1205 776 L1205 818 L781 818 L781 860" data-edge="S2 S7" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>S2 → S7</title></path>
+<path d="M1505 1232 L1531 1232 L1531 956 L1505 956" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1505 1232 L1531 1232 L1531 956 L1505 956" data-edge="S4 S3" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>S4 → S3</title></path>
+<path d="M581 998 L519 998 L519 1647 L36 1647 L36 1948 L57 1948" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 998 L519 998 L519 1647 L36 1647 L36 1948 L57 1948" data-edge="S7 A1" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>S7 → A1</title></path>
+<path d="M781 1328 L781 1834 L523 1834 L523 1902 L457 1902" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 1328 L781 1834 L523 1834 L523 1902 L457 1902" data-edge="S8 A1" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>S8 → A1</title></path>
+<path d="M457 2776 L519 2776 L519 2540 L581 2540" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 2776 L519 2776 L519 2540 L581 2540" data-edge="A10 A11" data-kind="flow" fill="none" stroke="#f9c372" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tiph)"><title>A10 → A11</title></path>
+<path d="M1105 3534 L1043 3534 L1043 3630 L781 3630 L781 3672" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1105 3534 L1043 3534 L1043 3630 L781 3630 L781 3672" data-edge="B2 B5" data-kind="flow" fill="none" stroke="#87baff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipb)"><title>B2 → B5</title></path>
+<path d="M1170 3864 L1170 3906 L357 3906 L357 3864" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1170 3864 L1170 3906 L357 3906 L357 3864" data-edge="B3 B6" data-kind="signal" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tipr)"><title>B3 → B6</title></path>
+<path d="M257 3864 L257 4044 L581 4044" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 3864 L257 4044 L581 4044" data-edge="B6 B7" data-kind="flow" fill="none" stroke="#87baff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipb)"><title>B6 → B7</title></path>
+<path d="M781 4140 L781 4202 L36 4202 L36 4484 L57 4484" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 4140 L781 4202 L36 4202 L36 4484 L57 4484" data-edge="B7 B8" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>B7 → B8</title></path>
+<path d="M1197 4580 L1197 4622 L365 4622 L365 4664" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1197 4580 L1197 4622 L365 4622 L365 4664" data-edge="R7 R6" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>R7 → R6</title></path>
+<path d="M581 4526 L519 4526 L519 4715 L457 4715" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 4526 L519 4526 L519 4715 L457 4715" data-edge="B9 R6" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>B9 → R6</title></path>
+<path d="M581 5036 L257 5036 L257 4856" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 5036 L257 5036 L257 4856" data-edge="B11 R6" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>B11 → R6</title></path>
+<path d="M137 4856 L137 5190 L781 5190 L781 5380" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M137 4856 L137 5190 L781 5190 L781 5380" data-edge="R6 R1" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>R6 → R1</title></path>
+<path d="M1305 5848 L1305 5890 L876 5890 L876 5932" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 5848 L1305 5890 L876 5890 L876 5932" data-edge="R9 R10" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>R9 → R10</title></path>
+<path d="M781 7916 L781 7874 L1193 7874 L1193 7832" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 7916 L781 7874 L1193 7874 L1193 7832" data-edge="D6 D4" data-kind="signal" fill="none" stroke="#f9c372" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tiph)"><title>D6 → D4</title></path>
+<path d="M981 8764 L1018 8764 L1018 8974 L1105 8974" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 8764 L1018 8764 L1018 8974 L1105 8974" data-edge="L3 L7" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>L3 → L7</title></path>
+<path d="M1105 8934 L1068 8934 L1068 8798 L981 8798" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1105 8934 L1068 8934 L1068 8798 L981 8798" data-edge="L7 L3" data-kind="signal" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tipv)"><title>L7 → L3</title></path>
+<path d="M781 11084 L781 11126 L1305 11126 L1305 11084" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 11084 L781 11126 L1305 11126 L1305 11084" data-edge="W2 W3 alt" data-kind="flow" fill="none" stroke="#8ee6a2" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipp)"><title>W2 → W3</title></path>
+<path d="M1411 11084 L1411 11264 L981 11264" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1411 11084 L1411 11264 L981 11264" data-edge="W3 W4" data-kind="flow" fill="none" stroke="#8ee6a2" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipp)"><title>W3 → W4</title></path>
+<path d="M257 11636 L257 11678 L519 11678 L519 11770 L581 11770" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 11636 L257 11678 L519 11678 L519 11770 L581 11770" data-edge="H1 H3" data-kind="flow" fill="none" stroke="#f9c372" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tiph)"><title>H1 → H3</title></path>
+<path d="M581 926 L481 926 L481 1093 L357 1093 L357 1136" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 926 L481 926 L481 1093 L357 1093 L357 1136" data-edge="S7 S6" data-kind="signal" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tipv)"><title>S7 → S6</title></path>
+<path d="M367 2320 L367 2362 L686 2362 L686 2404" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M367 2320 L367 2362 L686 2362 L686 2404" data-edge="A8 A11" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>A8 → A11</title></path>
+<path d="M1305 2872 L1305 3120" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 2872 L1305 3120" data-edge="A18 B1" data-kind="flow" fill="none" stroke="#87baff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipb)"><title>A18 → B1</title></path>
+<path d="M651 5572 L651 5614 L518 5614 L518 5752 L457 5752" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M651 5572 L651 5614 L518 5614 L518 5752 L457 5752" data-edge="R1 R3" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>R1 → R3</title></path>
+<path d="M981 8497 L1038 8497 L1038 8590 L1305 8590 L1305 8632" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 8497 L1038 8497 L1038 8590 L1305 8590 L1305 8632" data-edge="L2 L6" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>L2 → L6</title></path>
+<path d="M1215 10092 L1215 10134 L889 10134 L889 10176" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1215 10092 L1215 10134 L889 10134 L889 10176" data-edge="V4 V6" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>V4 → V6</title></path>
+<path d="M1105 11540 L981 11540" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1105 11540 L981 11540" data-edge="H5 H2" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>H5 → H2</title></path>
+<path d="M457 680 L581 680" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 680 L581 680" data-edge="S0 S1" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>S0 → S1</title></path>
+<path d="M981 680 L1105 680" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 680 L1105 680" data-edge="S1 S2" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>S1 → S2</title></path>
+<path d="M1305 776 L1305 860" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 776 L1305 860" data-edge="S2 S3" data-kind="flow" fill="none" stroke="#87baff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipb)"><title>S2 → S3</title></path>
+<path d="M1305 1052 L1305 1136" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 1052 L1305 1136" data-edge="S3 S4" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>S3 → S4</title></path>
+<path d="M1305 1328 L1305 1412" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 1328 L1305 1412" data-edge="S4 S9" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>S4 → S9</title></path>
+<path d="M257 776 L257 860" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 776 L257 860" data-edge="S0 S5" data-kind="signal" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tips)"><title>S0 → S5</title></path>
+<path d="M257 1052 L257 1136" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 1052 L257 1136" data-edge="S5 S6" data-kind="signal" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tips)"><title>S5 → S6</title></path>
+<path d="M781 1052 L781 1136" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 1052 L781 1136" data-edge="S7 S8" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>S7 → S8</title></path>
+<path d="M457 1948 L581 1948" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 1948 L581 1948" data-edge="A1 A2" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>A1 → A2</title></path>
+<path d="M981 1948 L1105 1948" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 1948 L1105 1948" data-edge="A2 A3" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>A2 → A3</title></path>
+<path d="M1305 2044 L1305 2128" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 2044 L1305 2128" data-edge="A3 A4" data-kind="flow" fill="none" stroke="#f9c372" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tiph)"><title>A3 → A4</title></path>
+<path d="M1105 2224 L981 2224" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1105 2224 L981 2224" data-edge="A4 A5" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>A4 → A5</title></path>
+<path d="M581 2224 L457 2224" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 2224 L457 2224" data-edge="A5 A8" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>A5 → A8</title></path>
+<path d="M257 6564 L257 6648" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 6564 L257 6648" data-edge="A6 A7" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>A6 → A7</title></path>
+<path d="M257 6840 L257 6924" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 6840 L257 6924" data-edge="A7 A12" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>A7 → A12</title></path>
+<path d="M457 7736 L581 7736" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 7736 L581 7736" data-edge="D2 D3" data-kind="flow" fill="none" stroke="#f1a2da" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipc)"><title>D2 → D3</title></path>
+<path d="M981 7736 L1105 7736" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 7736 L1105 7736" data-edge="D3 D4" data-kind="flow" fill="none" stroke="#f1a2da" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipc)"><title>D3 → D4</title></path>
+<path d="M1305 7832 L1305 7916" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 7832 L1305 7916" data-edge="D4 D5" data-kind="flow" fill="none" stroke="#f1a2da" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipc)"><title>D4 → D5</title></path>
+<path d="M457 8012 L581 8012" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 8012 L581 8012" data-edge="D7 D6" data-kind="signal" fill="none" stroke="#f1a2da" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tipc)"><title>D7 → D6</title></path>
+<path d="M457 6468 L581 6468" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 6468 L581 6468" data-edge="A6 D1" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>A6 → D1</title></path>
+<path d="M981 6468 L1105 6468" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 6468 L1105 6468" data-edge="D1 D0" data-kind="signal" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tipa)"><title>D1 → D0</title></path>
+<path d="M1305 6564 L1305 6648" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 6564 L1305 6648" data-edge="D0 D8" data-kind="signal" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tipa)"><title>D0 → D8</title></path>
+<path d="M781 6564 L781 6648" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 6564 L781 6648" data-edge="D1 D9" data-kind="signal" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tips)"><title>D1 → D9</title></path>
+<path d="M257 2320 L257 2404" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 2320 L257 2404" data-edge="A8 A9" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>A8 → A9</title></path>
+<path d="M257 2596 L257 2680" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 2596 L257 2680" data-edge="A9 A10" data-kind="flow" fill="none" stroke="#f9c372" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tiph)"><title>A9 → A10</title></path>
+<path d="M781 2596 L781 2680" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 2596 L781 2680" data-edge="A11 A17" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>A11 → A17</title></path>
+<path d="M981 7020 L1105 7020" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 7020 L1105 7020" data-edge="A13 A14" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>A13 → A14</title></path>
+<path d="M781 7116 L781 7200" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 7116 L781 7200" data-edge="A13 A15" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>A13 → A15</title></path>
+<path d="M1305 7116 L1305 7200" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 7116 L1305 7200" data-edge="A14 A16" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>A14 → A16</title></path>
+<path d="M981 7296 L1105 7296" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 7296 L1105 7296" data-edge="A15 A16" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>A15 → A16</title></path>
+<path d="M981 2776 L1105 2776" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 2776 L1105 2776" data-edge="A17 A18" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>A17 → A18</title></path>
+<path d="M1305 3312 L1305 3396" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 3312 L1305 3396" data-edge="B1 B2" data-kind="flow" fill="none" stroke="#f9c372" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tiph)"><title>B1 → B2</title></path>
+<path d="M1305 3588 L1305 3672" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 3588 L1305 3672" data-edge="B2 B3" data-kind="flow" fill="none" stroke="#87baff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipb)"><title>B2 → B3</title></path>
+<path d="M1305 3864 L1305 3948" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 3864 L1305 3948" data-edge="B3 B4" data-kind="flow" fill="none" stroke="#87baff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipb)"><title>B3 → B4</title></path>
+<path d="M581 3768 L457 3768" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 3768 L457 3768" data-edge="B5 B6" data-kind="flow" fill="none" stroke="#87baff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipb)"><title>B5 → B6</title></path>
+<path d="M1105 4044 L981 4044" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1105 4044 L981 4044" data-edge="B4 B7" data-kind="flow" fill="none" stroke="#87baff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipb)"><title>B4 → B7</title></path>
+<path d="M457 4484 L581 4484" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 4484 L581 4484" data-edge="B8 B9" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>B8 → B9</title></path>
+<path d="M781 4580 L781 4664" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 4580 L781 4664" data-edge="B9 B10" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>B9 → B10</title></path>
+<path d="M781 4856 L781 4940" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 4856 L781 4940" data-edge="B10 B11" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>B10 → B11</title></path>
+<path d="M257 4580 L257 4664" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 4580 L257 4664" data-edge="B8 R6" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>B8 → R6</title></path>
+<path d="M981 4484 L1105 4484" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 4484 L1105 4484" data-edge="B9 R7" data-kind="signal" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tipv)"><title>B9 → R7</title></path>
+<path d="M1105 4760 L981 4760" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1105 4760 L981 4760" data-edge="R8 B10" data-kind="signal" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tipv)"><title>R8 → B10</title></path>
+<path d="M581 4760 L457 4760" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 4760 L457 4760" data-edge="B10 R6" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>B10 → R6</title></path>
+<path d="M581 5476 L457 5476" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 5476 L457 5476" data-edge="R1 R2" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>R1 → R2</title></path>
+<path d="M981 5476 L1105 5476" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 5476 L1105 5476" data-edge="R1 R4" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>R1 → R4</title></path>
+<path d="M781 5572 L781 5656" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 5572 L781 5656" data-edge="R1 R5" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>R1 → R5</title></path>
+<path d="M257 5572 L257 5656" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 5572 L257 5656" data-edge="R2 R3" data-kind="signal" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tipr)"><title>R2 → R3</title></path>
+<path d="M981 5752 L1105 5752" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 5752 L1105 5752" data-edge="R5 R9" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>R5 → R9</title></path>
+<path d="M981 6028 L1105 6028" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 6028 L1105 6028" data-edge="R10 R11" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>R10 → R11</title></path>
+<path d="M457 3216 L581 3216" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 3216 L581 3216" data-edge="C1 C2" data-kind="flow" fill="none" stroke="#f9c372" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tiph)"><title>C1 → C2</title></path>
+<path d="M257 3312 L257 3396" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 3312 L257 3396" data-edge="C1 C3" data-kind="signal" fill="none" stroke="#f9c372" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tiph)"><title>C1 → C3</title></path>
+<path d="M457 3492 L581 3492" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 3492 L581 3492" data-edge="C3 C4" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>C3 → C4</title></path>
+<path d="M781 3312 L781 3396" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 3312 L781 3396" data-edge="C2 C4" data-kind="signal" fill="none" stroke="#f9c372" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tiph)"><title>C2 → C4</title></path>
+<path d="M981 3492 L1105 3492" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 3492 L1105 3492" data-edge="C4 B2" data-kind="signal" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tips)"><title>C4 → B2</title></path>
+<path d="M457 8452 L581 8452" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 8452 L581 8452" data-edge="L1 L2" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>L1 → L2</title></path>
+<path d="M1105 8452 L981 8452" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1105 8452 L981 8452" data-edge="L5 L2" data-kind="signal" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tipv)"><title>L5 → L2</title></path>
+<path d="M781 8548 L781 8632" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 8548 L781 8632" data-edge="L2 L3" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>L2 → L3</title></path>
+<path d="M1305 8908 L1305 8824" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 8908 L1305 8824" data-edge="L7 L6" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>L7 → L6</title></path>
+<path d="M781 8824 L781 8908" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 8824 L781 8908" data-edge="L3 L4" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>L3 → L4</title></path>
+<path d="M781 9100 L781 9184" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 9100 L781 9184" data-edge="L4 L9" data-kind="flow" fill="none" stroke="#87baff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipb)"><title>L4 → L9</title></path>
+<path d="M581 9004 L457 9004" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 9004 L457 9004" data-edge="L4 L0" data-kind="flow" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipa)"><title>L4 → L0</title></path>
+<path d="M581 8728 L457 8728" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 8728 L457 8728" data-edge="L3 L8" data-kind="signal" fill="none" stroke="#c7acff" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tipa)"><title>L3 → L8</title></path>
+<path d="M981 8728 L1105 8728" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 8728 L1105 8728" data-edge="L3 L6" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>L3 → L6</title></path>
+<path d="M781 9816 L781 9900" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 9816 L781 9900" data-edge="V1 V2" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>V1 → V2</title></path>
+<path d="M581 9720 L457 9720" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 9720 L457 9720" data-edge="V1 V0" data-kind="signal" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tips)"><title>V1 → V0</title></path>
+<path d="M257 9816 L257 9900" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 9816 L257 9900" data-edge="V0 V3" data-kind="signal" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tips)"><title>V0 → V3</title></path>
+<path d="M581 9996 L457 9996" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 9996 L457 9996" data-edge="V2 V3" data-kind="flow" fill="none" stroke="#87baff" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipb)"><title>V2 → V3</title></path>
+<path d="M257 10092 L257 10176" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M257 10092 L257 10176" data-edge="V3 V5" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>V3 → V5</title></path>
+<path d="M1105 9996 L981 9996" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1105 9996 L981 9996" data-edge="V4 V2" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>V4 → V2</title></path>
+<path d="M457 10272 L581 10272" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 10272 L581 10272" data-edge="V5 V6" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>V5 → V6</title></path>
+<path d="M981 10272 L1105 10272" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 10272 L1105 10272" data-edge="V6 V7" data-kind="flow" fill="none" stroke="#ff9890" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipr)"><title>V6 → V7</title></path>
+<path d="M781 10368 L781 10452" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 10368 L781 10452" data-edge="V6 V8" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>V6 → V8</title></path>
+<path d="M1305 10368 L1305 10452" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M1305 10368 L1305 10452" data-edge="V7 V9" data-kind="flow" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipv)"><title>V7 → V9</title></path>
+<path d="M981 10548 L1105 10548" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 10548 L1105 10548" data-edge="V8 V9" data-kind="signal" fill="none" stroke="#64dfcb" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#tipv)"><title>V8 → V9</title></path>
+<path d="M457 11264 L581 11264" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 11264 L581 11264" data-edge="F1 W4" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>F1 → W4</title></path>
+<path d="M457 10988 L581 10988" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 10988 L581 10988" data-edge="W1 W2" data-kind="flow" fill="none" stroke="#8ee6a2" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipp)"><title>W1 → W2</title></path>
+<path d="M981 10988 L1105 10988" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M981 10988 L1105 10988" data-edge="W2 W3" data-kind="flow" fill="none" stroke="#8ee6a2" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tipp)"><title>W2 → W3</title></path>
+<path d="M457 11540 L581 11540" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M457 11540 L581 11540" data-edge="H1 H2" data-kind="flow" fill="none" stroke="#f9c372" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tiph)"><title>H1 → H2</title></path>
+<path d="M781 11636 L781 11720" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M781 11636 L781 11720" data-edge="H2 H3" data-kind="flow" fill="none" stroke="#a8bbcf" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tips)"><title>H2 → H3</title></path>
+<path d="M581 11816 L457 11816" fill="none" stroke="#101d2e" stroke-linejoin="round" stroke-width="8"/>
+<path d="M581 11816 L457 11816" data-edge="H3 H4" data-kind="flow" fill="none" stroke="#f9c372" stroke-linejoin="round" stroke-width="2.4"  marker-end="url(#tiph)"><title>H3 → H4</title></path>
+<rect x="963" y="804" width="59" height="28" rx="6" fill="#101d2e" />
+<text x="973" y="823" font-size="16" fill="#c7acff" font-weight="700">Tight</text>
+<rect x="1467" y="1080" width="89" height="28" rx="6" fill="#101d2e" />
+<text x="1477" y="1099" font-size="16" fill="#ff9890" font-weight="700">feedback</text>
+<rect x="451" y="1357" width="135" height="28" rx="6" fill="#101d2e" />
+<text x="461" y="1376" font-size="16" fill="#c7acff" font-weight="700">Medium / Hard</text>
+<rect x="707" y="1494" width="147" height="28" rx="6" fill="#101d2e" />
+<text x="717" y="1513" font-size="16" fill="#ff9890" font-weight="700">failed Easy proof</text>
+<rect x="489" y="2624" width="60" height="28" rx="6" fill="#101d2e" />
+<text x="498" y="2643" font-size="16" fill="#f9c372" font-weight="700">grant</text>
+<rect x="879" y="3616" width="65" height="28" rx="6" fill="#101d2e" />
+<text x="889" y="3635" font-size="16" fill="#87baff" font-weight="700">single</text>
+<rect x="609" y="3892" width="81" height="28" rx="6" fill="#101d2e" />
+<text x="619" y="3911" font-size="16" fill="#ff9890" font-weight="700">escalate</text>
+<rect x="373" y="4030" width="91" height="28" rx="6" fill="#101d2e" />
+<text x="383" y="4049" font-size="16" fill="#87baff" font-weight="700">complete</text>
+<rect x="410" y="4188" width="60" height="28" rx="6" fill="#101d2e" />
+<text x="420" y="4207" font-size="16" fill="#64dfcb" font-weight="700">clean</text>
+<rect x="936" y="4608" width="44" height="28" rx="6" fill="#101d2e" />
+<text x="946" y="4627" font-size="16" fill="#ff9890" font-weight="700">fail</text>
+<rect x="497" y="4606" width="44" height="28" rx="6" fill="#101d2e" />
+<text x="506" y="4625" font-size="16" fill="#ff9890" font-weight="700">fail</text>
+<rect x="397" y="5022" width="44" height="28" rx="6" fill="#101d2e" />
+<text x="406" y="5041" font-size="16" fill="#ff9890" font-weight="700">fail</text>
+<rect x="453" y="5176" width="70" height="28" rx="6" fill="#101d2e" />
+<text x="462" y="5195" font-size="16" fill="#ff9890" font-weight="700">review</text>
+<rect x="1042" y="5876" width="96" height="28" rx="6" fill="#101d2e" />
+<text x="1052" y="5895" font-size="16" fill="#ff9890" font-weight="700">no winner</text>
+<rect x="986" y="8814" width="63" height="28" rx="6" fill="#101d2e" />
+<text x="996" y="8833" font-size="16" fill="#64dfcb" font-weight="700">check</text>
+<rect x="1032" y="8901" width="72" height="28" rx="6" fill="#101d2e" />
+<text x="1042" y="8920" font-size="16" fill="#64dfcb" font-weight="700">verdict</text>
+<rect x="1003" y="11112" width="80" height="28" rx="6" fill="#101d2e" />
+<text x="1012" y="11131" font-size="16" fill="#8ee6a2" font-weight="700">fallback</text>
+<rect x="1151" y="11250" width="90" height="28" rx="6" fill="#101d2e" />
+<text x="1160" y="11269" font-size="16" fill="#8ee6a2" font-weight="700">summary</text>
+<rect x="312" y="11664" width="102" height="28" rx="6" fill="#101d2e" />
+<text x="322" y="11683" font-size="16" fill="#f9c372" font-weight="700">immediate</text>
+<rect x="487" y="1003" width="66" height="28" rx="6" fill="#101d2e" />
+<text x="496" y="1022" font-size="16" fill="#64dfcb" font-weight="700">digest</text>
+<rect x="481" y="2348" width="89" height="28" rx="6" fill="#101d2e" />
+<text x="491" y="2367" font-size="16" fill="#a8bbcf" font-weight="700">available</text>
+<rect x="1238" y="2917" width="133" height="28" rx="6" fill="#101d2e" />
+<text x="1248" y="2936" font-size="16" fill="#87baff" font-weight="700">plan or resume</text>
+<rect x="491" y="5668" width="53" height="28" rx="6" fill="#101d2e" />
+<text x="501" y="5687" font-size="16" fill="#ff9890" font-weight="700">plan</text>
+<rect x="1136" y="8576" width="64" height="28" rx="6" fill="#101d2e" />
+<text x="1146" y="8595" font-size="16" fill="#a8bbcf" font-weight="700">no hit</text>
+<rect x="1005" y="10120" width="94" height="28" rx="6" fill="#101d2e" />
+<text x="1014" y="10139" font-size="16" fill="#64dfcb" font-weight="700">judgment</text>
+<rect x="1005" y="11526" width="75" height="28" rx="6" fill="#101d2e" />
+<text x="1015" y="11545" font-size="16" fill="#ff9890" font-weight="700">stop all</text>
+<rect x="1273" y="804" width="63" height="28" rx="6" fill="#101d2e" />
+<text x="1283" y="823" font-size="16" fill="#87baff" font-weight="700">Loose</text>
+<rect x="1244" y="1356" width="122" height="28" rx="6" fill="#101d2e" />
+<text x="1254" y="1375" font-size="16" fill="#ff9890" font-weight="700">out of rounds</text>
+<rect x="754" y="1080" width="53" height="28" rx="6" fill="#101d2e" />
+<text x="764" y="1099" font-size="16" fill="#64dfcb" font-weight="700">Easy</text>
+<rect x="997" y="2210" width="92" height="28" rx="6" fill="#101d2e" />
+<text x="1006" y="2229" font-size="16" fill="#a8bbcf" font-weight="700">approved</text>
+<rect x="221" y="6868" width="71" height="28" rx="6" fill="#101d2e" />
+<text x="231" y="6887" font-size="16" fill="#c7acff" font-weight="700">settled</text>
+<rect x="476" y="7722" width="86" height="28" rx="6" fill="#101d2e" />
+<text x="486" y="7741" font-size="16" fill="#f1a2da" font-weight="700">essential</text>
+<rect x="997" y="7722" width="92" height="28" rx="6" fill="#101d2e" />
+<text x="1006" y="7741" font-size="16" fill="#f1a2da" font-weight="700">approved</text>
+<rect x="1261" y="7860" width="87" height="28" rx="6" fill="#101d2e" />
+<text x="1271" y="7879" font-size="16" fill="#f1a2da" font-weight="700">outcome</text>
+<rect x="495" y="6454" width="48" height="28" rx="6" fill="#101d2e" />
+<text x="504" y="6473" font-size="16" fill="#c7acff" font-weight="700">gap</text>
+<rect x="1011" y="6454" width="64" height="28" rx="6" fill="#101d2e" />
+<text x="1020" y="6473" font-size="16" fill="#c7acff" font-weight="700">opt in</text>
+<rect x="1259" y="6592" width="92" height="28" rx="6" fill="#101d2e" />
+<text x="1268" y="6611" font-size="16" fill="#c7acff" font-weight="700">later plan</text>
+<rect x="225" y="2348" width="63" height="28" rx="6" fill="#101d2e" />
+<text x="235" y="2367" font-size="16" fill="#a8bbcf" font-weight="700">check</text>
+<rect x="226" y="2624" width="61" height="28" rx="6" fill="#101d2e" />
+<text x="236" y="2643" font-size="16" fill="#f9c372" font-weight="700">spent</text>
+<rect x="755" y="2624" width="51" height="28" rx="6" fill="#101d2e" />
+<text x="765" y="2643" font-size="16" fill="#a8bbcf" font-weight="700">pick</text>
+<rect x="1008" y="7006" width="70" height="28" rx="6" fill="#101d2e" />
+<text x="1018" y="7025" font-size="16" fill="#c7acff" font-weight="700">stalled</text>
+<rect x="735" y="7144" width="91" height="28" rx="6" fill="#101d2e" />
+<text x="745" y="7163" font-size="16" fill="#c7acff" font-weight="700">no routes</text>
+<rect x="1279" y="3616" width="52" height="28" rx="6" fill="#101d2e" />
+<text x="1288" y="3635" font-size="16" fill="#87baff" font-weight="700">split</text>
+<rect x="1260" y="3892" width="89" height="28" rx="6" fill="#101d2e" />
+<text x="1270" y="3911" font-size="16" fill="#87baff" font-weight="700">key steps</text>
+<rect x="482" y="4470" width="74" height="28" rx="6" fill="#101d2e" />
+<text x="492" y="4489" font-size="16" fill="#64dfcb" font-weight="700">survive</text>
+<rect x="755" y="4608" width="52" height="28" rx="6" fill="#101d2e" />
+<text x="764" y="4627" font-size="16" fill="#64dfcb" font-weight="700">pass</text>
+<rect x="755" y="4884" width="52" height="28" rx="6" fill="#101d2e" />
+<text x="764" y="4903" font-size="16" fill="#64dfcb" font-weight="700">pass</text>
+<rect x="226" y="4608" width="62" height="28" rx="6" fill="#101d2e" />
+<text x="236" y="4627" font-size="16" fill="#ff9890" font-weight="700">reject</text>
+<rect x="1005" y="4470" width="76" height="28" rx="6" fill="#101d2e" />
+<text x="1014" y="4489" font-size="16" fill="#64dfcb" font-weight="700">unclear</text>
+<rect x="1014" y="4746" width="57" height="28" rx="6" fill="#101d2e" />
+<text x="1024" y="4765" font-size="16" fill="#64dfcb" font-weight="700">cited</text>
+<rect x="488" y="5462" width="61" height="28" rx="6" fill="#101d2e" />
+<text x="498" y="5481" font-size="16" fill="#ff9890" font-weight="700">proof</text>
+<rect x="998" y="5462" width="89" height="28" rx="6" fill="#101d2e" />
+<text x="1008" y="5481" font-size="16" fill="#ff9890" font-weight="700">new plan</text>
+<rect x="755" y="5600" width="52" height="28" rx="6" fill="#101d2e" />
+<text x="764" y="5619" font-size="16" fill="#ff9890" font-weight="700">stop</text>
+<rect x="216" y="5600" width="81" height="28" rx="6" fill="#101d2e" />
+<text x="226" y="5619" font-size="16" fill="#ff9890" font-weight="700">escalate</text>
+<rect x="994" y="5738" width="98" height="28" rx="6" fill="#101d2e" />
+<text x="1004" y="5757" font-size="16" fill="#ff9890" font-weight="700">confirmed</text>
+<rect x="483" y="3202" width="72" height="28" rx="6" fill="#101d2e" />
+<text x="492" y="3221" font-size="16" fill="#f9c372" font-weight="700">@chair</text>
+<rect x="729" y="8576" width="103" height="28" rx="6" fill="#101d2e" />
+<text x="739" y="8595" font-size="16" fill="#c7acff" font-weight="700">new match</text>
+<rect x="1267" y="8852" width="75" height="28" rx="6" fill="#101d2e" />
+<text x="1277" y="8871" font-size="16" fill="#ff9890" font-weight="700">refuted</text>
+<rect x="748" y="8852" width="66" height="28" rx="6" fill="#101d2e" />
+<text x="758" y="8871" font-size="16" fill="#c7acff" font-weight="700">return</text>
+<rect x="748" y="9128" width="65" height="28" rx="6" fill="#101d2e" />
+<text x="758" y="9147" font-size="16" fill="#87baff" font-weight="700">active</text>
+<rect x="479" y="8990" width="80" height="28" rx="6" fill="#101d2e" />
+<text x="488" y="9009" font-size="16" fill="#c7acff" font-weight="700">inactive</text>
+<rect x="492" y="8714" width="53" height="28" rx="6" fill="#101d2e" />
+<text x="502" y="8733" font-size="16" fill="#c7acff" font-weight="700">save</text>
+<rect x="1005" y="8714" width="75" height="28" rx="6" fill="#101d2e" />
+<text x="1015" y="8733" font-size="16" fill="#a8bbcf" font-weight="700">dismiss</text>
+<rect x="745" y="9844" width="72" height="28" rx="6" fill="#101d2e" />
+<text x="754" y="9863" font-size="16" fill="#64dfcb" font-weight="700">submit</text>
+<rect x="492" y="9706" width="53" height="28" rx="6" fill="#101d2e" />
+<text x="502" y="9725" font-size="16" fill="#a8bbcf" font-weight="700">save</text>
+<rect x="223" y="9844" width="67" height="28" rx="6" fill="#101d2e" />
+<text x="233" y="9863" font-size="16" fill="#a8bbcf" font-weight="700">replay</text>
+<rect x="490" y="9982" width="58" height="28" rx="6" fill="#101d2e" />
+<text x="500" y="10001" font-size="16" fill="#87baff" font-weight="700">reply</text>
+<rect x="220" y="10120" width="73" height="28" rx="6" fill="#101d2e" />
+<text x="230" y="10139" font-size="16" fill="#64dfcb" font-weight="700">tagged</text>
+<rect x="999" y="9982" width="88" height="28" rx="6" fill="#101d2e" />
+<text x="1008" y="10001" font-size="16" fill="#64dfcb" font-weight="700">evidence</text>
+<rect x="995" y="10258" width="95" height="28" rx="6" fill="#101d2e" />
+<text x="1005" y="10277" font-size="16" fill="#ff9890" font-weight="700">disproved</text>
+<rect x="479" y="10974" width="80" height="28" rx="6" fill="#101d2e" />
+<text x="488" y="10993" font-size="16" fill="#8ee6a2" font-weight="700">revision</text>
+<rect x="1017" y="10974" width="52" height="28" rx="6" fill="#101d2e" />
+<text x="1026" y="10993" font-size="16" fill="#8ee6a2" font-weight="700">pass</text>
+<rect x="494" y="11526" width="50" height="28" rx="6" fill="#101d2e" />
+<text x="504" y="11545" font-size="16" fill="#f9c372" font-weight="700">safe</text>
+<rect x="481" y="11802" width="75" height="28" rx="6" fill="#101d2e" />
+<text x="491" y="11821" font-size="16" fill="#f9c372" font-weight="700">resume</text>
+<g id="part11">
+<rect x="24" y="12034" width="1514" height="1215" rx="22" fill="#101d2e" stroke="#273b51"/>
+<rect x="57" y="12061" width="56" height="45" rx="9" fill="#183641"/>
+<text x="72" y="12091" font-size="22" fill="#64dfcb" font-weight="700">11</text>
+<text x="135" y="12093" font-size="31" fill="#f0f6ff" font-weight="700">Research decisions and shared knowledge</text>
+<text x="59" y="12133" font-size="18" fill="#aabdd4">Mapped Tight projects · Read across each row. Follow the links to return to the main proof cycle.</text>
+<a href="#index" xlink:href="#index"><text x="1390" y="12092" font-size="18" fill="#64dfcb" font-weight="700">↑ Index</text></a>
+<g class="station" id="Q1"><title>Q1 · Cartographer</title><rect x="57" y="12160" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="79" y="12200" font-size="18" font-weight="700" fill="#64dfcb">Q1</text><text x="137" y="12200" font-size="21" fill="#f4f7fe" font-weight="700">Cartographer</text>
+<text x="79" y="12239" font-size="17" fill="#ccd8e8">Before strategy work, map assumptions.</text>
+<text x="79" y="12265" font-size="17" fill="#ccd8e8">Compare proposals before synthesis.</text>
+<text x="79" y="12291" font-size="17" fill="#ccd8e8">After decomposition, map dependencies.</text>
+<a href="#A1" xlink:href="#A1"><text x="79" y="12337" font-size="17" fill="#64dfcb" font-weight="700">Strategy map → A1</text></a></g>
+<g class="station" id="Q2"><title>Q2 · Dependency graph</title><rect x="581" y="12160" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="603" y="12200" font-size="18" font-weight="700" fill="#64dfcb">Q2</text><text x="661" y="12200" font-size="21" fill="#f4f7fe" font-weight="700">Dependency graph</text>
+<text x="603" y="12239" font-size="17" fill="#ccd8e8">Which routes share a claim? Record why</text>
+<text x="603" y="12265" font-size="17" fill="#ccd8e8">each depends on it. Rate the connection</text>
+<text x="603" y="12291" font-size="17" fill="#ccd8e8">low, medium or high. Suggest a test.</text>
+<a href="#B1" xlink:href="#B1"><text x="603" y="12337" font-size="17" fill="#64dfcb" font-weight="700">Decomposer → B1</text></a></g>
+<g class="station" id="Q3"><title>Q3 · Teacher</title><rect x="1105" y="12160" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="1127" y="12200" font-size="18" font-weight="700" fill="#64dfcb">Q3</text><text x="1185" y="12200" font-size="21" fill="#f4f7fe" font-weight="700">Teacher · Knowledge Bank</text>
+<text x="1127" y="12239" font-size="17" fill="#ccd8e8">Residency preserves partial findings.</text>
+<text x="1127" y="12265" font-size="17" fill="#ccd8e8">Search family records with source IDs.</text>
+<text x="1127" y="12291" font-size="17" fill="#ccd8e8">Check assumptions before reuse.</text>
+<text x="1127" y="12315" font-size="17" fill="#ccd8e8">Child closes → brief the Family Chair.</text>
+<a href="#V1" xlink:href="#V1"><text x="1127" y="12337" font-size="17" fill="#64dfcb" font-weight="700">Verify a lemma → V1</text></a></g>
+<g class="station" id="Q4"><title>Q4 · Family resources</title><rect x="57" y="12436" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="79" y="12476" font-size="18" font-weight="700" fill="#c7acff">Q4</text><text x="137" y="12476" font-size="21" fill="#f4f7fe" font-weight="700">Family resources</text>
+<text x="79" y="12515" font-size="17" fill="#ccd8e8">Check weekly quota left, missing data,</text>
+<text x="79" y="12541" font-size="17" fill="#ccd8e8">active children and outstanding tests.</text>
+<text x="79" y="12567" font-size="17" fill="#ccd8e8">A brake stops the whole tree safely.</text>
+<a href="#H5" xlink:href="#H5"><text x="79" y="12613" font-size="17" fill="#c7acff" font-weight="700">Brake or crash → H5</text></a></g>
+<g class="station" id="Q5"><title>Q5 · Chair allocation</title><rect x="581" y="12436" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="603" y="12476" font-size="18" font-weight="700" fill="#c7acff">Q5</text><text x="661" y="12476" font-size="21" fill="#f4f7fe" font-weight="700">Chair allocation</text>
+<text x="603" y="12515" font-size="17" fill="#ccd8e8">Family Chair weighs every project</text>
+<text x="603" y="12541" font-size="17" fill="#ccd8e8">against the root goal. Fund a test, pause</text>
+<text x="603" y="12567" font-size="17" fill="#ccd8e8">or release. Local Chairs choose routes.</text>
+<a href="#A12" xlink:href="#A12"><text x="603" y="12613" font-size="17" fill="#c7acff" font-weight="700">Paused work first → A12</text></a></g>
+<g class="station" id="Q6"><title>Q6 · Evidence for review</title><rect x="1105" y="12436" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="1127" y="12476" font-size="18" font-weight="700" fill="#c7acff">Q6</text><text x="1185" y="12476" font-size="21" fill="#f4f7fe" font-weight="700">Evidence for review</text>
+<text x="1127" y="12515" font-size="17" fill="#ccd8e8">The Teacher records the lesson from a</text>
+<text x="1127" y="12541" font-size="17" fill="#ccd8e8">judgment. The Connector can alert the</text>
+<text x="1127" y="12567" font-size="17" fill="#ccd8e8">Chair earlier when a gap has a match.</text>
+<a href="#L3" xlink:href="#L3"><text x="1127" y="12613" font-size="17" fill="#c7acff" font-weight="700">Review a lead → L3</text></a></g>
+<g class="station" id="Q7"><title>Q7 · Pause</title><rect x="57" y="12712" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="79" y="12752" font-size="18" font-weight="700" fill="#f9c372">Q7</text><text x="137" y="12752" font-size="21" fill="#f4f7fe" font-weight="700">Pause</text>
+<text x="79" y="12791" font-size="17" fill="#ccd8e8">Pause on insufficient evidence for more</text>
+<text x="79" y="12817" font-size="17" fill="#ccd8e8">spending or an unchanged repeat test.</text>
+<text x="79" y="12843" font-size="17" fill="#ccd8e8">An operator can continue the project.</text>
+<a href="#H4" xlink:href="#H4"><text x="79" y="12889" font-size="17" fill="#f9c372" font-weight="700">Continue → H4</text></a></g>
+<g class="station" id="Q8"><title>Q8 · Continue, rotate or switch</title><rect x="581" y="12712" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="603" y="12752" font-size="18" font-weight="700" fill="#f9c372">Q8</text><text x="661" y="12752" font-size="21" fill="#f4f7fe" font-weight="700">Continue, rotate or switch</text>
+<text x="603" y="12791" font-size="17" fill="#ccd8e8">Stay, rotate or choose a named route.</text>
+<text x="603" y="12817" font-size="17" fill="#ccd8e8">Check the target and any child holds.</text>
+<text x="603" y="12843" font-size="17" fill="#ccd8e8">HITL reviews route changes.</text>
+<a href="#A18" xlink:href="#A18"><text x="603" y="12889" font-size="17" fill="#f9c372" font-weight="700">Switch safely → A18</text></a></g>
+<g class="station" id="Q9"><title>Q9 · Chair assignment</title><rect x="1105" y="12712" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="1127" y="12752" font-size="18" font-weight="700" fill="#f9c372">Q9</text><text x="1185" y="12752" font-size="21" fill="#f4f7fe" font-weight="700">Chair assignment</text>
+<text x="1127" y="12791" font-size="17" fill="#ccd8e8">Justify a separate test. Ask for a critic</text>
+<text x="1127" y="12817" font-size="17" fill="#ccd8e8">or a seminar. Loose work is opt-in.</text>
+<text x="1127" y="12843" font-size="17" fill="#ccd8e8">HITL asks before dispatch.</text>
+<a href="#C3" xlink:href="#C3"><text x="1127" y="12889" font-size="17" fill="#f9c372" font-weight="700">Live controls → C3</text></a></g>
+<g class="station" id="Q10"><title>Q10 · Use the finding</title><rect x="57" y="12988" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="79" y="13028" font-size="18" font-weight="700" fill="#87baff">Q10</text><text x="137" y="13028" font-size="21" fill="#f4f7fe" font-weight="700">Use the finding</text>
+<text x="79" y="13067" font-size="17" fill="#ccd8e8">Store limitations with the result. Pass</text>
+<text x="79" y="13093" font-size="17" fill="#ccd8e8">it to the next attempt as provisional.</text>
+<text x="79" y="13119" font-size="17" fill="#ccd8e8">Test any claim before relying on it.</text>
+<a href="#A17" xlink:href="#A17"><text x="79" y="13165" font-size="17" fill="#87baff" font-weight="700">Next assignment → A17</text></a></g>
+<g class="station" id="Q11"><title>Q11 · Supervise</title><rect x="581" y="12988" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="603" y="13028" font-size="18" font-weight="700" fill="#87baff">Q11</text><text x="661" y="13028" font-size="21" fill="#f4f7fe" font-weight="700">Supervise</text>
+<text x="603" y="13067" font-size="17" fill="#ccd8e8">Stop on revocation, reassignment or</text>
+<text x="603" y="13093" font-size="17" fill="#ccd8e8">timeout. A specific unfinished test can</text>
+<text x="603" y="13119" font-size="17" fill="#ccd8e8">earn one more call from the Chair.</text>
+<a href="#H2" xlink:href="#H2"><text x="603" y="13165" font-size="17" fill="#87baff" font-weight="700">Safe Stop → H2</text></a></g>
+<g class="station" id="Q12"><title>Q12 · SEMINAR · one slot</title><rect x="1105" y="12988" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="1127" y="13028" font-size="18" font-weight="700" fill="#87baff">Q12</text><text x="1185" y="13028" font-size="21" fill="#f4f7fe" font-weight="700">SEMINAR · one slot</text>
+<text x="1127" y="13067" font-size="17" fill="#ccd8e8">Stall or 10% draw at a review. Chair picks.</text>
+<text x="1127" y="13093" font-size="17" fill="#ccd8e8">Family talks → optional Q&amp;A → Coffee.</text>
+<text x="1127" y="13119" font-size="17" fill="#ccd8e8">Chair summary · 3N + 1 calls in all.</text>
+<a href="#A5" xlink:href="#A5"><text x="1127" y="13165" font-size="17" fill="#87baff" font-weight="700">Scheduler → A5</text></a></g>
+<path d="M457 12261h120" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M981 12261h120" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M1305 12362v70" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M1105 12537H985" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M457 12537H577" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M781 12638v70" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M781 12638v35H257v35" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M781 12638v35H1305v35" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M1305 12914v70" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M1105 13089H985" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M581 13089H461" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+</g>
+</g>
+<script><![CDATA[
+(function () {
+  function showTarget() {
+    const id = location.hash.slice(1);
+    if (!id) return;
+    const target = document.getElementById(id);
+    if (!target) return;
+    const box = target.getBoundingClientRect();
+    const margin = target.classList.contains('station') ? Math.max(20, (innerHeight - box.height) / 2) : 12;
+    window.scrollBy(0, box.top - margin);
+  }
+  window.addEventListener('hashchange', showTarget);
+  window.addEventListener('load', showTarget);
+})();
+]]></script>
+</svg>

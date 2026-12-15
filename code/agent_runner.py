@@ -27,6 +27,23 @@ _RUNNER: contextvars.ContextVar[Runner | None] = contextvars.ContextVar("qed_age
 _ARGS = ("agent_role_cfg", "prompt", "working_dir", "config")
 
 
+_ACTIVITY = contextvars.ContextVar("agent_activity", default={})
+
+
+@contextlib.contextmanager
+def activity(**fields):
+    """Expose the assignment, never the full model prompt or response."""
+    token = _ACTIVITY.set(fields)
+    try:
+        yield
+    finally:
+        _ACTIVITY.reset(token)
+
+
+def current_activity():
+    return _ACTIVITY.get()
+
+
 def current() -> Runner:
     """The installed runner; the CLI runner when none is (looked up at call time)."""
     runner = _RUNNER.get()
@@ -43,16 +60,61 @@ async def call(*args, **kwargs) -> str:
     for them, they run through the same runner and the agent is asked again
     with their results; the answer returned is that final one.
     """
-    return await with_tools(current(), args, kwargs)
+    import board
+    import settings
+    import model_runner
+    named = arguments(args, kwargs)
+    out = named.get("working_dir")
+    handle = model_runner._board_handle_for_call(named.get("call_name", ""))
+    if out and handle and handle != "strategist" and settings.strategist(named.get("config") or {})["route_brief"]:
+        lines = board.brief_lines(out, handle)
+        if lines:
+            kwargs["instructions"] = (named.get("instructions") or "") + "\nFrom the human Brief:\n" + "\n".join(lines)
+    if out and handle and "## Agent board" not in (named.get("instructions") or ""):
+        # Pipeline, Loose and writeup roles do not build the Tight agent prompt.
+        messages = board.unread_for(out, handle, cursor="@".join(filter(None, (handle, model_runner.branch()))))
+        if messages:
+            kwargs["instructions"] = (kwargs.get("instructions") or "") + "\n## Directed guidance\n" + board.format_messages(messages)
+    if named.get("loose_session") is not None and kwargs.get("instructions") != named.get("instructions"):
+        # A warm Claude session drops system instructions. Put only the new guidance in this turn.
+        extra = kwargs["instructions"][len(named.get("instructions") or ""):]
+        kwargs["instructions"] = named.get("instructions")
+        if len(args) > 1:
+            args = (args[0], args[1] + extra, *args[2:])
+        else:
+            kwargs["prompt"] = named["prompt"] + extra
+    import private_review
+    import strategies
+    state = private_review.CURRENT_STATE.get()
+    route = strategies.assigned(out, state.attempt) if state and state.output_dir == out else ""
+    job = {"task": kwargs.pop("activity_task", "")}
+    call_name = named.get("call_name") or ""
+    if re.fullmatch(r"strategist_1_(map|expand|reframe)", call_name):
+        job["handle"] = "strategist"
+    if handle == "strategist" and out and "## Agent board" not in (kwargs.get("instructions") or ""):
+        kwargs["instructions"] = (kwargs.get("instructions") or "") + "\n" + board.chair_guidance(out)
+    if call_name.endswith("_escalated"):
+        job.update(handle="escalated_verifier", task="Rechecking an escalated verification")
+        if out:
+            focus = board.directed_focus(out, "escalated_verifier")
+            if focus:
+                kwargs["instructions"] = (kwargs.get("instructions") or "") + "\nReview focus:\n" + focus
+    with activity(**job, mode=settings.harness_mode(named.get("config")), route=route,
+                  attempt=state.attempt if state else None):
+        return await with_tools(current(), args, kwargs)
 
 
 async def with_tools(runner, args, kwargs, *, read_only=False):
     """Apply workspace tools to the caller, its helpers and the final follow-up."""
     import agent_workspace
     import subagents
+    import private_review
+
+    async def reviewable(*a, **kw):
+        return await private_review.assisted(runner, *a, **kw)
 
     async def equipped(*a, **kw):
-        return await agent_workspace.call(runner, *a, read_only=read_only, **kw)
+        return await agent_workspace.call(reviewable, *a, read_only=read_only, **kw)
 
     return await subagents.call(equipped, args, kwargs)
 

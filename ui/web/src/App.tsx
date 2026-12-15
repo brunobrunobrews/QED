@@ -17,6 +17,7 @@ import { ProofView } from './lib/views/ProofView';
 import { ActivityView } from './lib/views/ActivityView';
 import { BoardView } from './lib/views/BoardView';
 import { SettingsView } from './lib/views/SettingsView';
+import { roleName } from './lib/roles';
 
 const LENSES = [
   { id: 'overview', label: 'Overview' },
@@ -414,7 +415,7 @@ export default function App({session}: {session: HarnessSession}) {
                                 {it.kind === 'question' ? (
                                   <div className="ireply">
                                     <input
-                                      placeholder={`Reply to @${it.from}…`}
+                                      placeholder={`Reply to ${roleName(it.from)}…`}
                                       value={inboxReplies[it.msg_id] || ''}
                                       onChange={(e) =>
                                         setInboxReplies((prev) => ({ ...prev, [it.msg_id]: e.currentTarget.value }))
@@ -546,6 +547,9 @@ export default function App({session}: {session: HarnessSession}) {
                       <div>
                         <strong>
                           {project.controls.gate.kind === 'revision' ? 'Approval gate - referee feedback ready'
+                            : project.controls.gate.kind === 'experiment' ? 'Approval gate - research assignment'
+                            : project.controls.gate.kind === 'family_release' ? 'Family Chair · End this delegation?'
+                            : project.controls.gate.kind === 'exchange' ? 'Approval gate - revisit a strategy'
                             : project.controls.gate.kind === 'map'
                             ? 'Approval gate — strategy map ready'
                             : 'Approval gate — proof plan ready'}
@@ -558,13 +562,14 @@ export default function App({session}: {session: HarnessSession}) {
                           className="btn-pill primary"
                           onClick={async () => {
                             await api.gateAction(project.meta.id, 'approve');
-                            toast.success('Approved', { description: 'Resuming pipeline.' });
+                            toast.success('Approved', { description: project.controls.gate.kind === 'family_release'
+                              ? 'Closing the child safely. The parent will continue without assuming the claim.' : 'Resuming pipeline.' });
                             refreshProject();
                           }}
                         >
-                          Approve & Continue
+                          {project.controls.gate.kind === 'family_release' ? 'Approve release' : 'Approve & Continue'}
                         </button>
-                        <button
+                        {project.controls.gate.kind !== 'family_release' && <button
                           type="button"
                           className="btn-pill accent"
                           onClick={async () => {
@@ -574,7 +579,7 @@ export default function App({session}: {session: HarnessSession}) {
                           }}
                         >
                           Switch to Auto & Continue
-                        </button>
+                        </button>}
                         <button
                           type="button"
                           className="btn-pill"
@@ -599,13 +604,13 @@ export default function App({session}: {session: HarnessSession}) {
                   <div className="banner warn">
                     <div className="b-top">
                       <div>
-                        <strong>Paused — strategy budget exhausted</strong>
+                        <strong>{project.controls.quick.quota_only ? 'Paused — no eligible strategy' : 'Paused — strategy budget exhausted'}</strong>
                         <div className="b-sub">
-                          <MathText text={project.controls.pause.reason || 'Grant more strategies, add guidance, or stop.'} />
+                          <MathText text={project.controls.pause.reason || 'Request another route, add guidance, or stop.'} />
                         </div>
                       </div>
                       <div className="b-acts">
-                        <label className="mini-num">
+                        {!project.controls.quick.quota_only && <label className="mini-num">
                           <span>+Strategies</span>
                           <input
                             type="number"
@@ -614,7 +619,7 @@ export default function App({session}: {session: HarnessSession}) {
                             value={pauseExtra}
                             onChange={(e) => setPauseExtra(Number(e.currentTarget.value))}
                           />
-                        </label>
+                        </label>}
                         <button
                           type="button"
                           className="btn-pill primary"
@@ -655,7 +660,7 @@ export default function App({session}: {session: HarnessSession}) {
                         </div>
                       </div>
                       <div className="b-acts">
-                        <label className="mini-num" title="Grant additional fresh-plan rewrites (REWRITE)">
+                        {!project.controls.quick.quota_only && <label className="mini-num" title="Grant additional fresh-plan rewrites (REWRITE)">
                           <span>+Fresh plans</span>
                           <input
                             type="number"
@@ -664,7 +669,7 @@ export default function App({session}: {session: HarnessSession}) {
                             value={giveUpExtra}
                             onChange={(e) => setGiveUpExtra(Math.max(1, Number(e.currentTarget.value) || 1))}
                           />
-                        </label>
+                        </label>}
                         <button
                           type="button"
                           className="btn-pill"
@@ -686,7 +691,7 @@ export default function App({session}: {session: HarnessSession}) {
                             try {
                               const res = await api.overrideGiveUp(project.meta.id, giveUpExtra);
                               toast.success(`Continuing at Plan ${res.next_attempt}`, {
-                                description: `Fresh-plan budget raised to ${res.max_decompositions}. Previous work preserved.`,
+                                description: project.controls.quick.quota_only ? "Continuing under Chair review. Previous work preserved." : `Fresh-plan budget raised to ${res.max_decompositions}. Previous work preserved.`,
                               });
                               refreshProject();
                               refreshList();

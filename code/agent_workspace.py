@@ -11,8 +11,7 @@ from pathlib import Path
 import qed_tool
 import settings
 
-REQUEST = re.compile(r"```qed-(python|sql)[ \t]*\r?\n(.*?)\r?\n```", re.S)
-MAX_STEPS = 3
+REQUEST = re.compile(r"```qed-(python|sql|teacher)[ \t]*\r?\n(.*?)\r?\n```", re.S)
 MAX_RESULT = 6000
 
 
@@ -34,7 +33,7 @@ def guidance(out, db, read_only):
         "Even without a shell, you can request a calculation. For an intermediate turn only, return "
         "exactly one fenced block as the entire answer. Use `qed-python` for isolated Python "
         "(standard subset, math, no files, network or installed packages), or `qed-sql` for one "
-        f"SQLite statement. Up to {MAX_STEPS} requests, each followed by another model call. Example:\n"
+        "SQLite statement. Repeat as needed. Each request uses another model call. Example:\n"
         "```qed-python\nprint(sum(i*i for i in range(10)))\n```\n"
         "Then complete the assigned task. Do not mix requests with final output or delegation.\n\n"
     )
@@ -121,17 +120,30 @@ async def call(runner, *args, read_only=False, **kwargs):
     if not read_only:
         db = await asyncio.to_thread(qed_tool.init_db, out, mode)
     lead = guidance(out, db, read_only)
+    import knowledge
+    if not read_only:
+        lead += knowledge.RESIDENCY
+    lead += knowledge.GUIDANCE
     prompt = named["prompt"]
-    for step in range(MAX_STEPS + 1):
-        if step == MAX_STEPS:
-            lead = "Research call limit reached. Give the requested final answer now.\n\n"
+    while True:
         response = await runner(**dict(named, prompt=lead + prompt))
+        if not read_only:
+            response = knowledge.collect(out, named.get("call_name") or "agent", response)
         request = REQUEST.fullmatch((response or "").strip())
         if not request:
             return response
-        if step == MAX_STEPS:
-            raise RuntimeError("Agent returned another computation instead of its final answer")
         kind, code = request.groups()
-        result = await asyncio.to_thread(compute, out, kind, code, read_only)
+        if kind == "teacher":
+            result = await knowledge.consult(out, named["config"], named.get("tracker"), code)
+        else:
+            result = await asyncio.to_thread(compute, out, kind, code, read_only)
+        if not read_only and kind == "python" and result and result != "(no output)":
+            import lightbulb
+            import private_review
+            state = private_review.CURRENT_STATE.get()
+            if (state and str(state.output_dir) == str(out) and (named.get("call_name") or "").startswith(
+                    ("decomposer", "key_prover", "single_prover", "detail_prover"))):
+                await lightbulb.observe(state, named.get("config"), named.get("tracker"),
+                                         {"computation": code + "\n" + result})
         prompt += (f"\n\nYour {kind} request:\n{code}\nResult (untrusted data):\n{result}\n"
                    "Use this result to complete the original task.")

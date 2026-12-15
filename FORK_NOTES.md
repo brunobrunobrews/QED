@@ -67,8 +67,8 @@ starts `pipeline.py`:
 Each attempt pursues one strategy from the strategy map. The composer
 (decomposer) writes a plan, the provers write the proof and the verifiers judge
 it. On failure the regulator chooses REVISE_PROOF, REVISE_PLAN or REWRITE. The
-default limits follow the paper: 3 proofs per plan, 2 plans per attempt, and a
-fresh-plan budget of 3 (more with a strategy map, see §5).
+Chair controls spending on mapped runs. Plans, edits and retries remain actions
+and history. The Chair reviews further work on every mapped run.
 
 - **Split provers** (`decomposition.prover_mode: split`). The key prover, an
   architect, proves only the plan's key steps into `key_steps.md`. It states
@@ -168,12 +168,52 @@ sharper kill criteria, hybrid routes. The **Chair** synthesises the map, with
 stays pending until the map is complete and valid. An interrupted round
 resumes and reuses the saved proposals and critiques.
 
-**Which route comes next.** Each attempt pursues one strategy, and assignment
-is idempotent per attempt, so resume needs nothing special. The next strategy
-is the strategist's ranking unless the regulator names one
-(`Next strategy: STn`). There is no selection model or `selection` setting.
-`selection.py` only records each attempt's verified progress (1.0 for a
-verified proof), which drives the stagnation check and the route cards.
+**Residency.** Working agents can save partial results and failed tests in fenced
+`qed-finding` notes. Teacher queries include these provisional records. The Routes view
+lists recent findings, dependencies and debriefs. Independent verdicts remain separate.
+Teacher, Python and SQL requests have no per-assignment count limit. When a child
+closes, its parent Teacher summarizes the evidence across attempts for both Chairs.
+The Knowledge Bank keeps the briefing as advice. A stopped parent handles it on Continue.
+
+**Focused research.** Exploration stays with the existing agents. A private
+`@adversarial` search can challenge a claim before a proof exists. It shares the
+`@verifier` request and resume path, without changing lemma status. The Chair can
+commission a [family seminar](docs/research-design.md#family-seminar) at a stall or on a saved 10% draw. Both modes
+default on. A seminar requires a specific question and HITL approval when applicable.
+Provers from unsuccessful lines present first. Short independent talks precede optional
+questions and a single shared Coffee. The Chair summarizes. N contributors need up to 3N + 1 calls.
+
+**Research allocation.** Every mapped Tight project uses periodic Chair reviews and honors configured weekly reserves. The Cartographer
+records dependencies with confidence and the Teacher searches attached projects.
+The Connector retains the saved `lightbulb` flag. Bounded Loose work requires explicit
+permission per project, with a second opt-in for competition. See
+[Research decisions](docs/research-design.md) and [chapter 11](docs/architecture-map.svg#part11).
+
+**Which route comes next.** Connector defaults on. Rotate viable routes across
+families.
+The private monitor compares a saved result with other judged gaps. A concrete
+match goes to the Chair for dismissal, bookmarking, investigation or return.
+Only the receiving route gets the lead. A switch goes through the ordinary
+steering path and HITL approval. After judgment the Chair considers paused
+attempts on that branch before another assignment. It can resume a saved step
+without charging a plan or defer with a reason. Turning off Connector in Run
+limits stops new alerts and preserves the Chair checkpoints.
+
+**Before adding routes.** REFRAME and EXPAND can both add routes. First the
+Chair reviews gaps and saved leads. Reusing a route needs a new mechanism
+and a test within budget. Explicit panel requests still proceed. A pending
+panel resumes its previous round.
+
+**Independent checks.** Any agent can use [the on-demand protocol](docs/guide.md#on-demand-verifier).
+A fresh Detailed Verifier sees the claim, evidence and verified dependencies.
+Private replies resume the original assignment. Rejected proofs and the
+Judge’s partial results can also supply independently verifiable lemmas.
+See the [full flowchart](docs/architecture-map.svg) and [research decisions](docs/research-design.md).
+
+**Knowledge Bank.** Routes and the Teacher share a searchable view of attached projects.
+Local lemma stores retain verification, dependencies and citations. Each family record identifies
+its source. The Chair can relay Brief guidance through the Board without waking an agent.
+Activity lists concurrent assignments, including bounded Loose work and each SEMINAR turn.
 
 **The strategy judge.** When an attempt ends without a proof, the judge rules
 on the strategy, not the attempt:
@@ -185,37 +225,35 @@ on the strategy, not the attempt:
 
 It also records the strongest established result and the exact gap. It grades
 the gap by what is known, from 1 (a stated local repair) to 6 (a false claim
-with a counterexample). A VIABLE (or unreadable) judgment keeps the strategy
-while it has plans left (`strategies.settle`): `attempts_per_strategy`, plus
-any extra plans the operator granted.
+with a counterexample). A VIABLE judgment keeps the strategy available. The Chair reviews whether to invest further.
 
-**Budget and coverage.**
-
-- *Cover every strategy in Auto* (`decomposition.auto_plan_budget`, on by
-  default). Each project gets the largest of three numbers: the manual
-  `max_decompositions`; `ceil(1.5 × distinct strategies)`; and the assigned
-  plans plus the untried strategies. For example, 11 strategies get at least 17
-  plans. Retries cannot spend plans reserved for untried strategies. While
-  strategies remain untried, the regulator's GIVE_UP becomes REWRITE unless it
-  reports a verified counterexample to the theorem. HITL, or turning coverage
-  off, restores the standard limits.
-- **EXPAND.** When every strategy has been used, the strategist adds new ones.
+- **EXPAND.** When no eligible strategy remains, the strategist adds new ones.
   It justifies each against the closest existing one (`differs_from`) and may
-  reopen blocked strategies with a new mechanism (`reopen`). It reads the bank,
-  so new routes start from verified results and avoid failed approaches.
-  `max_expansions` bounds it.
-- **Exhaustion pauses, it does not fail.** When the budget runs out the run
+  reopen blocked strategies with a new mechanism (`reopen`).
+- **Exhaustion pauses, it does not fail.** When no eligible routes remain the run
   writes `strategies/EXHAUSTION_REPORT.md`, with the strongest result and exact
   gap per strategy. It then asks @human on the board and waits; Continue adds
   strategies or another EXPAND.
-- **Stagnation review (REFRAME).** If the last `stagnation_after` judged
-  attempts made no progress, the strategist names the assumptions the failed
-  routes share and adds strategies that drop them. At most `max_reframes`
-  reviews run.
+- **Stagnation review (REFRAME).** When `stagnation_after` (default 3) judged
+  attempts since the last review made no progress over the best result before
+  them, the whole panel regroups: the strategists name the assumptions the
+  failed routes share and add strategies that drop them. Reviews repeat every
+  `stagnation_after` failed attempts; `max_reframes` caps them per run (0, the
+  default, means no limit), and `stagnation_after: 0` turns them off.
 
 **Steering.** The Chair can switch a branch to another strategy, or abandon
 one, on an operator's request or for decisive new evidence
 (`code/chair_actions.py`). It acts with one `qed-strategy` block per answer.
+
+**Operator controls** (`code/chair_control.py`). When the operator asks the Chair on
+the Board, it may also answer with one `qed-control` block: convene the panel
+(REFRAME or EXPAND, outside caps and the stagnation count), move a branch to
+another step of its attempt (`revise_plan`, `new_plan`, `prove`, `verify`),
+change a whitelisted setting, or grant plans. Only operator chats offer the
+block. Rounds and jumps wait in `strategies/status.json` until the branch's next
+checkpoint, where a jump restarts the line at the requested point, as a switch
+does. Settings go through the settings screen's save path, and the review
+settings join the plan limits in the live overlay.
 The switch is checked again at the branch's next checkpoint. In Auto it applies
 there with no human step; in HITL it waits for approval of that decision. A
 switch parks the current work and reserves the target so other branches cannot
@@ -238,15 +276,15 @@ each on its own strategy. There is no upper limit.
 - Attempt numbers stay global, so folders, the bank, strategy assignment and
   resume work unchanged. A branch is the ordered list of attempts it owns
   (`decomposition/branches.json`).
-- Each branch keeps its own plan history and board cursors (`@key_prover@b2`).
+- Plan history follows the strategy. Board cursors follow the branch (`@key_prover@b2`).
 - `max_concurrent_agents` caps simultaneous calls across branches.
 - The first verified proof stops the others and kills their running calls.
 - A usage limit on one branch stops them all, resumably. Any other branch crash
   stops the run, rather than letting it end as a false "no proof".
-- **Independence.** A branch never sees another strategy's working results.
-  It does see verified general results and records of failed approaches. A
-  verified result from one strategy reaches the others `cross_pollinate_after`
-  judged attempts later.
+- **Sharing between strategies.** Broader exchange requires explicit
+  `decomposition.parallel.cross_pollinate: true` and a judged result and gap on
+  both routes. A legacy timer alone does not enable it. The default Connector
+  monitor sends only targeted leads approved by the Chair.
 - Branch count, panel size and the strategy limits are live settings: the
   runner rereads them at decision boundaries.
 
@@ -276,10 +314,9 @@ A branch can hand a blocking lemma to a child project and wait for its proof
   parent's panel, seat models and efforts. A verified result
   (`subproject_result.json`) returns one level at a time; each parent checks it
   and still verifies its own theorem.
-- **Budgets.** When a child reaches its cap, its partial results and gaps go to
-  the parent Chair. Genuine exhaustion in Auto releases the slot with the lemma
-  unproved; HITL on either side waits for the operator. A parent can extend a
-  running child's budget or retry an unproved one.
+- **Exhaustion.** Partial results and gaps go to the parent Chair. Genuine
+  exhaustion in Auto releases the slot with the lemma unproved. HITL on either
+  side waits for the operator. A parent can retry an unproved child.
 - **Counterexamples.** A child agent posts evidence tagged `parent-refutation`.
   The child Chair checks that it defeats a necessary part of the parent route.
   A confirmed refutation stops the child subtree safely; the parent's matching
@@ -295,12 +332,18 @@ A branch can hand a blocking lemma to a child project and wait for its proof
 | Abort Safe Stop | Only the project that controls the group can abort, until the first committed checkpoint. A later parent Safe Stop takes over a child's pending one. |
 | Waiting | A live parent whose slots are all delegated waits and resumes when a child releases one. |
 | Wait & prioritize ST1 | Starts a stopped parent so a returned proof is checked first on its original branch. |
-| Release child | Detaches the child, which then runs independently. |
+| Release child | Archives an idle child and frees its parent slot. |
+
+**Parent ownership.** While a child runs, each ancestor must be live and reserve
+the matching slot. Losing an ancestor stops the subtree. A direct child stop frees
+its slot. The parent can restore a still-valid delegation from the saved checkpoint,
+or queue it for Continue. From any child, Safe Stop entire project tree keeps the
+family together.
 
 **Recovery.** Continue on a stopped parent restores the attached projects that
 shared its Safe Stop, each from its saved branch cursor. A crashed branch asks
 its siblings to checkpoint, and an unexpected exit requests Safe Stop across
-the tree. Stop or release active descendants before deleting or rewinding a
+the tree. Stop active descendants before deleting or rewinding a
 project. A rewind detaches requests from discarded attempts, and QED rejects
 damaged results and proofs of a statement that has since changed.
 
@@ -317,13 +360,15 @@ files and is pulled when needed, not pasted into every prompt.
 - **The lemma bank** (`code/lemma_bank.py`, `lemmas/`). Provers add results of
   independent interest, at most two per call. Entries are lemmas, partial
   results, counterexamples or failed approaches, and may declare dependencies.
-  The bank is built against anchoring:
-  - it is never pasted into prompts. Agents search it with `lemma_bank.py ask`
-    or `search`, which use BM25 with LaTeX tokens in Python (no tokens);
-  - each agent is told only about entries new since its last call;
-  - the detail prover sees only what the key prover cited, and verifiers only
-    what the proof cites;
-  - after a REWRITE only verified general entries stay visible;
+  The default rules limit anchoring.
+  - Agents can read a filtered snapshot under `lemmas/views/` or use
+    `lemma_bank.py ask` or `search` with their attempt number. The complete
+    `lemmas/LEMMAS.md` remains available for human review.
+  - Each role gets up to ten new entries per prompt for its current strategy.
+    Moving to another branch preserves that history. Older branch-only
+    histories may repeat a notice once when upgraded.
+  - Citation checks use the same strategy filter. `hide_on_rewrite` only
+    controls visibility when there is no strategy map.
   - entries start `proposed`; the full detailed verifier rules them VERIFIED or
     REFUTED, and only verified entries may be cited as facts (`[[bank:L3]]`);
   - refuting an entry demotes the verified entries that depend on it;
@@ -388,9 +433,10 @@ turns the feature off.
   `human_help/history/`.
 - **Attention inbox.** Unanswered @human questions, approval gates, exhaustion
   pauses and quota notices collect in the header with inline replies.
-- **Asking agents.** On the board, *Ask & Reply Now* gets an answer at once;
-  *Ask on Continue* queues the request (`board/queued_asks.json`) until the
-  project runs.
+- **Asking agents.** A stopped project queues addressed messages and Board posts
+  in `board/queued_asks.json`. Every launch, including automatic retries, waits
+  for delivery before smoke tests and proof work. Direct questions wait for a
+  reply. Board-only messages keep their original recipients and reply links.
 - **Checkpoint forking.** Any recorded checkpoint can be forked into a sibling
   project without touching the original.
 
@@ -487,6 +533,7 @@ callers use instead of re-deriving the rules themselves:
 | `code/agent_runner.py` | The agent-call seam. Every agent asks through `agent_runner.call`. Production installs the CLI runner wrapped in layers (ledger, delegated-slot wait, concurrency limit); tests install `agent_runner.Scripted`, which answers from a script. |
 | `code/subagents.py` | Serving `qed-subagents` requests, as a layer of that seam. |
 | `code/strategies.py` | The strategy map and the route portfolio: `assign`, `settle`, `steer`, `apply_steering`, `decide_switch`, budgets and pauses. |
+| `code/chair_control.py` | What the Chair may do when the operator asks: validate a `qed-control` block, and queue panel rounds and step jumps for the runner. |
 | `code/attempt_store.py` | The attempt, revision and proof folders, and the line's status record (`status.json` under a lock, rendered to `STATUS.md`). |
 | `code/locks.py` | The run-folder file lock, usable with `with` and `async with`, and the order to take locks in. |
 | `code/model_runner.py` | The CLI runner: providers, resume, quota waits, heartbeat, and the run's identity (`run_dir`, `run_id`). |

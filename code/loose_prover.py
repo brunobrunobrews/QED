@@ -378,7 +378,7 @@ async def _run_branch(
 
         _persist_branch(last_completed_round=rnd, pending_verification=None, verified=False)
         first_line = next((ln.strip() for ln in report_text.splitlines() if ln.strip() and not ln.startswith("#")), "See referee report.")
-        qed_tool.record_milestone(output_dir, "verify_fail", f"Round {rnd}: referee requested revisions", first_line[:200], branch=branch)
+        qed_tool.record_milestone(output_dir, "verify_fail", f"Round {rnd}: referee requested revisions", first_line, branch=branch)
         board.post(output_dir, f"verifier@{branch}", f"Loose Mode round {rnd} FAIL — feeding critique back into warm session.", type="event", parse_mentions=False)
 
     return None

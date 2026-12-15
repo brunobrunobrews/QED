@@ -96,12 +96,15 @@ class ResearchTools(unittest.IsolatedAsyncioTestCase):
             self.assertIn("authoriz", agent_workspace.compute(self.root, "sql", sql))
         self.assertEqual(qed_tool.db_summary(self.root)["total_rows"], 0)
 
-    async def test_explanations_do_not_execute_and_requests_are_bounded(self):
+    async def test_explanations_do_not_execute_and_tools_can_repeat(self):
         sample = "Example\n" + request("sql", "INSERT INTO notes(ts,content) VALUES('now','test')")
-        runner = agent_runner.Scripted({"explain": sample, "loop": request("sql", "SELECT 1")})
-        with agent_runner.use(runner):
+        turns = [request("sql", "SELECT 1"), request("python", "print(2)"),
+                 request("teacher", "What failed?")] * 4
+        runner = agent_runner.Scripted({"explain": sample, "loop": turns + ["complete"]})
+        with agent_runner.use(runner), patch("knowledge.consult", return_value="Parity failed") as consult:
             self.assertEqual(await agent_runner.call({}, "Explain", self.root, {}, call_name="explain"), sample)
-            with self.assertRaisesRegex(RuntimeError, "final answer"):
-                await agent_runner.call({}, "Test", self.root, {}, call_name="loop")
-        self.assertEqual(runner.names().count("loop"), agent_workspace.MAX_STEPS + 1)
+            self.assertEqual(await agent_runner.call({}, "Test", self.root, {}, call_name="loop"), "complete")
+        self.assertEqual(runner.names().count("loop"), len(turns) + 1)
+        self.assertEqual(consult.await_count, 4)
+        self.assertIn("Parity failed", runner.calls[-1]["prompt"])
         self.assertEqual(qed_tool.db_summary(self.root)["total_rows"], 0)

@@ -22,8 +22,11 @@ def track(root):
 def publish_settings(root, run, cfg):
     quick = projects.quick(cfg)
     limits = {k: quick[k] for k in (*settings.PLAN_KEYS, "max_strategies_tried")}
+    review = {k: settings.strategist(cfg)[k] for k in settings.REVIEW_KEYS}
+    review.update({k: quick[k] for k in ("lightbulb", *settings.LIVE_RESEARCH)})
+    review["conference"] = quick["seminar"]  # Runs launched by older versions.
     settings.publish(root, run, quick["branches"], quick["strategist_count"],
-                     settings.hitl(cfg), plans=limits)
+                     settings.hitl(cfg), plans=limits, review=review)
 
 
 def upgrade(root, beat):

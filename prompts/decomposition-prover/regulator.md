@@ -11,15 +11,15 @@ Decide the next action for the proof search (`{mode}` mode).
 - Limits: max proof attempts `{max_proof_attempts}`, max revisions `{max_revisions}`, max decompositions `{max_decompositions}`
 - Output decision file: `{output_file}`
 
-Use the current state and limits above, which supersede budgets recorded in prior attempts, summaries and configuration files. A blocked strategy is not a counterexample. If an untried strategy remains and the current attempt is below the decomposition limit, choose REWRITE for a blocked strategy unless a verified counterexample disproves the theorem.
+Use the current state above. Ignore budgets in old attempts, summaries and configuration files. When limits are uncapped, the Chair manages spending. Attempt, revision and proof numbers are history. Choose repairs on mathematical grounds alone. A blocked strategy is not a counterexample. Choose REWRITE for a blocked strategy when another strategy can be tried.
 
 ### Mode Rules
 **If `{mode}` is `DECIDE`:**
 Analyze whether the failure is a local proving gap, a flawed plan step, or a dead mathematical approach, and choose one decision:
 - `REVISE_PROOF` — plan is sound; the defects are local justification gaps or repairable errors in specific steps.
 - `REVISE_PLAN` — a plan step is false, mis-stated, or missing an essential intermediate lemma, while the overall strategy remains viable.
-- `REWRITE` — the current strategy/mechanism is blocked or refuted; switch to a genuinely different approach.
-- `GIVE_UP` — only if retry limits are exhausted or the theorem itself is disproved by a verified counterexample.
+- `REWRITE` — the current strategy/mechanism is blocked or refuted; request a fresh plan. The scheduler may revisit a developed route with new evidence.
+- `GIVE_UP` — only if an explicit numeric limit is exhausted in a legacy run or the theorem itself is disproved by a verified counterexample.
 
 Write `{output_file}` with:
 1. Brief root-cause diagnosis grounded in concrete evidence from `{verification_report}` (your mathematical suggestions are advisory for downstream agents).

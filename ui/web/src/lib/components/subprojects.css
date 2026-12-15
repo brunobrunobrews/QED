@@ -32,15 +32,19 @@
 .lin-kicker { display: flex; align-items: center; gap: .4rem; font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
 .lin-sub { font-size: .8rem; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lin-step { border-style: dashed; background: transparent; }
-.lin-child { position: relative; cursor: pointer; border-color: var(--ok-border); background: var(--ok-bg);
-  transition: transform 160ms var(--ease-out), border-color 150ms ease-out; }
-.lin-child:active { transform: scale(0.985); }
-.lin-open { position: absolute; top: .65rem; right: .8rem; font-size: .76rem; color: var(--ok); opacity: .55; transition: opacity 150ms ease-out; }
+button.lin-node { position: relative; cursor: pointer; transition: transform 160ms var(--ease-out), border-color 150ms ease-out; }
+button.lin-node:active { transform: scale(0.985); }
+.lin-child { border-color: var(--ok-border); background: var(--ok-bg); }
+.lin-here[data-idle] .lin-dot { animation: none; background: var(--text-dim); }
+.lin-child .lin-open { color: var(--ok); }
+.lin-open { position: absolute; top: .65rem; right: .8rem; font-size: .76rem; color: var(--text-muted); opacity: .55; transition: opacity 150ms ease-out; }
 @media (hover: hover) and (pointer: fine) {
-  .lin-child:hover { border-color: var(--ok); }
-  .lin-child:hover .lin-open { opacity: 1; }
+  button.lin-node:hover { border-color: var(--text-muted); }
+  button.lin-child:hover { border-color: var(--ok); }
+  button.lin-node:hover .lin-open { opacity: 1; }
 }
-.lin-child:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+button.lin-node:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+button.lin-child:focus-visible { outline-color: var(--ok); }
 .lin-dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--ok); animation: lin-beat 2s ease-out infinite; }
 @keyframes lin-beat { 0% { box-shadow: 0 0 0 0 var(--ok-border); } 70%, 100% { box-shadow: 0 0 0 .45rem transparent; } }
 
@@ -85,5 +89,5 @@
 @media (prefers-reduced-motion: reduce) {
   .lin-dot { animation: none; }
   .lin-pulse { display: none; }
-  .lin-collapse, .lin-child, .lin-actions .btn-pill { transition: none; }
+  .lin-collapse, button.lin-node, .lin-actions .btn-pill { transition: none; }
 }

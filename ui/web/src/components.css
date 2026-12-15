@@ -92,7 +92,7 @@
 .icard.warn { border-left-color: var(--warn); }
 .icard.info { border-left-color: var(--accent-text); }
 .ititle { font-family: var(--font-ui); font-size: 0.86rem; font-weight: 600; color: var(--text); }
-.idetail { font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.14rem; line-height: 1.4; }
+.idetail { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.14rem; line-height: 1.4; }
 .ireply { display: flex; gap: 0.35rem; margin-top: 0.4rem; }
 .ireply input {
   flex: 1; height: 2rem; padding: 0 0.65rem; border-radius: 999px;
@@ -381,7 +381,7 @@
 .sdot-txt { margin-left: auto; font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted); }
 .pbar { height: 0.32rem; border-radius: 999px; background: var(--hover); overflow: hidden; margin-top: 0.15rem; }
 .pfill { height: 100%; background: var(--accent-text); border-radius: 999px; }
-.rc-block { font-size: 0.76rem; color: var(--warn); background: var(--warn-bg); border-radius: 0.5rem; padding: 0.3rem 0.5rem; line-height: 1.38; }
+.rc-block { overflow-wrap: anywhere; font-size: 0.76rem; color: var(--warn); background: var(--warn-bg); border-radius: 0.5rem; padding: 0.3rem 0.5rem; line-height: 1.38; }
 .detail-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 0.75rem; align-items: start; }
 .detail-main, .lemma-col { padding: 0.9rem 1rem; }
 .dm-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.65rem; margin-bottom: 0.75rem; }
@@ -395,7 +395,7 @@
 .step-preview { margin-top: 0.55rem; padding: 0.55rem 0.7rem; border-radius: 0.65rem; background: var(--surface); border: 1px solid var(--border-subtle); font-size: 0.82rem; }
 .sp-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; }
 .kv-list { display: flex; flex-direction: column; gap: 0.5rem; }
-.kv { padding: 0.52rem 0.7rem; border-radius: 0.65rem; background: var(--surface-2); font-size: 0.82rem; }
+.kv { overflow-wrap: anywhere; min-width: 0; padding: 0.52rem 0.7rem; border-radius: 0.65rem; background: var(--surface-2); font-size: 0.82rem; }
 .kv b { display: block; font-family: var(--font-ui); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-muted); margin-bottom: 0.12rem; }
 .lemma-list { display: flex; flex-direction: column; gap: 0.55rem; max-height: 28rem; overflow-y: auto; }
 .lcard { padding: 0.6rem 0.72rem; border-radius: 0.75rem; background: var(--surface-2); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 0.35rem; }
@@ -555,7 +555,7 @@ kbd { font-family: var(--font-mono); font-size: 0.7rem; padding: 0.1rem 0.4rem; 
 .lm-row.verify_fail { border-left-color: var(--bad); }
 .lm-row.brainstorm, .lm-row.brainstorm_done, .lm-row.proving { border-left-color: var(--accent-text); }
 .lm-title { font-family: var(--font-ui); color: var(--text); }
-.lm-det { color: var(--text-muted); font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; }
+.lm-det { color: var(--text-muted); font-size: 0.78rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .loose-empty { padding: 2rem 1rem; text-align: center; color: var(--text-muted); font-size: 0.88rem; }
 .loose-ideas { padding-top: 0.6rem; border-top: 1px solid var(--border-subtle); }
 

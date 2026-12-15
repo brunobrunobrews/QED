@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../api';
+import { useConfirm } from './ConfirmDialog';
 
 type Slot = { branch: string; attempt: number; strategy?: string; pending?: string; reserved: boolean };
 type Steering = { routes: { id: string; status: string; owner?: string }[]; slots: Slot[] };
@@ -12,11 +13,13 @@ type Steering = { routes: { id: string; status: string; owner?: string }[]; slot
 export function SelectRoute({ project, routeId, refresh }: { project: any; routeId: string; refresh?: () => void }) {
   const [branch, setBranch] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ask, dialog] = useConfirm();
   const steering: Steering | null | undefined = project?.controls?.steering;
   if (!steering?.slots?.length) return null;
   const slots = steering.slots;
-  const slot = slots.find((s) => s.branch === branch) ?? slots.find((s) => s.strategy === routeId) ?? slots[0];
   const route = steering.routes.find((r) => r.id === routeId);
+  const slot = slots.find((s) => s.branch === (route?.owner || branch))
+    ?? slots.find((s) => s.strategy === routeId) ?? slots[0];
   const running = !!project.meta?.running;
   const locked = busy || project.meta?.stopping || project.meta?.inherited_stop || project.controls?.gate;
 
@@ -30,11 +33,10 @@ export function SelectRoute({ project, routeId, refresh }: { project: any; route
   else if (route.status === 'active') note = 'Another branch is on this route';
 
   async function select() {
-    const desc =
-      `Select ${routeId} for ${slot.branch}? ` +
-      (running ? 'The current stage finishes first. ' : 'The change applies on Continue. ') +
-      (route?.status === 'paused' ? 'Its saved checkpoint resumes.' : 'It starts a fresh plan; earlier work is kept.');
-    if (!window.confirm(desc)) return;
+    const ok = await ask({ title: `Select ${routeId} for ${slot.branch}?`, confirm: `Select ${routeId}`,
+      body: (running ? 'The current stage finishes first. ' : 'The change applies on Continue. ') +
+        (route?.status === 'paused' ? 'Its saved checkpoint resumes.' : 'It starts a fresh plan; earlier work is kept.') });
+    if (!ok) return;
     setBusy(true);
     try {
       await api.steer(project.meta.id, slot.branch, slot.attempt, routeId, 0);
@@ -49,8 +51,9 @@ export function SelectRoute({ project, routeId, refresh }: { project: any; route
 
   return (
     <div className="select-route">
+      {dialog}
       {slots.length > 1 ? (
-        <select aria-label="Branch" value={slot.branch} onChange={(e) => setBranch(e.currentTarget.value)}>
+        <select aria-label="Branch" disabled={!!route?.owner} value={slot.branch} onChange={(e) => setBranch(e.currentTarget.value)}>
           {slots.map((s) => (
             <option key={s.branch} value={s.branch}>
               {s.branch} · {s.strategy || 'unassigned'}

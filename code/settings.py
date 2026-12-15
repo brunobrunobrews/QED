@@ -89,11 +89,11 @@ def section(config: dict | None, *path) -> dict:
 # Live overlay (this launch only)
 # ---------------------------------------------------------------------------
 
-def publish(root, run, branches, strategists, approval=None, plans=None) -> None:
+def publish(root, run, branches, strategists, approval=None, plans=None, review=None) -> None:
     path = Path(root) / LIVE_FILE
     tmp = path.with_suffix("." + uuid.uuid4().hex + ".tmp")
     tmp.write_text(json.dumps(dict(run=run, branches=branches, strategists=strategists,
-                                   approval=approval, plans=plans)), "utf8")
+                                   approval=approval, plans=plans, review=review)), "utf8")
     replace_file(tmp, path)
 
 
@@ -125,8 +125,15 @@ def count(root, key: str, default: int) -> int:
 # Typed sections
 # ---------------------------------------------------------------------------
 
-def strategist(config: dict | None) -> dict:
-    s = section(config, "decomposition", "strategist")
+# Strategist settings a running project picks up at its next decision.
+REVIEW_KEYS = ("stagnation_after", "max_reframes", "max_expansions", "attempts_per_strategy")
+
+
+def strategist(config: dict | None, root=None) -> dict:
+    """``root`` overlays the review settings the UI or Chair published for this run."""
+    s = dict(section(config, "decomposition", "strategist"))
+    over = live(root).get("review") or {} if root else {}
+    s.update({k: over[k] for k in REVIEW_KEYS if isinstance(over.get(k), int) and not isinstance(over[k], bool)})
     return {"enabled": bool(s.get("enabled")),
             "min_strategies": int(s.get("min_strategies", 6)),
             "count": clamp("strategists", s.get("count", 3), 3),
@@ -136,7 +143,7 @@ def strategist(config: dict | None) -> dict:
             "attempts_per_strategy": max(1, int(s.get("attempts_per_strategy", 2))),
             "max_strategies_tried": max(0, int(s.get("max_strategies_tried", 0) or 0)),
             "stagnation_after": int(s.get("stagnation_after", 3)),
-            "max_reframes": int(s.get("max_reframes", 1)),
+            "max_reframes": max(0, int(s.get("max_reframes", 0) or 0)),
             "route_brief": bool(s.get("route_brief", True))}
 
 
@@ -147,16 +154,42 @@ def strategist_count(root, config) -> int:
 def bank(config: dict | None) -> dict:
     s = section(config, "decomposition", "lemma_bank")
     return {"enabled": bool(s.get("enabled", True)),
+            "independent_verify": bool(s.get("independent_verify", True)),
             "hide_on_rewrite": bool(s.get("hide_on_rewrite", True)),
             "max_adds_per_call": int(s.get("max_adds_per_call", 2)),
             "archive_after_failures": int(s.get("archive_after_failures", 2))}
 
 
+RESEARCH_MODES = ("adversarial", "seminar")
+LIVE_RESEARCH = (*RESEARCH_MODES, "hybrid", "competing")
+
+
+def research(config, root=None):
+    """The Chair governs mapped Tight work. Stored legacy budget flags are inert."""
+    raw = ((config or {}).get("decomposition") or {}).get("research") or {}
+    live_flags = (live(root).get("review") or {}) if root else {}
+    # Preserve the opt-out and draw rate of projects saved under the former name.
+    raw = {"seminar": raw.get("conference", True), "seminar_chance": raw.get("conference_chance", 10), **raw}
+    if "seminar" not in live_flags and "conference" in live_flags:
+        live_flags = {**live_flags, "seminar": live_flags["conference"]}
+    quota = harness_mode(config) == "tight" and strategist(config)["enabled"]
+    hybrid = quota and live_flags.get("hybrid", raw.get("hybrid")) is True
+    modes = {key: (quota or key == "adversarial") and live_flags.get(key, raw.get(key, True)) is True
+             for key in RESEARCH_MODES}
+    return dict(**modes, quota_only=quota, hybrid=hybrid,
+                competing=hybrid and live_flags.get("competing", raw.get("competing")) is True,
+                seminar_chance=max(0, min(100, int(raw.get("seminar_chance", 10)))),
+                review_every=max(1, int(raw.get("review_every", 3))),
+                supervision_seconds=max(15, int(raw.get("supervision_seconds", 90))))
+
+
 def parallel(config: dict | None) -> dict:
     s = section(config, "decomposition", "parallel")
+    # The old numeric delay was a default, not consent to broadcast route findings.
     return {"branches": clamp("branches", s.get("branches", 1), 1),
             "max_concurrent_agents": max(1, int(s.get("max_concurrent_agents", 4))),
-            "cross_pollinate_after": s.get("cross_pollinate_after", 2)}
+            "lightbulb": bool(s.get("lightbulb", True)),
+            "cross_pollinate": bool(s.get("cross_pollinate", False))}
 
 
 def branches(root, config) -> int:
@@ -218,7 +251,7 @@ def plans(root, config) -> dict:
         fallback = int(value({}, "decomposition", key))
         out[key] = clamp(key, over.get(key, value(config, "decomposition", key)), fallback)
     out["auto_plan_budget"] = over.get("auto_plan_budget",
-                                       value(config, "decomposition", "auto_plan_budget")) is not False
+                                       value(config, "decomposition", "auto_plan_budget", default=False)) is not False
     tried = over.get("max_strategies_tried", strategist(config)["max_strategies_tried"])
     out["max_strategies_tried"] = max(0, int(tried or 0))
     return out

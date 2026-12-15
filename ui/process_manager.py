@@ -1,5 +1,6 @@
 """Subprocess management and resume cleanup for decomposition-mode runs."""
 
+import json
 import os
 import shutil
 import signal
@@ -45,6 +46,7 @@ def start_pipeline(
     problem_file: str,
     output_dir: str,
     config: dict,
+    *, board_gate=None, parents=None,
 ) -> subprocess.Popen:
     """Start the pipeline as a background subprocess.
 
@@ -53,10 +55,21 @@ def start_pipeline(
     problem_abs = os.path.abspath(problem_file)
     output_abs = os.path.abspath(output_dir)
 
+    if parents is None:
+        # Older launchers must honor the same delegation and delivery rules.
+        import board_queue
+        import subproject_manager
+        parents = subproject_manager.parent_chain(output_abs)
+        if board_queue.pending(output_abs):
+            raise ValueError("Continue in the Harness to deliver queued messages before launch.")
     os.makedirs(output_abs, exist_ok=True)
     log_path = os.path.join(output_abs, "pipeline_stdout.log")
     env = os.environ.copy()
     env["QED_HARNESS"] = "1"
+    if board_gate:
+        env["QED_BOARD_GATE"] = board_gate
+    if parents:
+        env["QED_PARENT_CHAIN"] = json.dumps(parents)
     env.setdefault("QED_PYTHON", sys.executable)
 
     if os.name == "nt":

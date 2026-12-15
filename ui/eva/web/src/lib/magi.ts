@@ -139,6 +139,7 @@ export function magiDisplayText(text: string): string {
   if (!text) return text;
   let out = text;
   out = out.replace(/Strategist\s*\(Chair\)/gi, 'MAGI-01 (Core)');
+  out = out.replace(/\bChair\b/g, 'MAGI Core');
   out = out.replace(/\bStrategist\s*#?([1-5])\b/gi, (_, d) => magiUnitByIndex(Number(d)).code);
   out = out.replace(/@strategist_([1-5])\b/gi, (_, d) => `@${magiUnitByIndex(Number(d)).short.toLowerCase()}`);
   out = out.replace(/\bstrategist_([1-5])\b/gi, (_, d) => magiUnitByIndex(Number(d)).code);

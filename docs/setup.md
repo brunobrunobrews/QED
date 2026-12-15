@@ -339,22 +339,29 @@ See [`config.yaml`](../config.yaml) for the full reference with comments. The mo
 |-------|-------------|
 | `pipeline.literature_survey` | Per-agent dict for the Stage 0 survey |
 | `pipeline.proof_summary` | Per-agent dict for the Stage 2 summary |
-| `decomposition.models.*` | Per-agent dicts for the six decomposition agents |
-| `decomposition.max_proof_attempts` | REVISE_PROOF limit (configured: 8) |
-| `decomposition.max_revisions` | REVISE_PLAN limit (configured: 4) |
-| `decomposition.max_decompositions` | Manual fresh-plan budget (default 3) |
-| `decomposition.auto_plan_budget` | **Cover every strategy in Auto**, enabled by default. In Tight Auto, reserve at least 1.5 fresh plans per distinct strategy, rounded up across the whole map. |
+| `decomposition.models.*` | Model and effort overrides for individual agents, including research specialists |
+| `decomposition.max_proof_attempts` | Proof attempts per revision in Tight without a strategy map |
+| `decomposition.max_revisions` | Revisions per attempt in Tight without a strategy map |
+| `decomposition.max_decompositions` | Fresh plans in Tight without a strategy map |
 | `standalone_verifier.*` | Per-agent dicts for the four standalone-verifier agents |
 
-**Fresh plans in Tight Auto.** In Settings or Limits → Fresh plans, choose **Cover every strategy in Auto**. With the default on, an 11-strategy map gets at least 17 plans. A higher manual setting still wins. All branches share the budget. QED reserves a first attempt for each untried strategy, even if the distinct-strategy cap is lower, and recalculates when the map expands. This can increase model usage. A proof or verified counterexample can end the search early. Unused plans do not force extra attempts. Turn the option off to keep the standard limits. HITL, Loose mode and runs without a strategy map keep their existing limits.
+**Connector** (`decomposition.parallel.lightbulb`, default `true`) compares saved findings with judged gaps in Tight Mode. The switch under **Settings → Research and quota** saves immediately. Updated runners check it on new findings. Turning it off leaves the Chair free to resume paused work before assigning another route and to consider existing routes before REFRAME or EXPAND. A switch can resume a saved checkpoint. HITL asks first.
 
-### Live limits and strategy switches
+**Independent lemma verification** (`decomposition.lemma_bank.independent_verify`, default `true`) enables private `@verifier` requests for any agent and recovery of lemmas from rejected work when the bank is enabled. See the [guide](guide.md) for the request format. Reviews spend model quota. Use **Settings → Agent models** to select a model and effort for each specialist. The Chair follows Strategist.
 
-In Tight mode, **Fresh plans**, **Plan edits** and **Proof retries** apply at the next relevant decision. The picker shows your manual value and explains any higher effective budget from Auto coverage or extra grants. Lowering a limit leaves completed work intact. Edits count revision slots including the original plan. Retries count proof slots including the first draft. An older Harness runner may checkpoint and reload once when you first change a limit or strategy.
+**Cross-pollinate strategies** (`decomposition.parallel.cross_pollinate`, default `false`) enables broader peer exchange after both routes have judged results and gaps. A legacy `cross_pollinate_after` timer alone does not enable it. Changes to broader exchange and independent verification take effect on a new run or Continue.
 
-Open **Steer strategy**, choose the branch and destination, and confirm **Switch at checkpoint**. The current stage finishes before the branch parks its attempt. Selecting a paused strategy on its original branch resumes the saved files. Selecting a blocked, exhausted or new route authorizes a fresh plan, even if the previous budget was spent. Active, refuted and delegated routes are unavailable. A stopped project queues the switch for **Continue**.
+### Chair reviews and strategy switches
 
-For example, while STEP8 owns the only 4CT slot, the parent waits. After an unproved return, use **Steer strategy** on 4CT to switch from ST2 to ST1, or use **Grant child more plans** on STEP8 to retry the same child. Select its strategy and the number of additional plans. The child waits for its parent slot before spending quota. A running child can receive more plans on its active strategy. The judge can still move on when the route is blocked or refuted. A stopped parent queues a retry until Continue.
+Every mapped Tight project uses Chair reviews in both Auto and HITL. This applies
+to older projects on Continue. The Chair reviews strategy judgments and repeated
+failed checks. Plan, revision and proof counters record progress. Each configured
+weekly quota reserve is enforced independently. Set percentages under
+**Settings → Research and quota**. Without a reserve, a model has no weekly brake.
+
+Open **Steer strategy**, choose the branch and destination, and confirm **Switch at checkpoint**. The current stage finishes before the branch parks its attempt. Selecting a paused strategy on its original branch resumes the saved files. Selecting a blocked, exhausted or new route authorizes a fresh attempt. Active, refuted and delegated routes are unavailable. A stopped project queues the switch for **Continue**.
+
+For example, while STEP8 owns the only 4CT slot, the parent waits. After an unproved return, use **Steer strategy** on 4CT to switch from ST2 to ST1, or use **Retry child strategy** to select a route for STEP8. The child waits for its parent slot before spending quota. The judge can still move on when the route is blocked or refuted. A stopped parent queues a retry until Continue.
 
 **Steering through the Chair.** On the Board, ask `@strategist` directly, for example “Switch b2 to ST3” or “Abandon ST4 on b1 and try ST7”. The Chair can also suggest a change during synthesis or a blocker review if it finds concrete evidence of a dead end. A switch parks the current checkpoint. Abandonment keeps the files but takes the route out of automatic selection. The Chair cannot override a delegated slot, take another branch’s assignment, or grant itself more budget. HITL waits for approval or rejection on the affected branch. Other branches can continue.
 
@@ -368,7 +375,7 @@ For example, while STEP8 owns the only 4CT slot, the parent waits. After an unpr
 
 ### Weekly quota brakes
 
-Open **Settings > Run limits**. Enter the weekly percentage to keep and turn on the switch for each model you want to monitor. To change an enabled brake, edit the number and select **Apply**. Default Settings apply to new projects. A project change takes effect while it runs. All brakes start off unless configured.
+Open **Settings > Research and quota**. Enter the weekly percentage to keep and turn on the switch for each model you want to monitor. To change an enabled brake, edit the number and select **Apply**. Default Settings apply to new projects. A project change takes effect while it runs. The Harness enforces every configured reserve automatically.
 
 At 40% remaining or less, a 40% brake requests Safe Stop for every active branch and attached subproject, even if the parent is idle. Unrelated projects continue. Any one enabled model can trigger the stop. When two linked projects set a brake on the same model, the higher reserve wins. The Board records the reason. After a stop, wait for reset or change the brake, then use **Continue**. Report delays and calls finishing safely can take the balance below the threshold.
 

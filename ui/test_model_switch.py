@@ -151,8 +151,8 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
             rows = server.agents_panel.agent_rows(self.root, config=cfg)
         models = {r["role"]: r["model"].split()[0] for r in rows if r["model"]}
         self.assertEqual(models["detail_prover"], "gpt-test")
-        self.assertEqual(models["loose_prover_b1_r1"], "gpt-test")
-        self.assertEqual(models["loose_verifier_b1_r1"], "gpt-pinned")
+        self.assertEqual(models["loose_prover"], "gpt-test")
+        self.assertEqual(models["loose_verifier"], "gpt-pinned")
 
     async def test_limit_reported_during_handoff(self):
         self.call.side_effect = model_runner.UsageLimitError("claude", "usage_limit", "No quota")

@@ -130,7 +130,7 @@ def active_context(out_dir: str) -> dict:
         if verified_n:
             items.append({
                 "id": "bank", "label": f"{verified_n} verified lemma{'s' if verified_n != 1 else ''}",
-                "scope": "Lemma bank", "preview": f"{verified_n} verified out of {len(bank)} total bank entries.",
+                "scope": "Knowledge Bank / Local lemmas", "preview": f"{verified_n} verified out of {len(bank)} local entries.",
                 "tone": "ok",
             })
     except Exception:
@@ -156,7 +156,7 @@ def quota_countdown(out_dir: str, alive: bool) -> dict | None:
                 "remaining_s": rem,
                 "remaining_text": fmt_duration(rem),
                 "provider": note.get("provider", ""),
-                "message": (note.get("message") or "")[:180],
+                "message": (note.get("message") or ""),
             }
     note = projects.usage_limit(out_dir)
     if note:
@@ -179,7 +179,7 @@ def quota_countdown(out_dir: str, alive: bool) -> dict | None:
             "remaining_s": rem,
             "remaining_text": fmt_duration(rem) if until_ts else "",
             "provider": note.get("provider", ""),
-            "message": (note.get("message") or "")[:180],
+            "message": (note.get("message") or ""),
         }
     return None
 
@@ -211,7 +211,7 @@ def inbox_items(out_dir: str, running: bool = False) -> list[dict]:
             "kind": "paused",
             "severity": "warn",
             "title": "Paused — strategy budget exhausted",
-            "detail": (pause.get("reason") or "Grant more strategies, add guidance, or stop.").strip()[:180],
+            "detail": (pause.get("reason") or "Grant more strategies, add guidance, or stop.").strip(),
             "target_view": "Strategies",
         })
 
@@ -238,7 +238,7 @@ def inbox_items(out_dir: str, running: bool = False) -> list[dict]:
             "kind": "quota",
             "severity": "warn",
             "title": f"Waiting for quota until {until}" if (waiting and until) else "Usage limit reached",
-            "detail": f"{ul.get('provider', '')}: {(ul.get('message') or '')[:150]}".strip(": "),
+            "detail": f"{ul.get('provider', '')}: {(ul.get('message') or '')}".strip(": "),
             "target_view": "Agents" if waiting else "Progress",
         })
 
@@ -262,7 +262,7 @@ def inbox_items(out_dir: str, running: bool = False) -> list[dict]:
         frm = m.get("from", "agent")
         to = m.get("to") or []
         mtype = m.get("type", "info")
-        snippet = " ".join(str(m.get("text") or "").split())[:180]
+        snippet = str(m.get("text") or "").strip()
         if "human" in to and frm != "human":
             already_answered = mid in replied_ids or last_human_to.get(frm, 0) > mid
             if not already_answered:

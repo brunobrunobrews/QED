@@ -41,6 +41,8 @@ from locks import FileLock, replace_file
 
 ROLES = (
     "orchestrator", "human",
+    "teacher", "cartographer", "connector", "adversarial", "lemma_verifier",
+    "escalated_verifier", "extractor", "seminar", "researcher", "subagent",
     "literature_survey", "strategist",
     "strategist_1", "strategist_2", "strategist_3", "strategist_4", "strategist_5",
     "strategy_judge", "decomposer", "key_prover", "detail_prover",
@@ -55,7 +57,9 @@ GROUPS = {
     "provers": ("key_prover", "detail_prover", "single_prover", "loose_prover"),
 }
 ALIASES = {
+    "conference": "seminar", "survey": "literature_survey", "summary": "proof_summary", "writer": "proof_writeup",
     "manager": "orchestrator", "gerente": "orchestrator", "boss": "orchestrator",
+    "harness": "orchestrator", "qed": "orchestrator", "judge": "strategy_judge",
     "user": "human", "usuario": "human", "chair": "strategist",
     "prover": "detail_prover", "verifier": "detailed_verifier",
 }
@@ -132,6 +136,11 @@ def post(output_dir: str, sender: str, text: str, to=None, type: str = "info",
     os.makedirs(board_dir(output_dir), exist_ok=True)
     with FileLock(lock):
         existing = read_all(output_dir)
+        receipt = (context or {}).get("chair_dispatch")
+        if receipt:
+            for old in reversed(existing):
+                if old.get("from") == sender and (old.get("context") or {}).get("chair_dispatch") == receipt:
+                    return old
         msg = {
             "id": (existing[-1]["id"] + 1) if existing else 1,
             "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -178,18 +187,17 @@ def unread_for(output_dir: str, handle: str, mark: bool = True, cursor: str | No
     key = cursor or handle
     cursors = _cursors(output_dir)
     msgs = messages_for(output_dir, handle, cursors.get(key, 0))
-    if mark:
-        mark_read(output_dir, key)
+    if mark and msgs:
+        mark_read(output_dir, key, msgs[-1]["id"])
     return msgs
 
 
-def mark_read(output_dir: str, handle: str) -> None:
+def mark_read(output_dir: str, handle: str, through: int | None = None) -> None:
     _, _, cursor_path, lock = _paths(output_dir)
     os.makedirs(board_dir(output_dir), exist_ok=True)
     with FileLock(lock):
-        all_msgs = read_all(output_dir)
         cursors = _cursors(output_dir)
-        cursors[handle] = all_msgs[-1]["id"] if all_msgs else 0
+        cursors[handle] = max(cursors.get(handle, 0), last_id(output_dir) if through is None else through)
         tmp = f"{cursor_path}.tmp.{os.getpid()}"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(cursors, f, indent=1)
@@ -234,6 +242,74 @@ def _render(output_dir: str, msgs: list[dict]) -> None:
     replace_file(tmp, md)
 
 
+def brief(out):
+    parts = []
+    for name in ("strategist_brief.md", "additional_prove_human_help_global.md", "additional_verify_rule_global.md"):
+        path = Path(out, "human_help", name)
+        if path.is_file():
+            value = path.read_text("utf8").strip()
+            if value:
+                parts.append(f"## {name}\n{value}")
+    return "\n\n".join(parts)
+
+
+def chair_guidance(out, *, structured=False):
+    syntax = ('Add an optional "messages" array of {"to":"teacher","text":"specific guidance"} to your JSON.'
+              if structured else "Append a separate block per recipient outside the artifact or reply:\n"
+              "```board-post\nto: @teacher\ntype: info\n<specific guidance>\n```")
+    return ("As Chair, use the human Brief and current guidance below. Relay relevant constraints, "
+            "corrections or requests to the agents who need them, including the Teacher. "
+            "Send only what each needs. Avoid repeated messages, verdicts, unrelated routes or private evidence. "
+            "Delivery is on the next scheduled call. A message cannot launch work, grant approval or override review rules. "
+            + syntax + "\nRecipients: " + " ".join("@" + h for h in ROLES if h not in
+                ("human", "orchestrator", "strategist")) + "\n" + brief(out))
+
+
+def dispatch(out, messages, source):
+    """Address only explicit agents. A cached Chair decision can safely be replayed."""
+    delivered = []
+    for index, msg in enumerate(messages if isinstance(messages, list) else []):
+        if not isinstance(msg, dict) or not isinstance(msg.get("text"), str) or not msg["text"].strip():
+            continue
+        raw = msg.get("to")
+        recipients = [h for h in resolve_handles(raw if isinstance(raw, list) else [raw])
+                      if h not in ("all", "strategist", "human", "orchestrator")]
+        if recipients:
+            post(out, "strategist", msg["text"], to=recipients, parse_mentions=False,
+                 context={"chair_dispatch": f"{source}/{index}"})
+            delivered.extend(recipients)
+    return delivered
+
+
+def brief_lines(out, *handles):
+    notes = []
+    for line in brief(out).splitlines():
+        match = re.match(r"^\s*(?:[-*]\s*)?@(\w+)\b[: ]+(.+)", line)
+        if match and set(handles).intersection(resolve_handles([match[1]])):
+            notes.append(match[2])
+    return notes
+
+
+def directed_focus(out, *handles):
+    """Only explicitly directed guidance. Never hand the shared feed to a private reviewer."""
+    notes = brief_lines(out, *handles)
+    feed = read_all(out)
+    for sender in ("human", "strategist"):
+        for handle in handles:
+            # Keep all instructions from one dispatch, including separate posts to the same agent.
+            batch = None
+            for msg in reversed(feed):
+                if msg.get("from") != sender or handle not in msg.get("to", []):
+                    continue
+                ctx = msg.get("context") or {}
+                source = (ctx.get("chair_dispatch") or "").rpartition("/")[0] or ctx.get("call") or msg["id"]
+                if batch is not None and source != batch:
+                    break
+                batch = source
+                notes.append(msg["text"])
+    return "\n".join(dict.fromkeys(notes))
+
+
 def agent_instructions(output_dir: str, handle: str, python: str | None = None,
                        unread: list[dict] | None = None) -> str:
     """System-prompt section telling an agent how to use the board.
@@ -255,9 +331,7 @@ def agent_instructions(output_dir: str, handle: str, python: str | None = None,
         "<concise message for the board>",
         "```",
         "Allowed `type`: `info`, `question`, `answer`, `escalation`, `cannot_follow`. "
-        "Handles: @human @manager @strategist @strategist_1 @strategist_2 @strategist_3 "
-        "@decomposer @key_prover @detail_prover @single_prover @regulator "
-        "@structural_verifier @detailed_verifier; groups @architect @worker @verifiers @all.",
+        "Handles: " + " ".join("@" + h for h in (*ROLES, *GROUPS, "all")),
         "",
         "**Keep `@human` in the loop:** Whenever `@human` has an unread message below, "
         "include a `board-post` block with `to: @human` and `type: answer` replying directly "
@@ -271,12 +345,18 @@ def agent_instructions(output_dir: str, handle: str, python: str | None = None,
         "the affected section `BLOCKED (see board)`.",
         "Messages to `@human` do not pause the run; an answer, if any, reaches you later.",
     ]
+    if handle == "strategist":
+        parts.append(chair_guidance(output_dir))
     if Path(output_dir, "subproject_origin.json").is_file():
         import subprojects
         parts += ["", subprojects.REPORT_RULE]
     if unread:
         parts += ["", "### Unread messages for you", format_messages(unread)]
     return "\n".join(parts)
+
+
+def strip_posts(text):
+    return _BOARD_POST_BLOCK.sub("", text).strip()
 
 
 def parse_response_posts(text: str) -> list[dict]:
@@ -325,14 +405,14 @@ def parse_response_posts(text: str) -> list[dict]:
     return posts
 
 
-def _response_digest(text: str, limit: int = 650) -> str:
+def _response_digest(text: str, limit: int | None = 650) -> str:
     """Compact human-readable excerpt of an agent's final response for the board."""
     cleaned = _BOARD_POST_BLOCK.sub("", text or "").strip()
     cleaned = re.sub(r"```(?:yaml|yml|json)\s*\r?\n.*?```", "[structured output written]", cleaned, flags=re.S | re.I)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     if not cleaned:
         return ""
-    if len(cleaned) <= limit:
+    if limit is None or len(cleaned) <= limit:
         return cleaned
     cut = cleaned[:limit].rsplit(" ", 1)[0].rstrip(" ,;:-")
     return cut + "…"
@@ -345,7 +425,7 @@ def full_response(output_dir: str, message_id: int) -> str | None:
         return None
     context = msg.get("context") or {}
     preview = msg["text"]
-    if not context.get("auto_summary"):
+    if not context.get("auto_summary") and not context.get("has_full_text"):
         return preview
     root = Path(output_dir).resolve()
     if context.get("has_full_text"):
@@ -359,7 +439,8 @@ def full_response(output_dir: str, message_id: int) -> str | None:
     # just because the author, filename or call name matches.
     patterns = (
         "strategies/panel/*_ideation_*.md", "strategies/panel/*_critique_*.md",
-        "strategies/*_response.md", "proof_effort_summary.md", "proof.md",
+        "strategies/*_response.md", "strategies/judgments/*.md",
+        "proof_effort_summary.md", "proof.md",
         "related_info/related_work.md", "decomposition/attempt_*/revision_*/decomposer_response.md",
         "decomposition/attempt_*/revision_*/proof_*/*.md",
     )
@@ -397,6 +478,7 @@ def ingest_response_posts(
             handle,
             p["text"],
             to=p["to"] or ["human"],
+            parse_mentions=not (handle == "strategist" and p["to"]),
             type=p["type"],
             refs=p["refs"],
             reply_to=p["reply_to"],
@@ -405,9 +487,12 @@ def ingest_response_posts(
     if created or not auto_summary:
         return created
 
-    # Survey replies contain source caveats and the list of files to review.
-    # Keep the full user-facing reply. Other agents may emit entire proofs.
-    digest = response.strip() if handle == "literature_survey" else _response_digest(response)
+    # Preserve normal prose, including long summaries. Very large artifacts
+    # stay in the archive and are loaded by the UI as they come into view.
+    # Keep the old digest algorithm for matching pre-archive runs.
+    digest = response.strip() if handle == "literature_survey" else _response_digest(response, None)
+    if len(digest) > 8192 and handle != "literature_survey":
+        digest = _response_digest(response)
     if not digest:
         return []
 

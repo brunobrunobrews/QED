@@ -365,7 +365,7 @@ def _cmd_ask_human(args) -> int:
         print("Empty question.", file=sys.stderr)
         return 1
     m = board.post(args.run_dir, f"prover@{args.branch}", q, to=["human"], type="question")
-    record_milestone(args.run_dir, "question", "Asked @human", q[:180], branch=args.branch)
+    record_milestone(args.run_dir, "question", "Asked @human", q, branch=args.branch)
     print(f"Posted question #{m['id']} to @human.")
     return 0
 

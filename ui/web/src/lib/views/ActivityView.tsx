@@ -5,6 +5,7 @@ import { Switch } from '../components/Switch';
 import { useSlidingPill } from '../useSlidingPill';
 import { api } from '../api';
 import { useSkin } from '../skin';
+import { roleName } from '../roles';
 
 interface ActivityViewProps {
   projectId: string;
@@ -63,6 +64,8 @@ function RoleGrid({ agents }: { agents: any[] }) {
                   <i />
                   {a.now_text || `Quota wait until ${a.waiting_until}`}
                 </span>
+              ) : a.disabled ? (
+                <span className="muted" title={a.now_text || undefined}>Off in settings</span>
               ) : a.now_text ? (
                 <span className="muted">
                   {a.now_text} · {a.now_elapsed}
@@ -149,6 +152,21 @@ export function ActivityView({ projectId, activity, onConnect = () => {} }: Acti
 
   return (
     <div className="act-page">
+      {activity?.work?.length > 0 && <section className="card" style={{ padding: '1rem', marginBottom: '1rem' }}>
+        <div className="sub-cap">Current assignments</div>
+        {activity.work.map((job: any, i: number) => (
+          <div key={i} style={{ paddingBlock: 8, overflowWrap: 'anywhere' }}>
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <strong>{roleText(job.name)}</strong>
+              <span className={job.waiting ? 'badge warn' : 'badge accent'}>{job.mode}</span>
+              {job.waiting && <span className="badge warn">Waiting for quota</span>}
+              <span>{job.task}</span>
+              <span className="mono muted" style={{ marginLeft: 'auto' }}>{job.model} {job.elapsed}</span>
+            </div>
+            {job.subject && <div style={{ marginTop: 4, whiteSpace: 'pre-wrap' }}>{job.subject}</div>}
+          </div>
+        ))}
+      </section>}
       <SwimFrame calls={swim.events.length} span={fmtDur(swim.span)}>
         {!swim.lanes.length ? (
           <p className="muted" style={{ margin: '0.4rem 0 0' }}>
@@ -189,7 +207,7 @@ export function ActivityView({ projectId, activity, onConnect = () => {} }: Acti
             <div className="cp-top">
               <div className="cp-left">
                 <strong>{roleText(selectedCall.role_name)}</strong>
-                <span className="mono muted">{selectedCall.call}</span>
+                <span>{selectedCall.mode} / {selectedCall.task}</span>
                 <span className={`badge ${selectedCall.active ? 'accent' : selectedCall.ok ? 'ok' : 'bad'}`}>
                   <i />
                   {selectedCall.active ? 'running' : selectedCall.ok ? 'ok' : 'failed'}
@@ -261,11 +279,11 @@ export function ActivityView({ projectId, activity, onConnect = () => {} }: Acti
                 >
                   <div className="mhead">
                     <strong>
-                      #{m.id} @{roleText(m.from)}
+                      #{m.id} {roleText(roleName(m.from))}
                     </strong>
                     <span className="dim">→</span>
                     <span className="mono acc">
-                      {m.to.length ? m.to.map((x: string) => `@${roleText(x)}`).join(' ') : 'board'}
+                      {m.to.length ? m.to.map((x: string) => roleText(roleName(x))).join(', ') : 'board'}
                     </span>
                     <span
                       className={`badge ${
@@ -287,7 +305,7 @@ export function ActivityView({ projectId, activity, onConnect = () => {} }: Acti
                       {m.ts}
                     </span>
                   </div>
-                  {m.text ? <BoardMessage key={m.ts} projectId={projectId} message={m} /> : null}
+                  {m.text ? <BoardMessage key={[projectId, m.id, m.ts].join(':')} projectId={projectId} message={m} /> : null}
                 </div>
               ))
             )}

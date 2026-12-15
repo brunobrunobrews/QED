@@ -1,3 +1,4 @@
+import { useCartography } from '../components/Cartographer';
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ProgressRing } from '../components/ProgressRing';
@@ -18,7 +19,8 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
   const [copiedSteer, setCopiedSteer] = useState(false);
 
   const stageFlow = project.stage_flow;
-  const graph = project.graph;
+  const maps = useCartography(project);
+  const graph = maps.graph;
   const isLoose = project.meta?.harness_mode === 'loose';
   const looseMilestones: any[] = project.loose?.milestones ?? [];
   const looseIdeas: string = project.loose?.ideas ?? '';
@@ -142,6 +144,7 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
           <ConstellationGraph
             projectId={project.meta.id}
             graph={graph}
+            maps={maps}
             search={search}
             onSearchChange={setSearch}
             selectedId={selectedId}

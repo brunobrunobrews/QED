@@ -1,6 +1,7 @@
 import { usePromptFiles } from './PromptFiles';
 import { AbortSafeStop } from './StopDialog';
 import { useModelSwitch } from './ModelSwitch';
+import { useConfirm } from './ConfirmDialog';
 import { useNewDraft } from '../../ThemeSwitch';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -52,7 +53,6 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   const mentionStartRef = useRef(-1);
 
   const quick = mode === 'project' ? project?.controls?.quick : defaultsQuick;
-  const freshPlans = quick?.plan_budget?.limit ?? quick?.max_decompositions ?? 3;
   const running = mode === 'project' && !!project?.meta?.running;
   const started = mode === 'project' && !!project?.meta?.started;
   const hasMap = mode === 'project' && !!project?.meta?.has_map;
@@ -207,15 +207,12 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   };
 
   const [requestSwitch, switchDialog] = useModelSwitch(onRefresh);
+  const [ask, confirmDialog] = useConfirm();
 
   const pickQuick = async (patch: Record<string, any>) => {
     try {
       if (mode === 'project' && project) {
         const result = await api.updateConfig(project.meta.id, { quick: patch });
-        if (Object.keys(patch).some(k => ['max_decompositions', 'max_revisions', 'max_proof_attempts', 'auto_plan_budget'].includes(k))) {
-          toast.success(!running ? 'Limits saved' : project.meta.live_strategy_controls
-            ? 'Limits updated for the next decision' : 'Limits saved. The older runner will reload at a checkpoint.');
-        }
         if (result.effortTiming) toast.success(result.effortTiming === 'next'
           ? 'Effort updated for the next call' : 'Effort saved for the next start or resume');
         if (running && patch.hitl_mode) {
@@ -252,6 +249,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   return (
     <div className="dock" data-transmitting={sending}>
       {switchDialog}
+      {confirmDialog}
       <div className="dock-inner">
         <AnimatePresence>
           {previewFocused && hasTex && !mentionItems.length ? (
@@ -421,14 +419,18 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                           key={opt.v}
                           type="button"
                           className={`br-opt${quick.branches === opt.v ? ' on' : ''}`}
-                          onClick={() => {
+                          onClick={async () => {
                             setOpenPop('none');
                             if (opt.v === quick.branches) return;
                             if (running && project.meta.live_branches) {
-                              const warning = opt.v < quick.branches
-                                ? 'Extra branches will stop. Unsaved progress in those branches will be lost. Saved checkpoints will remain.'
-                                : 'Additional branches may increase token usage.';
-                              if (!window.confirm(`Change to ${opt.v} concurrent strategies? ${warning}`)) return;
+                              const fewer = opt.v < quick.branches;
+                              if (!(await ask({
+                                title: `Change to ${opt.v} concurrent strategies?`,
+                                confirm: `Use ${opt.v}`, danger: fewer,
+                                body: fewer
+                                  ? 'Extra branches will stop. Unsaved progress in those branches will be lost. Saved checkpoints will remain.'
+                                  : 'Additional branches may increase token usage.',
+                              }))) return;
                             }
                             pickQuick({ branches: opt.v });
                           }}
@@ -441,22 +443,15 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 </AnimatePresence>
               </div>
 
+              {quick.harness_mode === 'loose' && (
               <div className="pop-anchor">
                 <button
                   type="button"
                   className="btn-pill chip-drop"
                   onClick={() => setOpenPop((p) => (p === 'attempts' ? 'none' : 'attempts'))}
-                  title={
-                    quick.harness_mode === 'loose'
-                      ? `Loose Mode referee rounds: ${quick.loose_verify_rounds ?? 5}`
-                      : `Retry limits — Fresh plans: ${freshPlans} · Plan edits: ${quick.max_revisions ?? 2} · Proof retries: ${quick.max_proof_attempts ?? 3}`
-                  }
+                  title="Loose Mode referee rounds"
                 >
-                  <span>
-                    {quick.harness_mode === 'loose'
-                      ? `max ${quick.loose_verify_rounds ?? 5} rounds`
-                      : `limits ${freshPlans}·${quick.max_revisions ?? 2}·${quick.max_proof_attempts ?? 3}`}
-                  </span>
+                  <span>max {quick.loose_verify_rounds ?? 5} rounds</span>
                   <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M6 9l6 6 6-6" />
                   </svg>
@@ -465,14 +460,6 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                   {openPop === 'attempts' ? (
                     <motion.div key="att-pop" className="pop-card" {...POP_MOTION}>
                       <LimitWheel
-                        harnessMode={quick.harness_mode === 'loose' ? 'loose' : 'tight'}
-                        maxDecompositions={quick.max_decompositions ?? 3}
-                        autoPlanBudget={quick.auto_plan_budget !== false}
-                        planBudget={quick.plan_budget}
-                        pendingResume={running && !project.meta.live_strategy_controls}
-                        onAutoPlanBudget={value => pickQuick({ auto_plan_budget: value })}
-                        maxRevisions={quick.max_revisions ?? 2}
-                        maxProofAttempts={quick.max_proof_attempts ?? 3}
                         looseVerifyRounds={quick.loose_verify_rounds ?? 5}
                         onPick={(key, value) => pickQuick({ [key]: value })}
                       />
@@ -480,6 +467,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                   ) : null}
                 </AnimatePresence>
               </div>
+              )}
 
               <div className="seg-track compact" ref={harnessRef}>
                 <button
@@ -596,7 +584,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
               {running && project?.meta?.pending_stop && (
                 <AbortSafeStop target={project.meta} refresh={onRefresh} />
               )}
-              {!running && !quotaExhausted && (project?.meta?.stop_parent || project?.meta?.stop_children > 0) && (
+              {!running && !quotaExhausted && (project?.meta?.stop_parent?.running || project?.meta?.stop_children > 0) && (
                 <button type="button" className="btn-pill danger" onClick={onStop} aria-haspopup="dialog">
                   {project?.meta?.stop_parent ? 'Stop delegation...' : 'Stop subprojects...'}
                 </button>
@@ -605,6 +593,8 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 <button type="button" className="btn-pill danger" onClick={onStop} aria-haspopup="dialog">
                   {project?.meta?.stopping ? 'Stopping...' : 'Stop...'}
                 </button>
+              ) : project?.meta?.launch_blocked ? (
+                <span className="set-muted" title={project.meta.launch_blocked}>Resume from parent</span>
               ) : (
                 <button type="button" className="btn-pill primary" disabled={project?.meta?.inherited_stop} onClick={startRun}>
                   {project?.meta.resume_children ? 'Continue (+' + project.meta.resume_children + ')' : started ? 'Continue' : 'Start'}

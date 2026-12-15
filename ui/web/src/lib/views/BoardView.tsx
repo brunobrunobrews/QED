@@ -5,6 +5,7 @@ import { api } from '../api';
 import { BoardMessage } from '../components/BoardMessage';
 import { QueuedAsks } from '../components/QueuedAsks';
 import { Switch } from '../components/Switch';
+import { handleOf, roleName } from '../roles';
 
 interface BoardViewProps {
   projectId: string;
@@ -13,19 +14,20 @@ interface BoardViewProps {
   onRefresh: () => void;
 }
 
-const QUICK_TARGETS = [
-  { handle: 'strategist', label: '@strategist', desc: 'Chair / route planner' },
-  { handle: 'strategist_1', label: '@strategist_1', desc: 'Panelist 1' },
-  { handle: 'strategist_2', label: '@strategist_2', desc: 'Panelist 2' },
-  { handle: 'strategist_3', label: '@strategist_3', desc: 'Panelist 3' },
-  { handle: 'decomposer', label: '@decomposer', desc: 'Step plan author' },
-  { handle: 'key_prover', label: '@key_prover', desc: 'Key-step prover' },
-  { handle: 'detail_prover', label: '@detail_prover', desc: 'Detail prover' },
-  { handle: 'regulator', label: '@regulator', desc: 'Failure router' },
-  { handle: 'structural_verifier', label: '@structural_verifier', desc: 'Structure check' },
-  { handle: 'detailed_verifier', label: '@detailed_verifier', desc: 'Line-by-line check' },
-  { handle: 'all', label: '@all', desc: 'Broadcast to all' },
-];
+const QUICK_TARGETS = ([
+  ['strategist', 'Leads the strategist panel, maps routes and steers the run'],
+  ['strategist_1', 'Panel seat 1'],
+  ['strategist_2', 'Panel seat 2'],
+  ['strategist_3', 'Panel seat 3'],
+  ['strategy_judge', 'Rules on a strategy after each attempt'],
+  ['decomposer', 'Writes the step plan'],
+  ['key_prover', 'Proves the key steps'],
+  ['detail_prover', 'Proves the routine steps'],
+  ['regulator', 'Decides what to do after a failed verification'],
+  ['structural_verifier', 'Checks the proof\'s structure'],
+  ['detailed_verifier', 'Checks every step'],
+  ['all', 'Every agent'],
+] as const).map(([handle, desc]) => ({ handle, label: roleName(handle), desc }));
 
 export function BoardView({ projectId, activity, mentions, onRefresh }: BoardViewProps) {
   const { channel, setChannel, target, setTarget, showEvents, setShowEvents,
@@ -78,9 +80,10 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
       out.push(t);
     }
     for (const m of mentions || []) {
-      if (!seen.has(m.name) && m.name !== 'human') {
-        seen.add(m.name);
-        out.push({ handle: m.name, label: `@${m.name}`, desc: m.desc });
+      const handle = handleOf(m.name);
+      if (!seen.has(handle) && handle !== 'human') {
+        seen.add(handle);
+        out.push({ handle, label: roleName(handle), desc: m.desc });
       }
     }
     return out;
@@ -116,7 +119,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
           toast.success('Asked @' + res.target, { description: 'Waiting for a live reply on the Board.' });
         }
       } else {
-        await api.postBoard(projectId, text, {
+        const res = await api.postBoard(projectId, text, {
           to,
           type: replyTo ? 'answer' : 'info',
           reply_to: replyTo?.id,
@@ -124,7 +127,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
         });
         setDraft('');
         setReplyTo(null);
-        toast.success(`Queued for @${target}`, { description: 'Will be delivered on its next turn.' });
+        toast.success(`Queued for @${target}`, { description: res.mode === 'queued' ? 'Will be posted before proof work starts.' : 'Will be delivered on its next turn.' });
       }
       onRefresh();
     } catch (e: any) {
@@ -227,11 +230,11 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
                 >
                   <div className="mhead">
                     <strong>
-                      #{m.id} @{m.from}
+                      #{m.id} <span title={'@' + m.from}>{roleName(m.from)}</span>
                     </strong>
                     <span className="dim">→</span>
                     <span className="mono acc">
-                      {m.to?.length ? m.to.map((x: string) => `@${x}`).join(' ') : 'board'}
+                      {m.to?.length ? m.to.map((x: string) => roleName(x)).join(', ') : 'board'}
                     </span>
                     <span
                       className={`badge ${
@@ -264,7 +267,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
                       </button>
                     ) : null}
                   </div>
-                  {m.text ? <BoardMessage key={m.ts} projectId={projectId} message={m} /> : null}
+                  {m.text ? <BoardMessage key={[projectId, m.id, m.ts].join(':')} projectId={projectId} message={m} /> : null}
                 </article>
               );
             })
@@ -274,7 +277,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
             <div key={`pending-${p.id}-${p.role}`} className="bmsg pending">
               <div className="mhead">
                 <span className="spin" style={{ width: '0.7rem', height: '0.7rem' }} />
-                <strong>@{p.role}</strong>
+                <strong>{roleName(p.role)}</strong>
                 <span className="muted">is thinking and replying to #{p.id}…</span>
               </div>
             </div>
@@ -301,7 +304,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
             </label>
             {replyTo ? (
               <span className="badge accent">
-                Replying to #{replyTo.id} (@{replyTo.from})
+                Replying to #{replyTo.id} ({roleName(replyTo.from)})
                 <button
                   type="button"
                   className="btn-link"

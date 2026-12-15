@@ -203,10 +203,10 @@ decomposition:
   # Retry limits
   # Defaults from the QED paper. Successful runs there used at most
   # 2 plans / 3 revisions / 6 proofs; raise only after reading failure_analysis.md.
+  # Count limits below only apply outside Chair-managed research.
   max_proof_attempts: 3    # REVISE_PROOF limit: proof attempts per revision
   max_revisions: 2         # REVISE_PLAN limit: total revisions per attempt (including original)
   max_decompositions: 3    # Manual fresh-plan budget
-  auto_plan_budget: true   # Tight Auto reserves at least ceil(1.5 x mapped strategies) fresh plans
 
   # Verification cascade: cheap screening passes run first and can only REJECT,
   # and only for a definite, located defect. A proof that survives both screens
@@ -237,15 +237,15 @@ decomposition:
   patch_mode: true
 
   # Lemma bank (<output>/lemmas/LEMMAS.md): intermediate results worth reusing.
-  # Agents query it from Bash when a step needs it; it is never pasted into
-  # prompts, and each agent is only told what is new since its last call.
+  # Agents receive a filtered view and up to ten new entries per role
+  # and strategy. A strategy keeps its entries when it changes branches.
   # Lemmas start "proposed"; the full-effort detailed verifier of the proof
   # that contains them marks them verified or refuted. Only verified lemmas
   # may be cited as established ([[bank:L3]]).
   # Strategy map: before the first plan, an architect-level agent lists the
   # distinct routes to the theorem (families, obstacles, known failures,
-  # ranking). Each attempt (REWRITE) pursues a different one; the regulator
-  # may pick the next with "Next strategy: STn". Auto coverage reserves a first
+  # ranking). A REWRITE can revisit an existing route in a later round.
+  # The regulator may suggest a route. Auto coverage reserves a first
   # attempt for each mapped strategy even when max_strategies_tried is smaller.
   strategist:
     enabled: true
@@ -254,11 +254,12 @@ decomposition:
     min_strategies: 6
     max_strategies: 15
     expand_when_exhausted: true  # ask for new strategies once all were tried
+    # Retained for compatibility. The Chair manages mapped work.
     max_expansions: 1            # EXPAND rounds before pausing for the user
     attempts_per_strategy: 2     # plan attempts a strategy gets while the judge says VIABLE
     max_strategies_tried: 0      # strategies to try before pausing (0 = no limit)
-    stagnation_after: 3
-    max_reframes: 1
+    stagnation_after: 3          # attempts without progress before the panel regroups (0 = never)
+    max_reframes: 0              # regroups per run (0 = no limit)
     # When the strategy budget runs out the run pauses with a report
     # (strategies/EXHAUSTION_REPORT.md) and the UI asks whether to continue.
 
@@ -275,15 +276,25 @@ decomposition:
   # Parallel branches (CDC-style portfolio; needs the strategist). Each branch
   # pursues its own strategy with its own attempts and plan history; the first
   # verified proof stops the others. Cost grows with the number of branches.
+  research:
+    # The Chair reviews all mapped Tight work. Weekly reserves are independent.
+    adversarial: true          # challenge a pivotal claim or assumption
+    seminar: true           # brief talks, optional Q&A, one shared Coffee and Chair notes
+    hybrid: false              # optional Loose revisit of saved work
+    competing: false           # allow the assignment alongside another active Tight line
+    seminar_chance: 10    # percent per normal Chair review. Stalls bypass the draw.
+    review_every: 3            # unsuccessful proof checkpoints between Chair reviews
+    supervision_seconds: 90    # reassess long-running experiments
   parallel:
     branches: 1                  # >1 runs that many proof lines at once
     max_concurrent_agents: 4     # cap on simultaneous agent calls across branches
-    cross_pollinate_after: 2     # rounds (judged attempts) before a verified result from one
-                                 # strategy becomes visible to the others; "off" = never
+    lightbulb: true              # Connector alerts (Chair checkpoints run independently)
+    cross_pollinate: false       # opt in to broader exchanges between mature routes
 
   lemma_bank:
     enabled: true
-    hide_on_rewrite: true        # after a REWRITE, show only verified "general" lemmas
+    independent_verify: true    # isolated checks of salvageable results after failures
+    hide_on_rewrite: true        # isolate unmapped attempts. Mapped routes use judge reports.
     max_adds_per_call: 2         # per prover call
     archive_after_failures: 2    # bank queries ("ask" / "search") run via deterministic Python BM25 + LaTeX search (0 tokens)
 
@@ -296,6 +307,20 @@ decomposition:
   models:
     strategist:
       tier: "strategist"           # maps the possible proof strategies (if strategist.enabled)
+    teacher:
+      tier: "librarian"
+    connector:
+      tier: "librarian"
+    cartographer:
+      tier: "architect"
+    extractor:
+      tier: "worker"
+    lemma_verifier:
+      tier: "architect"
+    adversarial_reviewer:
+      tier: "architect"
+    researcher:
+      tier: "strategist"
     strategy_judge:
       tier: "strategist"           # judges whether a strategy is refuted, blocked or still viable
     decomposer:

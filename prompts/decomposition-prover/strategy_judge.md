@@ -49,13 +49,17 @@ gap level alone. For a stalled strategy with multiple unresolved major obstacles
 record BLOCKED and explain what would justify returning after trying other routes.
 Never request a subproject yourself.
 
+## Evidence for other routes
+
+Assess this attempt independently. Record a concrete surviving result with its hypotheses and evidence, plus the precise remaining obstruction. If either is missing, write `none` in that field. A later attempt may test the result on another route. Clearly distinguish a partial observation from a verified lemma.
+
 ## Evidence
 
 Problem: `{problem_file}`
 
 Strategy map (the entry for {strategy_id} and its kill criteria): `{strategies_file}`
 
-Plan history of this run (all plans and why they changed): `{plan_history_file}`
+Plan history for this strategy: `{plan_history_file}`
 
 This attempt's directory (plans in `revision_*/decomposition.yaml`; proofs, verification reports and regulator decisions in `revision_*/proof_*/`): `{attempt_dir}`
 

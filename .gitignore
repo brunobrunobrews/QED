@@ -311,6 +311,9 @@ __pycache__/
 /test/
 docs/*
 !docs/architecture.html
+!docs/architecture-map.svg
+!docs/architecture-critique.md
+!docs/research-design.md
 !docs/architecture.es.html
 !docs/proof-cycle.svg
 !docs/setup.md

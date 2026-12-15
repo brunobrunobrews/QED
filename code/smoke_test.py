@@ -367,6 +367,9 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
         for agent in roles.AGENTS:
             _validate_role(f"decomposition.models.{agent}", decomp_models.get(agent) or roles.raw({}, agent), active=True)
 
+    for name in roles.active_specialists(config):
+        _validate_role(f"decomposition.models.{name}", roles.agent(config, name), active=True)
+
     # Validate optional per-seat strategist panel overrides
     strat_seats = (decomp_cfg.get("strategist") or {}).get("models")
     if isinstance(strat_seats, list):

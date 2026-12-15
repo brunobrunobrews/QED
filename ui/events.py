@@ -83,7 +83,7 @@ def check(out: str) -> None:
     if a != b and b == "Waiting for quota":
         note = projects.usage_limit(out) or {}
         until = (note.get("until") or "")[11:16]
-        notify("Waiting for quota", f"{note.get('provider', '')}: {note.get('message', '')}"[:160] +
+        notify("Waiting for quota", f"{note.get('provider', '')}: {note.get('message', '')}" +
                f" · The run pauses and resumes the same call at {until or 'the reset'}. Nothing is lost.",
                {"tone": "run"}, sticky=True, id=tag + "wait" + str(note.get("at", "")))
     elif a == "Waiting for quota" and b == "Running":
@@ -97,12 +97,12 @@ def check(out: str) -> None:
                    {"kind": "dots", "cells": ["ok"] * 5}, sticky=True, id=tag + b)
         elif b == "Paused":
             reason = ((strategies.paused(out) or {}).get("reason") or "").strip()
-            notify("Paused: your call", (reason[:140] + "…" if len(reason) > 140 else reason) or
+            notify("Paused: your call", reason or
                    "The strategies ran out. Grant more, add guidance, or stop from the banner above.",
                    _grid(cur), sticky=True, id=tag + "paused")
         elif b == "Usage limit":
             note = projects.usage_limit(out) or {}
-            notify("Usage limit reached", f"{note.get('provider', '')}: {note.get('message', '')}"[:200] +
+            notify("Usage limit reached", f"{note.get('provider', '')}: {note.get('message', '')}" +
                    " · The run stopped; finished work is kept. Continue once the limit resets.",
                    {"tone": "run"}, sticky=True, id=tag + "limit" + str(note.get("at", "")))
         elif b == "No proof":
@@ -140,7 +140,7 @@ def check(out: str) -> None:
         to, frm = m.get("to") or [], m.get("from", "")
         text = " ".join(str(m.get("text", "")).split())
         if "human" in to:
-            notify(f"{frm.capitalize() or 'An agent'} asks you", text[:160], {"tone": "run"}, sticky=True,
+            notify(f"{frm.capitalize() or 'An agent'} asks you", text, {"tone": "run"}, sticky=True,
                    id=tag + f"msg{m['id']}")
         elif m.get("type") in ("escalation", "cannot_follow"):
-            notify(f"{frm.capitalize()} escalated", text[:160], {"tone": "bad"}, id=tag + f"msg{m['id']}")
+            notify(f"{frm.capitalize()} escalated", text, {"tone": "bad"}, id=tag + f"msg{m['id']}")

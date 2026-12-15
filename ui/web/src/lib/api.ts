@@ -66,6 +66,7 @@ export const api = {
     ),
   getFile: (id: string, rel: string) =>
     req<{ rel: string; content: string }>(`/api/file?id=${encodeURIComponent(id)}&rel=${encodeURIComponent(rel)}`),
+  knowledge: (id: string) => req<{ local: string; entries: any[] }>(`/api/project/knowledge?id=${encodeURIComponent(id)}`),
   subagents: (id: string) => req<{ subagents: Subagent[] }>(`/api/project/subagents?id=${encodeURIComponent(id)}`),
   lookupLedger: (id: string, addr: string) =>
     req<{ address: string; makers: any[]; path: string | null }>(
@@ -108,7 +109,7 @@ export const api = {
     req('/api/project/chair-decision', jsonInit('POST', { id, branch, decision, approve })),
   steer: (id: string, branch: string, attempt: number, strategy: string, extra: number, request?: string) =>
     req('/api/project/steer', jsonInit('POST', { id, branch, attempt, strategy, extra, request })),
-  subproject: (id: string, request: string, action: 'approve' | 'decline' | 'reopen' | 'release') =>
+  subproject: (id: string, request: string, action: 'approve' | 'decline' | 'reopen' | 'release' | 'restore') =>
     req('/api/project/subproject', jsonInit('POST', { id, request, action })),
   retryQuota: (id: string, pid: number | null, tokens: string[], at?: string) =>
     req('/api/project/retry-quota', jsonInit('POST', { id, pid, tokens, at })),
@@ -119,7 +120,7 @@ export const api = {
   pauseAction: (id: string, action: 'continue' | 'stop', extra = 3, expand = true) =>
     req('/api/project/pause', jsonInit('POST', { id, action, extra, expand })),
   overrideGiveUp: (id: string, extra = 3) =>
-    req<{ ok: boolean; next_attempt: number; max_decompositions: number }>(
+    req<{ ok: boolean; next_attempt: number; max_decompositions: number | null }>(
       '/api/project/override-give-up',
       jsonInit('POST', { id, extra }),
     ),

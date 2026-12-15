@@ -15,8 +15,10 @@ import server
 import safe_stop
 import board
 import board_queue
+import launch_guard
 import branches
 import chair_actions
+import family_chair
 import roles
 import settings
 import decomposition_prover as dp
@@ -30,6 +32,9 @@ import subprojects as sp
 
 class Delegation(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        # Isolate this scheduler test from separate private research calls.
+        self.enterContext(patch("knowledge.debrief", AsyncMock(return_value=None)))
+        self.enterContext(patch("research.checkpoint", AsyncMock(return_value=None)))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.enterContext(patch.object(projects, "ROOT", tmp.name))
@@ -135,11 +140,11 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(branches.current(self.root, "b1"), 2)
         self.assertEqual(strategies.statuses(self.root)["ST2"]["status"], "active")
 
-    def test_opt_out_honored_even_with_untried_routes(self):
+    def test_old_budget_flag_does_not_block_untried_routes(self):
         self.pause_child(auto_plan_budget=False)
         self.start.reset_mock()
-        self.assertEqual(self.sync()["state"], "unproved")
-        self.start.assert_not_called()
+        self.assertEqual(self.sync()["state"], "started")
+        self.start.assert_called_once()
 
     def test_paused_child_proof_takes_precedence(self):
         self.pause_child()
@@ -230,24 +235,20 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["state"], "unproved")
         self.start.reset_mock()
         with patch.object(projects, "heartbeat", return_value={"active": [{"branch": "b1"}]}):
-            manager.grant_child(self.root, row["id"], "ST1", 4, 3, self.start)
+            manager.grant_child(self.root, row["id"], "ST1", 4, 0, self.start)
             self.assertEqual(self.sync()["state"], "queued")
             self.start.assert_not_called()
         self.assertEqual(self.sync()["state"], "started")
         self.start.assert_called_once_with(child)
         cfg = projects.config(child)
-        self.assertEqual(strategies.plan_budget(child, cfg)["limit"], 8)
+        self.assertIsNone(strategies.plan_budget(child, cfg)["limit"])
         self.assertTrue(strategies.apply_steering(child, "b1", cfg))
         self.assertEqual(strategies.assigned(child, 4), "ST1")
         self.assertEqual(strategies.statuses(child)["ST1"]["attempts"], [1, 4])
         self.live.add(child)
-        manager.grant_child(self.root, row["id"], "ST1", 4, 2, self.start)
-        self.assertEqual(strategies.plan_budget(child, cfg)["limit"], 10)
-        strategies.mark(child, "ST1", "blocked")
-        head = branches.allocate(child, "b1")
-        manager.grant_child(self.root, row["id"], "", head, 2, self.start)
-        self.assertEqual(strategies.plan_budget(child, cfg)["limit"], 12)
-        self.assertIsNone(strategies.assigned(child, head))
+        with self.assertRaises(ValueError):
+            manager.grant_child(self.root, row["id"], "ST1", 4, 2, self.start)
+        self.assertIsNone(strategies.plan_budget(child, cfg)["limit"])
         self.assertEqual(self.start.call_count, 1)
 
     def test_crashed_child_does_not_release_parent_or_start_another_route(self):
@@ -464,7 +465,11 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.status_code, 409)
                 self.assertEqual(json.loads(result.body)["error"], "failed")
             self.assertEqual(len(board_queue.pending(self.root)), 3)
-            with patch.object(server, "_start_run", side_effect=lambda d: self.live.add(d) or 123) as start:
+            def spawn(*args, **kwargs):
+                self.assertTrue(kwargs["board_gate"])
+                self.live.add(self.root)
+                return Mock(pid=123)
+            with patch.object(server, "start_pipeline", side_effect=spawn) as start, patch.dict(server._PROCS, {}):
                 await server.api_start(self.request())
                 await server.api_start(self.request())
                 await asyncio.sleep(0)
@@ -677,6 +682,56 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(panel.await_args.kwargs["count"], 5)
                 solo.assert_not_awaited()
 
+    async def test_family_chair_funds_nested_delegation_before_human_approval(self):
+        self.propose()
+        child = manager.child_path(self.sync())
+        for folder in ("strategies", "decomposition"):
+            shutil.copytree(self.path / folder, child / folder)
+        cfg = projects.config(str(child))
+        self.cfg["decomposition"]["hitl"] = dict(mode="hitl")
+        projects.save_config(self.root, self.cfg)
+        proposal = self.payload | {"theorem": "A strictly smaller lemma"}
+        with self.assertRaisesRegex(ValueError, "Family Chair"):
+            sp.propose(str(child), cfg, "strategist", proposal)
+        responses = [dict(action="decline", reason="The parent has a cheaper alternative"),
+                     dict(action="authorize", reason="All alternatives failed", stop_if="The odd case fails")]
+        with patch.object(family_chair.private_review, "ask", AsyncMock(side_effect=responses)) as ask:
+            with self.assertRaisesRegex(ValueError, "cheaper alternative"):
+                await family_chair.delegate(str(child), cfg, None, proposal)
+            self.assertFalse(sp.requests(child))
+            row, created = await family_chair.delegate(str(child), cfg, None, proposal)
+            self.assertTrue(created)
+            self.assertEqual(row["state"], "pending")
+            self.assertEqual(row["funding"]["root"], self.path.name)
+            self.assertEqual(row["funding"]["stop_if"], "The odd case fails")
+            self.assertFalse((await family_chair.delegate(str(child), cfg, None, proposal))[1])
+            self.assertEqual(ask.await_count, 2)
+
+    async def test_family_withdrawal_requires_same_run_and_stopped_child(self):
+        self.propose()
+        row = self.sync()
+        child = manager.child_path(row)
+        (child / "research").mkdir(exist_ok=True)
+        sp.write(child / "research/withdrawal.json", dict(request=row["id"], run="child-run",
+                 root=self.path.name, reason="Alternative route works"))
+        safe_stop.request(child, "child-run")
+        beat = dict(ended="stopped", switch_run="different-run", ts=100)
+        sp.write(child / "heartbeat.json", beat)
+        self.assertIsNone(manager.outcome(self.root, row))
+        beat["switch_run"] = "child-run"
+        sp.write(child / "heartbeat.json", beat)
+        self.live.add(str(child))
+        self.assertIsNone(manager.outcome(self.root, row))
+        self.live.remove(str(child))
+        self.assertIsNone(projects.heartbeat(str(child))["switch_run"])
+        sp.write(child / ".ui_pid", dict(started=101, pid=202))
+        self.assertIsNone(manager.outcome(self.root, row))
+        sp.write(child / ".ui_pid", dict(started=99, pid=201))
+        self.assertEqual(self.sync()["state"], "unproved")
+        self.assertIn("Alternative route works", board.read_all(self.root)[-1]["text"])
+        self.assertEqual(strategies.statuses(self.root)["ST1"]["status"], "blocked")
+        self.assertFalse(sp.holds(self.root, "ST1"))
+
     def test_explicit_solo_is_preserved(self):
         self.cfg["decomposition"]["strategist"]["count"] = 1
         child = manager.create_child(self.root, self.cfg, self.propose())
@@ -869,7 +924,9 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "ancestor"):
             sp.propose(str(child), cfg, "strategist", self.payload | {"theorem": "Parent theorem"})
         second, _ = sp.propose(str(child), cfg, "strategist",
-                               self.payload | {"theorem": "A strictly smaller lemma"}, direct=True)
+                               self.payload | {"theorem": "A strictly smaller lemma"}, direct=True,
+                               funding=dict(root=self.path.name, request=sp.origin(child)["request"],
+                                            attempt=1, revision=1, reason="Reduction", stop_if="Failed test"))
         self.live.add(str(child))
         manager.sync(str(child), self.start)
         grandchild = manager.child_path(second)
@@ -969,15 +1026,16 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(safe_stop.requested(child, "202"))
         self.assertNotIn(root, self.active)
 
-    async def test_release_during_chair_review_keeps_child_independent(self):
+    async def test_release_during_chair_review_cannot_detach_a_live_child(self):
         root, child, grand = self.make_tree()
         rid, decision = self.obstruction(child)
         async def release(*args):
-            self.sync("release")
+            with self.assertRaisesRegex(ValueError, "Stop the child"):
+                self.sync("release")
             return json.dumps(decision)
         await review.review(root, rid, release, self.chair_stop)
-        self.assertEqual(self.sync()["state"], "released")
-        self.assertFalse(safe_stop.requested(child, "202"))
+        self.assertEqual(self.sync()["state"], "started")
+        self.assertTrue(safe_stop.requested(child, "202"))
 
     async def test_abort_review_stop_or_newer_evidence_cannot_retire_strategy(self):
         root, child, grand = self.make_tree()
@@ -1116,11 +1174,15 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(Path(d, ".qed-stop").exists() for d in self.paths))
         self.kill.assert_not_called()
 
-    async def test_released_child_is_independent(self):
+    async def test_live_child_cannot_be_released_or_restarted_independently(self):
         root, child, grandchild = self.make_tree()
-        self.sync("release")
+        with self.assertRaisesRegex(ValueError, "Stop the child"):
+            self.sync("release")
         self.assertTrue((await self.stop(root))["ok"])
-        self.assertEqual(self.active, {child, grandchild})
+        self.assertFalse(self.active)
+        self.sync("release")
+        self.assertTrue(manager.launch_blocker(child))
+        self.assertTrue(manager.launch_blocker(grandchild))
 
     async def test_parent_takes_over_pending_child_stop(self):
         root, child, grandchild = self.make_tree()
@@ -1207,8 +1269,149 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
             rewind.assert_not_called()
             self.active.clear()
             self.beats[root] = {}
+            self.assertEqual((await server.api_start(req)).status_code, 409)
+            self.active.add(child)
+            self.assertEqual((await server.api_start(req)).status_code, 409)
+            start.assert_not_called()
+            self.active.add(root)
             self.assertEqual((await server.api_start(req)).status_code, 200)
             start.assert_called_once_with(grandchild)
+
+    def restore_after_other_route(self):
+        row = self.priority_child()
+        manager.mark_direct_stop(str(manager.child_path(row)))
+        self.live.clear()
+        path = self.path / "strategies/status.json"
+        status = sp.read_object(path)
+        status["strategies"]["ST2"]["status"] = "blocked"
+        sp.write(path, status)
+        self.assertEqual(branches.allocate(self.root, "b1"), 3)
+        self.assertEqual(self.sync("restore")["restore_to"], 3)
+        self.assertNotIn("restore_to", self.sync("decline"))
+        self.sync("restore")
+        self.live.add(self.root)
+        manager.continued(self.root, 123)
+        return self.sync()
+
+    async def test_restored_child_returns_to_empty_cursor_after_other_route(self):
+        row = self.restore_after_other_route()
+        self.assertEqual(row["state"], "started")
+        self.assertIsNone(strategies.assigned(self.root, 3))
+        self.result(row)
+        self.assertTrue(await sp.await_result(self.root, "ST2", 2, 3))
+        self.assertFalse(await sp.await_result(self.root, "ST2", 2, 3))
+        self.assertEqual(strategies.assigned(self.root, 3), "ST1")
+        self.assertEqual(strategies.statuses(self.root)["ST2"]["status"], "blocked")
+        self.assertIn(row["id"] + "-proof.md", sp.result_note(self.root))
+
+    async def test_restored_child_cannot_take_moved_cursor(self):
+        row = self.restore_after_other_route()
+        branches.allocate(self.root, "b1")
+        self.result(row)
+        self.assertFalse(await sp.await_result(self.root, "ST2", 2, 3))
+        self.assertIsNone(strategies.assigned(self.root, 3))
+
+    async def test_restored_child_rechecks_original_plan(self):
+        row = self.restore_after_other_route()
+        self.result(row)
+        (self.plan / "proof_1/key_steps.md").write_text("changed evidence")
+        self.assertFalse(await sp.await_result(self.root, "ST2", 2, 3))
+        self.assertIsNone(strategies.assigned(self.root, 3))
+        self.assertEqual(sp.requests(self.root)[0]["state"], "unproved")
+
+    async def test_resume_saved_child_requires_parent_reservation(self):
+        row = self.priority_child()
+        child = str(manager.child_path(row))
+        manager.mark_direct_stop(child)
+        self.live.clear()
+        self.assertTrue(manager.stop_info(child)["launch_blocked"])
+        self.assertTrue(manager.snapshot(self.root, self.cfg)["items"][0]["can_restore"])
+        self.start.reset_mock()
+        self.assertEqual(self.sync("restore")["state"], "deferred")
+        self.start.assert_not_called()
+        self.assertEqual(self.sync("decline")["state"], "stopped")
+        self.sync("restore")
+        self.live.add(self.root)
+        manager.continued(self.root, 123)
+        self.assertEqual(self.sync()["state"], "started")
+        self.start.assert_called_once_with(child)
+        self.assertEqual(manager.parent_chain(child)[0][3], "b1")
+        self.assertEqual(strategies.assigned(self.root, 2), "ST2")
+        branches.set_status(self.root, "b1", "done")
+        self.assertTrue(manager.launch_blocker(child))
+
+    async def test_parent_lost_stops_entire_descendant_tree(self):
+        root, child, grand = self.make_tree()
+        self.assertEqual(manager.stop_info(grand)["stop_tree"]["id"], root)
+        self.active.remove(root)
+        server._stop_orphan(child)
+        self.assertTrue(safe_stop.requested(child, "202"))
+        self.assertTrue(safe_stop.requested(grand, "203"))
+        self.assertEqual(sp.requests(root)[0]["state"], "started")
+
+    async def test_guard_checks_each_ancestor_pid_and_slot(self):
+        root, child, grand = self.make_tree()
+        chain = manager.parent_chain(grand)
+        for path, pid, _, _ in chain:
+            sp.write(Path(path, ".ui_pid"), {"pid": pid})
+        with patch.object(launch_guard, "alive", return_value=True):
+            self.assertTrue(launch_guard.attached(chain))
+            sp.write(Path(root, ".ui_pid"), {"pid": 999})
+            self.assertFalse(launch_guard.attached(chain))
+            sp.write(Path(root, ".ui_pid"), {"pid": self.ids[root]})
+            branches.set_status(root, "b1", "done")
+            self.assertFalse(launch_guard.attached(chain))
+
+    async def test_board_posts_and_replies_precede_provider_startup(self):
+        self.live.clear()
+        for data in (dict(text="@key_prover Try parity"), dict(to=["teacher"], text="Use item A",
+                   force_board=True, type="answer", reply_to=7), dict(to=["all"], text="Team note")):
+            response = await server.api_board_post(self.request(**data))
+            self.assertEqual(json.loads(response.body)["mode"], "queued")
+        self.assertFalse(board.read_all(self.root))
+        def start(token):
+            self.live.add(self.root)
+            return 123
+        pid, token = board_queue.launch(self.root, start)
+        event = asyncio.Event()
+        async def reply(*args, **kw):
+            await event.wait()
+            return "Understood"
+        with patch.object(server, "_board_agent", side_effect=reply) as call:
+            task = asyncio.create_task(server._finish_launch(self.root, pid, token, []))
+            await asyncio.sleep(0)
+            self.assertTrue(board_queue.starting(self.root))
+            self.assertEqual(len(board.read_all(self.root)), 1)
+            await server.api_board_ask(self.request(text="Check", to=["cartographer"]))
+            self.assertEqual(len(board_queue.pending(self.root)), 4)
+            event.set()
+            await task
+            self.assertEqual(call.await_count, 2)
+        self.assertFalse(board_queue.pending(self.root))
+        launch_guard.wait_for_board(self.root, token)
+        human = [m for m in board.read_all(self.root) if m["from"] == "human"]
+        self.assertEqual([m["to"][0] for m in human], ["key_prover", "teacher", "all", "cartographer"])
+        self.assertEqual(human[1]["reply_to"], 7)
+
+    async def test_gate_fails_closed_and_retries_without_duplicate_question(self):
+        self.live.clear()
+        await server.api_board_ask(self.request(text="Check", to=["teacher"]))
+        def start(token):
+            self.live.add(self.root)
+            return 123
+        pid, key = board_queue.launch(self.root, start)
+        with patch.object(server, "_board_agent", side_effect=RuntimeError("offline")):
+            await server._finish_launch(self.root, pid, key, [])
+        with self.assertRaises(RuntimeError):
+            launch_guard.wait_for_board(self.root, key)
+        self.assertEqual(len(board_queue.pending(self.root)), 1)
+        self.live.clear()
+        pid, key = board_queue.launch(self.root, start)
+        with patch.object(server, "_board_agent", return_value="received"):
+            await server._finish_launch(self.root, pid, key, [])
+        launch_guard.wait_for_board(self.root, key)
+        self.assertEqual(len([m for m in board.read_all(self.root) if m["from"] == "human"]), 1)
+        self.assertFalse(board_queue.pending(self.root))
 
     async def test_reset_and_delete_cannot_orphan_live_grandchild(self):
         root, child, grandchild = self.make_tree()

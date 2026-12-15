@@ -23,6 +23,7 @@ import attempt_store
 import settings
 import roles
 import chair_actions
+import chair_control
 import safe_stop
 import subprojects
 import glob
@@ -37,6 +38,12 @@ from typing import Any
 import board
 import hitl
 import lemma_bank
+import private_review
+import knowledge
+import research
+import family_chair
+import lightbulb
+import cross_pollination as exchange
 import branches
 import contextvars
 import ledger
@@ -63,7 +70,7 @@ STRATEGIST_SKILL_PATH = Path(__file__).resolve().parents[1] / "skill" / "strateg
 CURRENT_BRANCH: contextvars.ContextVar = contextvars.ContextVar("qed_branch", default=None)
 
 
-CURRENT_STATE: contextvars.ContextVar = contextvars.ContextVar("qed_state", default=None)
+CURRENT_STATE = private_review.CURRENT_STATE
 
 _CALL_ROLES = (("proof_verify_structural", "structural_verifier"), ("proof_verify_detailed", "detailed_verifier"),
                ("strategy_judge", "strategy_judge"), ("strategist", "strategist"), ("decomposer", "decomposer"),
@@ -112,7 +119,8 @@ def with_ledger(fn, out: str):
                 bank_new = [l["id"] for l in lemma_bank.load(out) if int(l["id"][1:]) > bank_before]
                 board_new = [m["id"] for m in board.read_all(out)
                              if m["id"] > board_before and m.get("from") != "orchestrator"]
-                ledger.record(out, call_name, instance(role_of_call(call_name)), model, files,
+                author = agent_runner.current_activity().get("handle") or role_of_call(call_name)
+                ledger.record(out, call_name, instance(author), model, files,
                               bank_new, board_new, started, ok)
             except Exception as exc:
                 print(f"[DecompProver] ledger record failed: {exc}")
@@ -198,6 +206,11 @@ def agent_instructions(output_dir: str, handle: str, *extra: str | None) -> str:
     """Appended system prompt for an agent: role-specific text plus the board
     section, including the messages addressed to it since its last call."""
     parts = [e for e in extra if e]
+    current = CURRENT_STATE.get()
+    if (current and current.output_dir == output_dir and
+            handle in ("decomposer", "key_prover", "detail_prover", "single_prover", "regulator")):
+        parts.append(lightbulb.instructions(output_dir, current.attempt))
+        parts.append(research.instructions(output_dir, current.branch, current.attempt))
     try:
         unread = board.unread_for(output_dir, handle, cursor=instance(handle))
         parts.append(board.agent_instructions(output_dir, handle, unread=unread))
@@ -209,11 +222,11 @@ def agent_instructions(output_dir: str, handle: str, *extra: str | None) -> str:
 def configure_bank(output_dir: str, config: dict) -> None:
     """Settings the bank CLI reads (agents call it from Bash; search/ask are pure Python)."""
     b = settings.bank(config)
-    cross = settings.parallel(config)["cross_pollinate_after"]
     try:
         lemma_bank.configure(
             output_dir, hide_on_rewrite=b["hide_on_rewrite"],
-            cross_after=None if cross in (None, "", "off") else int(cross),
+            exchange=exchange.enabled(config),
+            cross_after=None,  # clear the legacy timer on Continue
         )
     except Exception as exc:  # the bank must never break a run
         print(f"[DecompProver] bank settings not written: {exc}")
@@ -342,6 +355,9 @@ async def run_strategist(state, mode: str, problem_file: str, related_work_file:
     import strategist_panel
     out = state.output_dir
     await safe_stop.checkpoint()
+    if not strategies.pending_round(out) and await lightbulb.before_panel(
+            state, mode, config, tracker, requested=bool(chair_control.requested_round(out))):
+        raise _SwitchStrategy()
     strategies.snapshot(out, mode, state.attempt)
     tag = strategies.round_tag(out, mode, state.attempt)
     if not strategies.result_file(out, tag).is_file():
@@ -409,10 +425,13 @@ async def _collect_strategy_map(state, mode, tag, problem_file, related_work_fil
             plan_history_file=state.get_plan_history_file(),
             strategies_file=strategies.map_file(out) if mode != "MAP" else "",
             status_file=os.path.join(out, "strategies", "STRATEGIES.md") if mode != "MAP" else "",
-            bank_file=os.path.join(out, "lemmas", "LEMMAS.md") if mode in ("EXPAND", "REFRAME") else "",
+            bank_file=strategist_panel.review_bank(out, state.attempt, mode, config),
             output_file=draft,
             min_strategies=scfg["min_strategies"], max_strategies=scfg["max_strategies"],
         )
+        prompt += await knowledge.map_event(out, config, tracker, "before-" + tag,
+            dict(brief=read_file(os.path.join(out, "human_help", "strategist_brief.md")),
+                 survey=read_file(related_work_file) if related_work_file else ""))
         prior = draft + ".prior"
         if not os.path.isfile(prior) and mode == "MAP" and not strategies.map_ready(out):
             prior = strategies.map_file(out)  # incremental draft from an older runner
@@ -455,7 +474,7 @@ async def run_strategy_judge(state, sid: str, attempt: int, problem_file: str, p
         prompt = load_prompt(
             prompts_dir, "decomposition-prover/strategy_judge.md",
             strategy_id=sid, problem_file=problem_file, strategies_file=strategies.map_file(out),
-            plan_history_file=state.get_plan_history_file(), attempt_dir=att_dir,
+            plan_history_file=state.get_plan_history_file(attempt), attempt_dir=att_dir,
             regulator_file=decisions[-1] if decisions else "",
             previous_judgments=", ".join(earlier), output_file=out_file)
         if decomp_logger:
@@ -477,14 +496,13 @@ async def run_strategy_judge(state, sid: str, attempt: int, problem_file: str, p
     if decomp_logger:
         decomp_logger.log_agent_result("strategy_judge", f"{sid}: {j['verdict']}")
         decomp_logger.board_event(f"Strategy {sid} after attempt {attempt}: {j['verdict']}"
-                                  + (f". Gap: {j['gap'][:160]}" if j["gap"] else ""), type="info")
+                                  + (f". Gap: {j['gap']}" if j["gap"] else ""), type="info",
+                                  sender="strategy_judge")
     return j
 
 
 def judgment_to_bank(state, sid: str, attempt: int, j: dict) -> None:
-    """Share what the judge learned: the failed approach (visible to every
-    branch, so nobody repeats it) and the strongest partial result (visible
-    to this strategy, and to others once verified and matured)."""
+    """Record a failure and a provisional result under the original route."""
     out = state.output_dir
     try:
         att_dir = attempt_store.attempt_dir(out, attempt)
@@ -494,10 +512,10 @@ def judgment_to_bank(state, sid: str, attempt: int, j: dict) -> None:
         if j["verdict"] in ("REFUTED", "BLOCKED"):
             lemma_bank.add(out, "strategy_judge",
                            f"Failed approach ({j['verdict'].lower()}): {sid} {s.get('name', '')}: "
-                           f"{s.get('core_idea', '')[:200]} Gap: {j['gap'] or 'not stated'}",
+                           f"{s.get('core_idea', '')} Gap: {j['gap'] or 'not stated'}",
                            attempt, rev, prf, scope="general", kind="failed_approach", status="verified")
         if j["strongest"] and j["strongest"].strip().lower() not in ("none", "none.", "-"):
-            lemma_bank.add(out, "strategy_judge", f"{j['strongest']} (established in attempt {attempt}, {sid})",
+            lemma_bank.add(out, "strategy_judge", j["strongest"],
                            attempt, rev, prf, scope="strategy", kind="partial")
         lemma_bank.bump_round(out)
     except Exception as exc:  # the bank must never break a run
@@ -538,32 +556,70 @@ async def review_blocker(out, sid, attempt, config, claude_opts, tracker):
         blocks = subprojects.BLOCK.findall(response or "")
         if not blocks:
             board.post(out, "strategist", f"Moving on from {sid} {step} without a subproject. "
-                       + (response or "").strip()[:1400], to=["human"], parse_mentions=False)
+                       + (response or "").strip(), to=["human"], parse_mentions=False)
             return
         if len(blocks) != 1:
             raise ValueError("Only one theorem can be delegated per blocker.")
-        subprojects.propose(out, config, "strategist", json.loads(blocks[0]), expected=(sid, step))
+        await family_chair.delegate(out, config, tracker, json.loads(blocks[0]), expected=(sid, step))
     except (ValueError, OSError, yaml.YAMLError) as exc:
         board.post(out, "orchestrator", f"Skipped subproject for {sid} {step}. {exc}",
                    to=["human", "strategist"], parse_mentions=False)
+
+
+async def review_transfers(state, config, claude_opts, tracker, scfg, budget):
+    """Compare mature blocked routes before expansion. Never grant more plans."""
+    out = state.output_dir
+    spare = 1 if budget["limit"] is None else budget["limit"] - budget["used"] - (budget["fresh"] if budget["active"] else 0)
+    if spare <= 0:
+        return
+    batch = strategies.transfer_candidates(out, None if budget.get("quota_only") else scfg["attempts_per_strategy"], budget["fresh"])
+    if batch:
+        await safe_stop.checkpoint()
+        routes = {r["id"]: r for r in strategies.ranked_routes(out)}
+        role = roles.agent(config, "strategist")
+        prompt = exchange.review_prompt(batch, routes, lambda sid, j: strategies.full_report(out, sid, j))
+        reply = await agent_runner.call(
+            agent_role_cfg=role, prompt=prompt, working_dir=out,
+            config=config, claude_opts=get_claude_opts_for_role(config, role)
+            if role["provider"] == "claude" else claude_opts, tracker=tracker,
+            call_name=f"strategist_cross_pollinate_a{state.attempt}",
+            instructions="Chair review of possible transfers between independently developed routes.")
+        choice = exchange.decision(reply, batch)
+        with subprojects.lock(out):
+            if choice and subprojects.holds(out, choice["target"]):
+                choice = None
+            accepted = strategies.transfer_review(out, batch, choice)
+        if accepted:
+            board.post(out, "strategist", f"Proposed return to {choice['target']} using "
+                       f"{choice['source']}. {choice['mechanism']} First test: {choice['test']}",
+                       to=["human"], type="event", parse_mentions=False)
+
+    # A pending transfer survives Safe Stop, including a mode change to HITL.
+    for sid, entry in strategies.statuses(out).items():
+        t = entry.get("transfer")
+        if not (t and entry.get("revisit") and entry["status"] == "viable"):
+            continue
+        key = f"exchange-{sid}-{entry['attempts'][-1]}"
+        if hitl.should_pause(out, config, "exchange", key):
+            reason = f"Return to {sid} using {t['source']}? {t['mechanism']} First test: {t['test']}"
+            if not hitl.active_gate(out):
+                hitl.trigger_gate(out, "exchange", key, reason, attempt=state.attempt)
+            raise _HitlGatePause(reason)
 
 
 async def strategy_for_attempt(state, problem_file: str, related_work_file: str, prompts_dir: str,
                                config: dict, claude_opts: dict, decomp_logger=None, tracker=None) -> str:
     """Strategy section for this attempt's decomposer (idempotent, resume-safe).
 
-    Maps strategies on first use. On a new attempt, the strategy judge rules
-    on the previous attempt's strategy: VIABLE (or unreadable) keeps it while
-    it has attempts left; REFUTED / BLOCKED / out of attempts moves on to the
-    regulator's ``Next strategy: STn`` or the best-ranked untried one. When
-    the strategy budget (counted apart from attempts) runs out, expands the
-    map within ``max_expansions``, then raises StrategiesExhausted."""
+    Rotate viable strategies between independent attempts. Compare developed
+    routes before expanding the map and respect the live first-pass reserve."""
     # A brief edited mid-run is sorted at the start of the next attempt (no call if unchanged).
     await route_brief(state.output_dir, prompts_dir, config, decomp_logger, tracker)
-    scfg = settings.strategist(config)
+    scfg = settings.strategist(config, state.output_dir)
     if not scfg["enabled"]:
         return ""
     out = state.output_dir
+    share = exchange.enabled(config)
     grant = strategies.consume_continue(out)
     if grant and decomp_logger:
         decomp_logger.log(f"User granted more strategy budget: {grant}")
@@ -581,10 +637,20 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
         preferred = keep = None
         prev_attempt = branches.previous(out, state.attempt)
         prev = strategies.assigned(out, prev_attempt) if prev_attempt else None
-        if prev and strategies.statuses(out).get(prev, {}).get("status") == "active":
+        previous = strategies.statuses(out).get(prev, {}) if prev else {}
+        if previous.get("status") == "active" and previous["attempts"][-1:] == [prev_attempt]:
             j = strategies.judged(out, prev, prev_attempt) or await run_strategy_judge(
                 state, prev, prev_attempt, problem_file, prompts_dir, config, claude_opts,
                 decomp_logger, tracker)
+            # The judge may have added a new partial even if no prover used
+            # the bank. Only literal proof passages can support promotion.
+            if (exchange.concrete(j.get("strongest")) and settings.bank(config)["enabled"]
+                    and settings.bank(config)["independent_verify"]):
+                folder = Path(attempt_store.attempt_dir(out, prev_attempt))
+                docs = {str(f.relative_to(folder)): read_file(str(f)) for f in folder.glob("revision_*/proof_*/*.md")
+                        if f.name in ("key_steps.md", "proof.md")}
+                await private_review.salvage(state, config, tracker, attempt=prev_attempt, documents=docs)
+            await knowledge.debrief(out, config, tracker, prev, prev_attempt, j)
             earlier = [a for a in strategies.statuses(out)[prev]["attempts"] if a < prev_attempt]
             r = selection.observe(out, prev, prev_attempt, earlier, j.get("level"))
             strategies.record_reward(out, prev, prev_attempt, r)
@@ -599,9 +665,18 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
                     await review_blocker(out, prev, prev_attempt, config, claude_opts, tracker)
         # Wait outside both the selection lock and the model semaphore. A resumed
         # branch may already have recorded the judgment before it was stopped.
-        if prev and await subprojects.await_result(out, prev, prev_attempt, state.attempt):
-            selection.note_choice(out, state.attempt, prev)
-            return strategies.decomposer_section(out, state.attempt)
+        resumed = prev and await subprojects.await_result(out, prev, prev_attempt, state.attempt)
+        # Unproved and refuted children also release the slot. Teach the Chair
+        # before it decides what to fund, including when there is no proof.
+        await family_chair.brief_children(out, config, tracker, state.branch)
+        if resumed:
+            selection.note_choice(out, state.attempt, strategies.assigned(out, state.attempt))
+            return strategies.decomposer_section(out, state.attempt, independent=True, share=share)
+        await lightbulb.review_paused(state, config, tracker, prev_attempt)
+        if prev and state.branch:
+            gate = await research.checkpoint(state, config, tracker, previous=prev_attempt)
+            if gate:
+                raise _HitlGatePause(gate)
         # The judge may have been in flight when the operator selected a route.
         # Use the reserved but still empty attempt before counting any other route.
         if state.branch and await chair_actions.checkpoint(out, state.branch, config):
@@ -611,12 +686,16 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
             # A sibling may have failed while we waited for the writer lock.
             if strategies.pending_round(out):
                 raise RuntimeError("Unfinished strategy round. Continue to finish it before selecting a route.")
+            if share:
+                await review_transfers(state, config, claude_opts, tracker, scfg,
+                                       strategies.plan_budget(out, config))
+                if state.branch in strategies.steering(out):
+                    raise _SwitchStrategy()
+            has_return = any(e["status"] == "viable" for e in strategies.statuses(out).values())
             # Stagnation protocol: no progress over the last few judged attempts ->
             # the strategist reviews what failed and questions shared assumptions.
-            reframes = sum(1 for r in strategies.runs(out) if r["mode"] == "REFRAME")
-            if (keep is None and reframes < scfg["max_reframes"]
-                    and not strategies.completed_round(out, "REFRAME", state.attempt)
-                    and strategies.stagnating(out, scfg["stagnation_after"])):
+            if (keep is None and not has_return and not strategies.completed_round(out, "REFRAME", state.attempt)
+                    and strategies.reframe_due(out, scfg["stagnation_after"], 0 if settings.research(config)["quota_only"] else scfg["max_reframes"])):
                 if decomp_logger:
                     decomp_logger.log("Stagnation: no progress in the last "
                                       f"{scfg['stagnation_after']} attempts; strategist reframes")
@@ -628,31 +707,29 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
                                      config, claude_opts, decomp_logger, tracker)
             if state.branch in strategies.steering(out):
                 raise _SwitchStrategy()
-            budget = strategies.plan_budget(out, config)
-            if budget["used"] >= budget["limit"]:
-                raise StrategiesExhausted(f"Fresh plan limit reached ({budget['limit']})")
-            reserve = budget["active"] and budget["used"] + budget["fresh"] >= budget["limit"]
-            if reserve and keep:
-                strategies.mark(out, keep, "exhausted", "Remaining plans reserved for untried strategies")
-                keep = None
-            allow_new = True
-            limit = strategies.route_cap(out, config)
-            if keep is None and limit > 0:
-                allow_new = (budget["active"] and budget["fresh"] > 0) or len(strategies.tried(out)) < limit
-
             def choose():
-                if not allow_new and keep is None:
-                    return None
-                return strategies.assign(out, state.attempt, preferred, keep,
-                                         first_attempt_only=reserve and budget["fresh"] > 0)
+                # EXPAND may change the map and the user may edit limits while
+                # the panel works. Reserve first attempts from the new map.
+                budget = strategies.plan_budget(out, config)
+                if budget["limit"] is not None and budget["used"] >= budget["limit"]:
+                    raise StrategiesExhausted(f"Fresh plan limit reached ({budget['limit']})")
+                reserve = budget["active"] and budget["used"] + budget["fresh"] >= budget["limit"]
+                limit = strategies.route_cap(out, config)
+                allow_new = (not limit or (budget["active"] and budget["fresh"] > 0)
+                             or len(strategies.tried(out)) < limit)
+                retain = budget.get("quota_only") and research.keep_current(state, keep)
+                pick = strategies.assign(out, state.attempt, preferred, keep, rotate=not retain,
+                                         allowance=None if budget.get("quota_only") else settings.strategist(config, out)["attempts_per_strategy"],
+                                         allow_new=allow_new, first_attempt_only=reserve and budget["fresh"] > 0)
+                if pick is None and not allow_new:
+                    raise StrategiesExhausted(f"{len(strategies.tried(out))} strategies tried "
+                                              f"(budget {limit})")
+                return pick
 
             pick = choose()
-            if pick is None and not allow_new:
-                raise StrategiesExhausted(f"{len(strategies.tried(out))} strategies tried "
-                                          f"(budget {limit})")
             expansions = sum(1 for r in strategies.runs(out) if r["mode"] == "EXPAND")
             allowed = scfg["max_expansions"] + strategies.budget(out)["extra_expansions"]
-            if (pick is None and scfg["expand_when_exhausted"] and expansions < allowed
+            if (pick is None and scfg["expand_when_exhausted"] and (settings.research(config)["quota_only"] or expansions < allowed)
                     and not strategies.completed_round(out, "EXPAND", state.attempt)):
                 if await run_strategist(state, "EXPAND", problem_file, related_work_file, prompts_dir,
                                         config, claude_opts, decomp_logger, tracker):
@@ -664,11 +741,11 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
                                       + (f" ({expansions} expansion round(s) used)" if expansions else ""))
         selection.note_choice(out, state.attempt, pick["id"])
         if decomp_logger:
-            again = " (again, judged viable)" if keep or len(strategies.statuses(out)[pick["id"]]["attempts"]) > 1 else ""
+            again = " (returning for another round)" if len(strategies.statuses(out)[pick["id"]]["attempts"]) > 1 else ""
             decomp_logger.log(f"Attempt {state.attempt} pursues strategy {pick['id']}{again}: {pick.get('name', '')}")
             decomp_logger.board_event(f"Attempt {state.attempt} pursues {pick['id']} "
                                       f"({pick.get('name', '')}){again}.", type="info")
-    return strategies.decomposer_section(out, state.attempt)
+    return strategies.decomposer_section(out, state.attempt, independent=True, share=share)
 
 
 def literature_for_agents(related_work_file: str, config: dict) -> str:
@@ -910,10 +987,10 @@ class DecompositionLogger:
         self.log(" | ".join(parts))
         self.board_event(f"✔ @{agent}: {result}")
 
-    def board_event(self, text: str, to=None, type: str = "event", refs=None) -> None:
-        """Post an orchestrator message on the shared agent board (never fatal)."""
+    def board_event(self, text: str, to=None, type: str = "event", refs=None, sender="orchestrator") -> None:
+        """Post a Harness message (or one on behalf of ``sender``) on the shared agent board (never fatal)."""
         try:
-            board.post(self.output_dir, "orchestrator", self.prefix + text, to=to, type=type, refs=refs,
+            board.post(self.output_dir, sender, self.prefix + text, to=to, type=type, refs=refs,
                        parse_mentions=(type != "event"))
         except Exception as exc:  # the board must never break a run
             print(f"[DecompProver] board post failed: {exc}")
@@ -1059,9 +1136,14 @@ class DecompositionState:
         """Get directory for current proof attempt."""
         return os.path.join(self.get_revision_dir(), f"proof_{self.proof}")
 
-    def get_plan_history_file(self) -> str:
-        """Path to the cross-attempt plan history (regulator is the sole writer).
-        Each parallel branch keeps its own, so branches stay independent."""
+    def get_plan_history_file(self, attempt=None) -> str:
+        """Keep a route's history when it moves branches. Never use a model
+        supplied strategy label as part of a filesystem path."""
+        routes = strategies.assignments(self.output_dir)
+        sid = routes.get(str(self.attempt if attempt is None else attempt))
+        if sid:
+            first = min(int(a) for a, route in routes.items() if route == sid)
+            return os.path.join(self.decomp_dir, f"plan_history_route_a{first}.md")
         name = f"plan_history_{self.branch}.md" if self.branch else "plan_history.md"
         return os.path.join(self.decomp_dir, name)
 
@@ -1085,8 +1167,7 @@ class DecompositionState:
             "revision, the strategy in one sentence, the key step statements "
             "verbatim, the regulator's diagnosis of why the plan failed, what "
             "NOT to try again, and what (if anything) might still be reused.\n\n"
-            "If a decomposer truly needs the full prior YAML, it can read it "
-            "directly at `decomposition/attempt_*/revision_*/decomposition.yaml`.\n\n"
+            "Only consult prior plans belonging to your assigned strategy.\n\n"
             "---\n"
         )
         with open(path, "w", encoding="utf-8") as f:
@@ -1509,6 +1590,15 @@ async def run_decomposer(
     role_cfg = roles.agent(config, "decomposer")
     model_provider = role_cfg["provider"]
 
+    state.ensure_plan_history()
+    if mode == "REWRITE" and strategy_section:
+        previous = branches.previous(state.output_dir, state.attempt)
+        sid = strategies.assigned(state.output_dir, state.attempt)
+        if not previous or strategies.assigned(state.output_dir, previous) != sid:
+            regulator_guidance = ""
+        if len(strategies.statuses(state.output_dir)[sid]["attempts"]) == 1:
+            mode = "CREATE"
+
     # Resolve previous-revision paths for REVISE mode. In CREATE / REWRITE
     # these are empty — the decomposer prompt's Input Files section renders
     # those slots as empty strings.
@@ -1732,7 +1822,7 @@ async def run_single_prover(
     )
 
     action = (f"Patching steps {', '.join(patch_steps)}" if patch_steps
-              else "Writing complete proof")
+              else "Assembling the proof around the key steps" if role == "detail_prover" else "Writing complete proof")
     if decomp_logger:
         decomp_logger.log_agent_call(
             role, action, model_provider,
@@ -1751,7 +1841,7 @@ async def run_single_prover(
         config=config,
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
-        call_name=_role_call_name(role, state),
+        call_name=_role_call_name(role, state), activity_task=action,
         instructions=agent_instructions(state.output_dir, role, *instructions),
     )
 
@@ -1820,7 +1910,8 @@ async def run_key_prover(
         output_dir=state.output_dir,
         scratchpad_file=os.path.join(proof_dir, "key_scratchpad.md"),
     )
-    action = f"Revising key steps {', '.join(revise_steps)}" if revise_steps else "Proving key steps"
+    key_ids = revise_steps or (state.decomposition or {}).get("key_steps") or []
+    action = ("Revising" if revise_steps else "Proving") + " key steps " + ", ".join(map(str, key_ids))
     if decomp_logger:
         decomp_logger.log_agent_call(
             "key_prover", action, model_provider,
@@ -1835,7 +1926,7 @@ async def run_key_prover(
         config=config,
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
-        call_name=_role_call_name("key_prover", state),
+        call_name=_role_call_name("key_prover", state), activity_task=action,
         instructions=agent_instructions(state.output_dir, "key_prover", read_file(MATH_SKILL_PATH),
                                         bank_prompt(state, config, "key_prover")),
     )
@@ -1913,10 +2004,14 @@ async def run_proof_writers(
         # The architect says the plan is broken: do not spend the worker on it.
         return {"escalations": escalations, "integrity": []}
     write_file(key_done, "")
+    if read_file(key_file).strip():
+        await lightbulb.observe(state, config, tracker, {"key_steps.md": read_file(key_file)})
+        if state.branch and await chair_actions.checkpoint(state.output_dir, state.branch, config):
+            raise _SwitchStrategy()
 
     detail_extra = "\n\n".join(filter(None, [
         SPLIT_DETAIL_INSTRUCTIONS.format(key_steps_file=key_file),
-        lemma_bank.cited_section(state.output_dir, read_file(key_file))
+        lemma_bank.cited_section(state.output_dir, read_file(key_file), attempt=state.attempt)
         if settings.bank(config)["enabled"] else "",
     ]))
     key_note = ""
@@ -2007,8 +2102,16 @@ async def run_regulator(
         if slist:
             untried_strats = strategies.untried_count(state.output_dir)
 
+    if mode != "FINAL" and state.branch:
+        gate = await research.checkpoint(state, config, tracker, failure=verification_report)
+        if gate:
+            raise _HitlGatePause(gate)
+        if await chair_actions.checkpoint(state.output_dir, state.branch, config):
+            raise _SwitchStrategy()
     budget = strategies.plan_budget(state.output_dir, config)
-    eff_max_decompositions = budget["limit"]
+    if budget.get("quota_only"):
+        decomp_config = dict(decomp_config, max_proof_attempts="uncapped", max_revisions="uncapped")
+    eff_max_decompositions = budget["limit"] if budget["limit"] is not None else "uncapped"
 
     # Build state file content
     state_content = f"""
@@ -2021,6 +2124,7 @@ max_decompositions: {eff_max_decompositions}
 untried_strategies_remaining: {untried_strats}
 """
 
+    state.ensure_plan_history()
     # Get attempt history (all attempts for FINAL mode, current revision for DECIDE mode)
     if mode == "FINAL":
         attempt_history = state.get_full_attempt_history()
@@ -2046,6 +2150,10 @@ untried_strategies_remaining: {untried_strats}
         verification_phase=verification_phase,
     )
 
+    if budget.get("quota_only"):
+        prompt += ("\nQuota-based research. Plans, revisions and proof attempts are history only. "
+                   "Classify the mathematical failure. Never escalate or stop based on counts. "
+                   "The Chair decides whether further research has a specific purpose.\n")
     if decomp_logger:
         if mode == "FINAL":
             decomp_logger.log_agent_call(
@@ -2099,14 +2207,24 @@ untried_strategies_remaining: {untried_strats}
         counterexample = re.search(r"(?im)^\s*verified theorem counterexample:\s*yes\b", content)
         latest = settings.limits(state.output_dir, config)
         if not counterexample:
-            if latest["max_proof_attempts"] > max(state.proof, decomp_config["max_proof_attempts"]):
+            if state.branch and strategies.parked_routes(state.output_dir, state.branch):
+                # Judging a detour restores its source, even at the plan limit.
+                decision = "REWRITE"
+            elif budget.get("quota_only"):
+                decision = "REWRITE"
+            elif latest["max_proof_attempts"] > max(state.proof, decomp_config["max_proof_attempts"]):
                 decision = "REVISE_PROOF"
             elif latest["max_revisions"] > max(state.revision, decomp_config["max_revisions"]):
                 decision = "REVISE_PLAN"
+            elif (budget["active"] and budget["used"] < budget["limit"]
+                  and any(e["status"] in ("viable", "blocked") for e in strategies.statuses(state.output_dir).values())):
+                # The final first pass can be the evidence that unlocks an
+                # earlier route. Run the judge before declaring exhaustion.
+                decision = "REWRITE"
             elif (budget["active"] and budget["fresh"]) or budget["limit"] > max(eff_max_decompositions, budget["used"]):
                 decision = "REWRITE"
             if decision != "GIVE_UP":
-                content = (f"Decision: {decision}\n\nUpdated limits or reserved first attempts allow "
+                content = (f"Decision: {decision}\n\nThe current portfolio or a saved attempt allows "
                            "more work. Original regulator response follows.\n\n" + content)
     state.save_regulator_decision(decision, content)
 
@@ -2396,7 +2514,8 @@ async def run_verification_cascade(
     # to treat them); only the full-effort detailed pass judges new lemmas.
     bank_on = settings.bank(config)["enabled"]
     tag = lemma_bank.proof_tag(state.attempt, state.revision, state.proof)
-    cited = lemma_bank.cited_section(state.output_dir, read_file(proof_file), "verifier") if bank_on else ""
+    cited = (lemma_bank.cited_section(state.output_dir, read_file(proof_file), "verifier",
+                                      attempt=state.attempt) if bank_on else "")
 
     pitfalls = strategies.pitfalls_section(state.output_dir)
 
@@ -2574,7 +2693,9 @@ async def run_decomposition_prover(
 
     token = agent_runner.install(guarded)
     try:
-        if not settings.strategist(config)["enabled"] or (n <= 1 and not os.path.isfile(os.path.join(output_dir, "project_config.yaml"))):
+        if subprojects.origin(output_dir):
+            await research.resume_investment(output_dir, config, tracker)
+        if not settings.strategist(config)["enabled"]:
             return await _run_line(*args)
         return await _run_branches(*args, n=n)
     finally:
@@ -2680,6 +2801,10 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
                                          claude_opts, logger, tracker, branch=name, stop=stop)
             except _SwitchStrategy:
                 continue
+            except _HitlGatePause as exc:
+                log.board_event(str(exc), to=["human"], type="question")
+                log.update_status(state="AWAITING_USER", recent_activity=str(exc))
+                return ""
             if result or hitl.active_gate(out) or name not in strategies.steering(out):
                 return result
             if not await chair_actions.checkpoint(out, name, config):
@@ -2750,8 +2875,66 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
         log.board_event(f"Every branch ran out of strategies. Report: {report}. Continue with more "
                         "strategies, add guidance, or stop (Strategies tab).", to=["human"], type="question")
         log.update_status(state="AWAITING_USER",
-                          recent_activity="Strategy budget exhausted - see EXHAUSTION_REPORT.md")
+                          recent_activity="No eligible strategy - see EXHAUSTION_REPORT.md")
     return ""
+
+
+async def run_requested_round(state, problem_file, related_work_file, prompts_dir, config,
+                              claude_opts, decomp_logger=None, tracker=None) -> bool:
+    """Gather the strategist panel the operator asked for, outside caps and the stagnation count."""
+    out = state.output_dir
+    async with _STRATEGY_LOCK:
+        req = chair_control.requested_round(out)
+        if not req:
+            return False
+        pending = strategies.pending_round(out)
+        if pending and pending != (req["mode"], state.attempt):
+            return False   # finish the interrupted round through the normal route choice first
+        if decomp_logger:
+            decomp_logger.log(f"Operator requested a {req['mode']} round: {req['reason']}")
+            decomp_logger.board_event(f"The operator asked the strategist panel to meet ({req['mode']}). "
+                                      f"{req['reason']}", to=["all"], type="info")
+        await run_strategist(state, req["mode"], problem_file, related_work_file, prompts_dir,
+                             config, claude_opts, decomp_logger, tracker)
+        chair_control.finish_round(out, req["id"])
+        return True
+
+
+def apply_jump(state, jump, resume_point, decomp_logger=None) -> str:
+    """Set the state and resume point for ``jump``; keep ``resume_point`` if it cannot apply."""
+    to = jump["to"]
+    proof = os.path.join(state.get_proof_dir(), "proof.md")
+    problem = ("there is no plan yet" if to in ("revise_plan", "prove") and not state.decomposition
+               else "there is no proof to verify yet" if to == "verify" and not _file_nonempty(proof)
+               else "")
+    if problem:
+        if decomp_logger:
+            decomp_logger.board_event(f"{state.branch}: could not move to {to}: {problem}. "
+                                      "The branch carries on where it was.", to=["human", "strategist"], type="event")
+        return resume_point
+    if to == "new_plan":
+        state.new_attempt()
+        point = "decompose"
+    elif to == "revise_plan":
+        state.new_revision()
+        point = "decompose_revise"
+    elif to == "prove":
+        state.new_proof()
+        point = "prove"
+    else:   # verify: a fresh copy of the proof, without the earlier reports
+        previous = state.get_proof_dir()
+        state.new_proof()
+        for name in ("proof.md", "key_steps.md"):
+            if _file_nonempty(os.path.join(previous, name)):
+                write_file(os.path.join(state.get_proof_dir(), name), read_file(os.path.join(previous, name)))
+        point = "verify_structural"
+    if decomp_logger:
+        decomp_logger.log(f"Operator jump to {to}: attempt {state.attempt}, revision {state.revision}, "
+                          f"proof {state.proof}. {jump.get('reason', '')}")
+        decomp_logger.board_event(f"{state.branch} moved to {to.replace('_', ' ')} "
+                                  f"(attempt {state.attempt}, revision {state.revision}, proof {state.proof}).",
+                                  to=["human", "strategist"], type="event")
+    return point
 
 
 class _SwitchStrategy(Exception):
@@ -2784,6 +2967,8 @@ async def _run_line(
     # Agents read the survey's short digest by default (pointer to the full survey inside).
     related_work_file = literature_for_agents(related_work_file, config)
     decomp_config = settings.section(config, "decomposition")
+    chair_managed = settings.research(config)["quota_only"]
+
     def limits():
         return settings.limits(output_dir, config)
 
@@ -2794,10 +2979,13 @@ async def _run_line(
     decomp_logger = DecompositionLogger(output_dir, branch)
     if branch:
         await subprojects.wait_for_priority(output_dir, branch)
+        await family_chair.brief_children(output_dir, config, tracker, branch)
         state.attempt = branches.current(output_dir, branch) or branches.allocate(output_dir, branch)
 
     async def check_switch():
         await safe_stop.checkpoint()
+        if branch:
+            await family_chair.brief_children(output_dir, config, tracker, branch)
         if branch and any(r.get("priority_from") and r["state"] == "returned"
                           and subprojects.slot(r) == branch for r in subprojects.requests(output_dir)):
             head = branches.current(output_dir, branch)
@@ -2806,6 +2994,11 @@ async def _run_line(
                 raise _SwitchStrategy()
         if branch and await chair_actions.checkpoint(output_dir, branch, config):
             raise _SwitchStrategy()
+        if branch and chair_control.requested_round(output_dir):
+            await run_requested_round(state, problem_file, related_work_file, prompts_dir,
+                                      config, claude_opts, decomp_logger, tracker)
+        if branch and chair_control.pending_jump(output_dir, branch):
+            raise _SwitchStrategy()   # the next line applies it after resume detection
 
     def stopped() -> bool:
         return stop is not None and stop.is_set()
@@ -2871,6 +3064,11 @@ async def _run_line(
     os.makedirs(state.get_proof_dir(), exist_ok=True)
     state.ensure_plan_history()
 
+    # An operator-requested jump moves this branch to another step of its attempt.
+    jump = chair_control.take_jump(output_dir, branch) if branch else None
+    if jump:
+        resume_point = apply_jump(state, jump, resume_point, decomp_logger)
+
     # --- Handle mid-pipeline resume points ---
     verification_feedback = ""
     regulator_guidance = ""
@@ -2892,6 +3090,8 @@ async def _run_line(
             decomp_logger.log(f"RESUMING: Restored context from revision {state.revision - 1}")
 
     if resume_point in ("verify_structural", "verify_detailed"):
+        await lightbulb.observe(state, config, tracker, private_review.files_for(state))
+        await check_switch()
         # Have a proof whose verification did not finish. The cascade reuses
         # every report already on disk and runs only the missing steps.
         proof_file = os.path.join(state.get_proof_dir(), "proof.md")
@@ -2943,6 +3143,7 @@ async def _run_line(
         elif structural_report.startswith("# Prover declared an outcome"):
             resume_phase = "outcome"
 
+        await private_review.salvage(state, config, tracker)
         bank_after_verdict(state, config, proof_file, False, decomp_logger)
         decision = await run_regulator(
             state=state,
@@ -2979,11 +3180,11 @@ async def _run_line(
             return 10 ** 9
         return limits()["max_decompositions"]
 
-    while state.attempt <= attempt_limit():
+    while chair_managed or state.attempt <= attempt_limit():
         if stopped():
             return ""
         await check_switch()
-        if resume_point == "decompose_revise" and state.revision > limits()["max_revisions"]:
+        if not chair_managed and resume_point == "decompose_revise" and state.revision > limits()["max_revisions"]:
             state.new_attempt()
             resume_point = "decompose"
         # === Step 1: Create/Revise/Rewrite decomposition ===
@@ -3009,7 +3210,7 @@ async def _run_line(
                     f"Strategy budget exhausted: {exc}. Report: {report}. Continue with more "
                     "strategies, add guidance, or stop (Strategies tab).", to=["human"], type="question")
                 decomp_logger.update_status(state="AWAITING_USER",
-                                            recent_activity="Strategy budget exhausted - see EXHAUSTION_REPORT.md")
+                                            recent_activity="No eligible strategy - see EXHAUSTION_REPORT.md")
                 return ""
         if resume_point in ("fresh", "decompose"):
             if branch:   # a branch's first attempt with no plan yet starts from scratch
@@ -3034,23 +3235,6 @@ async def _run_line(
                 tracker=tracker,
             )
             regulator_guidance = ""  # Clear after use
-            if decomposition and not branch:
-                gid = f"plan:a{state.attempt}:r{state.revision}"
-                if hitl.should_pause(output_dir, config, "plan", gid):
-                    n_steps = len(decomposition.get("steps") or [])
-                    hitl.trigger_gate(
-                        output_dir, "plan", gid,
-                        f"Plan ready for Attempt {state.attempt} · Revision {state.revision} ({n_steps} steps). Approve to launch provers.",
-                        attempt=state.attempt, revision=state.revision,
-                    )
-                    decomp_logger.log(f"HITL gate: plan ready ({gid}); awaiting user approval")
-                    decomp_logger.board_event(
-                        f"Plan ready for Attempt {state.attempt}, Revision {state.revision} ({n_steps} steps). "
-                        "Approve to begin proving.", to=["human"], type="question",
-                    )
-                    decomp_logger.update_status(state="AWAITING_USER", recent_activity=f"Awaiting approval of plan ({gid})")
-                    return ""
-
         elif resume_point == "decompose_revise":
             decomp_logger.log(f"Running decomposer in REVISE mode (attempt {state.attempt})")
 
@@ -3095,12 +3279,37 @@ async def _run_line(
                     tracker=tracker,
                 )
 
+        if decomposition and state.proof == 1 and settings.research(config)["quota_only"]:
+            await knowledge.map_event(output_dir, config, tracker, f"plan-{state.attempt}",
+                                      dict(route=strategies.assigned(output_dir,state.attempt),
+                                           revision=state.revision, plan=decomposition))
+        if decomposition and state.proof == 1 and resume_point in ("fresh", "decompose", "prove"):
+            gid = f"plan:a{state.attempt}:r{state.revision}"
+            if hitl.should_pause(output_dir, config, "plan", gid):
+                # One project-wide gate file. Siblings recheck their own
+                # saved plans on Continue instead of overwriting this one.
+                if hitl.active_gate(output_dir):
+                    return ""
+                n_steps = len(decomposition.get("steps") or [])
+                hitl.trigger_gate(
+                    output_dir, "plan", gid,
+                    f"Plan ready for Attempt {state.attempt} · Revision {state.revision} ({n_steps} steps). Approve to launch provers.",
+                    attempt=state.attempt, revision=state.revision,
+                )
+                decomp_logger.log(f"HITL gate: plan ready ({gid}); awaiting user approval")
+                decomp_logger.board_event(
+                    f"Plan ready for Attempt {state.attempt}, Revision {state.revision} ({n_steps} steps). "
+                    "Approve to begin proving.", to=["human"], type="question",
+                )
+                decomp_logger.update_status(state="AWAITING_USER", recent_activity=f"Awaiting approval of plan ({gid})")
+                return ""
+
         key_steps = decomposition.get("key_steps", [])
         total_steps = len(decomposition.get("steps", []))
         decomp_logger.log(f"Decomposition: {total_steps} steps, {len(key_steps)} key steps")
 
         # === Step 2-5: Proof attempts loop ===
-        while state.proof <= limits()["max_proof_attempts"]:
+        while chair_managed or state.proof <= limits()["max_proof_attempts"]:
             if stopped():
                 return ""
             proof_dir = state.get_proof_dir()
@@ -3149,13 +3358,15 @@ async def _run_line(
             if os.path.exists(os.path.join(proof_dir, WRITING_MARKER)):
                 os.remove(os.path.join(proof_dir, WRITING_MARKER))
 
+            await lightbulb.observe(state, config, tracker, private_review.files_for(state))
             await check_switch()
             # Deterministic pre-checks (no tokens) before any verifier.
             not_verified_yet = not any(os.path.exists(os.path.join(proof_dir, n)) for n in (
                 "screen_structural_verification.md", "structural_verification.md"))
             if not blocked and not_verified_yet and settings.economy(config)["prechecks"]:
                 pre = prechecks.run(read_file(proof_file), read_file(problem_file),
-                                    state.load_decomposition() or {}, state.output_dir)
+                                    state.load_decomposition() or {}, state.output_dir,
+                                    attempt=state.attempt)
                 if not pre["passed"]:
                     write_file(os.path.join(proof_dir, "structural_verification.md"), pre["report"])
                     if pre["needs_regulator"]:
@@ -3164,6 +3375,12 @@ async def _run_line(
                         decomp_logger.board_event("The prover declared an outcome instead of a "
                                                   "proof; @regulator decides.", to=["regulator"], type="info")
                     else:
+                        if chair_managed:
+                            # Automatic local repairs also count toward the next review.
+                            gate = await research.checkpoint(state, config, tracker, failure=pre["report"])
+                            if gate:
+                                raise _HitlGatePause(gate)
+                            await check_switch()
                         failing = ", ".join(pre["failing"]) or "UNKNOWN"
                         write_file(os.path.join(proof_dir, "regulator_decision.md"),
                                    f"## DECISION: REVISE_PROOF\n\nFailing steps: {failing}\n\n"
@@ -3174,6 +3391,7 @@ async def _run_line(
                         decomp_logger.board_event(
                             f"Pre-checks rejected the proof before verification: "
                             + "; ".join(f[1] for f in pre["findings"][:3]), type="info")
+                        await private_review.salvage(state, config, tracker)
                         bank_after_verdict(state, config, proof_file, False, decomp_logger)
                         state.new_proof()
                         resume_point = "prove"
@@ -3192,6 +3410,8 @@ async def _run_line(
                     tracker=tracker,
                 )
 
+            if result["verdict"] != "DONE":
+                await private_review.salvage(state, config, tracker)
             bank_after_verdict(state, config, proof_file, result["verdict"] == "DONE", decomp_logger)
 
             if result["verdict"] == "DONE":
@@ -3235,7 +3455,7 @@ async def _run_line(
 
             # Same steps failing twice in a row: another proof attempt on this
             # plan is unlikely to help, so revise the plan now (no tokens).
-            if (decision == "REVISE_PROOF" and settings.economy(config)["same_failure_cutoff"]
+            if (not chair_managed and decision == "REVISE_PROOF" and settings.economy(config)["same_failure_cutoff"]
                     and state.revision < limits()["max_revisions"]):
                 repeat = repeated_failure(state)
                 if repeat:
@@ -3279,6 +3499,9 @@ async def _run_line(
 
         if resume_point == "give_up":
             break
+
+        if chair_managed:
+            continue
 
         # Check if we exhausted proof attempts without breaking for revision/rewrite
         current_limits = limits()

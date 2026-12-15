@@ -55,7 +55,8 @@ def _section_of(proof: str, pos: int, step_ids: set[str]) -> str | None:
     return current
 
 
-def run(proof: str, problem: str, plan: dict | None, output_dir: str | None = None) -> dict:
+def run(proof: str, problem: str, plan: dict | None, output_dir: str | None = None,
+        *, attempt: int | None = None) -> dict:
     """Return ``{passed, needs_regulator, failing, findings, report}``.
 
     ``needs_regulator`` is True when the prover itself declared an outcome
@@ -113,11 +114,12 @@ def run(proof: str, problem: str, plan: dict | None, output_dir: str | None = No
                              CITATIONS))
 
     # 5. Bank citations must exist and must be verified (not refuted or unverified proposed).
-    if output_dir:
-        for lid in lemma_bank.cited_ids(proof):
-            lem = lemma_bank.get(output_dir, lid)
+    if output_dir and (ids := lemma_bank.cited_ids(proof)):
+        available = lemma_bank.lookup(output_dir, attempt)
+        for lid in ids:
+            lem = available.get(lid)
             if lem is None:
-                findings.append(("bank", f"[[bank:{lid}]] does not exist in the lemma bank.", None))
+                findings.append(("bank", f"[[bank:{lid}]] is unavailable in the lemma bank for this proof.", None))
             elif lem["status"] == "refuted":
                 findings.append(("bank", f"[[bank:{lid}]] was refuted by a verifier and cannot be used.", None))
             elif lem["status"] not in ("verified", "adopted"):

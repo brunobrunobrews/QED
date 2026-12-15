@@ -14,7 +14,7 @@ Create or revise a modular proof decomposition plan (`{mode}` mode · attempt `{
 ### Mode Rules
 - `CREATE`: Build a clean, acyclic proof plan from scratch following your assigned strategy (if provided in system instructions).
 - `REVISE`: Repair the failing steps in `{current_decomposition_file}` while keeping intact verified structure where sound.
-- `REWRITE`: Design a genuinely different mathematical approach that avoids the obstructions recorded in `{plan_history_file}`.
+- `REWRITE`: Keep the assigned strategy and change the mechanism that failed in `{plan_history_file}`. If the Chair proposes a transfer, test its hypotheses against the exact gap first. Report the outcome even if the transfer fails. Without an assigned strategy, try a genuinely different approach.
 
 ### Output Schema (`{output_file}`)
 Write valid YAML with:

@@ -36,6 +36,18 @@ ROLES = [
     ("structural_verifier", "Structural verifier", "checks the proof's structure"),
     ("detailed_verifier", "Detailed verifier", "checks every step"),
     ("regulator", "Regulator", "decides what to do after a failure"),
+    ("teacher", "Teacher", "consults the Knowledge Bank"),
+    ("cartographer", "Cartographer", "maps dependencies"),
+    ("connector", "Connector", "looks for links to stalled routes"),
+    ("escalated_verifier", "Escalation verifier", "rechecks disputed steps"),
+    ("extractor", "Evidence extractor", "locates arguments for proposed lemmas"),
+    ("lemma_verifier", "Lemma verifier", "checks a lemma independently"),
+    ("adversarial", "Adversarial reviewer", "tests a claim for counterexamples"),
+    ("researcher", "Loose researcher", "tests a focused research question"),
+    ("loose_prover", "Loose prover", "develops the proof"),
+    ("loose_verifier", "Loose verifier", "checks the candidate proof"),
+    ("proof_writeup", "Proof writer", "prepares the final proof"),
+    ("subagent", "Subagent", "works on a delegated task"),
     ("summary", "Summary", "writes the proof effort summary"),
 ]
 NAME = {r: n for r, n, _ in ROLES}
@@ -44,15 +56,23 @@ _MODE = {"map": "drawing the strategy map", "expand": "adding strategies (EXPAND
          "reframe": "rethinking the routes (REFRAME)"}
 
 
+def call_role(entry):
+    return (entry.get("activity") or {}).get("handle") or role_of(entry.get("call", ""))
+
+
 def role_of(call: str) -> str:
     c = (call or "").lower()
+    if c.endswith("_subagent"):
+        return "subagent"
+    if c.startswith("private_"):
+        return roles.activity_handle(roles.PRIVATE.get(c.split("_")[1], "agent"))
     if c.startswith("strategist"):
         return _board_handle_for_call(c)
     if c.startswith("literature"):
         return "literature"
     if c.startswith("proof effort") or c.startswith("summary"):
         return "summary"
-    return role_of_call(call)
+    return _board_handle_for_call(c) or role_of_call(call)
 
 
 def doing(call: str, branch: str = "") -> str:
@@ -60,10 +80,24 @@ def doing(call: str, branch: str = "") -> str:
     role = role_of(call)
     c = (call or "").lower()
     what = WHAT.get(role, call)
-    if role.startswith("strategist_") and c.endswith("_critique"):
-        what = "critiquing peer proposals"
+    if c.startswith("loose_"):
+        rnd = re.search(r"_r(\d+)", c)
+        if rnd:
+            what += " in round " + rnd[1]
+    elif c.startswith("verify_writeup"):
+        what = "checks the final writeup"
+    elif c.startswith("strategist_subproject"):
+        what = "assesses a subproject request"
+    elif c.startswith("strategist_cross"):
+        what = "reviews transfers between strategies"
+    elif c.startswith("strategist_1_ideas"):
+        what = "suggests ideas for the Loose prover"
+    elif c.startswith("decomposer_"):
+        what = "revises the plan" if "edit" in c or "revise" in c else "builds the proof plan"
+    elif role.startswith("strategist_") and c.endswith("_critique"):
+        what = "critiquing peer proposals in " + c.split("_")[2].upper()
     elif role.startswith("strategist_") and c.endswith("_ideate"):
-        what = "proposing strategies"
+        what = "proposing strategies in " + c.split("_")[2].upper()
     elif role.startswith("strategist"):
         what = next((v for k, v in _MODE.items() if f"_{k}" in c), what)
     elif role in ("structural_verifier", "detailed_verifier") and "screen" in c:
@@ -82,6 +116,24 @@ def doing(call: str, branch: str = "") -> str:
     if branch:
         where.insert(0, branch)
     return what + (f" · {' · '.join(where)}" if where else "")
+
+
+def assignment(entry, cfg):
+    job = entry.get("activity") or {}
+    call, branch = entry.get("call", ""), entry.get("branch", "")
+    mode = job.get("mode") or settings.harness_mode(cfg)
+    if mode == "conference":
+        mode = "seminar"
+    if call.startswith(("loose_", "private_researcher_")):
+        mode = "loose"
+    task = job.get("task") or doing(call, branch)
+    extra = [branch if job.get("task") else "", job.get("route")]
+    if job.get("task") and (stage := re.search(r"_a(\d+)_r(\d+)_p(\d+)", call)):
+        extra.extend(["attempt " + stage[1], "plan " + stage[2], "proof " + stage[3]])
+    elif job.get("attempt") and "_a" + str(job["attempt"]) not in call:
+        extra.append("attempt " + str(job["attempt"]))
+    task = " / ".join(str(part) for part in (task, *extra) if part)
+    return dict(mode=mode.upper(), task=task, subject=job.get("subject") or "")
 
 
 def _ago(seconds: float | None) -> str:
@@ -106,19 +158,30 @@ def _expected(config: dict) -> list[str]:
     d = (config or {}).get("decomposition", {}) or {}
     strat = settings.strategist(config or {})
     split = d.get("prover_mode", "single") == "split"
-    roles = ["literature"]
+    # Idle specialists must exist before a first ledger entry, including opt-ins.
+    specialists = [roles.activity_handle(key) for key in roles.SPECIALISTS]
+    if settings.harness_mode(config) == "loose":
+        return ["literature", "loose_prover", "loose_verifier", "summary",
+                "teacher", "lemma_verifier", "adversarial"]
+    roster = ["literature"]
     if strat["enabled"]:
-        roles.append("strategist")
-        roles.extend(f"strategist_{i}" for i in range(1, strat["count"] + 1))
-        roles.append("strategy_judge")
-    roles.append("decomposer")
-    roles += ["key_prover", "detail_prover"] if split else ["single_prover"]
-    roles += ["structural_verifier", "detailed_verifier", "regulator", "summary"]
-    return roles
+        roster.append("strategist")
+        roster.extend(f"strategist_{i}" for i in range(1, strat["count"] + 1))
+        roster.append("strategy_judge")
+    roster.append("decomposer")
+    roster += ["key_prover", "detail_prover"] if split else ["single_prover"]
+    roster += ["structural_verifier", "detailed_verifier", "regulator", "summary"]
+    return roster + specialists
 
 
 def _assigned_model(cfg: dict, role: str) -> str:
     """Read the saved assignment independently of active and historical calls."""
+    role = roles.model_role(role)
+    if role in roles.SPECIALISTS:
+        resolved = roles.agent(cfg, role)
+        provider, model = projects._model_of(cfg, resolved)
+        effort = projects.effort_label(provider, projects._effort_of(cfg, resolved), model)
+        return " ".join(filter(None, (model, effort if effort != "default" else ""))) if model else ""
     if role == "easy_path_verify":
         role = "detailed_verifier"
     if role.startswith("verify_writeup_"):
@@ -158,17 +221,17 @@ def agent_rows(out: str, hb: dict | None = None, config: dict | None = None) -> 
     for r in _expected(cfg):
         row(r)
     for e in ledger.entries(out):
-        r = row(role_of(e.get("call", "")))
+        r = row(call_role(e))
         r["calls"] += 1
         r["failed"] += 0 if e.get("ok", True) else 1
         r["seconds"] += e.get("seconds") or 0
         r["model"] = e.get("model") or r["model"]
         branch = (e.get("author") or "").partition("@")[2]
-        last = {"call": e.get("call", ""), "branch": branch, "ended": _ts(e), "ok": e.get("ok", True)}
+        last = {"activity": e.get("activity"), "call": e.get("call", ""), "branch": branch, "ended": _ts(e), "ok": e.get("ok", True)}
         if not r["last"] or last["ended"] >= r["last"]["ended"]:
             r["last"] = last
     for c in hb.get("recent", []):
-        role = role_of(c.get("call", ""))
+        role = call_role(c)
         if role not in ("literature", "summary"):
             continue
         r = row(role)
@@ -179,10 +242,15 @@ def agent_rows(out: str, hb: dict | None = None, config: dict | None = None) -> 
                      "ok": c.get("outcome") == "ok"}
         r["model"] = " ".join(x for x in (c.get("model"), c.get("effort")) if x) or r["model"]
     for c in hb.get("active", []):
-        r = row(role_of(c.get("call", "")))
-        r["active"].append({**c, "elapsed": now - c.get("started", now)})
+        r = row(call_role(c))
+        r["active"].append({**c, **assignment(c, cfg), "elapsed": now - c.get("started", now)})
         r["model"] = " ".join(x for x in (c.get("model"), c.get("effort")) if x) or r["model"]
+    enabled = set(roles.active_specialists(cfg))
     for role, r in rows.items():
+        key = roles.model_role(role)
+        if key in roles.SPECIALISTS:
+            r["disabled"] = not r["active"] and key not in enabled
+            r["name"] = projects.AGENTS[key][0]
         r["model"] = _assigned_model(cfg, role) or r["model"]
     order = {r: i for i, (r, _, _) in enumerate(ROLES)}
     return sorted(rows.values(), key=lambda r: order.get(r["role"], 99))
@@ -200,11 +268,12 @@ def timeline_lanes(out: str, hb: dict | None = None) -> dict:
             continue
         start = max(0.0, end - max(dur, 1.0))
         branch = (e.get("author") or "").partition("@")[2] or "main"
-        role = role_of(e.get("call", ""))
+        role = call_role(e)
         events.append({
             "branch": branch,
             "role": role,
             "role_name": NAME.get(role, role),
+            "activity": e.get("activity"),
             "call": e.get("call", ""),
             "model": e.get("model", ""),
             "start": start,
@@ -216,7 +285,7 @@ def timeline_lanes(out: str, hb: dict | None = None) -> dict:
             "artifacts": [a.get("address", "") for a in (e.get("artifacts") or []) if a.get("address")],
         })
     for c in hb.get("recent", []):
-        role = role_of(c.get("call", ""))
+        role = call_role(c)
         if role not in ("literature", "summary"):
             continue
         start, end = float(c.get("started") or 0.0), float(c.get("ended") or 0.0)
@@ -226,6 +295,7 @@ def timeline_lanes(out: str, hb: dict | None = None) -> dict:
             "branch": c.get("branch") or "main",
             "role": role,
             "role_name": NAME.get(role, role),
+            "activity": c.get("activity"),
             "call": c.get("call", ""),
             "model": " ".join(x for x in (c.get("model"), c.get("effort")) if x),
             "start": start or max(0.0, end - 1.0),
@@ -238,11 +308,12 @@ def timeline_lanes(out: str, hb: dict | None = None) -> dict:
         })
     for c in hb.get("active", []):
         start = float(c.get("started") or now)
-        role = role_of(c.get("call", ""))
+        role = call_role(c)
         events.append({
             "branch": c.get("branch") or "main",
             "role": role,
             "role_name": NAME.get(role, role),
+            "activity": c.get("activity"),
             "call": c.get("call", ""),
             "model": " ".join(x for x in (c.get("model"), c.get("effort")) if x),
             "start": start,

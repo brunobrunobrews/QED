@@ -13,6 +13,7 @@ export type StopTarget = {
   pending_stop?: string | null;
   stop_children?: number;
   inherited_stop?: boolean;
+  stop_tree?: { id: string; name: string; pid: number; run: string };
   stop_parent?: { name: string; strategy: string; step: string; branch?: string; running: boolean };
 };
 
@@ -68,18 +69,20 @@ export function StopDialog({ target, close, refresh, onImmediate }: {
     cancel.current?.focus();
   }, []);
 
-  async function stop(mode: 'safe' | 'immediate') {
+  async function stop(mode: 'safe' | 'immediate', tree = false) {
     if (busy) return;
     setBusy(true);
     try {
-      const result = await api.stop(target.id, mode, target.run_pid, target.stop_run);
+      const root = tree && target.stop_tree;
+      const result = root ? await api.stop(root.id, mode, root.pid, root.run)
+        : await api.stop(target.id, mode, target.run_pid, target.stop_run);
       if (result.pending) {
         toast('Safe Stop requested', { description: target.loose_checkpoint
           ? 'Asking active provers to save progress and stop.'
           : 'Active calls can finish. No new calls will start.' });
       } else {
         if (mode === 'immediate' && !waiting) onImmediate?.();
-        toast('Run stopped', { description: 'Continue resumes from saved work.' });
+        toast('Run stopped', { description: parent ? 'The parent slot has been released.' : 'Continue resumes from saved work.' });
       }
     } catch (error) {
       toast.error('Could not stop', { description: error instanceof Error ? error.message : 'Check run status.' });
@@ -92,19 +95,24 @@ export function StopDialog({ target, close, refresh, onImmediate }: {
   return (
     <dialog ref={dialog} className="model-confirm stop-dialog" aria-labelledby="stop-title"
       onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
-      <h2 id="stop-title">{target.stopping ? 'Safe Stop in progress' : 'Stop this run?'}</h2>
+      <h2 id="stop-title">{target.stopping ? 'Safe Stop in progress' : parent ? 'Stop the family or end this delegation?' : 'Stop this run?'}</h2>
       <p>{target.name}</p>
       {target.inherited_stop && <p role="alert">
         An ancestor requested Safe Stop for this project tree. The waiting branch will stay paused.
         Only the project that requested the stop can abort it, until the first run commits.
       </p>}
+      {target.stop_tree && !target.stopping && !target.inherited_stop &&
+        <button type="button" disabled={busy} onClick={() => stop('safe', true)}>
+          <strong>Safe Stop entire project tree</strong>
+          <span>Pause {target.stop_tree.name} and all attached projects. Continue from the top parent to resume together.</span>
+        </button>}
       {!target.inherited_stop && parent && <p role="alert">
         <strong>{parent.name} &middot; {parent.strategy} {parent.step}</strong><br />
         {parent.branch
           ? (parent.running
-            ? `Stopping here resumes branch ${parent.branch} on the same strategy without a proof.`
+            ? `Stopping only this child resumes branch ${parent.branch} on the same strategy without a proof.`
             : `Branch ${parent.branch} will resume without a proof when you continue the parent.`)
-          : 'Stopping here releases the saved strategy without changing current assignments.'}
+          : 'Stopping only this child frees the parent slot. The parent can move on without a proof.'}
         {' '}The parent Chair will be notified when this stop takes effect.
       </p>}
       {!target.inherited_stop && children > 0 && <p role="alert">
@@ -115,7 +123,7 @@ export function StopDialog({ target, close, refresh, onImmediate }: {
       {!target.inherited_stop && <>
       {target.pending_stop ? <AbortSafeStop target={target} refresh={refresh} close={close} /> :
       <button type="button" disabled={busy || !supported || target.stopping} onClick={() => stop('safe')}>
-        <strong>Safe Stop</strong>
+        <strong>{parent ? 'Safe Stop child only' : 'Safe Stop'}</strong>
         <span>{target.stopping ? (target.loose_checkpoint ? 'Saving branch progress...' : 'Waiting for active calls to finish.')
           : !supported ? 'Unavailable on this runner. Available after starting with the updated Harness.'
           : waiting && children ? 'Finish active calls in the subprojects, then stop.'
@@ -125,7 +133,7 @@ export function StopDialog({ target, close, refresh, onImmediate }: {
           : 'Let active calls finish and save their results. Skip new calls and quota waits.'}</span>
       </button>}
       <button type="button" disabled={busy} onClick={() => stop('immediate')}>
-        <strong>Immediate Stop</strong>
+        <strong>{parent ? 'Immediate Stop child only' : 'Immediate Stop'}</strong>
         <span>{waiting && !children ? (parent ? 'End this delegation now.' : 'Clear the quota wait now. Saved work stays available.')
           : 'Interrupt all branches now. Unsaved progress will be lost.'}</span>
       </button>

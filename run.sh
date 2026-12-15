@@ -14,6 +14,10 @@ PROBLEM_FILE="${1:-$SCRIPT_DIR/problem/problem.tex}"
 OUTPUT_DIR="${2:-$SCRIPT_DIR/proof_output}"
 CONFIG="${3:-$SCRIPT_DIR/config.yaml}"
 
+# A queued operator request precedes even the provider smoke tests.
+if [ -n "${QED_BOARD_GATE:-}${QED_PARENT_CHAIN:-}" ]; then
+    "$PYTHON" "$SCRIPT_DIR/code/launch_guard.py" "$OUTPUT_DIR"
+fi
 smoke_config="$CONFIG"
 export QED_OUTPUT_DIR="$OUTPUT_DIR"   # the smoke test notes a usage limit there
 if [ "$CONFIG" = "-" ]; then

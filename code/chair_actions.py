@@ -44,7 +44,7 @@ def instructions(out, snapshot, *, chat=False):
     return (
         "\n\nOptional Chair decision. " + policy +
         " Pick an available branch. switch parks its current checkpoint. abandon retires the active "
-        "strategy without claiming a refutation. Give a specific reason. Choose an untried route "
+        "strategy without claiming a refutation. Switch away from promising unfinished work so it can resume. Give a specific reason. Choose an untried route "
         "or resume a parked one on its own branch. Only abandon may omit target for normal selection. "
         "Never request extra budget, affect a delegated slot or combine with a subproject request. "
         "To act, append exactly one fenced qed-strategy JSON block on separate lines. Example:\n"
@@ -78,7 +78,7 @@ def propose(out, config, snapshot, reply, *, review=False, operator=False):
             raise ValueError("There is no current strategy to abandon on this branch.")
         if sid and old["current"] == sid:
             raise ValueError("Select a different strategy.")
-        decision = dict(id=uuid.uuid4().hex, action=action, reason=reason[:1500], previous=old["current"],
+        decision = dict(id=uuid.uuid4().hex, action=action, reason=reason, previous=old["current"],
                         pending=review or needs_review(out, config), operator=operator)
         strategies.steer(out, branch, sid, old["attempt"], config=config, chair=decision)
     note = f"{branch} · {action} {old['current'] or 'next assignment'} → {sid or 'normal selection'}"

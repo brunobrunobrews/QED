@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { api } from '../api';
 import { Accordion } from '../components/Accordion';
 import { CopyPill } from '../components/CopyPill';
 import { MathText } from '../components/MathText';
@@ -18,13 +19,110 @@ interface RoutesViewProps {
 function statusTone(st: string) {
   if (st === 'succeeded') return 'ok';
   if (st === 'active') return 'accent';
-  if (st === 'exhausted' || st === 'blocked') return 'warn';
+  if (st === 'exhausted' || st === 'blocked' || st === 'paused') return 'warn';
   if (st === 'refuted' || st === 'failed') return 'bad';
   return '';
 }
 
+function SeminarRecord({ data }: { data: any }) {
+  const steps: any[] = data.steps || [];
+  const summary = steps.find(s => s.phase === 'Summary');
+  return <>
+    <p className="muted">{data.status} / {data.assignment.seminar.talks} speakers / {data.assignment.seminar.total_calls} planned calls</p>
+    {summary && <div><strong>Chair's notes</strong>
+      <p><MathText text={summary.result} /></p><p><MathText text={summary.limitations} /></p>
+      {summary.next && <p><MathText text={summary.next} /></p>}
+    </div>}
+    {['Presentation', 'Q&A', 'Coffee'].map((phase, i) => {
+      const turns = steps.filter(s => s.phase === phase);
+      if (!turns.length) return null;
+      return <details key={phase} style={{ paddingBlock: 6 }}>
+        <summary style={{ cursor: 'pointer' }}>{i + 1} / {phase === 'Presentation' ? 'Presentations' : phase} ({turns.length})</summary>
+        {turns.map((turn, j) => <article key={j} style={{ padding: '0.6rem 1rem', borderLeft: '2px solid var(--accent)' }}>
+          <strong>{turn.speaker}</strong>
+          {phase === 'Q&A' && <div className="muted">For {turn.target}</div>}
+          <p><MathText text={turn.result} /></p>
+          {turn.limitations && <p><MathText text={turn.limitations} /></p>}
+          {turn.next && <p><MathText text={turn.next} /></p>}
+        </article>)}
+      </details>;
+    })}
+    {data.reason && <p className="muted">{data.reason}</p>}
+  </>;
+}
+
+function KnowledgeBank({ projectId }: { projectId: string }) {
+  const [bank, setBank] = useState<{ local: string; entries: any[] }>();
+  const [error, setError] = useState(false);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [limit, setLimit] = useState(25);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open || !projectId) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function load() {
+      try {
+        const data = await api.knowledge(projectId);
+        if (!stopped) { setBank(data); setError(false); }
+      } catch {
+        if (!stopped) { setBank(undefined); setError(true); }
+      }
+      if (!stopped) timer = setTimeout(load, 10000);
+    }
+    load();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [projectId, open]);
+  const hits = useMemo(() => {
+    const words = query.toLowerCase().trim().split(/\s+/);
+    return (bank?.entries || []).filter(item => {
+      if (filter === 'verified' && item.status !== 'verified') return false;
+      if (filter === 'local' && !item.id.startsWith(bank!.local + '/')) return false;
+      if (filter === 'research' && !['judgment','debrief','dependencies','finding','assignment'].includes(item.kind)) return false;
+      const text = JSON.stringify(item).toLowerCase();
+      return words.every(w => text.includes(w));
+    });
+  }, [bank, query, filter]);
+  return <details className="card" style={{ padding: 16, marginBottom: 12 }} onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary style={{ cursor: 'pointer' }}><strong>Knowledge Bank</strong> <span className="muted"> / Project family</span></summary>
+    {open && <>
+      <p>Search the records available to the Teacher. Check assumptions before reusing another project's result. Lemma IDs apply only in their home project.</p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        <input type="search" aria-label="Search Knowledge Bank" placeholder="Search claims, evidence, sources..." value={query}
+          style={{ flex: '1 1 16rem', minWidth: 0 }} onChange={e => { setQuery(e.target.value); setLimit(25); }} />
+        <select aria-label="Filter knowledge" value={filter} onChange={e => { setFilter(e.target.value); setLimit(25); }}>
+          <option value="all">All records</option><option value="verified">Verified only</option>
+          <option value="research">Research and judgments</option><option value="local">This project</option>
+        </select>
+        <span role="status">{error ? 'Could not load records. Retrying...' : bank ? hits.length + ' matches' : 'Loading...'}</span>
+      </div>
+      {hits.slice(0, limit).map(item => {
+        const data = item.statement;
+        const seminar = item.kind === "assignment" && data?.assignment?.seminar;
+        const title = typeof data === 'string' ? data : data?.claim || data?.learned || data?.test || data?.assignment?.question;
+        const details = typeof data === 'object' && data ? data : { ...item, id: undefined, status: undefined, kind: undefined, statement: undefined };
+        return <details key={item.id} style={{ paddingBlock: 10, overflowWrap: 'anywhere' }}>
+          <summary style={{ cursor: 'pointer' }}>
+            <span className={'badge ' + (item.status === 'verified' ? 'ok' : statusTone(item.status))}>{item.status}</span>
+            <strong> {seminar ? "SEMINAR" : item.kind} </strong><span className="mono">{item.id}</span>
+            {title && <div><MathText text={String(title)} /></div>}
+          </summary>
+          {seminar ? <SeminarRecord data={data} /> : Object.entries(details).map(([key, value]) => value && String(value) ? <div key={key}>
+            <strong>{key.replaceAll('_', ' ')}</strong>
+            {typeof value === 'object' ? <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(value, null, 2)}</pre> :
+              <p><MathText text={String(value)} /></p>}
+          </div> : null)}
+          <CopyPill value={item.id} />
+        </details>;
+      })}
+      {limit < hits.length && <button onClick={() => setLimit(limit + 25)}>Show more</button>}
+    </>}
+  </details>;
+}
+
 export function RoutesView({ routes, onSteer, project, refresh }: RoutesViewProps) {
-  const [filter, setFilter] = useState<'all' | 'active' | 'closed' | 'untried'>('all');
+  const [filter, setFilter] = useState<'all' | 'active' | 'paused' | 'closed' | 'untried'>('all');
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [pickedStep, setPickedStep] = useState<any>(null);
   const filterRef = useSlidingPill(filter);
@@ -33,11 +131,16 @@ export function RoutesView({ routes, onSteer, project, refresh }: RoutesViewProp
   const { Node: DagNode } = skin.routes.dag;
 
   const cards: any[] = routes?.cards ?? [];
+  const hasPaused = cards.some(c => c.status === 'paused');
+  useEffect(() => {
+    if (filter === 'paused' && !hasPaused) setFilter('all');
+  }, [filter, hasPaused]);
   const filtered = useMemo(
     () =>
       cards.filter((c) => {
         if (filter === 'all') return true;
-        if (filter === 'active') return c.status === 'waiting for child' || c.status === 'active' || c.status === 'succeeded';
+        if (filter === 'active') return c.status === 'waiting for child' || c.status === 'active' || c.status === 'viable' || c.status === 'succeeded';
+        if (filter === 'paused') return c.status === 'paused';
         if (filter === 'closed') return c.status === 'exhausted' || c.status === 'refuted' || c.status === 'blocked';
         return c.status === 'untried';
       }),
@@ -122,6 +225,7 @@ export function RoutesView({ routes, onSteer, project, refresh }: RoutesViewProp
 
   return (
     <div className="routes-page">
+      <KnowledgeBank key={project?.meta.id} projectId={project?.meta.id} />
       {!routes?.has_map ? (
         <div className="empty card">
           <h3>No strategy map yet</h3>
@@ -150,6 +254,11 @@ export function RoutesView({ routes, onSteer, project, refresh }: RoutesViewProp
               <button type="button" className={filter === 'active' ? 'on' : undefined} onClick={() => pickFilter('active')}>
                 Active & Promising
               </button>
+              {hasPaused && (
+                <button type="button" className={filter === 'paused' ? 'on' : undefined} onClick={() => pickFilter('paused')}>
+                  Paused
+                </button>
+              )}
               <button type="button" className={filter === 'closed' ? 'on' : undefined} onClick={() => pickFilter('closed')}>
                 Blocked & Refuted
               </button>
@@ -350,11 +459,17 @@ export function RoutesView({ routes, onSteer, project, refresh }: RoutesViewProp
                       </div>
                     </div>
                   ) : null}
+                  {picked.blocker ? (
+                    <div className="kv">
+                      <b>Gap or route note</b>
+                      <div><MathText text={picked.blocker} block /></div>
+                    </div>
+                  ) : null}
                   {picked.strongest ? (
                     <div className="kv">
                       <b>Strongest established</b>
                       <div>
-                        <MathText text={picked.strongest} />
+                        <MathText text={picked.strongest} block />
                       </div>
                     </div>
                   ) : null}
@@ -362,7 +477,7 @@ export function RoutesView({ routes, onSteer, project, refresh }: RoutesViewProp
               </div>
 
               <div className="lemma-col card">
-                <div className="sub-cap">Discovered Lemmas & Partial Results ({routes.lemmas.length})</div>
+                <div className="sub-cap">Local proof references ({routes.lemmas.length})</div>
                 {!routes.lemmas.length ? (
                   <p className="muted">Verified lemmas, partial results, and counterexamples discovered during search appear here.</p>
                 ) : (

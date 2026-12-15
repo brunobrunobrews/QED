@@ -15,6 +15,8 @@ Panel peer-critique files:
 Synthesize the panel's best distinct routes in two parts in your reply. The harness writes the files:
 
 1. `{output_file}` — valid YAML matching the QED strategy map schema:
+Preserve genuinely incompatible mechanisms as separate strategies, including routes with opposing assumptions or different invariants. Use consistent family labels for variants. Do not merge routes into a hybrid before independent attempts establish their strengths and gaps.
+
 ```yaml
 complete: true
 families:

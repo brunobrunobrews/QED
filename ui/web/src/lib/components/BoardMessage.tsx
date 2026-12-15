@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
 import { MathText } from './MathText';
 import './board-message.css';
@@ -13,57 +13,62 @@ interface Message {
 export function BoardMessage({ projectId, message }: { projectId: string; message: Message }) {
   const bodyId = useId();
   const container = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const [full, setFull] = useState<string>();
-  const [loading, setLoading] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [error, setError] = useState('');
-  const { text, context } = message;
-  // Runners started before full responses were archived only saved a digest.
-  const remote = context?.has_full_text || (context?.auto_summary && message.from !== 'literature_survey'
-    && (text.endsWith('…') || text.includes('[structured output written]')));
-  if (!remote && text.length <= 650 && text.split('\n').length <= 10) {
-    return <MathText text={text} block />;
-  }
+  const { text, context, id } = message;
+  const remote = Boolean(context?.has_full_text || (context?.auto_summary && message.from !== 'literature_survey'
+    && (text.endsWith('\u2026') || text.includes('[structured output written]'))));
 
-  async function toggle() {
-    if (expanded) {
-      setExpanded(false);
-      requestAnimationFrame(() => container.current?.scrollIntoView({ block: 'nearest' }));
-      return;
-    }
-    if (remote && !full) {
-      setError('');
-      setLoading(true);
+  // Keep full proofs off the polling payload. Fetch visible archives without
+  // requiring an extra click or loading the entire history on every refresh.
+  useEffect(() => {
+    if (!remote || !container.current) return;
+    let active = true;
+    let observer: IntersectionObserver | undefined;
+    const load = async () => {
+      observer?.disconnect();
       try {
-        const result = await api.getBoardMessage(projectId, message.id);
-        if (!result.text) throw new Error('Full message unavailable. Refresh the Harness and try again.');
-        setFull(result.text);
-      } catch (e: any) {
-        setError(e.message);
-        return;
-      } finally {
-        setLoading(false);
+        const result = await api.getBoardMessage(projectId, id);
+        if (!result.text) throw new Error('Full message unavailable.');
+        if (active) setFull(result.text);
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : 'Full message unavailable.');
       }
+    };
+    if (typeof IntersectionObserver === 'undefined') void load();
+    else {
+      observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) void load();
+      }, { rootMargin: '400px' });
+      observer.observe(container.current);
     }
-    setExpanded(true);
-  }
+    return () => { active = false; observer?.disconnect(); };
+  }, [remote, projectId, id, retry]);
 
-  // Long direct posts are already present locally. Prefer a complete paragraph or word.
-  const lines = text.split('\n', 11);
-  const preview = lines.slice(0, 10).join('\n').slice(0, 650);
-  const stop = Math.max(preview.lastIndexOf('\n\n'), preview.lastIndexOf(' '));
-  const compact = remote ? text : (stop > 450 ? preview.slice(0, stop) : preview).trimEnd() + '…';
+  const body = full ?? text;
+  const collapsible = remote || body.length > 650 || body.split('\n', 11).length > 10;
   return <div ref={container} className="board-message">
-    <div id={bodyId}>
-      <MathText text={expanded ? full ?? text : compact} block />
+    <div id={bodyId} hidden={!expanded}>
+      <MathText text={body} block />
+      {remote && !full && !error && <span role="status">Loading full message&hellip;</span>}
     </div>
-    <button type="button" className="board-expand" aria-controls={bodyId} aria-expanded={expanded}
-      disabled={loading} onClick={toggle}>
-      {loading ? 'Loading…' : expanded ? 'Collapse' : 'Expand'}
+    {collapsible && <button type="button" className="board-expand" aria-controls={bodyId}
+      aria-expanded={expanded} onClick={() => {
+        setExpanded(!expanded);
+        if (expanded) requestAnimationFrame(() => container.current?.scrollIntoView({ block: 'nearest' }));
+      }}>
+      {expanded ? 'Collapse' : 'Expand'}
       <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
         <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" />
       </svg>
-    </button>
-    {error && <span role="status" className="dim">{error}</span>}
+    </button>}
+    {error && <span role="status" className="dim">{error}{' '}
+      <button type="button" className="board-expand" onClick={() => {
+        setError('');
+        setRetry(n => n + 1);
+      }}>Retry</button>
+    </span>}
   </div>;
 }

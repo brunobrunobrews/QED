@@ -154,6 +154,9 @@ async def checkpoint():
     import model_runner
     root, run_id, _ACTIVE = model_runner.run_dir(), model_runner.run_id(), model_runner.active_calls()
     if not requested(root, run_id):
+        import launch_guard
+        if not launch_guard.attached():
+            raise SafeStop()
         return
     own = _ACTIVE.get(current_call.get(), {})
     own["at_stop"] = True

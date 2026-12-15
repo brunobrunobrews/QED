@@ -1,0 +1,24 @@
+.canvas-card .map-bar { max-width: calc(100% - 1.6rem); flex-wrap: wrap; }
+.canvas-card .map-bar .ov-search-pill { min-width: 5rem; flex-shrink: 1; }
+.chart-choice, .chart-key {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font: inherit;
+  font-size: .8rem;
+}
+.chart-choice { padding: .45rem .65rem; border-radius: 1.5rem; max-width: 14rem; cursor: pointer; }
+.chart-key {
+  position: absolute; top: calc(100% + .5rem); right: 0;
+  width: min(27rem, 100%); max-height: min(48vh, 18rem); overflow: auto;
+  overscroll-behavior: contain; padding: .85rem 1rem; border-radius: .75rem;
+  box-shadow: 0 .5rem 2rem #0004; line-height: 1.5; overflow-wrap: anywhere;
+}
+.chart-key header { display: flex; justify-content: space-between; align-items: center; }
+.chart-key p { margin: .2rem 0 .6rem; color: var(--text-muted); }
+.chart-samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem,1fr)); gap: .3rem; }
+.chart-samples, .chart-key details { border-bottom: 1px solid var(--border); padding-bottom: .65rem; margin-bottom: .65rem; }
+.chart-samples span { display: flex; align-items: center; gap: .6rem; }
+.chart-key svg { color: var(--accent-text); vertical-align: middle; }
+.chart-key summary { cursor: pointer; margin-top: .5rem; }
+.chart-key summary div { margin-top: .35rem; }

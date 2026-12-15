@@ -3,12 +3,10 @@
 
 Design goals (see FORK_NOTES.md):
 
-- **Pull, not push.** The bank is never pasted into prompts. Agents query it
-  from Bash when a step needs it; an empty bank costs zero prompt tokens.
-- **Only what is new.** Each agent is told which lemmas appeared since its
-  last call, never the whole bank again.
-- **No anchoring on a new strategy.** After a REWRITE (new attempt) only
-  lemmas marked ``general`` and verified stay visible.
+- **Strategy continuity.** A strategy retains its work across attempts and
+  branches. Mapped routes share verified results only from the independent
+  judge reports admitted at the start of their next plan.
+- **Only what is new.** Each role has a notification cursor per strategy.
 - **Only verified lemmas count as facts.** A lemma starts ``proposed``; the
   full-effort detailed verifier of the proof that contains it judges it
   (``Lemma L3: VERIFIED|REFUTED``). Proposed lemmas that keep appearing in
@@ -22,7 +20,6 @@ Proofs cite a bank lemma as ``[[bank:L3]]``.
 
 from __future__ import annotations
 
-import attempt_store
 import argparse
 import json
 import math
@@ -31,11 +28,13 @@ import re
 import sys
 from datetime import datetime
 
+import attempt_store
+import strategies
 from locks import FileLock, read_json, replace_file
 
 CITE = re.compile(r"\[\[bank:(L\d+)\]\]")
 # Tolerates markdown decoration: "Lemma **L3**: VERIFIED", "Lemma [[bank:L3]]: `REFUTED`".
-JUDGMENT = re.compile(r"lemma[\s*`\[]*(?:bank:)?(L\d+)[\s*`\]]*:[\s*`]*(VERIFIED|REFUTED)", re.IGNORECASE)
+JUDGMENT = re.compile(r"^[ \t#*`-]*lemma[ \t*`\[]*(?:bank:)?(L\d+)[ \t*`\]]*:[ \t*`]*(VERIFIED|REFUTED)\b", re.I | re.M)
 SCOPES = ("general", "strategy")
 HIDDEN = ("archived", "refuted")
 # What an entry records. Everything is cited the same way ([[bank:L3]]).
@@ -67,12 +66,21 @@ def _write_json(path: str, data) -> None:
     replace_file(tmp, path)
 
 
-def load(output_dir: str) -> list[dict]:
+def load(output_dir: str, *, assignments: dict | None = None) -> list[dict]:
     lemmas = _read_json(_path(output_dir, "lemmas.json"), [])
     for lem in lemmas:   # entries written before kinds / dependencies / rounds existed
         lem.setdefault("kind", "lemma")
         lem.setdefault("depends", [])
         lem.setdefault("round", 0)
+        # Legacy banks have only an attempt number. Never infer a strategy
+        # from the branch's current head, which can change during steering.
+        source = lem["source"]
+        if not source.get("strategy"):
+            if assignments is None:
+                assignments = strategies.assignments(output_dir)
+            sid = assignments.get(str(source["attempt"]))
+            if sid:
+                source["strategy"] = sid
     return lemmas
 
 
@@ -93,7 +101,7 @@ def current_round(output_dir: str) -> int:
 
 
 def bump_round(output_dir: str) -> int:
-    """A round ends each time an attempt is judged; cross-pollination counts rounds."""
+    """Legacy round counter for attempts outside a mapped portfolio."""
     with _lock(output_dir):
         stats = _read_json(_path(output_dir, "stats.json"), {"proofs": [], "citing": []})
         stats["round"] = stats.get("round", 0) + 1
@@ -138,8 +146,11 @@ def add(output_dir: str, author: str, statement: str, attempt: int, revision: in
     scope = scope if scope in SCOPES else "strategy"
     tag = proof_tag(attempt, revision, proof)
     with _lock(output_dir):
-        lemmas = load(output_dir)
-        for lem in lemmas:
+        routes, peers = strategies.bank_context(output_dir, attempt)
+        sid = routes.get(str(attempt))
+        lemmas = load(output_dir, assignments=routes)
+        # Independently discovered private results need their own provenance.
+        for lem in _visible_entries(output_dir, lemmas, attempt, sid, peers if routes else None):
             if _norm(lem["statement"]) == _norm(statement):
                 return lem
         mine = [l for l in lemmas if l["author"] == author and l["source"]["tag"] == tag
@@ -162,7 +173,7 @@ def add(output_dir: str, author: str, statement: str, attempt: int, revision: in
             "kind": kind,
             "depends": depends,
             "round": stats.get("round", 0),
-            "source": {"attempt": attempt, "revision": revision, "proof": proof,
+            "source": {"attempt": attempt, "strategy": sid, "revision": revision, "proof": proof,
                        "tag": tag, "step": step},
             "used_in_passing": [],
             "used_in_failing": [],
@@ -196,6 +207,19 @@ def prune_missing(output_dir: str) -> list[str]:
     return [l["id"] for l in lemmas if l not in keep]
 
 
+def _demote_dependents(lemmas, lemma_id):
+    bad, changed = {lemma_id}, True
+    while changed:
+        changed = False
+        for lem in lemmas:
+            if lem["id"] not in bad and set(lem.get("depends", [])) & bad:
+                bad.add(lem["id"])
+                changed = True
+                if lem["status"] == "verified":
+                    lem["status"] = "proposed"
+                    lem["note"] = f"suspect: depends on refuted {lemma_id}"
+
+
 def set_status(output_dir: str, lemma_id: str, status: str, note: str = "") -> None:
     with _lock(output_dir):
         lemmas = load(output_dir)
@@ -204,38 +228,69 @@ def set_status(output_dir: str, lemma_id: str, status: str, note: str = "") -> N
                 lem["status"] = status
                 if note:
                     lem["note"] = note
-        if status == "refuted":   # reopen what relied on it (transitively)
-            bad, changed = {lemma_id}, True
-            while changed:
-                changed = False
-                for lem in lemmas:
-                    if lem["id"] not in bad and set(lem.get("depends", [])) & bad:
-                        bad.add(lem["id"])
-                        changed = True
-                        if lem["status"] == "verified":
-                            lem["status"] = "proposed"
-                            lem["note"] = f"suspect: depends on refuted {lemma_id}"
+        if status == "refuted":
+            _demote_dependents(lemmas, lemma_id)
         _save(output_dir, lemmas)
 
 
 def apply_judgments(output_dir: str, report: str, tag: str) -> dict[str, str]:
     """Read ``Lemma L3: VERIFIED|REFUTED`` lines from a verification report and
     update lemmas that came from proof ``tag``. Returns {id: new status}."""
-    found = {m.group(1).upper(): m.group(2).upper() for m in JUDGMENT.finditer(report or "")}
+    # A rejected cheap screen is copied into detailed_verification.md for
+    # the regulator. It is never a source of independent lemma judgments.
+    if (report or "").lstrip().startswith(("> **Screening pass**", "> **Rejected by Confirmation Pass")):
+        return {}
+    found = {}
+    for match in JUDGMENT.finditer(report or ""):
+        found.setdefault(match[1].upper(), set()).add(match[2].upper())
     if not found:
         return {}
     changed = {}
     with _lock(output_dir):
         lemmas = load(output_dir)
-        for lem in lemmas:
-            verdict = found.get(lem["id"])
-            if verdict and lem["source"]["tag"] == tag and lem["status"] == "proposed":
-                lem["status"] = "verified" if verdict == "VERIFIED" else "refuted"
-                lem["note"] = f"judged by the detailed verifier of {tag}"
-                changed[lem["id"]] = lem["status"]
+        eligible = [l for l in lemmas if l["source"]["tag"] == tag and l["status"] == "proposed"]
+        for lem in eligible:
+            if found.get(lem["id"]) == {"REFUTED"}:
+                lem.update(status="refuted", note=f"judged by the detailed verifier of {tag}")
+                _demote_dependents(lemmas, lem["id"])
+                changed[lem["id"]] = "refuted"
+        # Resolve in dependency order. Conflicts, cycles and missing claims
+        # stay open even if the report asserts the consumer is verified.
+        verified = {l["id"] for l in lemmas if l["status"] == "verified"}
+        while True:
+            ready = [l for l in eligible if l["status"] == "proposed" and
+                     found.get(l["id"]) == {"VERIFIED"} and verified.issuperset(l["depends"])]
+            if not ready:
+                break
+            for lem in ready:
+                lem.update(status="verified", note=f"judged by the detailed verifier of {tag}")
+                verified.add(lem["id"])
+                changed[lem["id"]] = "verified"
         if changed:
             _save(output_dir, lemmas)
     return changed
+
+
+def independent_result(out, candidate, verdict, reason, evidence, dependencies):
+    """Commit against the exact proposal and dependency snapshot reviewed."""
+    if verdict not in ("VERIFIED", "REFUTED") or not evidence.strip() or not reason.strip():
+        return False
+    with _lock(out):
+        entries = load(out)
+        by_id = {l["id"]: l for l in entries}
+        entry = by_id.get(candidate["id"])
+        if (not entry or entry["status"] != "proposed" or any(
+                candidate.get(k) != entry.get(k) for k in ("source", "statement", "depends"))):
+            return False
+        if any(by_id.get(dep, {}).get("status") != "verified"
+               or by_id[dep]["statement"] != dependencies.get(dep) for dep in entry["depends"]):
+            return False
+        entry.update(status=verdict.lower(), note="Independent lemma verification: " + reason,
+                     independent={"evidence": evidence, "reason": reason, "dependencies": dependencies})
+        if verdict == "REFUTED":
+            _demote_dependents(entries, entry["id"])
+        _save(out, entries)
+    return True
 
 
 def cited_ids(text: str) -> list[str]:
@@ -281,18 +336,21 @@ def record_outcome(output_dir: str, proof_text: str, tag: str, passed: bool,
 # ---------------------------------------------------------------------------
 
 def visible(lemmas: list[dict], attempt: int, hide_on_rewrite: bool = True,
-            round_now: int | None = None, cross_after: int | None = None) -> list[dict]:
-    """Entries an agent working in ``attempt`` may see.
-
-    Independence: another attempt's (or branch's) work stays hidden, except
-    verified general results and records of failed approaches. Cross-
-    pollination: once ``cross_after`` rounds have passed since an entry was
-    added, other attempts see it too if it is verified."""
+            round_now: int | None = None, cross_after: int | None = None,
+            *, strategy_id: str | None = None, reviewed: set[int] | None = None) -> list[dict]:
+    """Filter by strategy, falling back to the attempt for unassigned work."""
     out = []
     for lem in lemmas:
         if lem["status"] in HIDDEN:
             continue
-        same_strategy = lem["source"]["attempt"] == attempt
+        source = lem["source"]
+        same_strategy = (source["strategy"] == strategy_id if strategy_id and source.get("strategy")
+                         else source["attempt"] == attempt)
+        if reviewed is not None:
+            # No early leaks through general labels or failure summaries.
+            if same_strategy or (lem["status"] == "verified" and source["attempt"] in reviewed):
+                out.append(lem)
+            continue
         shared = (lem["status"] == "verified" and lem["scope"] == "general") or \
             lem.get("kind") == "failed_approach"
         matured = (cross_after is not None and round_now is not None and lem["status"] == "verified"
@@ -303,10 +361,24 @@ def visible(lemmas: list[dict], attempt: int, hide_on_rewrite: bool = True,
     return out
 
 
-def visible_for(output_dir: str, attempt: int, hide_on_rewrite: bool | None = None) -> list[dict]:
+def _visible_entries(output_dir, lemmas, attempt, sid, peers, hide_on_rewrite=None):
     st = settings(output_dir)
     hide = st.get("hide_on_rewrite", True) if hide_on_rewrite is None else hide_on_rewrite
-    return visible(load(output_dir), attempt, hide, current_round(output_dir), st.get("cross_after"))
+    if peers is not None and not st.get("exchange", st.get("cross_after", 2) is not None):
+        peers = set()
+    return visible(lemmas, attempt, hide, current_round(output_dir), st.get("cross_after"),
+                   strategy_id=sid, reviewed=peers)
+
+
+def _view(output_dir, attempt, hide_on_rewrite=None):
+    routes, peers = strategies.bank_context(output_dir, attempt)
+    sid = routes.get(str(attempt))
+    lemmas = load(output_dir, assignments=routes)
+    return sid, _visible_entries(output_dir, lemmas, attempt, sid, peers if routes else None, hide_on_rewrite)
+
+
+def visible_for(output_dir: str, attempt: int, hide_on_rewrite: bool | None = None) -> list[dict]:
+    return _view(output_dir, attempt, hide_on_rewrite)[1]
 
 
 def get(output_dir: str, lemma_id: str) -> dict | None:
@@ -329,7 +401,7 @@ def _math_tokens(text: str) -> list[str]:
     return cmds + words
 
 
-def search(output_dir: str, query: str, attempt: int, hide_on_rewrite: bool = True,
+def search(output_dir: str, query: str, attempt: int, hide_on_rewrite: bool | None = None,
            limit: int = 8) -> list[dict]:
     """Deterministic BM25 + LaTeX-token search over visible lemma bank entries (0 tokens)."""
     entries = visible_for(output_dir, attempt, hide_on_rewrite)
@@ -379,27 +451,29 @@ def search(output_dir: str, query: str, attempt: int, hide_on_rewrite: bool = Tr
     return [lem for _, _, _, lem in scored[:limit]]
 
 
-def new_for(output_dir: str, handle: str, attempt: int, hide_on_rewrite: bool = True,
-            mark: bool = True) -> list[dict]:
-    """Visible lemmas not yet shown to ``handle`` (tracks seen IDs so cross-branch
-    lemmas that mature later are never skipped by a monotonic max-ID cursor)."""
-    with _lock(output_dir):
-        cursors = _read_json(_path(output_dir, "cursors.json"), {})
-        raw_seen = cursors.get(handle)
-        if isinstance(raw_seen, list):
-            seen_ids = set(str(x) for x in raw_seen)
-            visible = visible_for(output_dir, attempt, hide_on_rewrite)
-            new = [l for l in visible if l["id"] not in seen_ids]
-        else:
-            seen_num = int(raw_seen or 0)
-            visible = visible_for(output_dir, attempt, hide_on_rewrite)
-            seen_ids = {l["id"] for l in visible if int(l["id"][1:]) <= seen_num}
-            new = [l for l in visible if int(l["id"][1:]) > seen_num]
-        if mark and new:
-            seen_ids.update(l["id"] for l in new)
-            cursors[handle] = sorted(seen_ids)
-            _write_json(_path(output_dir, "cursors.json"), cursors)
+def _notices(output_dir, handle, attempt, sid, entries, mark, limit=None):
+    """Caller holds the bank lock. A branch-only cursor cannot say which
+    strategy saw an entry, so leave old cursors intact and start fresh."""
+    role = re.sub(r"@b[0-9]+$", "", handle)
+    key = f"{role}@{sid or f'attempt-{attempt}'}"
+    path = _path(output_dir, "cursors.json")
+    cursors = _read_json(path, {})
+    seen = set(cursors.get(key, []))
+    # Delayed results may have lower IDs than entries already shown.
+    new = [l for l in entries if l["id"] not in seen][:limit]
+    if mark and new:
+        seen.update(l["id"] for l in new)
+        cursors[key] = sorted(seen)
+        _write_json(path, cursors)
     return new
+
+
+def new_for(output_dir: str, handle: str, attempt: int, hide_on_rewrite: bool | None = None,
+            mark: bool = True) -> list[dict]:
+    """Visible entries not yet shown to this role on this strategy."""
+    with _lock(output_dir):
+        sid, entries = _view(output_dir, attempt, hide_on_rewrite)
+        return _notices(output_dir, handle, attempt, sid, entries, mark)
 
 
 def source_file(output_dir: str, lem: dict) -> str:
@@ -411,7 +485,8 @@ def source_file(output_dir: str, lem: dict) -> str:
 def _line(lem: dict) -> str:
     kind = KIND_LABEL.get(lem.get("kind", "lemma"), "lemma")
     deps = f", uses {', '.join(lem['depends'])}" if lem.get("depends") else ""
-    return f"- **{lem['id']}** ({kind}, {lem['status']}, {lem['scope']}{deps}): {lem['statement']}"
+    origin = lem["source"].get("strategy") or lem["source"]["tag"]
+    return f"- **{lem['id']}** ({kind}, {lem['status']}, {lem['scope']}, {origin}{deps}): {lem['statement']}"
 
 
 # ---------------------------------------------------------------------------
@@ -441,18 +516,21 @@ def _cli(output_dir: str) -> str:
 
 def prover_section(output_dir: str, handle: str, attempt: int, revision: int, proof: int,
                    can_search: bool = True, can_add: bool = True, max_adds: int = 2,
-                   hide_on_rewrite: bool = True) -> str:
+                   hide_on_rewrite: bool | None = None) -> str:
     """Bank instructions for a planning/proving agent. Empty bank and no adding
     rights → empty string (zero tokens)."""
-    lemmas = visible_for(output_dir, attempt, hide_on_rewrite)
-    new = new_for(output_dir, handle, attempt, hide_on_rewrite)
+    lemmas = []
+    if can_search:
+        with _lock(output_dir):
+            sid, lemmas = _view(output_dir, attempt, hide_on_rewrite)
+            bank_md = _write_view(output_dir, attempt, lemmas)
+            new = _notices(output_dir, handle, attempt, sid, lemmas, True, limit=10)
     if not lemmas and not can_add:
         return ""
     cli = _cli(output_dir)
     parts = ["## Lemma bank (optional)"]
     if lemmas and can_search:
         n_ver = sum(l["status"] == "verified" for l in lemmas)
-        bank_md = os.path.join(os.path.abspath(output_dir), "lemmas", "LEMMAS.md").replace("\\", "/")
         parts += [
             f"A bank of results from earlier work in this run is available: {n_ver} verified, "
             f"{len(lemmas) - n_ver} proposed. It is an optional tool, not a hint. Most attempts "
@@ -466,7 +544,7 @@ def prover_section(output_dir: str, handle: str, attempt: int, revision: int, pr
             "established; a **proposed** lemma is an idea: if you use it, prove it in full.",
         ]
         if new:
-            parts += ["", "New in the bank since your last call:"] + [_line(l) for l in new[:10]]
+            parts += ["", "New to this strategy since your last call:"] + [_line(l) for l in new]
     if can_add:
         parts += [
             "",
@@ -489,17 +567,27 @@ def prover_section(output_dir: str, handle: str, attempt: int, revision: int, pr
     return "\n".join(parts)
 
 
-def cited_section(output_dir: str, text: str, audience: str = "prover") -> str:
+def lookup(output_dir: str, attempt: int | None = None) -> dict[str, dict]:
+    """Omit the attempt only for a run-wide audit."""
+    entries = load(output_dir) if attempt is None else visible_for(output_dir, attempt)
+    return {l["id"]: l for l in entries}
+
+
+def cited_section(output_dir: str, text: str, audience: str = "prover",
+                  *, attempt: int | None = None) -> str:
     """Statements of the bank lemmas cited in ``text``.
 
     ``audience="verifier"`` adds how to treat them: verified lemmas are
     established (their earlier verification is referenced), others are not.
     """
-    lems = [l for l in (get(output_dir, i) for i in cited_ids(text)) if l]
-    if not lems:
+    ids = cited_ids(text)
+    if not ids:
         return ""
+    available = lookup(output_dir, attempt)
+    lems = [available[i] for i in ids if i in available]
+    rows = [f"[[bank:{i}]] is unavailable. Require a self-contained proof."
+            for i in ids if i not in available]
     if audience == "verifier":
-        rows = []
         for l in lems:
             if l["status"] == "verified":
                 rows.append(f"{_line(l)}\n  Verified earlier ({l['note']}); accept it as "
@@ -510,7 +598,7 @@ def cited_section(output_dir: str, text: str, audience: str = "prover") -> str:
         return "## Bank lemmas cited by this proof\n" + "\n".join(rows)
     return ("## Bank lemmas the architect relies on\n"
             "Use exactly these statements; cite them as written.\n"
-            + "\n".join(_line(l) for l in lems))
+            + "\n".join(rows + [_line(l) for l in lems]))
 
 
 def judgment_section(output_dir: str, tag: str) -> str:
@@ -525,7 +613,7 @@ def judgment_section(output_dir: str, tag: str) -> str:
             + "\n".join(f"{_line(l)} (step {l['source']['step'] or '?'})" for l in lems))
 
 
-def _render(output_dir: str, lemmas: list[dict]) -> None:
+def _markdown(output_dir: str, lemmas: list[dict]) -> str:
     stats = _read_json(_path(output_dir, "stats.json"), {"proofs": [], "citing": []})
     n, c = len(stats["proofs"]), len(stats["citing"])
     by = {s: sum(l["status"] == s for l in lemmas) for s in ("proposed", "verified", "refuted", "archived")}
@@ -538,12 +626,33 @@ def _render(output_dir: str, lemmas: list[dict]) -> None:
         s = l["source"]
         lines += [f"## {l['id']} · {KIND_LABEL.get(l.get('kind', 'lemma'), 'lemma')} · {l['status']} · {l['scope']}"
                   + (f" · uses {', '.join(l['depends'])}" if l.get("depends") else ""),
-                  f"From @{l['author']}, {s['tag']} step {s['step'] or '?'}. "
+                  f"From @{l['author']}, {s.get('strategy') or 'unassigned'}, {s['tag']} step {s['step'] or '?'}. "
                   f"Passing proofs: {len(l['used_in_passing'])}, failing: {len(l['used_in_failing'])}."
                   + (f" {l['note']}." if l["note"] else ""),
                   "", l["statement"], ""]
+    return "\n".join(lines)
+
+
+def _render(output_dir: str, lemmas: list[dict]) -> None:
     with open(_path(output_dir, "LEMMAS.md"), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines))
+        f.write(_markdown(output_dir, lemmas))
+
+
+def _write_view(output_dir: str, attempt: int, entries: list[dict]) -> str:
+    """Publish a complete snapshot under the bank lock for file-only agents."""
+    path = _path(output_dir, f"views/attempt_{attempt}.md")
+    if not entries and not os.path.exists(path):
+        return ""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write(_markdown(output_dir, entries))
+    replace_file(path + ".tmp", path)
+    return os.path.abspath(path).replace("\\", "/") if entries else ""
+
+
+def agent_view(output_dir: str, attempt: int) -> str:
+    with _lock(output_dir):
+        return _write_view(output_dir, attempt, visible_for(output_dir, attempt))
 
 
 # ---------------------------------------------------------------------------
@@ -577,7 +686,8 @@ def _main(argv=None) -> int:
     s.add_argument("query", nargs="*")
     sh = sub.add_parser("show")
     sh.add_argument("id")
-    sub.add_parser("list")
+    for command in (sh, sub.add_parser("list")):
+        command.add_argument("--attempt", type=int, help="Restrict to results visible to this attempt")
     args = ap.parse_args(argv)
 
     if args.cmd == "add":
@@ -589,7 +699,7 @@ def _main(argv=None) -> int:
         except ValueError as exc:
             print(f"not added: {exc}", file=sys.stderr)
             return 2
-        print(f"{lem['id']} ({lem['status']}): {lem['statement'][:80]}")
+        print(f"{lem['id']} ({lem['status']}): {lem['statement']}")
         return 0
     if args.cmd == "ask":
         print(ask(args.dir, " ".join(args.question), args.attempt))
@@ -599,7 +709,7 @@ def _main(argv=None) -> int:
         print("\n".join(_line(l) for l in hits) or "(no matching lemmas)")
         return 0
     if args.cmd == "show":
-        lem = get(args.dir, args.id.upper())
+        lem = lookup(args.dir, args.attempt).get(args.id.upper())
         if not lem:
             print("no such lemma")
             return 1
@@ -611,7 +721,7 @@ def _main(argv=None) -> int:
         if lem["note"]:
             print(f"Note: {lem['note']}")
         return 0
-    print("\n".join(_line(l) for l in load(args.dir)) or "(empty bank)")
+    print("\n".join(_line(l) for l in lookup(args.dir, args.attempt).values()) or "(empty bank)")
     return 0
 
 

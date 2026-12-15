@@ -14,11 +14,49 @@ AGENTS = ("decomposer", "single_prover", "regulator", "structural_verifier", "de
           "key_prover", "detail_prover", "strategist", "strategy_judge")
 
 
+# Board handles and internal review task names are distinct from model settings.
+# In particular, "adversarial" is already the independent feature switch.
+PRIVATE = {"monitor": "connector", "extract": "extractor", "chair": "strategist",
+           "lemma": "lemma_verifier", "teacher": "teacher", "cartographer": "cartographer",
+           "proposer": "decomposer", "critic": "adversarial_reviewer", "researcher": "researcher"}
+SPECIALISTS = ("teacher", "connector", "extractor", "cartographer", "lemma_verifier",
+               "adversarial_reviewer", "researcher")
+
+
+def model_role(handle):
+    return "adversarial_reviewer" if handle == "adversarial" else handle
+
+
+def activity_handle(model_key):
+    """The same identity in the Activity roster, live calls, ledger and Board."""
+    return "adversarial" if model_key == "adversarial_reviewer" else model_key
+
+
+def active_specialists(config):
+    """Only check provider prerequisites for work this project can commission."""
+    policy = settings.research(config)
+    yield "teacher"
+    if policy["adversarial"]:
+        yield "adversarial_reviewer"
+    if settings.bank(config)["independent_verify"]:
+        yield "lemma_verifier"
+        if settings.harness_mode(config) == "tight" and settings.bank(config)["enabled"]:
+            yield "extractor"
+    if policy["quota_only"]:
+        yield "cartographer"
+        if settings.parallel(config)["lightbulb"]:
+            yield "connector"
+        if policy["hybrid"]:
+            yield "researcher"
+
+
 def tier(config: dict | None, name: str) -> dict | None:
     """The tier's settings, or None when neither the project nor config.yaml defines it."""
     own = ((config or {}).get("tiers") or {})
     if name in own:
         return dict(own[name] or {})
+    if name == "librarian" and own.get("worker"):
+        return dict(own["worker"])
     base = settings.value({}, "tiers", name, default=None)
     return dict(base) if isinstance(base, dict) else None
 
@@ -49,7 +87,9 @@ def raw(config: dict | None, name: str) -> dict:
 
 def agent(config: dict | None, name: str) -> dict:
     """The resolved settings of a Tight Mode agent; always has a provider."""
-    role = apply_tier(config, raw(config, name))
+    spec = raw(config, name)
+    default = settings.value({}, "decomposition", "models", name, "tier", default=None) if name in SPECIALISTS else None
+    role = apply_tier(config, spec, default)
     if not isinstance(role, dict) or "provider" not in role:
         raise ValueError(f"decomposition.models.{name} must name a provider or a tier.")
     return role

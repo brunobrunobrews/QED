@@ -114,7 +114,7 @@
 (pipeline estructurado multi-agente con panel colaborativo de 3 estrategas, descomposición, cascada de verificación y
 regulador) o en <b>Modo Loose</b> (sesión persistente y libre de un modelo frontera con herramientas directas, una base
 de datos SQLite compartida y verificación independiente)—seguido de una etapa de <b>Redacción y Simplificación</b> y
-una interfaz de escritorio en React 19 con 4 vistas gráficas.</p>
+una interfaz de escritorio en React 19 con 5 vistas gráficas.</p>
 
 <!-- ===================================================================== -->
 <h2 id="vista">1 · Vista general</h2>
@@ -135,7 +135,7 @@ Claude, Gemini o GPT y escribe en esa carpeta.</p>
   <text class="zt" x="26" y="34">INTERFAZ · ui/ y ui/web/</text>
   <rect class="box" x="30" y="52" width="260" height="56" rx="10" style="stroke:#7aa2ff"/>
   <text class="lbl" x="46" y="76">SPA React 19 (ui/web/)</text>
-  <text class="sm" x="46" y="94">Overview · Routes · Proof · Activity</text>
+  <text class="sm" x="46" y="94" style="font-size:10px">Overview · Routes · Proof · Board · Activity</text>
   <rect class="box" x="30" y="122" width="260" height="50" rx="10"/>
   <text class="lbl" x="44" y="144">server.py (Starlette + WS)</text><text class="sm" x="44" y="160">API REST · Watchdog en vivo · Fork</text>
   <rect class="box" x="30" y="186" width="125" height="50" rx="10"/>
@@ -247,8 +247,7 @@ la fábrica de descomposición o una sesión libre de Modo Loose. Cuando la Etap
 <p>Cada <b>intento</b> persigue una estrategia del mapa. Dentro de un intento, el <b>composer</b> (decomposer) escribe un
 plan (<code>decomposition.yaml</code>: lemas, proposiciones clave, dependencias); los <b>provers</b> escriben la prueba;
 la <b>verificación</b> la juzga; y si falla, el <b>regulador</b> elige entre tres niveles de reintento.
-Los límites por defecto siguen el paper: 3 pruebas por plan, 2 planes por intento, 3 intentos
-(con mapa de estrategias, los intentos los acota el presupuesto de estrategias).</p>
+En proyectos nuevos con mapa, el Chair revisa el uso de la cuota. Los planes, las revisiones y los reintentos forman parte del historial y no limitan el trabajo.</p>
 
 <div class="fig">
 <svg viewBox="0 0 980 660" width="980">
@@ -480,15 +479,20 @@ las críticas del mismo grupo y los resultados validados. Solo un REFRAME comple
   <path class="ar ar-v" d="M155 238 L155 120" marker-end="url(#a5v)"/>
   <path class="ar ar-v" d="M455 238 C 455 200, 200 200, 180 120" marker-end="url(#a5v)"/>
   <text class="sm" x="20" y="360">El juez también guarda en el banco el enfoque fallido (REFUTED / BLOCKED) y el resultado parcial más fuerte.</text>
-  <text class="sm" x="20" y="378">VIABLE mantiene la estrategia hasta attempts_per_strategy intentos antes de pasar a la siguiente.</text>
+  <text class="sm" x="20" y="378">VIABLE permite retomar la estrategia.</text>
 </svg>
 </div>
 <h3>Cómo se elige la siguiente estrategia</h3>
 <ul>
-  <li><b>Sin modelo de selección:</b> la siguiente ruta es la del orden del panel, salvo que el regulador nombre otra (<code>Next strategy: STn</code>). No existe el ajuste <code>selection</code>.</li>
-  <li>Si quedan intentos, una ruta <code>VIABLE</code> continúa (<code>strategies.settle</code>; los planes extra concedidos se suman a <code>attempts_per_strategy</code>). Con <code>BLOCKED</code>, el Chair puede
-  <a href="#subproyectos">delegar el teorema pendiente</a>. Cuando toca cambiar de ruta, QED sigue la
-  sugerencia del regulador o, en su defecto, el orden del panel.</li>
+  <li><b>Rondas independientes.</b> QED alterna rutas viables de distintas familias. El Chair puede continuar, rotar o elegir una ruta concreta.</li>
+  <li><b>Residency.</b> Los agentes pueden guardar resultados parciales y pruebas fallidas. El Teacher recupera estos hallazgos entre proyectos vinculados. El Cartographer registra dependencias y el grado de confianza en cada relación.</li>
+  <li><b>Revisión del Chair.</b> El Chair revisa los avances tras el dictamen sobre una ruta y cada tres comprobaciones fallidas. Los experimentos Loose requieren autorización explícita. El trabajo simultáneo con Tight necesita un segundo permiso. En HITL se consulta al usuario.</li>
+  <li><b>SEMINAR.</b> Si el avance se estanca o durante una revisión elegida al azar (10 % por defecto), el Chair puede reunir a los colaboradores de la familia. HITL muestra la lista y el coste antes de solicitar aprobación.</li>
+  <li><b>Adversarial.</b> Cualquier agente puede usar <code>@adversarial</code> para buscar un contraejemplo en privado. Una búsqueda sin éxito deja abierta la afirmación.</li>
+  <li><b>Connector.</b> Un monitor privado compara los hallazgos con los obstáculos de otras rutas. El Chair puede descartar, guardar, investigar o retomar la ruta. En HITL se aprueba el cambio. Una ruta activa recibe la pista sin abrir otra rama. Antes de asignar otra estrategia, el Chair puede retomar el trabajo en pausa sin gastar un plan o aplazarlo con una explicación. Desactivar Connector en los límites de ejecución solo desactiva las alertas nuevas.</li>
+  <li><b>Revisión del Chair.</b> Antes de REFRAME o EXPAND, revisa los obstáculos y las pistas guardadas. Ambas rondas pueden añadir estrategias. Una petición explícita de convocar al panel tiene prioridad.</li>
+  <li><b>Verificación bajo demanda.</b> Cualquier agente, incluso un estratega, puede pedir a <code>@verifier</code> que revise un lema y recibir el dictamen en privado antes de continuar. También se comprueban lemas con evidencia literal tras un rechazo temprano. Una demostración insuficiente deja el lema abierto. <a href="architecture-map.svg">Abrir el diagrama completo</a>.</li>
+  <li><b>Intercambio opcional de ideas.</b> En ambas rutas el juez debe identificar un resultado concreto y una laguna precisa. El siguiente plan puede probar la idea de la otra ruta. Para retomar una ruta bloqueada el Chair propone un mecanismo y una prueba inicial. En HITL se requiere aprobación. También puede <a href="#subproyectos">delegar el teorema pendiente</a>.</li>
   <li><b>Seguimiento de avance:</b> <code>selection.py</code> conserva la contabilidad de progreso verificado (incluyendo <code>1.0</code> al verificar una prueba) para detectar estancamiento y alimentar la UI.</li>
 </ul>
 
@@ -513,9 +517,9 @@ una rama es la lista ordenada de los intentos que le tocan (<code>decomposition/
     <text class="sm" x="480" y="72">la primera prueba verificada detiene a las demás:</text>
     <text class="sm" x="480" y="88">model_runner mata el árbol de procesos de cada CLI</text>
     <text class="sm" x="480" y="124">max_concurrent_agents limita las llamadas simultáneas</text>
-    <text class="sm" x="480" y="140">cada rama tiene su historial de plan y sus cursores del board (@key_prover@b2)</text>
-    <text class="sm" x="480" y="164">independencia: una rama no ve resultados de trabajo de otra estrategia;</text>
-    <text class="sm" x="480" y="180">un resultado verificado se comparte tras cross_pollinate_after rondas</text>
+    <text class="sm" x="480" y="140">el historial sigue a la estrategia y los cursores del board a la rama</text>
+    <text class="sm" x="480" y="164">cada estrategia conserva sus entradas al cambiar de rama</text>
+    <text class="sm" x="480" y="180">intercambio opcional tras la evaluación de las dos rutas</text>
   </g>
 </svg>
 </div>
@@ -548,15 +552,10 @@ Los subproyectos anidados comparten el mismo turno. Las respuestas del Board y l
 final se gestionan por separado.</p>
 <p>La rama en espera libera su turno de modelo. Cada subproyecto hereda el panel completo con los modelos y niveles de esfuerzo de cada estratega.
 Los estrategas proponen y revisan ideas en paralelo. El Chair sintetiza el mapa. El subproyecto prueba
-una estrategia a la vez, normalmente hasta tres. En modo Tight con Auto, la opción <strong>Cover every strategy in Auto</strong>
-está activada por defecto para proyectos y subproyectos. Cada proyecto reserva al menos 1,5 planes nuevos por estrategia
-distinta y redondea el total hacia arriba (17 planes para 11 estrategias). Se respeta un presupuesto manual mayor.
-Los primeros intentos pueden superar el límite de estrategias. Los reintentos no consumen los planes reservados
-para estrategias sin probar. Una prueba o un contraejemplo verificado puede terminar la búsqueda antes.</p>
-<p>Cuando el subproyecto alcanza el límite de estrategias, el Harness copia los resultados parciales y los
-pasos pendientes al proyecto padre y avisa a su Chair. La cobertura automática puede reanudar un subproyecto
-pausado por un límite anterior sin conceder planes adicionales. Al agotarse el presupuesto en Auto, se libera
-la rama y el lema queda sin demostrar. Si alguno de los proyectos usa HITL, la rama espera a que el usuario
+una estrategia a la vez. El Chair revisa si conviene seguir trabajando en cada estrategia.
+Los recuentos de planes, revisiones e intentos quedan en el historial.</p>
+<p>Cuando se agotan las estrategias disponibles, se comunican los resultados parciales y los pasos
+pendientes al Chair del proyecto padre. En Auto se libera la rama y el lema queda sin demostrar. Si alguno de los proyectos usa HITL, la rama espera a que el usuario
 reanude o detenga el subproyecto.</p>
 <p>El subproyecto recibe el contexto del proyecto padre. Recibe el teorema exacto, las indicaciones del Chair, el plan original, el dictamen y la
 evidencia del intento fallido. El proyecto padre revisa el enunciado y la prueba antes de usarlos y
@@ -583,10 +582,9 @@ en <code>false</code>.</p>
 con <b>Ask &amp; Reply Now</b> en el Board. Sustituye los identificadores por los tuyos. Una instrucción explícita
 para crear un subproyecto sigue las mismas reglas de aprobación. Si la rama ya cambió de estrategia,
 <b>Revisit</b> da prioridad a la anterior en la siguiente asignación libre.</p>
-<p>Si el proyecto está detenido, <b>Ask on Continue</b> guarda las solicitudes para cualquier
-agente. Puedes cancelarlas en el Board o iniciar o continuar el proyecto para enviarlas.
-Los reintentos automáticos por cuota dejan la cola intacta. Al continuar, QED revisa la evidencia
-y el modo de aprobación de cada propuesta pendiente del Chair. Solo el usuario puede anular Give Up.</p>
+<p>Los mensajes de un proyecto detenido se entregan en orden antes de las comprobaciones
+del proveedor o del inicio de las pruebas. Las preguntas directas esperan una respuesta.
+Si falla la entrega, la solicitud queda en cola para el próximo inicio.</p>
 <h3>Cuando un subproyecto encuentra un contraejemplo</h3>
 <p>Los agentes envían la evidencia al Chair del subproyecto mediante un mensaje con la referencia
 <code>parent-refutation</code>. El Chair comprueba las hipótesis y determina si la contradicción
@@ -601,7 +599,7 @@ Un padre detenido sigue detenido.</p>
   guardado sin dar por demostrado el teorema. Si el padre está detenido, espera a que elijas Continue.</p></div>
   <div class="card"><b>Detener el proyecto padre</b><p>Immediate Stop interrumpe todo el árbol vinculado.
   Safe Stop permite guardar el avance de las llamadas activas. Los descendientes heredan la parada y las ramas
-  en espera siguen en pausa. Los proyectos liberados con <em>Release child</em> siguen por su cuenta. Si todos los turnos están delegados, el proyecto activo muestra <em>Waiting</em> y se reanuda automáticamente. Si está detenido, requiere un inicio explícito. Con <em>Wait &amp; prioritize ST1</em>, la rama original revisa primero la prueba recibida.</p></div>
+  en espera siguen en pausa. Cada subproyecto necesita una rama reservada y todos sus antecesores activos. Solo se puede liberar un subproyecto inactivo. El padre puede volver a reservar la rama para reanudar el trabajo guardado. Si todos los turnos están delegados, el proyecto activo muestra <em>Waiting</em> y se reanuda automáticamente. Si está detenido, requiere un inicio explícito. Con <em>Wait &amp; prioritize ST1</em>, la rama original revisa primero la prueba recibida.</p></div>
   <div class="card"><b>Detener un proyecto intermedio</b><p>También se detienen sus descendientes.
   Su padre recibe el aviso de parada directa. Los proyectos hermanos siguen trabajando.</p></div>
 </div>
@@ -616,9 +614,29 @@ Al retroceder se desvinculan las solicitudes de los intentos descartados. QED re
 dañados y las pruebas de un enunciado que haya cambiado.</p>
 
 <!-- ===================================================================== -->
-<h2 id="memoria">7 · Memoria compartida</h2>
-<p>Los agentes no comparten contexto de conversación: cada llamada es aislada. Lo que se comparte vive en archivos,
-y se <b>jala</b> cuando hace falta en vez de pegarse en cada prompt.</p>
+<h2 id="memoria">7 · Banco de conocimiento y mensajes</h2>
+<p><b>Routes → Knowledge Bank</b> y el Teacher consultan los mismos registros de la familia de proyectos
+vinculados. El banco incluye los lemas de cada proyecto, dictámenes por intento, hallazgos, dependencias
+y resultados de investigación. Al desvincular un proyecto sus registros dejan de aparecer en las consultas
+de la familia. Los informes que ya recibió el equipo siguen en el historial.</p>
+<p>Cada resultado indica su proyecto y su estado. Los identificadores de lema son locales. Antes de citar
+un resultado ajeno hay que justificarlo con las hipótesis locales. El Teacher responde a
+<code>qed-teacher</code> y cita las fuentes. Los hallazgos y la confianza del Cartographer son orientativos.</p>
+<p>Los agentes pueden repetir consultas al Teacher y ejecutar Python y SQL cuantas veces lo necesiten.
+Al cerrarse un subproyecto, el Teacher del proyecto padre informa al Chair local y al Family Chair
+sobre los resultados, los obstáculos, las consecuencias para otras rutas y la siguiente prueba.
+El Knowledge Bank conserva el informe como orientación. Si el proyecto padre está detenido,
+el informe se prepara al reanudarlo. Una parada segura de toda la familia conserva el vínculo.</p>
+<p>El Chair recibe el Brief y las reglas vigentes. Puede dirigir instrucciones a cualquier agente, incluido
+<code>@teacher</code>. El destinatario las recibe en su próxima llamada. Los revisores privados solo reciben
+las indicaciones dirigidas a ellos. Los mensajes no inician trabajo ni conceden aprobaciones.</p>
+<p>En <b>Activity</b> cada llamada muestra el encargo y el modo. LOOSE también identifica una investigación
+acotada en Tight. SEMINAR ocupa una sola plaza. Participan los agentes con trabajo nuevo de la familia,
+incluidos los probadores de líneas cerradas sin éxito. Cada uno presenta un resultado, un obstáculo y una
+pregunta en unas 100–150 palabras. Después, todos leen las presentaciones en privado y pueden comentar
+cualquier otra presentación o abstenerse. Solo se publican las intervenciones. Una única conversación
+de Coffee reúne a todos. El Chair resume las conclusiones provisionales y propone la próxima prueba.
+Con N participantes son hasta 3N + 1 llamadas. Se guarda cada turno para poder reanudar la sesión.</p>
 <div class="fig">
 <svg viewBox="0 0 960 330" width="960">
   <defs><marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker></defs>
@@ -647,9 +665,10 @@ y se <b>jala</b> cuando hace falta en vez de pegarse en cada prompt.</p>
 </svg>
 </div>
 <div class="grid">
-  <div class="card"><b>Banco: reglas contra el anclaje</b><p>Nunca se pega en el prompt; a cada agente sólo se le
-  avisan las entradas nuevas. Tras un REWRITE sólo quedan visibles las generales y verificadas. El detail prover sólo ve
-  lo que el architect citó; los verificadores sólo lo que la prueba cita. Sólo lo verificado se cita como hecho
+  <div class="card"><b>Banco de lemas</b><p>Cada rol recibe las entradas nuevas de su estrategia.
+  Cada plan recibe los informes admitidos al asignarlo. Sus ideas requieren comprobación.
+  Sólo se comparten como hechos las entradas verificadas de las rutas admitidas.
+  Las propuestas permanecen en su estrategia
   (<code>[[bank:L3]]</code>).</p></div>
   <div class="card"><b>Búsqueda y reparto en Python (0 tokens)</b><p>Las consultas al banco (<code>ask</code> /
   <code>search</code>) corren con un buscador determinista BM25 + tokens LaTeX en Python (&lt;2ms). Antes de cada
@@ -693,8 +712,8 @@ interfaz edita los cuatro tiers (y cada asiento del panel de estrategas si <code
 <!-- ===================================================================== -->
 <h2 id="ui">10 · La interfaz de escritorio en React 19</h2>
 <p>Harness de escritorio a 60fps sobre <b>Starlette + Watchdog WebSocket</b> (<code>ui/server.py</code>) y
-<b>React 19 + Vite + Motion + Sonner</b> (<code>ui/web/</code>) con temas Warm Dark / Warm Light, escala global
-<code>rem</code> y 4 vistas gráficas autocontenidas.</p>
+<b>React 19 + Vite + Motion + Sonner</b> (<code>ui/web/</code>) con temas Warm Dark / Warm Light / EVA, escala global
+<code>rem</code> y 5 vistas gráficas autocontenidas.</p>
 <div class="fig">
 <svg viewBox="0 0 960 430" width="960">
   <rect x="10" y="10" width="940" height="410" rx="14" fill="#141413" stroke="#2a2f3a"/>
@@ -708,9 +727,9 @@ interfaz edita los cuatro tiers (y cada asiento del panel de estrategas si <code
   <text class="sm" x="28" y="404">⚙ Preferences &amp; Defaults</text>
   <text class="sm" x="228" y="42" style="fill:#ecebe4">Sum of cubes</text>
   <rect x="318" y="26" width="76" height="22" rx="11" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/><text class="sm" x="330" y="41" style="fill:#3ddc84">Complete</text>
-  <rect x="440" y="22" width="286" height="30" rx="15" fill="#1c1c1a" stroke="#2a2f3a"/>
+  <rect x="440" y="22" width="340" height="30" rx="15" fill="#1c1c1a" stroke="#2a2f3a"/>
   <rect x="444" y="25" width="76" height="24" rx="12" fill="#1d3549"/><text class="sm" x="456" y="41" style="fill:#9dd3f5">Overview</text>
-  <text class="sm" x="530" y="41">Routes · Proof · Activity</text>
+  <text class="sm" x="530" y="41">Routes · Proof · Board · Activity</text>
   <rect x="822" y="24" width="66" height="26" rx="13" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="838" y="41">Inbox</text>
   <rect x="898" y="24" width="32" height="26" rx="13" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="909" y="41">⚙</text>
   <rect x="230" y="64" width="700" height="32" rx="10" fill="#1c1c1a" stroke="#2a2f3a"/>
@@ -729,12 +748,13 @@ interfaz edita los cuatro tiers (y cada asiento del panel de estrategas si <code
   <rect x="608" y="380" width="88" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="620" y="398">Context · 1</text>
   <rect x="834" y="380" width="96" height="28" rx="14" fill="#ecebe4"/><text class="lbl" x="854" y="399" style="fill:#141413;font-size:12px">Continue</text>
 </svg>
-<div class="cap">Shell de escritorio: 4 vistas centradas (atajos 1–4), interruptores Tight/Loose y Auto/HITL, notificaciones Sonner y vista previa KaTeX en vivo.</div>
+<div class="cap">Shell de escritorio: 5 vistas centradas (atajos 1–5), interruptores Tight/Loose y Auto/HITL, notificaciones Sonner y vista previa KaTeX en vivo.</div>
 </div>
 <div class="grid">
   <div class="card"><b>Overview</b><p>Barra de 6 etapas + Constelación a 60fps con Inspector lateral en Modo Tight, o Timeline de hitos + resumen de SQLite DB en Modo Loose.</p></div>
   <div class="card"><b>Routes</b><p>Tarjetas visuales de estrategias con votos del panel, puntos por paso, DAG interactivo SVG, Banco de Lemas y resumen del Panel.</p></div>
   <div class="card"><b>Proof</b><p>Selector <code>Polished Proof | Verified Raw | Step-by-Step</code>, <code>Copy .tex</code>, navegación por intentos, Diff prueba-a-prueba y archivos crudos.</p></div>
+  <div class="card"><b>Board</b><p>Consulta las indicaciones del Chair, escribe a un agente o revisa las solicitudes pendientes.</p></div>
   <div class="card"><b>Activity</b><p>Swimlanes paralelos clicables por rama, cuadrícula de agentes, Mensajes + Grafo de Comunicación y búsqueda <code>qed:</code>.</p></div>
 </div>
 
@@ -828,7 +848,7 @@ Por eso se trata aparte de los errores normales, que sí se reintentan (30 s, 60
   <tr><td><code>ui/subproject_manager.py</code></td><td>Vincula el árbol de proyectos, gestiona aprobaciones y devuelve pruebas verificadas o avisos de parada.</td></tr>
   <tr><td><code>ui/run_control.py</code></td><td>Detiene un árbol de proyectos como un grupo (Stop, frenos de cuota, revisión del Chair, recuperación tras caída).</td></tr>
   <tr><td><code>ui/server.py</code></td><td>API REST en Starlette + Uvicorn + Watchdog, push en vivo por <code>/ws</code>, fork no destructivo y servicio de la SPA.</td></tr>
-  <tr><td><code>ui/web/src/</code></td><td>SPA React 19 + Vite + TypeScript + Motion + Sonner: 4 vistas (Overview, Routes, Proof, Activity), Settings, ComposerDock, ModelWheel, KaTeX offline.</td></tr>
+  <tr><td><code>ui/web/src/</code></td><td>SPA React 19 + Vite + TypeScript + Motion + Sonner: 5 vistas (Overview, Routes, Proof, Activity), Settings, ComposerDock, ModelWheel, KaTeX offline.</td></tr>
   <tr><td><code>ui/projects.py</code> · <code>telemetry.py</code> · <code>diff_view.py</code></td><td>Carpetas de proyectos, controles rápidos, telemetría e Inbox de atención, Diffs por sección.</td></tr>
   <tr><td><code>ui/constellation.py</code> · <code>agents_panel.py</code> · <code>graphs.py</code></td><td>Datos de Constelación, Swimlanes por rama, cuadrícula de agentes y DAGs de pasos.</td></tr>
   <tr><td><code>ui/process_manager.py</code> · <code>guidance.py</code> · <code>tex.py</code></td><td>Arranque/pausa/resume, historial de guía y conversión LaTeX→KaTeX (<code>ui/app.py</code> legado disponible con <code>--legacy</code>).</td></tr>

@@ -1,3 +1,5 @@
+import { Cartographer, type useCartography } from './Cartographer';
+import { patterns, weights, symmetric } from '../cartography';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MathText } from './MathText';
 import {
@@ -22,6 +24,7 @@ import {
  *  only changes how it is painted. */
 interface ConstellationGraphProps {
   projectId: string;
+  maps: ReturnType<typeof useCartography>;
   graph: { nodes?: any[]; links?: [string, string][]; clusters?: any[] };
   search: string;
   onSearchChange: (v: string) => void;
@@ -59,6 +62,7 @@ const LOOKS = {
 
 export function ConstellationGraph({
   projectId,
+  maps,
   graph,
   search,
   onSearchChange,
@@ -182,13 +186,18 @@ export function ConstellationGraph({
 
     const { nodes, links, clusters, ringR } = layoutRef.current;
     const selObj = selectedIdRef.current ? nodes.find((n) => n.id === selectedIdRef.current) : null;
-    const focus = hoverNodeRef.current || selObj;
+    const focus = nodes.find(n => n.id === hoverNodeRef.current?.id) || selObj;
     const hit = new Set<any>();
     if (focus) {
       hit.add(focus);
-      for (const [a, b] of links) {
-        if (a === focus) hit.add(b);
-        if (b === focus) hit.add(a);
+      for (const [a, b, edge] of links) {
+        if (a === focus || b === focus || (edge && [a.reference, b.reference].includes(focus.id))) {
+          hit.add(a);
+          hit.add(b);
+          if (edge) for (const n of nodes) {
+            if (n.id === a.reference || n.id === b.reference) hit.add(n);
+          }
+        }
       }
     }
     const q = searchRef.current.trim();
@@ -206,13 +215,82 @@ export function ConstellationGraph({
       ctx.restore();
     }
 
-    for (const [a, b] of links) {
-      const on = focus && (a === focus || b === focus);
+    // Thin leaders identify the local steps discussed by a longer claim.
+    // These use the proof color, never a relationship pattern or arrow.
+    for (const claim of nodes) {
+      if (!claim.reference) continue;
+      const ref = nodes.find(n => n.id === claim.reference);
+      if (!ref) continue;
+      const from = scr(ref), to = scr(claim);
+      const on = focus && hit.has(claim) && hit.has(ref);
+      ctx.strokeStyle = on ? clusters[ref.cluster]?.color || brightCol : focus ? L.edgeDim : L.edge;
+      ctx.lineWidth = on ? 1.5 : 0.8;
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+    }
+    for (const [a, b, edge] of links) {
+      const on = focus && (a === focus || b === focus || (edge && hit.has(a) && hit.has(b)));
       const dim = q && !(matches(a) && matches(b));
       ctx.strokeStyle = on ? brightCol : dim ? L.edgeDim : L.edge;
       ctx.lineWidth = on ? 1.7 : 1;
       const pa = scr(a);
       const pb = scr(b);
+      if (edge) {
+        ctx.save();
+        ctx.globalAlpha = dim || (focus && !on) ? 0.16 : on ? 1 : 0.83;
+        const ink = edge.relation === 'contradicts' ? badCol : brightCol;
+        ctx.strokeStyle = ctx.fillStyle = ink;
+        ctx.lineWidth = weights[edge.confidence];
+        ctx.lineCap = 'round';
+        ctx.setLineDash(patterns[edge.relation]);
+        const angle = Math.atan2(pb.y - pa.y, pb.x - pa.x);
+        const length = Math.hypot(pb.x - pa.x, pb.y - pa.y);
+        ctx.translate(pa.x, pa.y);
+        ctx.rotate(angle);
+        const tip = length - nodeRadius(b, v.k) - 3;
+        const start = nodeRadius(a, v.k) + 3;
+        const both = symmetric(edge.relation);
+        const head = Math.min(10, (tip - start) / (both ? 3 : 2));
+        const arrow = (x: number, direction: number) => {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x - direction * head, -head * 0.55);
+          ctx.lineTo(x - direction * head, head * 0.55);
+          ctx.fill();
+        };
+        ctx.beginPath();
+        if (a === b) {
+          ctx.arc(0, -13, 11, 0.68 * Math.PI, 2.32 * Math.PI);
+        } else {
+          ctx.moveTo(start + (both ? head * 0.85 : 0), 0);
+          ctx.lineTo(tip - head * 0.85, 0);
+        }
+        ctx.stroke();
+        if (head > 0) {
+          arrow(tip, 1);
+          if (both) arrow(start, -1);
+        }
+        ctx.restore();
+        if (a.kind === 'claim' && b.kind === 'claim' && a.row === b.row &&
+            length > 52 && (!focus || on)) {
+          const label = edge.relation;
+          ctx.save();
+          ctx.font = '600 10px ' + L.font;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.fillStyle = ink;
+          ctx.strokeStyle = bgCol;
+          ctx.lineWidth = 3;
+          ctx.globalAlpha = dim ? 0.2 : 1;
+          const x = (pa.x + pb.x) / 2;
+          ctx.strokeText(label, x, pa.y - 5);
+          ctx.fillText(label, x, pa.y - 5);
+          ctx.restore();
+        }
+        continue;
+      }
       ctx.beginPath();
       ctx.moveTo(pa.x, pa.y);
       ctx.lineTo(pb.x, pb.y);
@@ -228,7 +306,14 @@ export function ConstellationGraph({
       ctx.globalAlpha = q && !m ? 0.16 : focus && !hit.has(n) ? 0.3 : 1;
       ctx.fillStyle = n.kind === 'theorem' ? (L.diamond ? brightCol : textCol) : clusters[n.cluster]?.color || muteCol;
       ctx.beginPath();
-      if (n.kind === 'bank') {
+      if (n.kind === 'claim') {
+        ctx.fillStyle = brightCol;
+        ctx.moveTo(x, y - r - 1);
+        ctx.lineTo(x + r + 1, y);
+        ctx.lineTo(x, y + r + 1);
+        ctx.lineTo(x - r - 1, y);
+        ctx.closePath();
+      } else if (n.kind === 'bank') {
         ctx.rect(x - r, y - r, 2 * r, 2 * r);
       } else if (n.kind === 'theorem' && L.diamond) {
         const dr = r * 1.25;
@@ -271,7 +356,8 @@ export function ConstellationGraph({
     const pinned = (n: any) => n.kind === 'theorem' || n === focus;
     const rank = (n: any) =>
       pinned(n) ? 0 : q && matches(n) ? 1 : n.kind === 'strategy' && ringColor(n) ? 2 : n.kind === 'strategy' ? 3 : 4;
-    const labelled = nodes.filter((n) => n.kind === 'theorem' || n.kind === 'strategy' || n === focus);
+    const labelled = nodes.filter((n) => n.kind === 'theorem' || n.kind === 'strategy' || n === focus ||
+      (n.kind === 'claim' && (hit.has(n) || (q && matches(n)) || v.k > fitKRef.current * 1.8)));
     labelled.sort((a, b) => rank(a) - rank(b));
     const reqs: LabelRequest[] = labelled.map((n) => {
       const { x, y } = scr(n);
@@ -420,6 +506,19 @@ export function ConstellationGraph({
         best = n;
       }
     }
+    if (best) return best;
+    // A line is a larger target than the endpoint diamonds. Select the
+    // subject so the inspector reads the relationship in its original order.
+    let nearest = 6;
+    for (const [a, b, edge] of layoutRef.current.links) {
+      if (!edge) continue;
+      const p = scr(a), q = scr(b);
+      const dx = q.x - p.x, dy = q.y - p.y;
+      const t = ((px - p.x) * dx + (py - p.y) * dy) / (dx * dx + dy * dy);
+      if (!(t >= 0 && t <= 1)) continue;
+      const d = Math.hypot(px - p.x - t * dx, py - p.y - t * dy);
+      if (d < nearest) { best = a; nearest = d; }
+    }
     return best;
   };
 
@@ -525,6 +624,7 @@ export function ConstellationGraph({
         <button type="button" className="btn-pill" onClick={fit} title="Fit the whole map (0)">
           Fit
         </button>
+        <Cartographer maps={maps} reset={() => { onSelect(null); setHoverNode(null); autoFitRef.current = true; }} />
       </div>
 
       {hoverNode && hoverNode.id !== selectedId ? (

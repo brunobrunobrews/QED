@@ -18,6 +18,8 @@ from decomposition_prover import load_prompt
 
 class PanelRecovery(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        # Isolate this scheduler test from separate private research calls.
+        self.enterContext(patch("knowledge.map_event", AsyncMock(return_value="")))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.out = tmp.name

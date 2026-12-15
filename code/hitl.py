@@ -46,6 +46,11 @@ def _approved_ids(out: str) -> set[str]:
         return set()
 
 
+def approved(out: str, gate_id: str) -> bool:
+    """Check a specific receipt, including gates inherited from a family policy."""
+    return gate_id in _approved_ids(out)
+
+
 def should_pause(out: str, config: dict | None, kind: str, gate_id: str) -> bool:
     """True only when HITL mode is active, this gate is enabled, and not yet approved."""
     import settings as run_settings

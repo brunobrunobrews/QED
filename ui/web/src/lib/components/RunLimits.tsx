@@ -17,23 +17,30 @@ export function RunLimits({ controls, meta, refresh, query }: {
   const quick = controls?.quick;
   if (!quick) return null;
   const saved = controls.config?.usage_limit?.weekly_brakes ?? {};
-  const auto = quick.auto_plan_budget !== false;
-  const plans = quick.plan_budget;
+  const lightbulb = quick.lightbulb !== false;
+  const showConnector = quick.harness_mode !== 'loose'
+    && 'config strategy connector lightbulb chair checkpoint discoveries paused routes'.includes(query);
   const all: Row[] = quick.quota_brakes?.models ?? [];
-  const showPlans = 'config execution limits automatic cover every strategy in auto fresh plans budget auto_plan_budget'.includes(query);
+  const showAdversarial = 'config execution research adversarial verification verifier on-demand counterexample'.includes(query);
+  const showResearch = quick.harness_mode !== 'loose'
+    && 'config execution research quota brakes budget chair review adversarial seminar hybrid bounded competing loose teacher cartographer'.includes(query);
   const rows = 'config run limits model quota brakes weekly remaining percentage safe stop'.includes(query)
     ? all : all.filter(row => (row.key + ' ' + row.label).toLowerCase().includes(query));
-  if (!showPlans && !rows.length) return null;
+  if (!showAdversarial && !showResearch && !showConnector && !rows.length) return null;
 
   async function update(patch: any) {
     setBusy(true);
     try {
-      if (meta) await api.updateConfig(meta.id, { quick: patch });
-      else await api.putDefaults({ quick: patch });
+      const response = meta ? await api.updateConfig(meta.id, { quick: patch }) : await api.putDefaults({ quick: patch });
+      for (const [key, value] of Object.entries(patch)) {
+        if (typeof value === 'boolean' && response.quick?.[key] !== value) {
+          throw new Error('The server did not confirm this change. Check that the updated Harness is running.');
+        }
+      }
       refresh();
-      toast.success(meta ? 'Project limits saved' : 'Default limits saved');
+      toast.success(meta ? 'Project settings saved' : 'Defaults saved');
     } catch (e: any) {
-      toast.error('Limits could not be saved', { description: e.message });
+      toast.error('Settings could not be saved', { description: e.message });
     } finally { setBusy(false); }
   }
 
@@ -45,22 +52,70 @@ export function RunLimits({ controls, meta, refresh, query }: {
   };
 
   return <section className="sec card run-limits">
-    <h3>Run limits</h3>
-    {showPlans && <div className="sw-row sub">
+    <h3>Research and quota</h3>
+    {showResearch && quick.quota_only && <>
       <div>
-        <strong>Cover every strategy in Auto</strong>
-        <div className="fhelp">Tight Auto reserves at least 1.5 fresh plans per mapped strategy, rounded up.
-          Higher manual limits still apply. {plans?.active && <b>{plans.count} strategies / {plans.limit} plans.</b>}
-          {meta?.running && !meta.live_strategy_controls && ' Changing limits reloads this older runner once at a checkpoint.'}</div>
+        <strong>Chair reviews</strong>
+        <div className="fhelp">The Chair reviews each strategy judgment and every {quick.review_every} failed checks.
+          It decides whether to continue, change direction or pause. Plans, edits and retries have no fixed cap.
+          Weekly quota brakes apply separately.</div>
       </div>
-      <div className="limit-action"><b>{auto ? 'On' : 'Off'}</b>
-        <Switch label="Cover every strategy in Auto" checked={auto} disabled={busy}
-          onChange={v => update({ auto_plan_budget: v })} />
+      <div><strong>Focused research</strong>
+        <div className="fhelp">The Chair can commission one assignment in this branch's slot.
+          HITL asks first. Turning off a mode cancels its assignment.</div>
+      </div>
+        <div className="sw-row sub">
+          <div><strong>SEMINAR</strong>
+            <div className="fhelp">The Chair can convene a seminar when progress stalls or at {quick.seminar_chance}% of routine reviews.
+              Family contributors, including provers from unsuccessful branches, give brief talks.
+              Optional Q&amp;A and one shared Coffee follow. Allow three calls per participant plus the Chair’s summary.</div>
+          </div>
+          <div className="limit-action"><b>{quick.seminar ? 'On' : 'Off'}</b>
+            <Switch label="SEMINAR" checked={!!quick.seminar} disabled={busy}
+              onChange={v => update({ seminar: v })} />
+          </div>
+        </div>
+        <div className="sw-row sub">
+          <div><strong>Bounded Loose research</strong>
+            <div className="fhelp">Allow a separate Loose researcher to revisit saved work. HITL asks first.
+              {quick.branches > 1 && ' Multiple slots also require permission for competing research.'}</div>
+          </div>
+          <Switch label="Bounded Loose research" checked={!!quick.hybrid} disabled={busy}
+            onChange={v => update({ hybrid: v })} />
+        </div>
+        <div className="sw-row sub">
+          <div><strong>Competing Loose research</strong>
+            <div className="fhelp">Allow a Loose test alongside Tight work when two or more strategy slots are configured. This can use more quota.</div>
+          </div>
+          <Switch label="Competing Loose research" checked={!!quick.competing} disabled={busy || !quick.hybrid}
+            onChange={v => update({ competing: v })} />
+        </div>
+    </>}
+    {typeof quick.adversarial !== 'boolean' && <div role="alert">Research settings are unavailable. Update the running Harness server to use these controls.</div>}
+    {showAdversarial && typeof quick.adversarial === 'boolean' && <div className="sw-row sub">
+      <div><strong>Adversarial</strong>
+        <div className="fhelp">Any agent can privately ping @adversarial to look for a counterexample before a proof exists.
+          {quick.quota_only && ' The Chair can also commission a search at a review.'} Results are provisional.</div>
+      </div>
+      <div className="limit-action"><b>{quick.adversarial ? 'On' : 'Off'}</b>
+        <Switch label="Adversarial" checked={!!quick.adversarial} disabled={busy}
+          onChange={v => update({ adversarial: v })} />
+      </div>
+    </div>}
+    {showConnector && <div className="sw-row sub">
+      <div>
+        <strong>Connector</strong>
+        <div className="fhelp">Alert the Chair when a finding could unblock another strategy. Uses extra model calls.
+          Turning this off keeps paused routes and Chair checkpoints available.</div>
+      </div>
+      <div className="limit-action"><b>{lightbulb ? 'On' : 'Off'}</b>
+        <Switch label="Connector" checked={lightbulb} disabled={busy}
+          onChange={v => update({ lightbulb: v })} />
       </div>
     </div>}
     {!!rows.length && <>
       <div><strong>Weekly quota brakes</strong>
-        <div className="fhelp">Set the percentage to keep in reserve. Any enabled model at or below its threshold triggers Safe Stop for the project and all attached subprojects. Active calls can use more quota while finishing. Codex models share an account balance.</div>
+        <div className="fhelp">Set the percentage to keep in reserve. {all.every(row => !row.threshold && !row.other) && <b>No weekly reserve is set. </b>} Any enabled model at or below its threshold triggers Safe Stop for the project and all attached subprojects. Active calls can use more quota while finishing. Codex models share the same weekly account quota. Other providers need a local quota meter.</div>
       </div>
       {rows.map(row => {
         const value = edits[row.key] ?? String(saved[row.key] ?? 40);
@@ -72,8 +127,9 @@ export function RunLimits({ controls, meta, refresh, query }: {
             <strong>{row.label}</strong>
             <div className="fhelp">
               {!row.assigned ? 'Unassigned' : meter ? <span title={meter.observed ? 'Reported ' + new Date(meter.observed * 1000).toLocaleString() : undefined}>
-                {meter.remaining}% remaining / {meter.source}
-              </span> : <b>No weekly reading. This brake cannot trigger until data arrives.</b>}
+                {meter.remaining}% of weekly quota left · {meter.source}
+                {meter.reset && <> · Resets {new Date(meter.reset * 1000).toLocaleString()}</>}
+              </span> : <b>Weekly quota unknown. This brake needs a reported percentage to trigger.</b>}
               {row.other && <div>Another project in this tree has a {row.other}% brake for this model.</div>}
             </div>
           </div>

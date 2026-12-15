@@ -462,33 +462,47 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
                 "Ask for new strategies when all were tried",
                 value=bool(stc.get("expand_when_exhausted", True)), key="arch_st_exp", disabled=not st_on),
         }
-        c1, c2, c3 = st.columns(3)
-        out["strategist"].update({
-            "max_expansions": int(c1.number_input(
-                "Expansions", 0, 20, int(stc.get("max_expansions", 1)), key="arch_st_mexp",
-                disabled=not st_on, help="EXPAND rounds before pausing for you.")),
-            "attempts_per_strategy": int(c2.number_input(
-                "Attempts / strategy", 1, 10, int(stc.get("attempts_per_strategy", 2)), key="arch_st_aps",
-                disabled=not st_on, help="Plan attempts while the strategy judge says VIABLE.")),
-            "max_strategies_tried": int(c3.number_input(
-                "Strategy budget", 0, 100, int(stc.get("max_strategies_tried", 0)), key="arch_st_budget",
-                disabled=not st_on, help="Strategies to try before pausing (0 = no limit).")),
-        })
+        policy = decomp_cfg.get("research") or {}
+        if st_on:
+            policy = dict(policy, seminar=st.checkbox("SEMINAR", value=policy.get("seminar", policy.get("conference", True)),
+                                                          key="arch_seminar"))
+        policy = dict(policy, adversarial=st.checkbox("Adversarial (on demand and Chair reviews)",
+                      value=policy.get("adversarial", True), key="arch_adversarial"))
+        hybrid = st_on and st.checkbox("Bounded Loose research", value=policy.get("hybrid", False),
+                                       key="arch_hybrid")
+        competing = hybrid and st.checkbox("Competing Loose research", value=policy.get("competing", False),
+                                           key="arch_competing")
+        out["research"] = dict(policy, hybrid=hybrid, competing=competing)
+        if not st_on:
+            c1, c2, c3 = st.columns(3)
+            out["strategist"].update({
+                "max_expansions": int(c1.number_input(
+                    "Expansions", 0, 20, int(stc.get("max_expansions", 1)), key="arch_st_mexp",
+                    disabled=not st_on, help="EXPAND rounds before pausing for you.")),
+                "attempts_per_strategy": int(c2.number_input(
+                    "Attempts / strategy", 1, 10, int(stc.get("attempts_per_strategy", 2)), key="arch_st_aps",
+                    disabled=not st_on, help="Plan attempts while the strategy judge says VIABLE.")),
+                "max_strategies_tried": int(c3.number_input(
+                    "Strategy budget", 0, 100, int(stc.get("max_strategies_tried", 0)), key="arch_st_budget",
+                    disabled=not st_on, help="Strategies to try before pausing (0 = no limit).")),
+            })
         c1, c2 = st.columns(2)
         out["strategist"].update({
             "stagnation_after": int(c1.number_input(
                 "Stagnation after", 0, 20, int(stc.get("stagnation_after", 3)), key="arch_st_stag",
                 disabled=not st_on, help="Attempts without progress before a reframe review (0 = never).")),
-            "max_reframes": int(c2.number_input("Reframes", 0, 10, int(stc.get("max_reframes", 1)),
-                                                key="arch_st_reframes", disabled=not st_on)),
+            "max_reframes": 0 if st_on else int(c2.number_input("Reframes", 0, 50, int(stc.get("max_reframes", 0)),
+                                                key="arch_st_reframes", disabled=not st_on,
+                                                help="Panel regroups per run (0 = no limit).")),
         })
 
         st.markdown("**Parallel branches**")
         pc = decomp_cfg.get("parallel", {}) or {}
-        c1, c2, c3 = st.columns(3)
-        cross = pc.get("cross_pollinate_after", 2)
-        cross_on = st.checkbox("Cross-pollinate verified results between strategies",
-                               value=cross not in (None, "", "off"), key="arch_par_cross_on")
+        c1, c2 = st.columns(2)
+        lightbulb = st.checkbox("Connector", value=bool(pc.get("lightbulb", True)),
+                                key="arch_lightbulb", help="Alert the Chair to findings that could unblock another route. Turning this off preserves Chair checkpoints.")
+        cross_on = st.checkbox("Cross-pollinate independently reviewed strategies",
+                               value=bool(pc.get("cross_pollinate", False)), key="arch_par_cross_on")
         out["parallel"] = {
             **pc,
             "branches": int(c1.number_input(
@@ -497,11 +511,8 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
                      "Cost grows with the number of branches.")),
             "max_concurrent_agents": int(c2.number_input(
                 "Max concurrent calls", 1, 64, int(pc.get("max_concurrent_agents", 4)), key="arch_par_c")),
-            "cross_pollinate_after": int(c3.number_input(
-                "After rounds", 0, 50, int(cross) if cross_on and str(cross).isdigit() else 2,
-                key="arch_par_r", disabled=not cross_on,
-                help="Judged attempts before a verified result from one strategy is visible to others.")
-            ) if cross_on else "off",
+            "lightbulb": lightbulb,
+            "cross_pollinate": cross_on,
         }
 
         st.markdown("**Lemma bank**")
@@ -510,7 +521,9 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
         out["lemma_bank"] = {
             **lb,
             "enabled": lb_on,
-            "hide_on_rewrite": st.checkbox("Hide strategy lemmas after a REWRITE",
+            "independent_verify": st.checkbox("Independent lemma verification",
+                                              value=bool(lb.get("independent_verify", True)), key="arch_verify_lemmas"),
+            "hide_on_rewrite": st.checkbox("Hide prior lemmas on unmapped attempts",
                                            value=bool(lb.get("hide_on_rewrite", True)),
                                            key="arch_lb_hide", disabled=not lb_on),
             "max_adds_per_call": int(st.number_input("Max lemmas added per prover call", 0, 10,
@@ -561,28 +574,33 @@ def render_config_panel(box=None, base: dict | None = None) -> dict:
     arch = _render_architecture(decomp_cfg, tiers)
 
     with _SB.expander("Decomposition agents", expanded=False):
-        c1, c2, c3 = st.columns(3)
-        max_proof_attempts = c1.number_input(
-            "Max proof attempts",
-            min_value=1, max_value=20,
-            value=int(decomp_cfg.get("max_proof_attempts", 4)),
-            key="decomp_max_proof_attempts",
-            help="Maximum proof attempts per plan revision (REVISE_PROOF).",
-        )
-        max_revisions = c2.number_input(
-            "Max plan revisions",
-            min_value=1, max_value=20,
-            value=int(decomp_cfg.get("max_revisions", 4)),
-            key="decomp_max_revisions",
-            help="Maximum plan revisions per attempt (REVISE_PLAN).",
-        )
-        max_decompositions = c3.number_input(
-            "Max rewrites",
-            min_value=1, max_value=20,
-            value=int(decomp_cfg.get("max_decompositions", 4)),
-            key="decomp_max_decompositions",
-            help="Maximum full rewrites when the strategy map is disabled (REWRITE).",
-        )
+        if arch["strategist"]["enabled"]:
+            max_proof_attempts = decomp_cfg.get("max_proof_attempts", 4)
+            max_revisions = decomp_cfg.get("max_revisions", 4)
+            max_decompositions = decomp_cfg.get("max_decompositions", 4)
+        else:
+            c1, c2, c3 = st.columns(3)
+            max_proof_attempts = c1.number_input(
+                "Max proof attempts",
+                min_value=1, max_value=20,
+                value=int(decomp_cfg.get("max_proof_attempts", 4)),
+                key="decomp_max_proof_attempts",
+                help="Maximum proof attempts per plan revision (REVISE_PROOF).",
+            )
+            max_revisions = c2.number_input(
+                "Max plan revisions",
+                min_value=1, max_value=20,
+                value=int(decomp_cfg.get("max_revisions", 4)),
+                key="decomp_max_revisions",
+                help="Maximum plan revisions per attempt (REVISE_PLAN).",
+            )
+            max_decompositions = c3.number_input(
+                "Max rewrites",
+                min_value=1, max_value=20,
+                value=int(decomp_cfg.get("max_decompositions", 4)),
+                key="decomp_max_decompositions",
+                help="Maximum full rewrites when the strategy map is disabled (REWRITE).",
+            )
         decomp_agents = {
             name: _agent_block(name, models_cfg.get(name, {}), gemini_block, tiers)
             for name in AGENT_NAMES

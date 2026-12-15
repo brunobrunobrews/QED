@@ -47,3 +47,4 @@ html[data-harness=eva] #app .model-confirm, html[data-harness=eva] #app .model-c
 #app .stop-dialog > button + button strong { color: var(--danger, #dc5643); }
 #app .stop-dialog > button span { font-size: .88rem; line-height: 1.4; }
 #app .stop-dialog > button:disabled { cursor: default; opacity: .7; }
+#app .confirm-dialog button.danger { background: var(--danger, #dc5643); border-color: transparent; color: #fff; }

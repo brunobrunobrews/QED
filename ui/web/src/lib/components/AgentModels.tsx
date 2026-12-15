@@ -50,7 +50,7 @@ export function AgentModels({ quick, meta, refresh, dirty, query }: {
         <b>Agent</b><b>Role</b><b>Model</b><b>Effort</b>
         {visible.map(r => <div className="agent-config-row" key={r.id}>
           <span title={r.help}>{r.label}</span>
-          <span>{r.inherit}</span>
+          <span>{r.source === 'Override' ? r.inherit : r.source}</span>
           <select className="sel" disabled={dirty} aria-label={r.label + ' model'} value={r.source === 'Override' ? r.model : 'inherit'}
             onChange={e => {
               const target = e.currentTarget.value;

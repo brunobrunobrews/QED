@@ -1,7 +1,7 @@
 import { toast } from 'sonner';
 import { api } from '../api';
 
-interface Ask { key: string; target: string; text: string; to: string[] }
+interface Ask { sending?: boolean; key: string; target: string; text: string; to: string[] }
 
 export function QueuedAsks({ projectId, items, channel, refresh }: {
   projectId: string;
@@ -24,8 +24,8 @@ export function QueuedAsks({ projectId, items, channel, refresh }: {
     <article key={item.key} className="bmsg me">
       <div className="mhead">
         <strong>@{item.target}</strong>
-        <span className="badge accent">Queued for Continue</span>
-        <button type="button" className="btn-link" onClick={() => cancel(item.key)}>Cancel request</button>
+        <span className="badge accent">{item.sending ? 'Sending before startup' : 'Queued for startup'}</span>
+        {!item.sending && <button type="button" className="btn-link" onClick={() => cancel(item.key)}>Cancel request</button>}
       </div>
       <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.text}</div>
     </article>

@@ -92,7 +92,9 @@ def changed(before: dict, after: dict) -> list[str]:
 def record(out: str, call: str, author: str, model: str, artifacts: list[str],
            bank_ids: list[str] = (), board_ids: list[int] = (), started: float | None = None,
            ok: bool = True) -> dict:
+    import agent_runner
     entry = {
+        "activity": agent_runner.current_activity(),
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "call": call, "author": author, "model": model, "ok": ok,
         "seconds": round(time.time() - started, 1) if started else None,

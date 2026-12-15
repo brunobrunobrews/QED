@@ -119,9 +119,15 @@ async def _run_one(runner, named: dict, item: dict, parent: str, out: str, cfg: 
     if item["context"]:
         prompt += "\n## Context\n" + item["context"] + "\n"
     try:
-        result = await runner(agent_role_cfg=role, prompt=prompt, working_dir=named.get("working_dir"),
-                              config=named.get("config"), claude_opts=named.get("claude_opts"),
-                              tracker=named.get("tracker"), call_name=f"{parent}_subagent")
+        import agent_runner
+        import board
+        focus = board.directed_focus(out, "subagent") if out else ""
+        if focus:
+            prompt += "\nGuidance for helpers (within this assignment only):\n" + focus
+        with agent_runner.activity(**dict(agent_runner.current_activity(), subject=item["task"], task="Delegated task")):
+            result = await runner(agent_role_cfg=role, prompt=prompt, working_dir=named.get("working_dir"),
+                                  config=named.get("config"), claude_opts=named.get("claude_opts"),
+                                  tracker=named.get("tracker"), call_name=f"{parent}_subagent")
         record.update(state="done", result=(result or "")[:RESULT_CHARS])
     except asyncio.CancelledError:
         record.update(state="cancelled")
@@ -139,7 +145,7 @@ def _announce(out: str, parent: str, tasks: list[dict]) -> None:
     try:
         import board
         board.post(out, "orchestrator", f"@{parent or 'agent'} summoned {len(tasks)} subagent(s): "
-                   + "; ".join(t["task"][:120] for t in tasks), to=["human"], type="event",
+                   + "; ".join(t["task"] for t in tasks), to=["human"], type="event",
                    parse_mentions=False)
     except Exception:
         pass

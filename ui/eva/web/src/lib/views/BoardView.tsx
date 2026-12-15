@@ -6,6 +6,7 @@ import { magiDisplayText } from '../magi';
 import { BoardMessage } from '../../../../../web/src/lib/components/BoardMessage';
 import { QueuedAsks } from '../../../../../web/src/lib/components/QueuedAsks';
 import { Switch } from '../../../../../web/src/lib/components/Switch';
+import { handleOf, roleName } from '../../../../../web/src/lib/roles';
 
 interface AgentEntry {
   role: string;
@@ -131,9 +132,10 @@ export function BoardView({
       out.push(t);
     }
     for (const m of mentions || []) {
-      if (!seen.has(m.name) && m.name !== 'human') {
-        seen.add(m.name);
-        out.push({ handle: m.name, label: `@${m.name}`, desc: m.desc });
+      const handle = handleOf(m.name);
+      if (!seen.has(handle) && handle !== 'human') {
+        seen.add(handle);
+        out.push({ handle, label: `@${handle}`, desc: m.desc });
       }
     }
     return out;
@@ -188,7 +190,7 @@ export function BoardView({
           toast.success('Asked @' + magiDisplayText(res.target), { description: 'Waiting for a live reply on the Board.' });
         }
       } else {
-        await api.postBoard(projectId, text, {
+        const res = await api.postBoard(projectId, text, {
           to,
           type: replyTo ? 'answer' : 'info',
           reply_to: replyTo?.id,
@@ -197,7 +199,7 @@ export function BoardView({
         setDraft('');
         setReplyTo(null);
         toast.success(`Queued for @${magiDisplayText(target)}`, {
-          description: 'Will be injected on next pipeline turn.',
+          description: res.mode === 'queued' ? 'Will be posted before proof work starts.' : 'Will be delivered on its next turn.',
         });
       }
       onRefresh();
@@ -353,7 +355,7 @@ export function BoardView({
                     </svg>}
                     <div className="mhead">
                       <strong>
-                        #{m.id} @{magiDisplayText(m.from)}
+                        #{m.id} {magiDisplayText(roleName(m.from))}
                       </strong>
                       <span className="dim">→</span>
                       <span className="mono acc">
@@ -390,7 +392,7 @@ export function BoardView({
                         </button>
                       ) : null}
                     </div>
-                    {m.text ? <BoardMessage key={m.ts} projectId={projectId} message={m} /> : null}
+                    {m.text ? <BoardMessage key={[projectId, m.id, m.ts].join(':')} projectId={projectId} message={m} /> : null}
                   </article>
                 );
               })
@@ -400,7 +402,7 @@ export function BoardView({
               <div key={`pending-${p.id}-${p.role}`} className="bmsg pending">
                 <div className="mhead">
                   <span className="spin" style={{ width: '0.7rem', height: '0.7rem' }} />
-                  <strong>@{magiDisplayText(p.role)}</strong>
+                  <strong>{magiDisplayText(roleName(p.role))}</strong>
                   <span className="muted">is composing a reply to #{p.id}…</span>
                 </div>
               </div>

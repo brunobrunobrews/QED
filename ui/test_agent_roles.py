@@ -50,6 +50,15 @@ class AgentRoles(unittest.TestCase):
         self.assertIn("gpt-custom", rows["strategist_2"]["model"])
         self.assertEqual(server.agents_panel.role_of("strategist_chair_map"), "strategist")
 
+    def test_specialists_follow_live_role_but_keep_pins(self):
+        with tempfile.TemporaryDirectory() as root:
+            model_handoff.publish(root, "run", "architect", "codex", "gpt-new", "high")
+            cfg = projects.apply_quick(self.cfg, cartographer="gpt-pinned", adversarial=True)
+            self.assertIsNone(model_handoff.override(root, "run", cfg, "cartographer"))
+            for role in ("adversarial_reviewer", "lemma_verifier"):
+                key, change = model_handoff.override(root, "run", cfg, role)
+                self.assertEqual((key, change["model"]), ("architect", "gpt-new"))
+
     def test_live_role_and_direct_override(self):
         with tempfile.TemporaryDirectory() as root:
             model_handoff.publish(root, "run", "librarian", "codex", "gpt-new", "high")

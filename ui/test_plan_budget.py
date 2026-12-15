@@ -1,4 +1,4 @@
-"""Offline coverage for the Auto fresh-plan floor and route admission."""
+"""Offline coverage for Chair allocation and route admission with older saved limits."""
 import asyncio
 from pathlib import Path
 import tempfile
@@ -28,9 +28,38 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
             "max_decompositions": 3,
             "models": {"regulator": {"provider": "codex", "model": "gpt-test"}},
             "strategist": {"enabled": True, "count": 3, "max_strategies_tried": 3,
-                           "attempts_per_strategy": 20, "max_reframes": 0, "max_expansions": 0}}}
+                           "attempts_per_strategy": 20, "stagnation_after": 0, "max_expansions": 0}}}
+        self.enterContext(patch.object(dp.research, "checkpoint", AsyncMock(return_value=None)))
         self.enterContext(patch.object(dp, "route_brief", AsyncMock()))
         self.enterContext(patch.object(dp, "run_strategy_judge", AsyncMock(return_value={"verdict": "VIABLE"})))
+
+    def test_chair_reviews_apply_to_new_and_saved_projects(self):
+        path = Path(self.root, "defaults.yaml")
+        path.write_text(yaml.safe_dump(self.cfg), "utf8")
+        with patch.object(projects, "DEFAULTS_PATH", str(path)):
+            template = projects.defaults()
+            self.assertTrue(settings.research(template)["quota_only"])
+            self.assertEqual(template["decomposition"]["max_decompositions"], 3)
+            self.assertTrue(settings.research(self.cfg)["quota_only"])
+            projects.apply_quick(template, quota_only=False)
+            path.write_text(yaml.safe_dump(template), "utf8")
+            self.assertTrue(settings.research(projects.defaults())["quota_only"])
+
+    def test_research_controls_publish_live(self):
+        self.assertTrue(projects.quick(self.cfg)["quota_only"])
+        cfg = projects.apply_quick(self.cfg, quota_only=True, hybrid=True, competing=True, lightbulb=False)
+        self.assertTrue(projects.quick(cfg)["competing"])
+        self.assertTrue(all(projects.quick(cfg)[k] for k in settings.RESEARCH_MODES))
+        projects.apply_quick(cfg, adversarial=False, seminar=False)
+        self.assertFalse(projects.quick(cfg)["lightbulb"])
+        with patch.object(model_runner, "run_id", return_value="live"):
+            run_watch.publish_settings(self.root, "live", cfg)
+            self.assertTrue(settings.research(cfg, self.root)["competing"])
+            self.assertFalse(settings.research(cfg, self.root)["seminar"])
+            self.assertFalse(settings.research(cfg, self.root)["adversarial"])
+            projects.apply_quick(cfg, hybrid=False)
+            run_watch.publish_settings(self.root, "live", cfg)
+            self.assertFalse(settings.research(cfg, self.root)["competing"])
 
     def write_map(self, count, duplicate=False):
         rows = [{"id": f"ST{i}", "name": f"Route {i}"} for i in range(1, count+1)]
@@ -47,29 +76,22 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
         await dp.strategy_for_attempt(state, "problem.tex", "", "", self.cfg, {})
         return strategies.assigned(self.root, attempt)
 
-    def test_distinct_strategies_round_up_and_larger_manual_value_survives(self):
-        self.assertTrue(projects.quick(self.cfg)["auto_plan_budget"])
-        self.assertEqual(self.budget()["limit"], 3)
-        self.write_map(11, duplicate=True)
-        self.assertEqual(self.budget()["limit"], 17)
-        self.assertEqual(server._quick_controls(self.cfg, self.root)["plan_budget"]["count"], 11)
-        self.write_map(14)
-        self.assertEqual(self.budget()["limit"], 21)
-        projects.apply_quick(self.cfg, max_decompositions=30)
-        self.assertEqual(self.budget()["limit"], 30)
-        self.write_map(35)
-        self.assertEqual(self.budget()["limit"], 53)
-        self.assertEqual(projects.quick(self.cfg)["max_decompositions"], 30)
+    def test_distinct_routes_counted_without_a_plan_limit(self):
+        for count in (11, 14, 35):
+            self.write_map(count, duplicate=True)
+            projects.apply_quick(self.cfg, max_decompositions=30)
+            self.assertEqual(self.budget()["count"], count)
+            self.assertIsNone(self.budget()["limit"])
+            self.assertEqual(strategies.route_cap(self.root, self.cfg), 0)
 
-    async def test_every_route_before_retries_can_exhaust_child_budget(self):
+    async def test_old_caps_do_not_limit_route_admission(self):
         self.write_map(11)
-        picks = [await self.choose(a) for a in range(1, 18)]
-        self.assertEqual(len(set(picks)), 11)
+        for i in range(1, 12):
+            strategy = await self.choose(i)
+            self.assertEqual(strategy, f"ST{i}")
+            strategies.mark(self.root, strategy, "failed")
         self.assertEqual(self.budget()["fresh"], 0)
-        self.assertEqual(self.budget()["limit"], 17)
-        self.assertEqual(await self.choose(17), picks[-1])
-        with self.assertRaises(dp.StrategiesExhausted):
-            await self.choose(18)
+        self.assertIsNone(self.budget()["limit"])
 
     async def test_existing_three_route_pause_resumes_without_grant(self):
         self.write_map(11)
@@ -80,11 +102,8 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
         strategies.pause(self.root, 4, "every branch ran out of strategies")
         dec = self.cfg["decomposition"]
         dec["auto_plan_budget"] = False
-        self.assertFalse(strategies.resume_coverage(self.root, self.cfg))
-        dec["auto_plan_budget"] = True
-        dec["hitl"] = {"mode": "hitl"}
-        self.assertFalse(strategies.resume_coverage(self.root, self.cfg))
-        dec["hitl"] = {"mode": "auto"}
+        with patch("hitl.active_gate", return_value={"id": "pending"}):
+            self.assertFalse(strategies.resume_coverage(self.root, self.cfg))
         first = set(strategies.tried(self.root))
 
         async def resume(*args, branch, **kw):
@@ -96,45 +115,39 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
             await dp._run_branches("problem.tex", "", self.root, self.cfg, "", {}, None, None, 1)
             run.assert_awaited_once()
         self.assertEqual(self.budget()["fresh"], 7)
-        self.assertEqual(self.budget()["limit"], 17)
+        self.assertIsNone(self.budget()["limit"])
         self.assertEqual(strategies.budget(self.root), {"extra_strategies": 0, "extra_expansions": 0})
 
     async def test_parallel_assignment_and_expanded_map(self):
         self.write_map(4)
         async def step(line):
             return await self.choose(branches.allocate(self.root, line), line)
-        for _ in range(3):
-            await asyncio.gather(step("b1"), step("b2"))
+        for _ in range(2):
+            picks = await asyncio.gather(step("b1"), step("b2"))
+            for sid in picks:
+                strategies.mark(self.root, sid, "failed")
         self.assertEqual(set(strategies.tried(self.root)), {"ST1", "ST2", "ST3", "ST4"})
         self.write_map(6)
-        self.assertEqual(self.budget()["limit"], 9)
-        for line in ("b1", "b2", "b1"):
-            await step(line)
+        self.assertIsNone(self.budget()["limit"])
+        await asyncio.gather(step("b1"), step("b2"))
         self.assertEqual(self.budget()["fresh"], 0)
 
-    async def test_opt_out_hitl_and_loose_keep_existing_limits(self):
+    def test_only_unmapped_tight_uses_numeric_limits(self):
         self.write_map(8)
-        for patch_cfg in (dict(hitl_mode="hitl"), dict(hitl_mode="auto", harness_mode="loose"),
-                          dict(harness_mode="tight", auto_plan_budget=False)):
-            projects.apply_quick(self.cfg, **patch_cfg)
-            self.assertFalse(self.budget()["active"])
-            self.assertEqual(self.budget()["limit"], 3)
-        for i in range(1, 4):
-            strategies.assign(self.root, i)
-            strategies.mark(self.root, f"ST{i}", "failed")
-        with self.assertRaises(dp.StrategiesExhausted):
-            await self.choose(4)
-        projects.apply_quick(self.cfg, auto_plan_budget=True)
-        self.assertEqual(await self.choose(4), "ST4")
+        for mode in ("auto", "hitl"):
+            projects.apply_quick(self.cfg, hitl_mode=mode, auto_plan_budget=False)
+            self.assertIsNone(self.budget()["limit"])
+        self.cfg["decomposition"]["strategist"]["enabled"] = False
+        self.assertEqual(self.budget()["limit"], 3)
+        projects.apply_quick(self.cfg, harness_mode="loose")
+        self.assertFalse(settings.research(self.cfg)["quota_only"])
 
-    def test_live_mode_and_option_are_run_scoped(self):
+    def test_live_legacy_options_cannot_reinstate_a_cap(self):
         self.write_map(8)
         with patch.dict(model_runner._HB, dir=self.root, switch_run="abc"):
-            for mode, enabled, limit in (("hitl", True, 3), ("auto", False, 3), ("auto", True, 12)):
+            for mode, enabled in (("hitl", True), ("auto", False), ("auto", True)):
                 settings.publish(self.root, "abc", 1, 3, {"mode": mode}, {"auto_plan_budget": enabled})
-                self.assertEqual(self.budget()["limit"], limit)
-            settings.publish(self.root, "old", 1, 3, {"mode":"hitl"})
-            self.assertEqual(self.budget()["limit"], 12)
+                self.assertIsNone(self.budget()["limit"])
 
     async def test_regulator_persists_rewrite_unless_theorem_is_refuted(self):
         self.write_map(5)
@@ -148,11 +161,31 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
             with patch.object(model_runner, "run_model_for_agent", AsyncMock(return_value=text)), patch.object(
                     dp, "load_prompt", return_value="prompt") as load:
                 decision = await dp.run_regulator(state, "", "", self.cfg, "", {})
-            self.assertEqual(load.call_args.kwargs["max_decompositions"], 8)
+            self.assertEqual(load.call_args.kwargs["max_decompositions"], "uncapped")
             self.assertEqual(decision, expected)
             self.assertEqual(dp.parse_regulator_decision(path.read_text()), expected)
 
-    async def test_api_updates_all_live_regulator_limits_and_assignment_cap(self):
+    async def test_connector_and_adversarial_toggle_live_without_reload(self):
+        import lightbulb
+        self.assertTrue(projects.quick(self.cfg)["lightbulb"])
+        projects.save_config(self.root, self.cfg)
+        beat = dict(switch_run="lamp", live_strategy_controls=True, live_branches=True)
+        request = AsyncMock()
+        with patch.object(server, "_resolve_project", return_value=self.root), patch.object(
+                projects, "heartbeat", return_value=beat), patch.dict(model_runner._HB, dir=self.root, switch_run="lamp"), patch.object(
+                run_watch, "upgrade", side_effect=AssertionError("Unnecessary restart")):
+            for value in (False, True):
+                request.json.return_value = dict(id=self.root, quick=dict(lightbulb=value, adversarial=value))
+                response = await server.api_update_config(request)
+                self.assertEqual(response.status_code, 200, response.body)
+                self.assertIs(settings.research(self.cfg, self.root)["adversarial"], value)
+                self.assertIs(projects.quick(projects.config(self.root))["adversarial"], value)
+                self.assertEqual(lightbulb.enabled(self.cfg, self.root), value)
+                self.assertEqual(projects.quick(projects.config(self.root))["lightbulb"], value)
+            request.json.return_value = dict(id=self.root, quick=dict(lightbulb="false"))
+            self.assertEqual((await server.api_update_config(request)).status_code, 400)
+
+    async def test_stale_api_client_cannot_cap_regulator_or_assignment(self):
         self.write_map(3)
         projects.save_config(self.root, self.cfg)
         beat = dict(switch_run="new", live_strategy_controls=True, live_branches=True)
@@ -164,19 +197,18 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
             response = await server.api_update_config(request)
             self.assertEqual(response.status_code, 200, response.body)
             self.assertEqual(settings.limits(self.root, self.cfg), patch_limits)
-            self.assertEqual(self.budget()["limit"], 22)
+            self.assertIsNone(self.budget()["limit"])
             state = dp.DecompositionState(self.root)
             Path(state.get_proof_dir()).mkdir(parents=True, exist_ok=True)
             with patch.object(model_runner, "run_model_for_agent", AsyncMock(return_value="Decision: REWRITE")), patch.object(
                     dp, "load_prompt", return_value="prompt") as prompt:
                 await dp.run_regulator(state, "", "", self.cfg, "", {})
-            for name, value in patch_limits.items():
-                self.assertEqual(prompt.call_args.kwargs[name], value)
+            for name in patch_limits:
+                self.assertEqual(prompt.call_args.kwargs[name], "uncapped")
             strategies.assign(self.root, 1)
             request.json.return_value = dict(id=self.root, quick=dict(auto_plan_budget=False, max_decompositions=1))
             await server.api_update_config(request)
-            with self.assertRaises(dp.StrategiesExhausted):
-                await self.choose(2)
+            self.assertIsNone(self.budget()["limit"])
 
     async def test_branch_crash_drains_siblings_before_exit(self):
         self.write_map(3)
@@ -215,11 +247,10 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(pool.size, 8)
             self.assertEqual(settings.count(self.root, "strategists", 1), 4)
             await pool.close()
-            self.assertEqual(strategies.route_cap(self.root, self.cfg), 1)
+            self.assertEqual(strategies.route_cap(self.root, self.cfg), 0)
             strategies.assign(self.root, 1)
             strategies.mark(self.root, "ST1", "blocked")
-            with self.assertRaises(dp.StrategiesExhausted):
-                await self.choose(2)
+            self.assertIsNone(self.budget()["limit"])
             req.json.return_value = dict(id=self.root, quick=dict(max_strategies_tried=4))
             await server.api_update_config(req)
             self.assertEqual(await self.choose(2), "ST2")
@@ -306,11 +337,11 @@ class SettleTest(unittest.TestCase):
         Path(strategies.map_file(self.root)).write_text(
             yaml.safe_dump({"strategies": [{"id": "ST1", "name": "Route"}]}), "utf8")
 
-    def test_viable_keeps_until_the_allowance_then_closes(self):
+    def test_viable_survives_the_old_allowance(self):
         strategies.assign(self.root, 1)
         self.assertIsNone(strategies.settle(self.root, "ST1", 1, "VIABLE", self.cfg))
         strategies.assign(self.root, 2, keep="ST1")
-        self.assertEqual(strategies.settle(self.root, "ST1", 2, "VIABLE", self.cfg), "exhausted")
+        self.assertIsNone(strategies.settle(self.root, "ST1", 2, "VIABLE", self.cfg))
 
     def test_refuted_closes_at_once(self):
         strategies.assign(self.root, 1)

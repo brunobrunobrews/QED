@@ -91,9 +91,9 @@ export function SettingsView({
         min_strategies: 6,
         max_strategies: 15,
         stagnation_after: 3,
-        max_reframes: 1,
+        max_reframes: 0,
       };
-      next.decomposition.parallel ||= { branches: 1, max_concurrent_agents: 4, cross_pollinate_after: 2 };
+      next.decomposition.parallel ||= { branches: 1, max_concurrent_agents: 4, lightbulb: true, cross_pollinate: false };
       next.decomposition.lemma_bank ||= { enabled: true, hide_on_rewrite: true, max_adds_per_call: 2 };
       next.decomposition.economy ||= {
         prechecks: true,
@@ -113,6 +113,7 @@ export function SettingsView({
   const looseCfg = cfg.loose || { brainstorm: true, max_verify_rounds: 5, max_cost_usd: 0 };
   const writeupCfg = cfg.pipeline?.proof_writeup || { enabled: true, verify_polished: true, export_tex: true };
   const decomp = cfg.decomposition || {};
+  const unmapped = harnessMode === 'tight' && decomp.strategist?.enabled === false;
   const hitlCfg = decomp.hitl || { mode: 'auto', pause_after_map: false, pause_after_plan: false };
   const vcCfg = decomp.verification_cascade || { enabled: false, screen_effort: 'medium', confirm_passes: 1 };
   const stratCfg = decomp.strategist || { enabled: true, count: 3, stagnation_after: 3 };
@@ -413,7 +414,7 @@ export function SettingsView({
         </>
       ) : null}
 
-      {hit('architecture', 'mode', 'tight', 'loose', 'unhobbled', 'writeup', 'simplification', 'strategist', 'brainstorm', 'automatic', 'hitl', 'approval', 'gate', 'prover', 'patch', 'verification', 'cascade', 'strategy', 'parallel', 'lemma', 'economy', 'fresh plans', 'cover every strategy', 'auto_plan_budget', 'max_decompositions', 'max_revisions', 'max_proof_attempts', 'attempts', 'budget', 'revisions') ? (
+      {hit('architecture', 'mode', 'tight', 'loose', 'unhobbled', 'writeup', 'simplification', 'strategist', 'brainstorm', 'automatic', 'hitl', 'approval', 'gate', 'prover', 'patch', 'verification', 'cascade', 'strategy', 'parallel', 'lemma', 'economy', 'fresh plans', 'cover every strategy', 'connector', 'lightbulb', 'chair checkpoint', 'on-demand verifier', 'cross-pollinate', 'cross_pollinate', 'auto_plan_budget', 'max_decompositions', 'max_revisions', 'max_proof_attempts', 'attempts', 'budget', 'revisions') ? (
         <div className="sec card">
           <h3>Execution Mode & Architecture</h3>
 
@@ -567,12 +568,33 @@ export function SettingsView({
             </div>
             <div className="sw-row sub">
               <div>
-                <div>Lemma bank</div>
-                <div className="fhelp">Share verified intermediate results across attempts.</div>
+                <div>Independent lemma verification</div>
+                <div className="fhelp">Agents can request a private check. Failed proofs can yield verified lemmas. Uses additional verifier calls.</div>
+              </div>
+              <Switch checked={lbCfg.independent_verify !== false} label="Independent lemma verification"
+                onChange={v => mutateDecomp(d => { d.lemma_bank.independent_verify = v; })} />
+            </div>
+            {harnessMode !== 'loose' && stratCfg.enabled && (
+              <div className="sw-row sub">
+                <div>
+                  <div>Cross-pollinate strategies</div>
+                  <div className="fhelp">Share other routes' results and gaps directly with planners after independent review.</div>
+                </div>
+                <Switch
+                  checked={parCfg.cross_pollinate === true}
+                  label="Cross-pollinate strategies"
+                  onChange={(v) => mutateDecomp((d) => { d.parallel.cross_pollinate = v; })}
+                />
+              </div>
+            )}
+            <div className="sw-row sub">
+              <div>
+                <div>Knowledge Bank / Local lemmas</div>
+                <div className="fhelp">Share local lemma results across attempts. Family research stays searchable.</div>
               </div>
               <Switch
                 checked={lbCfg.enabled !== false}
-                label="Lemma bank"
+                label="Local lemmas"
                 onChange={(v) => mutateDecomp((d) => { d.lemma_bank.enabled = v; })}
               />
             </div>
@@ -601,7 +623,7 @@ export function SettingsView({
           </div>
 
           <div className="num-grid">
-            <label className="field">
+            {unmapped && <><label className="field">
               <span className="flbl">Fresh plans (REWRITE)</span>
               <input
                 type="number"
@@ -633,7 +655,7 @@ export function SettingsView({
                 onChange={(e) => mutateDecomp((d) => { d.max_proof_attempts = Math.max(1, Math.min(10, Number(e.currentTarget.value) || 1)); })}
               />
               <span className="fhelp">Rewrite or patch the proof text while keeping the exact same step plan.</span>
-            </label>
+            </label></>}
             <label className="field">
               <span className="flbl">{skin.copy.panelSize}</span>
               <input
@@ -643,12 +665,6 @@ export function SettingsView({
                 value={stratCfg.count ?? 3}
                 onChange={(e) => mutateDecomp((d) => { d.strategist.count = Math.max(1, Math.min(5, Number(e.currentTarget.value))); })}
               />
-            </label>
-            <label className="field">
-              <span className="flbl">Distinct strategies to try</span>
-              <input type="number" min={0} value={stratCfg.max_strategies_tried ?? 0}
-                onChange={e => mutateDecomp(d => { d.strategist.max_strategies_tried = Math.max(0, Math.trunc(Number(e.currentTarget.value))); })} />
-              <span className="fhelp">0 means unlimited. Auto coverage still reserves a first try for each route.</span>
             </label>
             <label className="field">
               <span className="flbl">Parallel branches</span>

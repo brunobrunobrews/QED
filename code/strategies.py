@@ -29,11 +29,13 @@ from pathlib import Path
 
 import yaml
 
+import cross_pollination as exchange
+
 from locks import FileLock, read_json, replace_file, windows_file_busy
 
 # failed = refuted by the judge; blocked = theorem-strength gap (reopenable);
 # exhausted = still judged viable but out of attempts.
-STATUSES = ("untried", "active", "paused", "abandoned", "failed", "blocked", "exhausted", "succeeded")
+STATUSES = ("untried", "viable", "active", "paused", "abandoned", "failed", "blocked", "exhausted", "succeeded")
 VERDICTS = ("REFUTED", "BLOCKED", "VIABLE")
 NEXT_RE = re.compile(r"next\s+strategy\s*:\s*\**\s*(ST\d+)", re.I)
 
@@ -270,13 +272,18 @@ def get(out: str, sid: str) -> dict | None:
 
 
 def ordered_untried(out: str) -> list[dict]:
-    m, stat = load_map(out), statuses(out)
+    stat = statuses(out)
+    return [route for route in ranked_routes(out) if stat[route["id"]]["status"] == "untried"]
+
+
+def ranked_routes(out):
+    m = load_map(out)
     by_id = {s["id"]: s for s in m.get("strategies", [])}
     ranking = [str(r) for r in m.get("ranking") or [] if str(r) in by_id]
     rest = sorted((sid for sid in by_id if sid not in ranking),
                   key=lambda sid: (bool(by_id[sid].get("known_failed")),
                                    -_num(by_id[sid].get("promise")), _num(by_id[sid].get("cost"))))
-    return [by_id[sid] for sid in ranking + rest if stat[sid]["status"] == "untried"]
+    return [by_id[sid] for sid in dict.fromkeys(ranking + rest)]
 
 
 def _num(x) -> float:
@@ -286,12 +293,93 @@ def _num(x) -> float:
         return 0.0
 
 
+def assignments(out: str) -> dict[str, str]:
+    """One consistent snapshot, including attempts on other branches."""
+    return _load_status(out)["assignments"]
+
+
+def bank_context(out, attempt):
+    st = _load_status(out)
+    # Keep previously admitted bank entries when a peer finishes another
+    # round. Never let a later exchange change an earlier plan on resume.
+    sid = st["assignments"].get(str(attempt))
+    rounds = st["strategies"].get(sid, {}).get("attempts", [])
+    admitted = set()
+    for a in rounds:
+        admitted.update(st.get("exchanges", {}).get(str(a), {}).values())
+        if a == attempt:
+            break
+    return st["assignments"], admitted if attempt in rounds else set()
+
+
+# Only legacy checkpoints had field caps. Avoid re-reading every judgment
+# artifact on every UI refresh once the full fields are in the checkpoint.
+_LEGACY_CAPS = {"strongest": 400, "gap": 400, "next": 400, "reopen_if": 300,
+                "level_evidence": 400, "if_proved": 1600, "other_gaps": 600}
+
+
+def full_report(out, sid, summary, *, board_post=False):
+    """Recover old clipped fields from the same attempt and matching verdict."""
+    clipped = {key for key, size in _LEGACY_CAPS.items() if len(summary.get(key) or "") == size}
+    if board_post and summary.get("gap"):
+        clipped.add("gap")  # board.post stripped trailing whitespace after clipping
+    if not clipped:
+        return summary
+    if not re.fullmatch(r"ST\d+", sid) or not isinstance(summary.get("attempt"), int):
+        return summary
+    path = Path(out, "strategies", "judgments", f"attempt_{summary['attempt']}_{sid}.md")
+    try:
+        report = parse_judgment(path.read_text("utf-8"))
+    except (OSError, UnicodeError):
+        return summary
+    if report["verdict"] != summary.get("verdict"):
+        return summary
+    if board_post and report["gap"][:160].rstrip() != summary["gap"]:
+        return summary
+    return {**summary, **{k: report[k] for k in clipped
+                          if report[k].startswith(summary[k])}}
+
+
+def transfer_candidates(out, allowance, fresh):
+    import subprojects
+    st = _load_status(out)
+    if any(e.get("revisit") for e in st["strategies"].values()):
+        return {}
+    excluded = {sid for sid, e in st["strategies"].items()
+                if e["status"] == "blocked" and subprojects.holds(out, sid)}
+    excluded.update(q["strategy"] for q in st.get("steering", {}).values())
+    return exchange.review_batch(st, allowance, excluded, fresh)
+
+
+def transfer_review(out, batch, choice):
+    """Publish the comparison and any resulting return in one checkpoint."""
+    accepted = False
+
+    def save(st):
+        nonlocal accepted
+        st["last_exchange_review"] = {sid: j["attempt"] for sid, j in batch["reports"].items()}
+        if not choice:
+            return
+        target, source = choice["target"], choice["source"]
+        e = st["strategies"][target]
+        current = exchange.reports(st)
+        if (e["status"] != "blocked" or e["attempts"][-1] != batch["reports"][target]["attempt"]
+                or any(current.get(k) != batch["reports"][k] for k in (target, source))
+                or any(q["strategy"] == target for q in st.get("steering", {}).values())):
+            return
+        e.update(status="viable", revisit=True, transfer=choice,
+                 note=f"Test {source} on {target}: {choice['mechanism']}")
+        accepted = True
+    _update(out, save)
+    return accepted
+
+
 def assigned(out: str, attempt: int) -> str | None:
-    return _load_status(out)["assignments"].get(str(attempt))
+    return assignments(out).get(str(attempt))
 
 
 def assign(out: str, attempt: int, preferred: str | None = None, keep: str | None = None,
-           *, first_attempt_only=False) -> dict | None:
+           *, first_attempt_only=False, rotate=False, allow_new=True, allowance=2) -> dict | None:
     """Strategy for ``attempt`` (idempotent). ``keep``: continue an active strategy.
     Otherwise ``preferred`` if untried, else the best-ranked untried one.
     None if none is left."""
@@ -300,26 +388,37 @@ def assign(out: str, attempt: int, preferred: str | None = None, keep: str | Non
         sid = st["assignments"].get(str(attempt))
         if sid:
             return get(out, sid)
-        kept = get(out, keep) if keep and st["strategies"].get(keep, {}).get("status") == "active" else None
-        reserved = {req["strategy"] for req in st.get("steering", {}).values()}
-        if kept and kept["id"] in reserved:
-            return None
-        untried = [s for s in ordered_untried(out) if s["id"] not in reserved]
-        if first_attempt_only:
-            untried = [s for s in untried if not st["strategies"].get(s["id"], {}).get("attempts")]
-            kept = None
-        if not kept:
-            priority = next((s for s in untried if st["strategies"].get(s["id"], {}).get("revisit")), None)
-            if priority:
-                preferred = priority["id"]
-        if not untried and not kept:
-            return None
-        pick = kept or next((s for s in untried if s["id"] == preferred), untried[0])
+        if rotate:
+            pick = exchange.choose(st, ranked_routes(out), preferred, keep,
+                                   first_only=first_attempt_only, allow_new=allow_new,
+                                   allowance=allowance)
+            if not pick:
+                return None
+        else:
+            kept = get(out, keep) if keep and st["strategies"].get(keep, {}).get("status") == "active" else None
+            if not allow_new and not kept:
+                return None
+            reserved = {req["strategy"] for req in st.get("steering", {}).values()}
+            if kept and kept["id"] in reserved:
+                return None
+            untried = [s for s in ordered_untried(out) if s["id"] not in reserved]
+            if first_attempt_only:
+                untried = [s for s in untried if not st["strategies"].get(s["id"], {}).get("attempts")]
+                kept = None
+            if not kept:
+                priority = next((s for s in untried if st["strategies"].get(s["id"], {}).get("revisit")), None)
+                if priority:
+                    preferred = priority["id"]
+            if not untried and not kept:
+                return None
+            pick = kept or next((s for s in untried if s["id"] == preferred), untried[0])
         entry = st["strategies"].setdefault(pick["id"], {"status": "untried", "attempts": [], "note": ""})
         entry["status"] = "active"
-        entry.pop("revisit", None)
+        if entry.pop("revisit", None) and "transfer" in entry and "attempt" not in entry["transfer"]:
+            entry["transfer"]["attempt"] = attempt
         entry["attempts"] = sorted(set(entry.get("attempts", [])) | {attempt})
         st["assignments"][str(attempt)] = pick["id"]
+        exchange.freeze(st, attempt, pick["id"])
         _save_status(out, st)
     render(out)
     return pick
@@ -376,12 +475,27 @@ def chair_source(out, head):
 
 def route_cap(out, config):
     import settings
+    if settings.research(config)["quota_only"]:
+        return 0
     limit = settings.plans(out, config)["max_strategies_tried"]
     return limit + budget(out)["extra_strategies"] if limit else 0
 
 
 def _chair_allowed(out, config, sid, target, chair):
-    if not sid or target.get("status") == "paused":
+    if not sid:
+        return True
+    if chair.get("resume"):
+        return target.get("status") == "paused" and target["attempts"][-1:] == [chair["resume"]]
+    if chair.get("research"):
+        import settings
+        return settings.research(config)["quota_only"] and target.get("status", "untried") in ("untried", "viable")
+    if chair.get("lightbulb"):
+        import lightbulb
+        gap = chair["lightbulb"]
+        return (target.get("judgments") and target["judgments"][-1]["attempt"] == gap["gap_attempt"]
+                and (target.get("status") == "paused" or
+                     (target.get("status") in ("blocked", "viable") and lightbulb.spare(out, config, sid, target))))
+    if target.get("status") == "paused":
         return True
     if not chair["operator"] and target.get("status", "untried") != "untried":
         return False
@@ -391,7 +505,7 @@ def _chair_allowed(out, config, sid, target, chair):
     if first and cap and not plans["active"] and len(tried(out)) >= cap:
         return False
     reserve = plans["fresh"] if plans["active"] and not first else 0
-    return plans["used"] + reserve < plans["limit"]
+    return plans["limit"] is None or plans["used"] + reserve < plans["limit"]
 
 
 def steer(out, branch, sid, expected, *, extra=0, config=None, chair=None):
@@ -427,15 +541,17 @@ def steer(out, branch, sid, expected, *, extra=0, config=None, chair=None):
 
 
 def _grant(st, budget, extra):
+    if budget["limit"] is None:
+        return
     st["granted_limit"] = max(budget["limit"], budget["used"]) + extra
     grants = st.setdefault("budget", {"extra_strategies": 0, "extra_expansions": 0})
     grants["extra_strategies"] += extra
 
 
-def _allow_more(entry, config, extra, used=None):
+def _allow_more(entry, config, extra, used=None, out=None):
     """Grant ``extra`` plans on top of what the strategy may already use (never fewer)."""
     import settings
-    base = settings.strategist(config)["attempts_per_strategy"]
+    base = settings.strategist(config, out)["attempts_per_strategy"]
     used = len(entry.get("attempts", [])) if used is None else used
     entry["manual_until"] = max(used, base, entry.get("manual_until", 0)) + extra
 
@@ -449,8 +565,9 @@ def settle(out, sid, attempt, verdict, config):
     """
     import settings
     entry = statuses(out)[sid]
-    allowance = max(settings.strategist(config)["attempts_per_strategy"], entry.get("manual_until", 0))
-    if verdict in ("VIABLE", "UNKNOWN") and len(entry["attempts"]) < allowance:
+    allowance = max(settings.strategist(config, out)["attempts_per_strategy"], entry.get("manual_until", 0))
+    if verdict in ("VIABLE", "UNKNOWN") and (
+            len(entry["attempts"]) < allowance or settings.research(config)["quota_only"]):
         return None
     status = {"REFUTED": "failed", "BLOCKED": "blocked"}.get(verdict, "exhausted")
     mark(out, sid, status, f"attempt {attempt}: {verdict}")
@@ -467,6 +584,10 @@ def decide_switch(out, branch, decision_id, approved):
         if approved:
             chair.update(pending=False, approved=True)
         else:
+            if chair.get("resume"):
+                st.setdefault("pause_reviews", {})[decision_id] = "declined"
+            if chair.get("lightbulb"):
+                st.setdefault("lightbulbs", {})[decision_id] = dict(chair["lightbulb"], state="declined")
             del st["steering"][branch]
     _update(out, update)
 
@@ -482,7 +603,7 @@ def grant_active(out, config, sid, extra):
         if entry.get("status") != "active":
             raise ValueError("The active strategy changed. Refresh the child.")
         _grant(st, plan_budget(out, config), extra)
-        _allow_more(entry, config, extra)
+        _allow_more(entry, config, extra, out=out)
     _update(out, extend)
 
 
@@ -509,6 +630,8 @@ def apply_steering(out, branch, config):
             old = st["assignments"].get(str(current))
             invalid = sid and (not get(out, sid) or subprojects.holds(out, sid)
                                or target["status"] in ("active", "failed", "succeeded"))
+            if target.get("status") == "paused" and target.get("parked_branch") != branch:
+                invalid = True
             if chair:
                 import chair_actions
                 old = chair_source(out, current)
@@ -531,10 +654,17 @@ def apply_steering(out, branch, config):
                 return False
             if not old and current:
                 old = st["assignments"].get(str(branches.previous(out, current)))
-            if old and chair and chair["action"] == "abandon":
+            if old and chair and chair["action"] == "abandon" and (
+                    chair.get("operator") or not _productive(out, entries[old], current)):
                 entries[old].update(status="abandoned", note=chair["reason"])
             elif old and entries[old]["status"] == "active":
-                entries[old].update(status="paused", parked_branch=branch, note="Paused for " + sid)
+                if (chair and (chair.get("resume") or chair.get("lightbulb") or chair.get("research"))
+                        and str(current) not in st["assignments"]):
+                    entries[old].update(status="viable", note="Judged before Chair checkpoint")
+                else:
+                    reason = (chair or {}).get("reason", "")
+                    note = "Paused for " + (sid or "another direction")
+                    entries[old].update(status="paused", parked_branch=branch, note=f"{note}. {reason}".strip())
             if not sid:
                 attempt = (branches.allocate(out, branch) if str(current) in st["assignments"] else current)
             elif target["status"] == "paused":
@@ -544,15 +674,20 @@ def apply_steering(out, branch, config):
             else:
                 # A direct selection authorizes this plan even at a spent cap.
                 # Continuing a parked checkpoint consumes no additional plan.
-                if len(st["assignments"]) >= plan_budget(out, config)["limit"]:
+                cap = plan_budget(out, config)["limit"]
+                if cap is not None and len(st["assignments"]) >= cap:
                     st["granted_limit"] = len(st["assignments"]) + 1
                 attempt = current
                 if not attempt or str(attempt) in st["assignments"]:
                     attempt = branches.allocate(out, branch)
                 target["attempts"].append(attempt)
                 st["assignments"][str(attempt)] = sid
+                exchange.freeze(st, attempt, sid)
+            if chair and chair.get("lightbulb"):
+                st.setdefault("lightbulbs", {})[chair["id"]] = dict(
+                    chair["lightbulb"], state="delivered", delivered=attempt)
             if req["extra"]:
-                _allow_more(target, config, req["extra"], used=used_before)
+                _allow_more(target, config, req["extra"], used=used_before, out=out)
             if sid:
                 entries[sid] = target
                 target.update(status="active", note=chair["reason"] if chair else "Selected by operator")
@@ -568,6 +703,26 @@ def apply_steering(out, branch, config):
 
 
 # --- judgments -------------------------------------------------------------
+
+def _productive(out, entry, attempt):
+    """Reserve permanent automatic retirement for lines without surviving work."""
+    import attempt_store
+    if entry["status"] != "active" or entry["attempts"][-1:] != [attempt]:
+        return False
+    if any(exchange.concrete(j.get("strongest")) for j in entry.get("judgments", [])):
+        return True
+    folder = Path(attempt_store.attempt_dir(out, attempt))
+    return any(f.is_file() and f.stat().st_size for f in folder.glob("revision_*/proof_*/*.md")
+               if f.name in ("proof.md", "key_steps.md"))
+
+
+def parked_routes(out, branch):
+    """A paused attempt belongs to its original branch, even before its first judgment."""
+    import subprojects
+    return {sid: entry for sid, entry in statuses(out).items()
+            if entry["status"] == "paused" and entry.get("parked_branch") == branch
+            and entry["attempts"] and not subprojects.holds(out, sid)}
+
 
 def judgment_file(out: str, attempt: int, sid: str) -> str:
     d = os.path.join(_dir(out), "judgments")
@@ -604,14 +759,11 @@ def record_judgment(out: str, sid: str, attempt: int, j: dict) -> None:
         e = st["strategies"].setdefault(sid, {"status": "untried", "attempts": [], "note": ""})
         e.setdefault("judgments", [])
         if not any(x["attempt"] == attempt for x in e["judgments"]):
-            e["judgments"].append({"attempt": attempt, "verdict": j["verdict"], "gap": j["gap"][:400],
-                                   "strongest": j["strongest"][:400], "next": j["next"][:400],
-                                   "reopen_if": j["reopen_if"][:300], "level": j.get("level"),
+            e["judgments"].append({"attempt": attempt, "verdict": j["verdict"],
+                                   "level": j.get("level"),
                                    "theorem_strength": j.get("theorem_strength", False),
                                    "dependence": j.get("dependence", ""),
-                                   "if_proved": (j.get("if_proved") or "")[:1600],
-                                   "other_gaps": (j.get("other_gaps") or "")[:600],
-                                   "level_evidence": (j.get("level_evidence") or "")[:400]})
+                                   **{field: j.get(field) or "" for field in _LEGACY_CAPS}})
     _update(out, fn)
 
 
@@ -647,6 +799,7 @@ def resume_delegated(out, sid, previous, attempt, request, *, parked=None):
         e.update(status="active", note=note)
         e["attempts"].append(attempt)
         st["assignments"][str(attempt)] = sid
+        exchange.freeze(st, attempt, sid)
         _save_status(out, st)
     render(out)
     return True
@@ -662,7 +815,7 @@ def reopen(out: str, sid: str, mechanism: str, *, prioritize=False) -> None:
         e = st["strategies"].get(sid)
         if e and e["status"] in ("blocked", "exhausted"):
             e["status"] = "untried"
-            e["note"] = f"reopened: {mechanism}"[:200]
+            e["note"] = f"reopened: {mechanism}"
             e["reopened"] = e.get("reopened", 0) + 1
             if prioritize:
                 e["revisit"] = True
@@ -726,6 +879,8 @@ def plan_budget(out, config):
                 and entries.get(sid, {}).get("status", "untried") == "untried")
     used = len(st.get("assignments", {}))
     active = bool(enabled and routes and mode == "auto" and settings.harness_mode(config) == "tight")
+    if settings.research(config)["quota_only"]:
+        return dict(active=False, count=len(routes), fresh=fresh, used=used, limit=None, quota_only=True)
     limit = max(base, (3 * len(routes) + 1) // 2, used + fresh) if active else base
     limit = max(limit, int(st.get("granted_limit", 0)))
     return dict(active=active, count=len(routes), fresh=fresh, used=used, limit=limit)
@@ -765,7 +920,7 @@ def resume_coverage(out, config):
         return False
     import hitl
     plans = plan_budget(out, config)
-    if not plans["active"] or not plans["fresh"] or hitl.active_gate(out):
+    if not (plans["active"] or plans.get("quota_only")) or not plans["fresh"] or hitl.active_gate(out):
         return False
     os.remove(pause_file(out))
     return True
@@ -887,16 +1042,22 @@ def progress_log(out: str) -> list[dict]:
 
 
 def stagnating(out: str, window: int) -> bool:
-    """No judged attempt in the last ``window`` beat the best progress seen
-    before them (and nothing since the last reframe)."""
+    """The last ``window`` judged attempts, all since the last reframe, did not
+    beat the best progress seen before them (none before counts as no progress)."""
     st = _load_status(out)
     log = st.get("progress", [])
-    since = st.get("last_reframe_at", 0)
-    log = log[since:]
-    if window <= 0 or len(log) < window + 1:
+    recent = log[st.get("last_reframe_at", 0):]
+    if window <= 0 or len(recent) < window:
         return False
-    best_before = max(x["reward"] for x in log[:-window])
-    return max(x["reward"] for x in log[-window:]) <= best_before
+    best_before = max((x["reward"] for x in log[:-window]), default=0.0)
+    return max(x["reward"] for x in recent[-window:]) <= best_before
+
+
+def reframe_due(out: str, window: int, cap: int) -> bool:
+    """A stagnation review is due: ``window`` attempts since the last one made
+    no progress, and the run has reviews left (``cap`` 0 means no limit)."""
+    done = sum(1 for r in runs(out) if r["mode"] == "REFRAME")
+    return (cap <= 0 or done < cap) and stagnating(out, window)
 
 
 def preferred_from(text: str) -> str | None:
@@ -917,7 +1078,7 @@ def summary_line(out: str, attempt: int | None = None) -> str:
     return "; ".join(p for p in parts if p)
 
 
-def decomposer_section(out: str, attempt: int) -> str:
+def decomposer_section(out: str, attempt: int, *, independent=False, share=True) -> str:
     """Instructions for the decomposer: the strategy this attempt pursues."""
     sid = assigned(out, attempt)
     s = get(out, sid) if sid else None
@@ -942,9 +1103,22 @@ def decomposer_section(out: str, attempt: int) -> str:
                        ("novelty", "Novelty"), ("kill_criteria", "Kill criteria")):
         if s.get(key):
             lines.append(f"- **{label}:** {s[key]}")
+    if stat[sid].get("judgments"):
+        last = full_report(out, sid, stat[sid]["judgments"][-1])
+        lines.append(f"Your earlier round (qed:a{last['attempt']}) found: {last.get('strongest') or 'no result'}. "
+                     f"Remaining gap: {last.get('gap') or 'undetermined'}.")
     if prior:
         lines += ["", f"This strategy was attempted before. The strategy judge's advice for this attempt: "
                   f"{prior[-1]['next']}", f"Gap last time: {prior[-1]['gap']}"]
+    if independent and not share:
+        lines += ["", "Use your own route history. Work independently of other strategies. "
+                  "Use only evidence supplied for this route and explicit human guidance."]
+        return "\n".join(lines)
+    if independent:
+        routes = {r["id"]: r for r in load_map(out)["strategies"]}
+        lines += ["", exchange.section(_load_status(out), attempt, routes,
+                                     lambda peer, j: full_report(out, peer, j))]
+        return "\n".join(lines)
     if failed:
         lines += ["", "Strategies already tried in this run without success (do not reuse their core "
                   "idea unless you supply a materially new mechanism):"]
@@ -994,10 +1168,12 @@ def render(out: str) -> None:
     for s in m.get("strategies", []):
         v = stat[s["id"]]
         name = str(s.get("name", "")).replace("|", "/") + (" *(known failed)*" if s.get("known_failed") else "")
+        last = full_report(out, s["id"], (v.get("judgments") or [{}])[-1])
+        gap = str(last.get("gap") or v["note"]).replace("|", r"\|").replace("\n", "<br>")
         lines.append(f"| {s['id']} | {name} | {s.get('family', '')} | {s.get('promise', '')} | "
                      f"{s.get('cost', '')} | {v['status']} | {', '.join(map(str, v['attempts']))} | "
                      f"{(v.get('judgments') or [{}])[-1].get('verdict', '')} | "
-                     f"{str((v.get('judgments') or [{}])[-1].get('gap') or v['note']).replace('|', '/')[:160]} |")
+                     f"{gap} |")
     fams = [f for f in m.get("families") or [] if isinstance(f, dict)]
     if fams:
         lines += ["", "## Families", ""]

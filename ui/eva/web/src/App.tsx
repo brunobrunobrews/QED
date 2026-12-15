@@ -27,6 +27,7 @@ import { EvaTicker } from './lib/eva/EvaTicker';
 import { EvaQuotaReestablishment } from './lib/eva/EvaQuotaReestablishment';
 import { EvaAlertFlash, type AlertFlashVariant } from './lib/eva/AlertFlash';
 import { magiDisplayText } from './lib/magi';
+import { roleName } from '../../../web/src/lib/roles';
 
 const seal = new URL('./qed.svg', import.meta.url).href;
 const LENSES = [
@@ -521,7 +522,7 @@ export default function App({session}: {session: HarnessSession}) {
                                 {it.kind === 'question' ? (
                                   <div className="ireply">
                                     <input
-                                      placeholder={`Reply to @${it.from}…`}
+                                      placeholder={`Reply to ${magiDisplayText(roleName(it.from))}…`}
                                       value={inboxReplies[it.msg_id] || ''}
                                       onChange={(e) =>
                                         setInboxReplies((prev) => ({ ...prev, [it.msg_id]: e.currentTarget.value }))

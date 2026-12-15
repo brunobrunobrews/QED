@@ -282,9 +282,10 @@ async def heartbeat_loop(output_dir: str, every: float = 5.0, *, maintenance=Non
 
 
 def _call_started(provider: str, role_cfg: dict, call_name: str) -> int:
+    import agent_runner
     _HB["seq"] += 1
     k = _HB["seq"]
-    _ACTIVE[k] = {"call": call_name or provider, "provider": provider,
+    _ACTIVE[k] = {"activity": agent_runner.current_activity(), "call": call_name or provider, "provider": provider,
                   "model": role_cfg.get("model") or "", "effort": role_cfg.get("reasoning_effort")
                   or role_cfg.get("thinking_level") or "", "branch": _branch(), "started": time.time()}
     write_heartbeat()
@@ -503,7 +504,7 @@ async def wait_for_quota(provider: str, message: str, config: dict | None, waite
     if waited + seconds > s["max_wait_hours"] * 3600:
         return False
     until = datetime.now() + timedelta(seconds=seconds)
-    note = {"provider": provider, "message": str(message)[:300], "at": datetime.now().isoformat(timespec="seconds"),
+    note = {"provider": provider, "message": str(message), "at": datetime.now().isoformat(timespec="seconds"),
             "waiting": True, "until": until.isoformat(timespec="seconds"), "known_reset": bool(reset)}
     if _HB["dir"]:
         try:
@@ -551,7 +552,7 @@ def record_usage_limit(output_dir: str, provider: str, message: str) -> None:
     try:
         os.makedirs(output_dir, exist_ok=True)
         with open(os.path.join(output_dir, USAGE_LIMIT_FILE), "w", encoding="utf-8") as f:
-            json.dump({"provider": provider, "message": str(message)[:300],
+            json.dump({"provider": provider, "message": str(message),
                        "at": datetime.now().isoformat(timespec="seconds")}, f)
     except OSError:
         pass
@@ -569,10 +570,10 @@ def _limit_message(error: str, stdout: str = "") -> str:
     try:
         data = json.loads(stdout)
         if isinstance(data, dict) and isinstance(data.get("result"), str) and data["result"].strip():
-            return data["result"].strip()[:300]
+            return data["result"].strip()
     except (ValueError, TypeError):
         pass
-    return str(error)[:300]
+    return str(error)
 
 
 def claude_result_text(data: object) -> str:
@@ -1615,6 +1616,10 @@ def _board_handle_for_call(call_name: str) -> str:
         return "detailed_verifier"
     if "literature" in cn:
         return "literature_survey"
+    if cn.startswith("verify_writeup_"):
+        return "loose_verifier"
+    if cn == "easy_path_verify":
+        return "detailed_verifier"
     if "writeup" in cn:
         return "proof_writeup"
     if "summary" in cn:
@@ -1628,7 +1633,20 @@ def _board_handle_for_call(call_name: str) -> str:
 
 def _ingest_board_from_call(working_dir: str, call_name: str, response: str) -> None:
     """Record any board-post blocks (or a concise response digest) after an agent call."""
+    if "```qed-finding" in (response or ""):
+        import knowledge
+        response = knowledge.NOTE.sub("", response).strip()
+    if "qed-teacher" in (response or ""):
+        import agent_workspace
+        if agent_workspace.REQUEST.fullmatch(response.strip()):
+            return
+    if "qed-" in (response or "").lower():
+        import private_review
+        if private_review.REQUEST.fullmatch(response) or private_review.ADVERSARIAL_REQUEST.fullmatch(response):
+            return
     handle = _board_handle_for_call(call_name)
+    if re.fullmatch(r"strategist_1_(map|expand|reframe)", call_name):
+        handle = "strategist"  # Solo synthesis is the Chair, not panel seat one.
     if not handle or not working_dir or not (response or "").strip():
         return
     if not (os.path.isfile(os.path.join(working_dir, "problem.tex"))
@@ -1643,6 +1661,14 @@ def _ingest_board_from_call(working_dir: str, call_name: str, response: str) -> 
 
 
 def _model_handle(call_name):
+    # Private reviews inherit live role selections but never publish a Board digest.
+    if call_name.startswith("private_"):
+        import agent_runner
+        import roles
+        job = agent_runner.current_activity()
+        if job.get("guest"):
+            return ""  # Do not apply host model switches to a visiting speaker.
+        return roles.model_role(job.get("handle") or roles.PRIVATE.get(call_name.split("_")[1], ""))
     if call_name == "easy_path_verify":
         return "detailed_verifier"
     if call_name.startswith("verify_writeup_"):
@@ -1789,7 +1815,7 @@ async def _dispatch_agent(
             if warm:
                 instructions = None
         loose_session.update(session_id=sid, session_started=bool(sid), session_model=model, session_provider=provider)
-    handoff = None if scheduled else model_handoff.pending(_HB["dir"], config, _model_handle(call_name), provider, model, live_role, interrupted)
+    handoff = None if scheduled or call_name.startswith("private_") else model_handoff.pending(_HB["dir"], config, _model_handle(call_name), provider, model, live_role, interrupted)
     if handoff:
         prompt += handoff[2]
     hb = _call_started(provider, {**merged_provider_cfg,
@@ -1818,7 +1844,8 @@ async def _dispatch_agent(
                 outcome = "ok"
                 if handoff:
                     model_handoff.consumed(handoff)
-                _ingest_board_from_call(working_dir, call_name, result)
+                if not call_name.startswith("private_"):
+                    _ingest_board_from_call(working_dir, call_name, result)
                 return result
             except asyncio.CancelledError:
                 outcome = "cancelled"
@@ -1839,7 +1866,7 @@ async def _dispatch_agent(
                 limit = exc if isinstance(exc, UsageLimitError) else None
                 # Codex and Gemini report limits as ordinary CLI errors.
                 if limit is None and is_usage_limit(str(exc), (exc.stderr or "")[-2000:], (exc.stdout or "")[-2000:]):
-                    limit = UsageLimitError(exc.provider, "usage_limit", str(exc.args[0] if exc.args else exc)[:300],
+                    limit = UsageLimitError(exc.provider, "usage_limit", str(exc.args[0] if exc.args else exc),
                                             exit_code=exc.exit_code, stderr=exc.stderr, stdout=exc.stdout)
                 if limit is None:
                     raise
