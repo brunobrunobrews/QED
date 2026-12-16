@@ -17,6 +17,7 @@ interface Agent {
   agents?: number;
   now_text: string;
   mode?: string;
+  assignmentLabel?: string;
   now_elapsed: string;
   elapsed_text: string;
   model: string;
@@ -37,7 +38,7 @@ const number = (i: number) => String(i + 1).padStart(2, '0');
 
 export function AgentChannels({ agents, calls, onConnect }: {
   agents: Agent[];
-  calls: { role:string; ok:boolean; call:string; seconds:number }[];
+  calls: { role:string; ok:boolean; call:string; seconds:number; assignmentLabel?:string }[];
   onConnect: (role: string) => void;
 }) {
   if (!agents.length) return null;
@@ -82,14 +83,14 @@ export function AgentChannels({ agents, calls, onConnect }: {
                   d="M0 -7L6.5 -3.5V3.5L0 7L-6.5 3.5V-3.5Z"
                   fill={fill}
                   stroke={stroke}>
-                  {isLiveSlot ? <title>LIVE: {a.now_text || 'running'}</title> : call && <title>{call.call+' / '+call.seconds+'s / '+(call.ok?'OK':'FAILED')}</title>}
+                  {isLiveSlot ? <title>LIVE: {a.now_text || 'running'}</title> : call && <title>{(call.assignmentLabel || call.call)+' / '+call.seconds+'s / '+(call.ok?'OK':'FAILED')}</title>}
                 </path>;
               })}
               <path d="M12 190H82V195H12Z" fill="currentColor"/>
             </svg>
             <b>{magiDisplayText(a.name)}</b>
             <span className="channel-model">{a.model || 'Default'}</span>
-            <small>{a.waiting ? 'QUOTA WAIT' : live ? a.mode || 'LIVE' : a.disabled ? 'OFF' : a.agents ? a.agents + (a.agents === 1 ? ' AGENT' : ' AGENTS') : 'IDLE'}</small>
+            <small>{a.waiting ? 'QUOTA WAIT' : live ? a.assignmentLabel || a.mode || 'LIVE' : a.disabled ? 'OFF' : a.agents ? a.agents + (a.agents === 1 ? ' AGENT' : ' AGENTS') : 'IDLE'}</small>
           </button>
         })}
       </div>
@@ -163,7 +164,7 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
                   <span className="slab-front">
                     <strong>{number(i)}</strong><b>{magiDisplayText(a.name)}</b>
                     <span className="channel-model">{a.model || 'Default'}</span>
-            <small>{a.waiting ? 'QUOTA WAIT' : a.active.length ? a.mode || 'LIVE' : 'STANDBY'}</small>
+                    <small>{a.waiting ? 'QUOTA WAIT' : a.active.length ? a.assignmentLabel || a.mode || 'LIVE' : 'STANDBY'}</small>
                   </span>
                   <span className="slab-back"><strong>{number(i)}</strong><small>Q.E.D.</small></span>
                   <i className="edge-left" /><i className="edge-right" /><i className="edge-top" /><i className="edge-bottom" />

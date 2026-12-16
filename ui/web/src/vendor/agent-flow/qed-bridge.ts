@@ -51,7 +51,7 @@ type Moment =
 
 interface Call {
   call: string; start: number; end: number; active: boolean; waiting: boolean; ok: boolean;
-  mode: string; task: string; subject: string; model: string; artifacts: string[];
+  mode: string; assignmentLabel?: string; task: string; subject: string; model: string; artifacts: string[];
 }
 interface Lane { id: string; name: string; parent: string | null; role: string; handle: string; branch: string; calls: Call[] }
 interface Message { id: string; at: number; from: string; to: string[]; type: string; text: string }
@@ -89,7 +89,7 @@ export function lanesOf(activity: any): Map<string, Lane> {
         const where = shortWhere(handle) || (attempt ? 'a' + attempt : '');
         const base = roleName(handle).split(' · ')[0] || e.role_name || role;
         lanes.set(id, {
-          id, name: unique([base, where, branch !== 'main' ? branch : ''].filter(Boolean).join(' · ')),
+          id, name: unique([base, where, branch !== 'main' && branch !== handle ? branch : ''].filter(Boolean).join(' · ')),
           parent: MAIN, role, handle, branch, calls: [],
         });
       }
@@ -97,7 +97,7 @@ export function lanesOf(activity: any): Map<string, Lane> {
     const act = e.activity || {};
     lanes.get(id)!.calls.push({
       call: e.call, start: Number(e.start), end: Number(e.end), active: !!e.active, waiting: !!e.waiting,
-      ok: e.ok !== false, mode: e.mode || act.mode || '', task: e.task || act.task || '',
+      ok: e.ok !== false, mode: e.mode || act.mode || '', assignmentLabel: e.assignmentLabel, task: e.task || act.task || '',
       subject: e.subject || act.subject || '', model: e.model || '', artifacts: e.artifacts || [],
     });
   }
@@ -215,7 +215,7 @@ export class QedEventStream {
       // The card names who runs the call (Claude Code, Codex or Agy); the mode leads its text.
       const tool = RUNTIME_NAME[runtimeOf(call.model)];
       const what = call.task.replace(new RegExp('^' + call.mode + '\\s*[/·]\\s*', 'i'), '') || call.call;
-      const args = clip([modeName(call.mode), what].filter(Boolean).join(' · '), 80);
+      const args = clip([call.assignmentLabel || modeName(call.mode), what].filter(Boolean).join(' · '), 80);
       const toolUseId = `${node.id}|${call.call}|${Math.round(call.start)}`;
       const parent = node.parent ? lanes.get(node.parent)! : null;
       if (m.kind === 'start') {

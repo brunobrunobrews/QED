@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, connectWs, type ProjectSummary } from './lib/api';
+import { labelActivity } from './lib/activityAssignments';
 import { toast } from 'sonner';
 import type { Prefs } from './lib/views/SettingsView';
 import { useRunSounds } from './lib/runSounds';
@@ -82,6 +83,7 @@ export function useHarness() {
       if (activeIdRef.current === target && order > applied.current.project) {
         applied.current.project = order;
         toast.dismiss('stale-project');
+        labelActivity(snap.activity);
         setProject(snap);
         if (document.activeElement?.id !== 'inline-title') {
           setTitleDraft(snap.meta.name);

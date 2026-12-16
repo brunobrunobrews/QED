@@ -387,7 +387,8 @@ async def run(out, cfg, tracker, batch, orders, branch=None):
             prompt = prompt_text.load("investigations#owner") + "\n" + json.dumps(packet,ensure_ascii=False)
             async with (sp.branch_slot(out, branch) if branch else nullcontext()):
                 answer = await hybrid_chair.work(out, cfg, tracker, role, address,
-                    f"{row['id']}_{len(row['returns'])}", prompt, f"{row['id']} · {row['test']}")
+                    f"{row['id']}_{len(row['returns'])}", prompt, f"{row['id']} · {row['test']}",
+                    assignment="investigation")
             if family_chair.authority(out) != authority:
                 raise ValueError("Family delegation changed.")
             reconcile(out)

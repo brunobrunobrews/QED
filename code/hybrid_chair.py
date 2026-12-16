@@ -136,7 +136,7 @@ async def run_branches(out, cfg, tracker, folder, n, jobs):
             try:
                 answer = await work(out, cfg, tracker, role, addr, n,
                     prompt_text.load("orchestrator/assignments#branch") + "\n"
-                    + json.dumps(packet, ensure_ascii=False), "Hybrid branch · " + question)
+                    + json.dumps(packet, ensure_ascii=False), question, assignment="research_branch")
             finally:
                 dp.CURRENT_BRANCH.reset(token)
             record = dict(number=n, address=addr, question=question, result=answer, done=True)
@@ -156,13 +156,13 @@ async def run_branches(out, cfg, tracker, folder, n, jobs):
     return results
 
 
-async def work(out, cfg, tracker, role, address, number, prompt, task):
+async def work(out, cfg, tracker, role, address, number, prompt, task, *, assignment=None):
     name = f"hybrid_{address}_{number}"
     params = dict(agent_role_cfg=seminar.model(cfg, role), config=cfg, working_dir=out,
                   prompt=prompt, tracker=tracker, call_name=name,
                   instructions=prompt_text.load("orchestrator/assignments#scope"))
     mode = "loose" if settings.harness_mode(cfg) == "loose" else "hybrid"
-    with agent_runner.activity(handle=role, address=address, mode=mode, task=task):
+    with agent_runner.activity(handle=role, address=address, mode=mode, task=task, assignment=assignment):
         return await agent_runner.with_tools(agent_runner.current(), (), params)
 
 
@@ -307,7 +307,7 @@ async def run(out, cfg, tracker, prompts, opts, survey, pipeline):
                                   guidance=dialogue.context(out, address))
                     result = await work(out, cfg, tracker, role, address, n,
                         prompt_text.load("orchestrator/assignments#summon") + "\n"
-                        + json.dumps(prompt, ensure_ascii=False), f"Hybrid · @{address} · {row['question']}")
+                        + json.dumps(prompt, ensure_ascii=False), row["question"], assignment="consultation")
                     board.ingest_response_posts(out, address, result, call_name=address)
                     sp.write(knowledge.folder(out)/f"finding-hybrid-{n}.json",
                              dict(assignment=dict(kind="summon", agent=address, question=row["question"]),

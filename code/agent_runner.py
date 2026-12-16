@@ -108,7 +108,10 @@ async def call(*args, **kwargs) -> str:
             focus = board.directed_focus(out, "escalated_verifier")
             if focus:
                 kwargs["instructions"] = (kwargs.get("instructions") or "") + "\nReview focus:\n" + focus
-    with activity(**job, mode=settings.harness_mode(named.get("config")), route=route,
+    mode = settings.harness_mode(named.get("config"))
+    if mode == "tight" and not call_name.startswith("loose_"):
+        job["assignment"] = "pipeline"
+    with activity(**job, mode=mode, route=route,
                   attempt=state.attempt if state else None):
         return await with_tools(current(), args, kwargs)
 

@@ -126,7 +126,8 @@ function RoleAgents({ row, close }: { row: any; close: () => void }) {
             <div className="ra-line">
               <strong>{a.handle && a.handle !== row.role ? roleName(a.handle) : row.name}</strong>
               {a.handle && a.handle !== row.role ? <span className="mono muted">@{publicHandle(a.handle)}</span> : null}
-              {a.waiting_until ? <span className="badge warn">Waiting for quota</span> : <span className="badge accent">{a.mode}</span>}
+              <span className="badge accent">{a.assignmentLabel || a.mode}</span>
+              {a.waiting_until && <span className="badge warn">Waiting for quota</span>}
               <span className="mono muted ra-meta">
                 {[a.model, a.effort].filter(Boolean).join(' ')} · {fmtDur(a.elapsed)}
               </span>
@@ -326,7 +327,7 @@ export function ActivityView({ projectId, activity, onConnect = () => {}, projec
                         type="button"
                         className={`bar${ev.active ? ' live' : ''}${!ev.ok ? ' bad' : ''}${selectedCall === ev ? ' picked' : ''}${!lbl ? ' micro' : ''}`}
                         style={{ left: `${left}%`, width: `${width}%`, background: ev.color }}
-                        title={`${roleText(ev.role_name)} (${ev.call}) · ${ev.model || 'default'} · ${fmtDur(ev.seconds)}`}
+                        title={[roleText(ev.role_name), ev.assignmentLabel || ev.mode, ev.task, ev.model || 'default', fmtDur(ev.seconds)].filter(Boolean).join(' · ')}
                         onClick={() => setSelection(selectedCall === ev ? null :
                           { projectId, branch: lane.branch, call: ev.call, start: ev.start })}
                       >
@@ -345,7 +346,8 @@ export function ActivityView({ projectId, activity, onConnect = () => {}, projec
             <div className="cp-top">
               <div className="cp-left">
                 <strong>{roleText(selectedCall.role_name)}</strong>
-                <span>{selectedCall.mode} / {selectedCall.task}</span>
+                <span className="badge accent">{selectedCall.assignmentLabel || selectedCall.mode}</span>
+                <span>{selectedCall.task}</span>
                 <span className={`badge ${selectedCall.active ? 'accent' : selectedCall.ok ? 'ok' : 'bad'}`}>
                   <i />
                   {selectedCall.waiting ? 'waiting for quota' : selectedCall.active ? 'running' : selectedCall.ok ? 'ok' : 'failed'}
@@ -424,7 +426,7 @@ export function ActivityView({ projectId, activity, onConnect = () => {}, projec
                   <i style={{ background: c.color }} />
                   {'@' + roleText(publicHandle(c.author.slice(1)))}
                 </span>
-                <span className="mono tcall" title={c.call}>{c.call}</span>
+                <span className="mono tcall" title={c.call}>{c.assignmentLabel ? [c.assignmentLabel, c.task].filter(Boolean).join(' · ') : c.call}</span>
                 <span className="mono muted tmodel" title={c.model || '—'}>{c.model || '—'}</span>
                 <span className="mono muted tdur">{c.seconds}s</span>
                 <span className={`badge ${c.ok ? 'ok' : 'bad'}`}>
