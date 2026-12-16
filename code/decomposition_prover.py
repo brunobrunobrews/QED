@@ -16,6 +16,7 @@ Pipeline flow:
 This is the Stage 1 prover orchestrated by pipeline.py.
 """
 
+import prompt_text
 import asyncio
 import live_branches
 import agent_runner
@@ -59,9 +60,9 @@ from model_runner import (ModelRunnerError, UsageLimitError, make_claude_options
 # Configuration defaults
 # ---------------------------------------------------------------------------
 
-MATH_SKILL_PATH = Path(__file__).resolve().parents[1] / "skill" / "super_math_skill.md"
+MATH_SKILL_PATH = Path(__file__).resolve().parents[1] / "prompts" / "guides" / "mathematics.md"
 # The strategist maps routes; the proof-writing manual above pushed it into proving them.
-STRATEGIST_SKILL_PATH = Path(__file__).resolve().parents[1] / "skill" / "strategist_skill.md"
+STRATEGIST_SKILL_PATH = Path(__file__).resolve().parents[1] / "prompts" / "guides" / "strategy.md"
 
 # Defaults come from config.yaml (settings.defaults()); roles resolve in roles.py.
 
@@ -213,6 +214,11 @@ def agent_instructions(output_dir: str, handle: str, *extra: str | None) -> str:
         parts.append(research.instructions(output_dir, current.branch, current.attempt))
     try:
         unread = board.unread_for(output_dir, handle, cursor=instance(handle))
+        # Briefs to this exact assignment (e.g. @key_prover_a8_r3_p1) are stored under that address.
+        if current and current.output_dir == output_dir and board.address(addr := _role_call_name(handle, current)):
+            seen = {m["id"] for m in unread}
+            unread = sorted(unread + [m for m in board.unread_for(output_dir, addr) if m["id"] not in seen],
+                            key=lambda m: m["id"])
         parts.append(board.agent_instructions(output_dir, handle, unread=unread))
     except Exception as exc:  # the board must never break a run
         print(f"[DecompProver] board unavailable for @{handle}: {exc}")
@@ -418,7 +424,7 @@ async def _collect_strategy_map(state, mode, tag, problem_file, related_work_fil
         draft = strategist_panel.draft_path(out, tag)
         role_cfg = roles.seat(config, 1)
         prompt = load_prompt(
-            prompts_dir, "decomposition-prover/strategist.md",
+            prompts_dir, "orchestrator/map.md",
             mode=mode, problem_file=problem_file, related_work_file=related_work_file,
             human_help_file=os.path.join(out, "human_help", "additional_prove_human_help_global.md"),
             brief_file=os.path.join(out, "human_help", "strategist_brief.md"),
@@ -436,8 +442,7 @@ async def _collect_strategy_map(state, mode, tag, problem_file, related_work_fil
         if not os.path.isfile(prior) and mode == "MAP" and not strategies.map_ready(out):
             prior = strategies.map_file(out)  # incremental draft from an older runner
         if os.path.isfile(prior):
-            prompt += (f"\nAn earlier draft is available at `{prior}`. Resume any usable work. "
-                       f"Write the complete result to `{draft}`.\n")
+            prompt += ("\n" + prompt_text.load("orchestrator/map_context#resume", prior=prior, draft=draft) + "\n")
         if decomp_logger:
             decomp_logger.log_agent_call("strategist", f"{mode} mode", role_cfg["provider"],
                                          {"attempt": state.attempt})
@@ -472,7 +477,7 @@ async def run_strategy_judge(state, sid: str, attempt: int, problem_file: str, p
                    if a < attempt]
         role_cfg = roles.agent(config, "strategy_judge")
         prompt = load_prompt(
-            prompts_dir, "decomposition-prover/strategy_judge.md",
+            prompts_dir, "tight/strategy_judge.md",
             strategy_id=sid, problem_file=problem_file, strategies_file=strategies.map_file(out),
             plan_history_file=state.get_plan_history_file(attempt), attempt_dir=att_dir,
             regulator_file=decisions[-1] if decisions else "",
@@ -523,7 +528,7 @@ def judgment_to_bank(state, sid: str, attempt: int, j: dict) -> None:
 
 
 async def review_blocker(out, sid, attempt, config, claude_opts, tracker):
-    """One optional Chair decision after the judge retires an attempted route."""
+    """One optional Orchestrator decision after the judge retires an attempted route."""
     if not os.environ.get("QED_HARNESS") or not subprojects.enabled(out, config):
         return
     stat = strategies.statuses(out).get(sid, {})
@@ -544,7 +549,7 @@ async def review_blocker(out, sid, attempt, config, claude_opts, tracker):
     role = roles.agent(config, "strategist")
     try:
         choices = chair_actions.portfolio(out, config)
-        prompt = subprojects.review_prompt(out, sid, step) + chair_actions.instructions(out, choices)
+        prompt = subprojects.review_prompt(out, sid, step, config) + chair_actions.instructions(out, choices)
         response = await agent_runner.call(
             agent_role_cfg=role, prompt=prompt, working_dir=out, config=config,
             claude_opts=get_claude_opts_for_role(config, role) if role["provider"] == "claude" else claude_opts,
@@ -583,7 +588,7 @@ async def review_transfers(state, config, claude_opts, tracker, scfg, budget):
             config=config, claude_opts=get_claude_opts_for_role(config, role)
             if role["provider"] == "claude" else claude_opts, tracker=tracker,
             call_name=f"strategist_cross_pollinate_a{state.attempt}",
-            instructions="Chair review of possible transfers between independently developed routes.")
+            instructions=prompt_text.load("orchestrator/map_context#transfers"))
         choice = exchange.decision(reply, batch)
         with subprojects.lock(out):
             if choice and subprojects.holds(out, choice["target"]):
@@ -666,7 +671,7 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
         # Wait outside both the selection lock and the model semaphore. A resumed
         # branch may already have recorded the judgment before it was stopped.
         resumed = prev and await subprojects.await_result(out, prev, prev_attempt, state.attempt)
-        # Unproved and refuted children also release the slot. Teach the Chair
+        # Unproved and refuted children also release the slot. Teach the Orchestrator
         # before it decides what to fund, including when there is no proof.
         await family_chair.brief_children(out, config, tracker, state.branch)
         if resumed:
@@ -701,7 +706,7 @@ async def strategy_for_attempt(state, problem_file: str, related_work_file: str,
                                       f"{scfg['stagnation_after']} attempts; strategist reframes")
                     decomp_logger.board_event(
                         f"Stagnation: the last {scfg['stagnation_after']} attempts made no progress. "
-                        "@strategist is reviewing the failed routes and the assumptions they share.",
+                        "@orchestrator is reviewing the failed routes and the assumptions they share.",
                         to=["all"], type="info")
                 await run_strategist(state, "REFRAME", problem_file, related_work_file, prompts_dir,
                                      config, claude_opts, decomp_logger, tracker)
@@ -796,13 +801,10 @@ def incremental_section(state, config: dict, proof_file: str) -> str:
     deps = prechecks.dependents(state.load_decomposition() or {}, changed)
     report = _previous_verification_file(prev_dir)
     return (
-        "## Incremental screening\n\n"
-        f"This proof is a targeted revision of the previous attempt (`{os.path.join(prev_dir, 'proof.md')}`). "
-        f"Sections changed: {', '.join(changed)}. Steps that depend on them: {', '.join(deps) or 'none'}. "
-        + (f"The previous attempt's verification report is `{report}`. " if report else "")
-        + "Concentrate on the changed sections, their dependents, the GOAL assembly and anything "
-        "the previous report flagged; you may skim unchanged sections. A full, independent "
-        "verification of the whole proof follows if you find no definite defect."
+        prompt_text.load("tight/verification#incremental", previous=os.path.join(prev_dir, "proof.md"),
+                         changed=", ".join(changed), dependents=", ".join(deps) or "none") + " "
+        + (prompt_text.load("tight/verification#previous", report=report) + " " if report else "")
+        + prompt_text.load("tight/verification#focus")
     )
 
 
@@ -1023,34 +1025,6 @@ def parse_regulator_decision(response: str) -> str:
         if f"DECISION: {decision}" in response_upper:
             return decision
     return "REVISE_PROOF"
-
-
-# Appended to the regulator's system prompt: localize failures so the next
-# proof attempt can be a targeted patch instead of a full rewrite.
-REGULATOR_EXTRA = """## Localizing the failure (required)
-
-Besides your decision, write one line exactly of the form
-
-    Failing steps: STEP_ID, STEP_ID
-
-listing the decomposition step IDs whose proof text must change, or
-`Failing steps: UNKNOWN` if the failure cannot be localized to specific steps.
-Include a key step if the failure involves it. With REVISE_PROOF, only the
-listed steps are rewritten; everything else is kept verbatim.
-
-If the input is an escalation from a prover (verification phase
-"escalation"), judge its evidence. An escalation with a counterexample or a
-precise obstruction usually calls for REVISE_PLAN or REWRITE; an unsupported
-one (the step is merely hard) calls for REVISE_PROOF, and you should say why.
-
-Phase "integrity" means the detail prover altered the architect's key-step
-blocks. The key steps themselves are not at fault: choose REVISE_PROOF and
-list only the non-key steps whose sections must change (or UNKNOWN).
-
-Phase "outcome" means the prover reported a counterexample or an incomplete
-attempt (a `## Outcome` section) instead of a proof. Judge whether the
-reported gap is real and which steps it affects.
-"""
 
 
 def parse_failing_steps(text: str) -> list[str] | None:
@@ -1627,7 +1601,7 @@ async def run_decomposer(
 
     prompt = load_prompt(
         prompts_dir,
-        "decomposition-prover/decomposition.md",
+        "tight/decomposer.md",
         mode=mode,
         problem_file=problem_file,
         related_work_file=related_work_file,
@@ -1700,38 +1674,6 @@ async def run_decomposer(
     return decomposition
 
 
-SPLIT_DETAIL_INSTRUCTIONS = """\
-## Split mode: you are the detail prover (`@detail_prover`, worker)
-
-The architect (`@key_prover`) has already proved the key steps in
-`{key_steps_file}`. Your job:
-
-1. Prove every step that is NOT a key step, rigorously, including every claim
-   listed under "Relies on." in the key-step file, exactly as stated there.
-2. Assemble the complete proof in the required output format. Insert each
-   key step's `<key-original-step>` block **verbatim**: do not edit, shorten
-   or "fix" it. A Python check compares them character for character
-   (whitespace aside) and rejects the proof if they differ.
-3. If you believe a key step is wrong, or a step you must prove is false or
-   cannot be proved as stated, escalate on the board with your evidence (see
-   below). Do not change the plan or the key steps yourself.
-
-Spend your effort on the non-key steps; the key steps are done.
-"""
-
-PATCH_INSTRUCTIONS = """\
-## Patch mode: targeted revision
-
-The previous proof has been copied to the output file `{output_file}`. Edit it
-in place with the Edit tool. Rewrite only the sections for these steps:
-{patch_steps}. Keep every other section verbatim, then make sure the proof
-still reads coherently (fix references and the assembly where the changed
-steps are used). The verification feedback explains what failed.
-`PROBLEM_STATEMENT` means the Problem Statement section (copy the problem
-verbatim); `CITATIONS` means fix the `<cite>` tags wherever they occur.
-{key_note}"""
-
-
 WRITING_MARKER = ".writing"   # in a proof dir while its proof is being written
 KEY_DONE_MARKER = ".key_done"  # key_steps.md of this proof is complete
 
@@ -1800,7 +1742,7 @@ async def run_single_prover(
     if patch_steps and patch_source and os.path.exists(patch_source):
         if os.path.abspath(patch_source) != os.path.abspath(output_file):
             write_file(output_file, read_file(patch_source))
-        instructions.append(PATCH_INSTRUCTIONS.format(
+        instructions.append(prompt_text.load("tight/prover_patch").format(
             output_file=output_file, patch_steps=", ".join(patch_steps), key_note=key_note))
     elif patch_steps:
         patch_steps = None  # nothing to patch: write the proof in full
@@ -1809,7 +1751,7 @@ async def run_single_prover(
 
     prompt = load_prompt(
         prompts_dir,
-        "decomposition-prover/single_prover.md",
+        "tight/single_prover.md",
         problem_file=problem_file,
         related_work_file=related_work_file,
         decomposition_file=decomposition_file,
@@ -1898,7 +1840,7 @@ async def run_key_prover(
 
     prompt = load_prompt(
         prompts_dir,
-        "decomposition-prover/key_prover.md",
+        "tight/key_prover.md",
         mode=mode,
         revise_steps=", ".join(revise_steps or []) or "(all key steps)",
         problem_file=problem_file,
@@ -2010,14 +1952,13 @@ async def run_proof_writers(
             raise _SwitchStrategy()
 
     detail_extra = "\n\n".join(filter(None, [
-        SPLIT_DETAIL_INSTRUCTIONS.format(key_steps_file=key_file),
+        (prompt_text.load("tight/detail_prover") + "\n").format(key_steps_file=key_file),
         lemma_bank.cited_section(state.output_dir, read_file(key_file), attempt=state.attempt)
         if settings.bank(config)["enabled"] else "",
     ]))
     key_note = ""
     if failing_keys:
-        key_note = (f"The key steps {', '.join(failing_keys)} were revised in {key_file}: "
-                    f"replace their blocks in the proof with the new ones verbatim.")
+        key_note = prompt_text.load("tight/prover_context#revised", steps=", ".join(failing_keys), key_file=key_file)
     await run_single_prover(
         **common, role="detail_prover",
         extra_instructions=detail_extra,
@@ -2037,9 +1978,8 @@ async def run_proof_writers(
             **common, role="detail_prover",
             extra_instructions=detail_extra,
             patch_steps=["(key-step blocks only)"], patch_source=proof_file,
-            key_note=(f"The proof does not contain these key-step blocks verbatim. Copy each "
-                      f"<key-original-step> block from {key_file} into the proof exactly, "
-                      f"replacing your altered version:\n- " + "\n- ".join(missing)),
+            key_note=prompt_text.load("tight/prover_context#restore", key_file=key_file,
+                                      missing="\n- ".join(missing)),
         )
         missing = check_key_step_integrity(read_file(key_file), read_file(proof_file))
         escalations = board.escalations_since(state.output_dir, since, senders=["key_prover", "detail_prover"])
@@ -2135,7 +2075,7 @@ untried_strategies_remaining: {untried_strats}
 
     prompt = load_prompt(
         prompts_dir,
-        "decomposition-prover/regulator.md",
+        "tight/regulator.md",
         mode=mode,
         state_file=state_content,
         decomposition_file=os.path.join(state.get_revision_dir(), "decomposition.yaml"),
@@ -2151,9 +2091,7 @@ untried_strategies_remaining: {untried_strats}
     )
 
     if budget.get("quota_only"):
-        prompt += ("\nQuota-based research. Plans, revisions and proof attempts are history only. "
-                   "Classify the mathematical failure. Never escalate or stop based on counts. "
-                   "The Chair decides whether further research has a specific purpose.\n")
+        prompt += ("\n" + prompt_text.load("tight/regulator_context#research") + "\n")
     if decomp_logger:
         if mode == "FINAL":
             decomp_logger.log_agent_call(
@@ -2184,7 +2122,7 @@ untried_strategies_remaining: {untried_strats}
         claude_opts=get_claude_opts_for_role(config, role_cfg) if model_provider == "claude" else claude_opts,
         tracker=tracker,
         call_name=f"regulator_{mode.lower()}_a{state.attempt}_r{state.revision}_p{state.proof}",
-        instructions=agent_instructions(state.output_dir, "regulator", REGULATOR_EXTRA,
+        instructions=agent_instructions(state.output_dir, "regulator", (prompt_text.load("tight/regulator_context#failure") + "\n"),
                                         strategies.regulator_section(state.output_dir, state.attempt)),
     )
 
@@ -2278,7 +2216,7 @@ async def run_structural_verification(
 
     prompt = load_prompt(
         prompts_dir,
-        "decomposition-prover/proof_verify_structural.md",
+        "tight/structural_verifier.md",
         problem_file=problem_file,
         proof_file=proof_file,
         decomposition_file=decomposition_file,
@@ -2360,7 +2298,7 @@ async def run_detailed_verification(
 
     prompt = load_prompt(
         prompts_dir,
-        "decomposition-prover/proof_verify_detailed.md",
+        "tight/detailed_verifier.md",
         problem_file=problem_file,
         proof_file=proof_file,
         structural_report_file=structural_report_file,
@@ -2412,22 +2350,6 @@ def reports_pass(*paths: str) -> bool:
 # Verification cascade
 # ---------------------------------------------------------------------------
 
-SCREEN_INSTRUCTIONS = """\
-You are the SCREENING pass of a two-stage verification cascade. A separate,
-independent full-effort verifier decides acceptance; your job is to reject,
-cheaply, proofs that contain a definite defect.
-
-- Set the Overall Verdict to FAIL only if you found at least one definite
-  defect. For each, quote its exact location and explain concretely why it is
-  wrong (a false claim, a missing case, a misquoted or unverifiable citation,
-  a changed problem statement, a gap the proof itself acknowledges).
-- Doubt alone is not a defect. If a step is merely unverified or uncertain,
-  do not fail the proof for it: list it under a heading
-  "Items for the confirmation pass". In the Summary table, a phase whose only
-  issues are uncertain items is PASS in this screening pass.
-- Follow the report template, but be brief on phases that clearly pass.
-"""
-
 
 def _report_nonempty(path: str) -> bool:
     return bool(read_file(path).strip())
@@ -2438,18 +2360,6 @@ def _combined_feedback(structural_file: str, detailed_file: str) -> str:
     detailed = read_file(detailed_file)
     return (f"# Structural Verification\n\n{structural}\n\n---\n\n"
             f"# Detailed Verification\n\n{detailed}")
-
-
-CANNOT_FOLLOW_INSTRUCTIONS = """## When you cannot follow a step
-
-Distinguish "this step is wrong" from "I cannot follow this step". If you find
-a definite error, report it as usual. If instead you lose the argument (a
-step may well be correct but you cannot verify it), post a `cannot_follow`
-message on the board with `--refs STEP_ID`, saying exactly where and why you
-lost it. Then finish your report, listing those steps as UNVERIFIED. A
-stronger verifier will re-run this pass; do not FAIL a step only because you
-could not follow it.
-"""
 
 
 def _join(*parts: str | None) -> str:
@@ -2565,7 +2475,7 @@ async def run_verification_cascade(
         if not escalate or _report_nonempty(path) or _same_as_verifier(handle):
             return await run(name, *args, instructions=extra or None)
         since = board.last_id(state.output_dir)
-        await run(name, *args, instructions=_join(extra, CANNOT_FOLLOW_INSTRUCTIONS))
+        await run(name, *args, instructions=_join(extra, (prompt_text.load("tight/verification#unclear") + "\n")))
         lost = board.escalations_since(state.output_dir, since, senders=[handle],
                                        types=("cannot_follow",))
         if not lost:
@@ -2579,9 +2489,7 @@ async def run_verification_cascade(
                 f"re-running the {kind} pass at tier {tier}.", type="info")
         os.replace(path, os.path.join(proof_dir, "unfollowed_" + name))
         override = {k: v for k, v in escalate.items() if k != "tier_name"}
-        context = ("## Escalated verification\n\nThe previous verifier could not follow these "
-                   "points and asked for a stronger verifier:\n\n" + board.format_messages(lost)
-                   + "\nCheck them with particular care; verify the whole proof as usual.")
+        context = prompt_text.load("tight/escalation_verifier", messages=board.format_messages(lost))
         return await run(name, *args, role_override=override, instructions=_join(extra, context),
                          call_suffix="_escalated")
 
@@ -2595,7 +2503,7 @@ async def run_verification_cascade(
         if cascade.get("screen_model"):
             override["model"] = cascade["screen_model"]
         screen = dict(role_override=override,
-                      instructions=_join(SCREEN_INSTRUCTIONS, incremental_section(state, config, proof_file)),
+                      instructions=_join((prompt_text.load("tight/verification#screen") + "\n"), incremental_section(state, config, proof_file)),
                       call_suffix="_screen")
         note = (f"> **Screening pass** (effort: {screen_effort}) rejected this proof for a "
                 f"definite defect. The full-effort confirmation was not run.\n\n")
@@ -3435,6 +3343,11 @@ async def _run_line(
 
             await check_switch()
             # === Step 6: Verification failed - consult regulator ===
+            if settings.research(config)["chair_led"] and not subprojects.origin(output_dir):
+                # The saved verification report resumes at Regulator if the Orchestrator elects
+                # to return to Tight. Do not discard the failed proof or advance its head.
+                decomp_logger.log("Returning the saved proof check to the Hybrid Orchestrator.")
+                return ""
             verification_feedback = result["feedback"]
             decomp_logger.log(f"Verification FAILED ({result['phase']}). Consulting regulator...")
 

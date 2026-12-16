@@ -1,0 +1,59 @@
+/* Styles for the vendored Agent Flow visualizer (Apache-2.0, see LICENSE).
+   QED: Tailwind utilities only, generated from this folder alone, with no preflight
+   so QED's own base styles stay untouched. Upstream's shadcn theme variables are
+   omitted (they would override QED's --border and friends); the glass-card and
+   scrollbar rules below are copied from upstream web/app/globals.css. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./components";
+@source "./hooks";
+@source "./lib";
+
+.qed-agent-flow { color: var(--text); font-family: var(--font-mono); line-height: 1.4; }
+.qed-agent-flow *, .qed-agent-flow *::before, .qed-agent-flow *::after { box-sizing: border-box; }
+.qed-agent-flow button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+/* Panels, in QED's card style (upstream: blue glass, web/app/globals.css). */
+.qed-agent-flow .glass-card {
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  box-shadow: var(--shadow);
+}
+.qed-agent-flow .glass-card input,
+.qed-agent-flow .glass-card textarea,
+.qed-agent-flow .glass-card select {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text) !important;
+  font-family: var(--font-body);
+}
+.qed-agent-flow .glass-card input::placeholder,
+.qed-agent-flow .glass-card textarea::placeholder { color: var(--text-dim); }
+.qed-agent-flow .glass-card input:focus,
+.qed-agent-flow .glass-card textarea:focus {
+  border-color: var(--accent-border) !important;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-bg);
+}
+.qed-agent-flow .glass-card ::-webkit-scrollbar { width: 6px; }
+.qed-agent-flow .glass-card ::-webkit-scrollbar-track { background: transparent; }
+.qed-agent-flow .glass-card ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+.qed-agent-flow .glass-card ::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
+.qed-agent-flow .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+.qed-agent-flow .scrollbar-hide::-webkit-scrollbar { display: none; }
+
+/* QED: shown when the wheel scrolls the page instead of zooming the flow. */
+.qed-agent-flow::after {
+  content: 'Click the flow to zoom with the wheel, or hold Ctrl while scrolling';
+  position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%);
+  padding: 0.45rem 0.85rem; border-radius: 999px; z-index: 20; pointer-events: none;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+  color: var(--text); font: 400 0.82rem var(--font-ui); white-space: nowrap;
+  opacity: 0; transition: opacity 180ms var(--ease-out, ease-out);
+}
+.qed-agent-flow[data-wheel-hint]::after { opacity: 1; }

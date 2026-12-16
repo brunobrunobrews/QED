@@ -130,7 +130,7 @@ REVIEW_KEYS = ("stagnation_after", "max_reframes", "max_expansions", "attempts_p
 
 
 def strategist(config: dict | None, root=None) -> dict:
-    """``root`` overlays the review settings the UI or Chair published for this run."""
+    """``root`` overlays the review settings the UI or Orchestrator published for this run."""
     s = dict(section(config, "decomposition", "strategist"))
     over = live(root).get("review") or {} if root else {}
     s.update({k: over[k] for k in REVIEW_KEYS if isinstance(over.get(k), int) and not isinstance(over[k], bool)})
@@ -161,11 +161,11 @@ def bank(config: dict | None) -> dict:
 
 
 RESEARCH_MODES = ("adversarial", "seminar")
-LIVE_RESEARCH = (*RESEARCH_MODES, "hybrid", "competing")
+LIVE_RESEARCH = (*RESEARCH_MODES, "hybrid", "competing", "prover_residency")
 
 
 def research(config, root=None):
-    """The Chair governs mapped Tight work. Stored legacy budget flags are inert."""
+    """The Orchestrator governs mapped Tight work. Stored legacy budget flags are inert."""
     raw = ((config or {}).get("decomposition") or {}).get("research") or {}
     live_flags = (live(root).get("review") or {}) if root else {}
     # Preserve the opt-out and draw rate of projects saved under the former name.
@@ -177,6 +177,10 @@ def research(config, root=None):
     modes = {key: (quota or key == "adversarial") and live_flags.get(key, raw.get(key, True)) is True
              for key in RESEARCH_MODES}
     return dict(**modes, quota_only=quota, hybrid=hybrid,
+                prover_residency=live_flags.get("prover_residency", raw.get("prover_residency", True)) is True,
+                chair_led=quota and raw.get("chair_led") is True,
+                methodologist_auto=raw.get("methodologist_auto") is True,
+                methodologist_edits=raw.get("methodologist_edits", raw.get("chair_edits")) is True,
                 competing=hybrid and live_flags.get("competing", raw.get("competing")) is True,
                 seminar_chance=max(0, min(100, int(raw.get("seminar_chance", 10)))),
                 review_every=max(1, int(raw.get("review_every", 3))),

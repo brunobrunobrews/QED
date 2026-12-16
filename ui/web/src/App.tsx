@@ -17,7 +17,7 @@ import { ProofView } from './lib/views/ProofView';
 import { ActivityView } from './lib/views/ActivityView';
 import { BoardView } from './lib/views/BoardView';
 import { SettingsView } from './lib/views/SettingsView';
-import { roleName } from './lib/roles';
+import { publicHandle, roleName } from './lib/roles';
 
 const LENSES = [
   { id: 'overview', label: 'Overview' },
@@ -166,7 +166,7 @@ export default function App({session}: {session: HarnessSession}) {
     try {
       await api.postBoard(project.meta.id, text, { to: [recipient], type: 'answer', reply_to: msgId, force_board: true });
       setInboxReplies((prev) => ({ ...prev, [msgId]: '' }));
-      toast.success('Reply sent', { description: `Delivered to @${recipient}.` });
+      toast.success('Reply sent', { description: `Delivered to @${publicHandle(recipient)}.` });
       refreshProject();
     } catch (e: any) {
       toast.error('Reply failed', { description: e.message });
@@ -478,8 +478,7 @@ export default function App({session}: {session: HarnessSession}) {
 
               <div className={`scroll-body${screen === 'workspace' && (lens === 'overview' || lens === 'board') ? ' full-h' : ''}`} ref={scrollBodyRef}>
                 <Subprojects project={project} open={openProject} refresh={() => { refreshList(); refreshProject(); }}
-                  board={() => { setScreen('workspace'); setLens('board'); }}
-                  showDrafts={screen === 'workspace' && (lens === 'overview' || lens === 'board')} />
+ />
                 {project.controls?.quick?.quota_brakes?.hit && (
                   <div className="banner warn" role="status"><strong>Quota brake</strong> {project.controls.quick.quota_brakes.hit}
                     {' '}Change the threshold in Settings or wait for the weekly reset before continuing.</div>
@@ -548,7 +547,7 @@ export default function App({session}: {session: HarnessSession}) {
                         <strong>
                           {project.controls.gate.kind === 'revision' ? 'Approval gate - referee feedback ready'
                             : project.controls.gate.kind === 'experiment' ? 'Approval gate - research assignment'
-                            : project.controls.gate.kind === 'family_release' ? 'Family Chair · End this delegation?'
+                            : project.controls.gate.kind === 'family_release' ? 'Family Orchestrator · End this delegation?'
                             : project.controls.gate.kind === 'exchange' ? 'Approval gate - revisit a strategy'
                             : project.controls.gate.kind === 'map'
                             ? 'Approval gate — strategy map ready'
@@ -676,11 +675,11 @@ export default function App({session}: {session: HarnessSession}) {
                           onClick={() => {
                             setScreen('workspace');
                             setLens('board');
-                            composerRef.current?.focusWith('@strategist ');
+                            composerRef.current?.focusWith('@orchestrator ');
                           }}
-                          title="Queue a request for @strategist when you continue"
+                          title="Queue a request for @orchestrator when you continue"
                         >
-                          Prompt @strategist
+                          Prompt @orchestrator
                         </button>
                         <button
                           type="button"
@@ -691,7 +690,7 @@ export default function App({session}: {session: HarnessSession}) {
                             try {
                               const res = await api.overrideGiveUp(project.meta.id, giveUpExtra);
                               toast.success(`Continuing at Plan ${res.next_attempt}`, {
-                                description: project.controls.quick.quota_only ? "Continuing under Chair review. Previous work preserved." : `Fresh-plan budget raised to ${res.max_decompositions}. Previous work preserved.`,
+                                description: project.controls.quick.quota_only ? "Continuing under Orchestrator review. Previous work preserved." : `Fresh-plan budget raised to ${res.max_decompositions}. Previous work preserved.`,
                               });
                               refreshProject();
                               refreshList();
@@ -734,6 +733,7 @@ export default function App({session}: {session: HarnessSession}) {
                     routes={project.routes}
                     onSteer={steer}
                     project={project}
+                    onOpenProject={openProject}
                     refresh={() => {
                       refreshProject();
                       refreshList();
@@ -747,9 +747,10 @@ export default function App({session}: {session: HarnessSession}) {
                     activity={project.activity}
                     mentions={project.controls.mentions}
                     onRefresh={refreshProject}
+                    project={project}
                   />
                 ) : (
-                  <ActivityView projectId={project.meta.id} activity={project.activity} />
+                  <ActivityView projectId={project.meta.id} activity={project.activity} project={project} />
                 )}
               </div>
 

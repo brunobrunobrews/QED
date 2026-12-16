@@ -10,7 +10,7 @@ Output directory: `{related_info_dir}` (working root: `{output_dir}`).
 
 2. **Related work (`{related_info_dir}/related_work.md`):**
    - Do not write proof strategies or solve a `Hard` problem.
-   - Use web search and your knowledge to summarize relevant known theorems, standard techniques, closely related papers/results, known obstructions/counterexamples, and exact citations (with URLs or arXiv IDs when verified). Verify theorem hypotheses before recording them.
+   - Use web search when available. Distinguish sources you actually opened from leads recalled from memory. Report unavailable search or inaccessible sources explicitly. Never imply an unchecked citation has been verified. Summarize relevant known theorems, standard techniques, closely related papers/results, known obstructions/counterexamples, and exact citations (with URLs or arXiv IDs when verified). Verify theorem hypotheses before recording them.
 
 3. **Concise digest (`{related_info_dir}/related_work_digest.md`):**
    - Write a ≤400-word summary of the most directly usable theorems, definitions, and obstructions, pointing readers to `related_work.md` for full references.

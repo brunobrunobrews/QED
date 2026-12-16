@@ -1,4 +1,4 @@
-"""Offline coverage for Chair allocation and route admission with older saved limits."""
+"""Offline coverage for Orchestrator allocation and route admission with older saved limits."""
 import asyncio
 from pathlib import Path
 import tempfile
@@ -44,6 +44,17 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
             projects.apply_quick(template, quota_only=False)
             path.write_text(yaml.safe_dump(template), "utf8")
             self.assertTrue(settings.research(projects.defaults())["quota_only"])
+
+    def test_residency_is_live_and_default_on_in_each_mode(self):
+        for mode in ("loose", "tight", "hybrid"):
+            projects.apply_quick(self.cfg, harness_mode=mode)
+            self.assertTrue(projects.quick(self.cfg)["prover_residency"])
+            with patch.object(model_runner, "run_id", return_value="running"):
+                for enabled in (False, True):
+                    projects.apply_quick(self.cfg, prover_residency=enabled)
+                    run_watch.publish_settings(self.root, "running", self.cfg)
+                    self.assertIs(settings.research({}, self.root)["prover_residency"], enabled)
+            self.assertNotIn("prover_residency", settings.RESEARCH_MODES)
 
     def test_research_controls_publish_live(self):
         self.assertTrue(projects.quick(self.cfg)["quota_only"])

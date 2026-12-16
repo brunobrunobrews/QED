@@ -9,16 +9,23 @@
 }
 .chart-choice { padding: .45rem .65rem; border-radius: 1.5rem; max-width: 14rem; cursor: pointer; }
 .chart-key {
-  position: absolute; top: calc(100% + .5rem); right: 0;
-  width: min(27rem, 100%); max-height: min(48vh, 18rem); overflow: auto;
-  overscroll-behavior: contain; padding: .85rem 1rem; border-radius: .75rem;
-  box-shadow: 0 .5rem 2rem #0004; line-height: 1.5; overflow-wrap: anywhere;
+  position: absolute; top: .65rem; right: .65rem; bottom: .65rem; z-index: 4;
+  width: min(20.5rem, calc(100% - 1.3rem)); overflow: auto;
+  overscroll-behavior: contain; padding: .85rem 1rem; border-radius: .95rem;
+  box-shadow: var(--shadow); line-height: 1.5; overflow-wrap: anywhere;
 }
 .chart-key header { display: flex; justify-content: space-between; align-items: center; }
 .chart-key p { margin: .2rem 0 .6rem; color: var(--text-muted); }
-.chart-samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem,1fr)); gap: .3rem; }
-.chart-samples, .chart-key details { border-bottom: 1px solid var(--border); padding-bottom: .65rem; margin-bottom: .65rem; }
-.chart-samples span { display: flex; align-items: center; gap: .6rem; }
-.chart-key svg { color: var(--accent-text); vertical-align: middle; }
-.chart-key summary { cursor: pointer; margin-top: .5rem; }
-.chart-key summary div { margin-top: .35rem; }
+.carto-test { margin: .75rem 0 0; padding: .55rem .7rem; border-radius: .55rem; background: var(--accent-bg); border: 1px solid var(--accent-border); }
+.carto-test summary { cursor: pointer; }
+.carto-test[open] summary { margin-bottom: .3rem; }
+.carto-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.carto-note { border-top: 1px solid var(--border-subtle); }
+.carto-note summary { cursor: pointer; padding: .5rem .25rem; border-radius: .4rem; list-style: none; }
+.carto-note summary::-webkit-details-marker { display: none; }
+.carto-note:hover summary, .carto-note summary:focus-visible { background: var(--surface-2); }
+.carto-step { font-family: var(--font-mono, monospace); font-size: .78rem; color: var(--accent-text); }
+.carto-rel { font-weight: 600; color: var(--accent-text); white-space: nowrap; }
+.carto-rel.bad { color: var(--bad); }
+.carto-conf { display: block; margin-top: .15rem; font-size: .7rem; color: var(--text-muted); }
+.carto-why { padding: .1rem .25rem .6rem; color: var(--text-muted); }

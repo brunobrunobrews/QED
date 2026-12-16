@@ -1,0 +1,189 @@
+"""Exercise assembled model inputs without providers or live projects."""
+import ast
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import agent_runner
+import assignment_directory
+import board
+import dialogue
+import family_chair
+import hybrid_chair
+import ledger
+import model_runner
+import prompt_text
+
+
+class PromptTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.out = str(self.root)
+        (self.root / "problem.tex").write_text("Color a graph.")
+        self.cfg = {"decomposition": {"strategist": {"enabled": True, "count": 3},
+                                      "research": {"chair_led": True}}}
+
+    def test_sections_and_placeholders(self):
+        for path in prompt_text.ROOT.rglob("*.md"):
+            body = path.read_text("utf8")
+            keys = prompt_text.SECTION.findall(body)
+            self.assertEqual(len(keys), len(set(keys)), path)
+            for section in keys or [""]:
+                key = path.relative_to(prompt_text.ROOT).with_suffix("").as_posix()
+                if section:
+                    key += "#" + section
+                args = dict.fromkeys(prompt_text.FIELD.findall(body), "marker")
+                self.assertTrue(prompt_text.load(key, **args), key)
+        root = prompt_text.ROOT.parent
+        for path in [*root.glob("code/*.py"), *root.glob("ui/*.py")]:
+            if path.name.startswith("test"):
+                continue
+            for call in ast.walk(ast.parse(path.read_text("utf-8-sig"))):
+                if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                        and call.func.attr == "load" and isinstance(call.func.value, ast.Name)
+                        and call.func.value.id == "prompt_text" and isinstance(call.args[0], ast.Constant)):
+                    key = call.args[0].value
+                    with self.subTest(file=path.name, prompt=key):
+                        prompt_text.load(key, **{kw.arg: "data" for kw in call.keywords})
+
+    def test_role_catalog_follows_the_actual_panel(self):
+        self.cfg["decomposition"]["research"]["adversarial"] = False
+        roles = dialogue.specialties(self.cfg, self.out)
+        self.assertEqual(set(roles), set(dialogue.eligible(self.cfg, self.out)) - {"strategist"})
+        self.assertNotIn("adversarial", roles)
+        self.assertNotIn("strategist_4", roles)
+        self.assertNotEqual(roles["strategist_1"], roles["strategist_2"])
+        guide = family_chair.mandate(self.cfg, self.root)
+        self.assertIn("Detail Prover", guide)
+        self.assertIn("Regulator", guide)
+        self.assertIn("key_prover", guide)
+        self.assertNotIn("<<", guide)
+
+    def test_plan_identity_is_revision_specific(self):
+        addresses = []
+        for r, title in enumerate(("Triangle parity", "Cut parity"), 1):
+            addr = f"key_prover_a8_r{r}_p1"
+            addresses.append(addr)
+            ledger.record(self.out, addr, "key_prover", "mock", [])
+            plan = self.root / "decomposition" / "attempt_8" / f"revision_{r}"
+            plan.mkdir(parents=True)
+            (plan / "decomposition.yaml").write_text(json.dumps({
+                "key_steps": ["STEP5"], "steps": [{"id": "STEP5", "title": title},
+                                                     {"id": "STEP6", "title": "irrelevant"}]}))
+        with patch("strategies.assignments", return_value={"8": "ST4"}):
+            labels = assignment_directory.describe(self.out)
+        for key, word in zip(addresses, ("Triangle", "Cut")):
+            self.assertIn(word, labels[key])
+            self.assertIn("ST4", labels[key])
+            self.assertNotIn("irrelevant", labels[key])
+        (plan / "decomposition.yaml").write_text("bad: [")
+        self.assertIn("revision 2", assignment_directory.describe(self.out)[addresses[1]])
+
+    async def test_future_mail_survives_role_cursor_and_retry(self):
+        addr = "key_prover_a8_r3_p1"
+        for text in ("Check triangle", "Check square"):
+            board.post(self.out, "teacher", text, to=[addr])
+        board.unread_for(self.out, "key_prover")
+        runner = agent_runner.Scripted({".*": "OK"})
+        with agent_runner.use(runner):
+            for name in (addr, "key_prover_a8_r4_p1", addr):
+                await agent_runner.call({}, "task", self.out, self.cfg, call_name=name)
+        for i in (0, 2):
+            for text in ("Check triangle", "Check square"):
+                self.assertIn(text, runner.calls[i]["prompt"])
+                self.assertNotIn(text, runner.calls[1]["prompt"])
+
+    async def test_hybrid_job_number_is_an_address_not_a_reservation(self):
+        addr = "key_prover_j2"
+        board.post(self.out, "teacher", "For parity only", to=[addr])
+        runner = agent_runner.Scripted({".*": "OK"})
+        with agent_runner.use(runner):
+            for role, n in (("decomposer", 2), ("key_prover", 3), ("key_prover", 2)):
+                await hybrid_chair.work(self.out, self.cfg, None, role, f"{role}_j{n}", n,
+                                        "New task", "Test")
+        self.assertEqual(["For parity only" in c["prompt"] for c in runner.calls], [False, False, True])
+
+    async def test_residency_controls_all_provers(self):
+        runner = agent_runner.Scripted({".*": "OK"})
+        with agent_runner.use(runner):
+            for value in (True, False):
+                self.cfg["decomposition"]["research"]["prover_residency"] = value
+                for name in ("key_prover_a1_r1_p1", "detail_prover_a1_r1_p1", "single_prover_a1_r1_p1",
+                             "loose_prover_main_r1", "decomposer_create"):
+                    await agent_runner.call({}, "task", self.out, self.cfg, call_name=name)
+                    text = runner.calls[-1]["prompt"]
+                    self.assertEqual("Residency is your default" in text, value or "decomposer" in name)
+                    self.assertIn("qed-python", text)
+                    self.assertIn("@orchestrator", text)
+                    self.assertIn("qed-ping", text)
+                await hybrid_chair.work(self.out, self.cfg, None, "key_prover", "key_prover_j2_b1",
+                                        2, "Find parity", "test")
+                self.assertEqual("Residency is your default" in runner.calls[-1]["prompt"], value)
+
+    def test_hybrid_does_not_duplicate_messages_under_generic_role(self):
+        model_runner._ingest_board_from_call(self.out, "hybrid_key_prover_j2_2", "A reply")
+        self.assertFalse(board.read_all(self.out))
+
+    async def test_any_call_reads_messages_sent_to_its_address(self):
+        board.post(self.out, "orchestrator", "Mine", to=["teacher_j3"])
+        board.post(self.out, "orchestrator", "Another assignment", to=["teacher_j4"])
+        board.post(self.out, "orchestrator", "For the extractor", to=["extractor_j5"])
+        runner = agent_runner.Scripted({".*": "OK"})
+        with agent_runner.use(runner):
+            await agent_runner.call({}, "task", self.out, self.cfg, call_name="teacher_j3")
+            with agent_runner.activity(address="extractor_j5"):
+                await agent_runner.call({}, "task", self.out, self.cfg, call_name="proof_writeup_1")
+        first, second = (c["prompt"] + (c.get("instructions") or "") for c in runner.calls)
+        self.assertIn("Mine", first)
+        self.assertNotIn("Another assignment", first)
+        self.assertIn("For the extractor", second)
+
+    def test_recipients_list_roles_and_agents_with_descriptions_below(self):
+        import dialogue
+        import assignment_directory
+        text = dialogue.recipients(self.out, self.cfg)
+        self.assertIn("- @literature_survey\n  Identify relevant results", text)
+        self.assertIn("- @strategy_judge\n  Assess one attempted route", text)
+        self.assertIn("- @orchestrator\n  The decision maker", text)
+        self.assertNotIn("@strategist_4", text)
+        board.post(self.out, "orchestrator", "Check STEP2", to=["key_prover_a1_r1_p1"])
+        self.assertIn("- @key_prover_a1_r1_p1\n  not started", assignment_directory.render(self.out))
+
+    def test_tight_prover_reads_briefs_sent_to_its_assignment(self):
+        import decomposition_prover as dp
+        board.post(self.out, "teacher", "Check the boundary case first.", to=["key_prover_a2_r1_p1"])
+        board.post(self.out, "teacher", "Not yours.", to=["key_prover_a3_r1_p1"])
+        state = dp.DecompositionState(self.out)
+        state.attempt = 2
+        token = dp.CURRENT_STATE.set(state)
+        try:
+            text = dp.agent_instructions(self.out, "key_prover")
+            again = dp.agent_instructions(self.out, "key_prover")
+        finally:
+            dp.CURRENT_STATE.reset(token)
+        self.assertIn("Check the boundary case first.", text)
+        self.assertNotIn("Not yours.", text)
+        self.assertNotIn("Check the boundary case first.", again)
+
+    def test_loose_revision_keeps_the_brief_and_ideas(self):
+        import loose_prover
+        text = loose_prover.revision_prompt(
+            problem_file="p.tex", proof_file="proof.md", prev_report="r.md", work_dir="w",
+            workspace_db="db", qed_tool_path="q.py", g_note="",
+            context="\nHuman brief (`b.md`):\nUse parity.\n")
+        self.assertIn("r.md", text)
+        self.assertIn("Use parity.", text)
+
+    def test_edit_and_substitution(self):
+        with patch.object(prompt_text, "ROOT", self.root):
+            path = self.root / "example.md"
+            path.write_text("## [a]\n<<x>>")
+            self.assertEqual(prompt_text.load("example#a", x="<<x>>"), "<<x>>")
+            path.write_text("## [a]\nUpdated <<x>>")
+            self.assertEqual(prompt_text.load("example#a", x="value"), "Updated value")
+            with self.assertRaises(ValueError):
+                prompt_text.load("example#missing")

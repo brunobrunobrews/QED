@@ -89,6 +89,12 @@ def inspect_launch(root, stop_tree, resume):
             cancel(root)
         if alive:
             return
+        if ended == "stopped":
+            try:
+                import interim_report
+                interim_report.capture_old_runner(root, launch["started"])
+            except (OSError, ValueError, TypeError) as exc:
+                print(f"Could not recover the legacy interim report for {root}: {exc}", flush=True)
         pending = sp.read_object(Path(root, ".qed-upgrade.json"))
         path.unlink(missing_ok=True)
         cancel(root)

@@ -28,6 +28,7 @@ The pipeline uses the Python API (:func:`post`, :func:`unread_for`, ...).
 
 from __future__ import annotations
 
+import prompt_text
 import argparse
 import json
 import os
@@ -84,21 +85,63 @@ def _paths(output_dir: str) -> tuple[str, str, str, str]:
             os.path.join(d, "cursors.json"), os.path.join(d, ".lock"))
 
 
+_INSTANCE = re.compile(r"(.+?)_(?:a[1-9]\d*_r[1-9]\d*_p[1-9]\d*|j[1-9]\d*(?:_b[1-9]\d*)?)$")
+
+
+def base_handle(name):
+    """An address may be briefed before its proof or Orchestrator action exists."""
+    match = _INSTANCE.fullmatch(name or "")
+    return match[1] if match and match[1] in ROLES and match[1] not in ("human", "orchestrator") else name
+
+
+def address(call):
+    return call if base_handle(call) != call else ""
+
+
+def directory(out, *, entries=None):
+    import ledger
+    if entries is None:
+        entries = ledger.entries(str(out))
+    ids = dict.fromkeys(address((e.get("activity") or {}).get("address")) or address(e.get("call", ""))
+                        for e in entries)
+    for path in Path(out, "research", "hybrid", "branches").glob("*.json"):
+        ids[address(path.stem.partition("-")[2])] = None
+    for post in read_all(out):
+        ids[address((post.get("context") or {}).get("call", ""))] = None
+        for handle in [post.get("from"), *post.get("to", [])]:
+            ids[address(handle)] = None
+    return [i for i in ids if i]
+
+
+def for_instance(out, handle):
+    """Keep a stable mailbox for retries. A role broadcast has its own cursor."""
+    if not address(handle):
+        return ""
+    return format_messages([m for m in read_all(out) if handle in m.get("to", []) or
+                            (m.get("context") or {}).get("call") == handle or m.get("from") == handle])
+
+
 def resolve_handles(names) -> list[str]:
     """Normalize handles: strip '@', apply aliases, expand groups, dedupe."""
     out: list[str] = []
     for raw in names or []:
         for name in str(raw).replace(",", " ").split():
             h = ALIASES.get(name.lstrip("@").lower(), name.lstrip("@").lower())
+            if name.lower() == "@orchestrator":
+                h = "strategist"
             members = GROUPS.get(h, (h,)) if h != "all" else ("all",)
             for m in members:
-                if (m in ROLES or m == "all") and m not in out:
+                if (m in ROLES or m == "all" or address(m)) and m not in out:
                     out.append(m)
     return out
 
 
+def tags(text: str) -> list[str]:
+    return ["@" + h for h in _MENTION.findall(text or "") if resolve_handles(["@" + h])]
+
+
 def mentions(text: str) -> list[str]:
-    return resolve_handles(_MENTION.findall(text or ""))
+    return resolve_handles(tags(text))
 
 
 def read_all(output_dir: str) -> list[dict]:
@@ -136,6 +179,15 @@ def post(output_dir: str, sender: str, text: str, to=None, type: str = "info",
     os.makedirs(board_dir(output_dir), exist_ok=True)
     with FileLock(lock):
         existing = read_all(output_dir)
+        # A retried tool step may replay the same reply. Keep one answer per
+        # assignment and question, even for simultaneous role broadcasts.
+        if (context or {}).get("live_reply") and reply_to:
+            for old in reversed(existing):
+                if old["id"] <= reply_to:
+                    break
+                if (old["from"] == sender and old.get("reply_to") == reply_to
+                        and old.get("context", {}).get("live_reply") == context["live_reply"]):
+                    return old
         receipt = (context or {}).get("chair_dispatch")
         if receipt:
             for old in reversed(existing):
@@ -166,7 +218,9 @@ def post(output_dir: str, sender: str, text: str, to=None, type: str = "info",
 
 
 def _addressed(msg: dict, handle: str) -> bool:
-    return msg.get("from") != handle and (handle in msg.get("to", []) or "all" in msg.get("to", []))
+    # Transient stop broadcasts are delivered to running calls only, never to the next launch.
+    return (not (msg.get("context") or {}).get("wrap_up") and msg.get("from") != handle
+            and (handle in msg.get("to", []) or "all" in msg.get("to", [])))
 
 
 def messages_for(output_dir: str, handle: str, since_id: int = 0) -> list[dict]:
@@ -218,13 +272,18 @@ def escalations_since(output_dir: str, since_id: int, senders=None,
             and (senders is None or m.get("from") in senders)]
 
 
+def public_handle(handle):
+    """Map stored ids to unambiguous public mentions without changing old journals."""
+    return {"strategist": "orchestrator", "orchestrator": "harness"}.get(handle, handle)
+
+
 def format_messages(msgs: list[dict]) -> str:
     lines = []
     for m in msgs:
-        to = " ".join("@" + t for t in m.get("to", [])) or "(board)"
+        to = " ".join("@" + public_handle(t) for t in m.get("to", [])) or "(board)"
         refs = f" · refs {', '.join(m['refs'])}" if m.get("refs") else ""
         reply = f" · re #{m['reply_to']}" if m.get("reply_to") else ""
-        lines.append(f"**#{m['id']}** `{m['ts'][11:]}` **{m['from']}** → {to} · "
+        lines.append(f"**#{m['id']}** `{m['ts'][11:]}` **{public_handle(m['from'])}** → {to} · "
                      f"*{m['type']}*{refs}{reply}")
         lines.extend("> " + ln for ln in (m.get("text") or "").splitlines() or [""])
         lines.append("")
@@ -233,9 +292,8 @@ def format_messages(msgs: list[dict]) -> str:
 
 def _render(output_dir: str, msgs: list[dict]) -> None:
     md = _paths(output_dir)[1]
-    header = ("# Agent Board\n\nEvery agent, the orchestrator and the user post here. "
-              "`@handle` reaches an agent at its next call; escalations go to the "
-              "orchestrator, which routes them to the regulator.\n\n")
+    header = ("# Agent Board\n\nLive messages go to listening agents. Briefs reach future calls. "
+              "Use `@orchestrator` for research decisions and `@harness` for escalations.\n\n")
     tmp = f"{md}.tmp.{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(header + format_messages(msgs))
@@ -254,28 +312,23 @@ def brief(out):
 
 
 def chair_guidance(out, *, structured=False):
-    syntax = ('Add an optional "messages" array of {"to":"teacher","text":"specific guidance"} to your JSON.'
-              if structured else "Append a separate block per recipient outside the artifact or reply:\n"
-              "```board-post\nto: @teacher\ntype: info\n<specific guidance>\n```")
-    return ("As Chair, use the human Brief and current guidance below. Relay relevant constraints, "
-            "corrections or requests to the agents who need them, including the Teacher. "
-            "Send only what each needs. Avoid repeated messages, verdicts, unrelated routes or private evidence. "
-            "Delivery is on the next scheduled call. A message cannot launch work, grant approval or override review rules. "
-            + syntax + "\nRecipients: " + " ".join("@" + h for h in ROLES if h not in
-                ("human", "orchestrator", "strategist")) + "\n" + brief(out))
+    syntax = (prompt_text.load("collaboration/messages#json")
+              if structured else prompt_text.load("collaboration/messages#post"))
+    return (prompt_text.load("collaboration/messages#relay") + " "
+            + syntax + "\n" + brief(out))
 
 
-def dispatch(out, messages, source):
-    """Address only explicit agents. A cached Chair decision can safely be replayed."""
+def dispatch(out, messages, source, sender="strategist"):
+    """Address only explicit agents. A cached Orchestrator decision can safely be replayed."""
     delivered = []
     for index, msg in enumerate(messages if isinstance(messages, list) else []):
         if not isinstance(msg, dict) or not isinstance(msg.get("text"), str) or not msg["text"].strip():
             continue
         raw = msg.get("to")
         recipients = [h for h in resolve_handles(raw if isinstance(raw, list) else [raw])
-                      if h not in ("all", "strategist", "human", "orchestrator")]
+                      if h not in ("all", sender, "human", "orchestrator")]
         if recipients:
-            post(out, "strategist", msg["text"], to=recipients, parse_mentions=False,
+            post(out, sender, msg["text"], to=recipients, parse_mentions=False,
                  context={"chair_dispatch": f"{source}/{index}"})
             delivered.extend(recipients)
     return delivered
@@ -285,7 +338,7 @@ def brief_lines(out, *handles):
     notes = []
     for line in brief(out).splitlines():
         match = re.match(r"^\s*(?:[-*]\s*)?@(\w+)\b[: ]+(.+)", line)
-        if match and set(handles).intersection(resolve_handles([match[1]])):
+        if match and set(handles).intersection(resolve_handles(["@" + match[1]])):
             notes.append(match[2])
     return notes
 
@@ -294,16 +347,28 @@ def directed_focus(out, *handles):
     """Only explicitly directed guidance. Never hand the shared feed to a private reviewer."""
     notes = brief_lines(out, *handles)
     feed = read_all(out)
-    for sender in ("human", "strategist"):
+    senders = dict.fromkeys(m["from"] for m in feed if any(h in m["to"] for h in handles)
+                            and m["from"] != "orchestrator" and m.get("type") != "event")
+    for sender in senders:
         for handle in handles:
             # Keep all instructions from one dispatch, including separate posts to the same agent.
             batch = None
+            seen_repairs = set()
             for msg in reversed(feed):
-                if msg.get("from") != sender or handle not in msg.get("to", []):
+                if msg.get("from") != sender or handle not in msg.get("to", []) or msg.get("type") == "event":
                     continue
                 ctx = msg.get("context") or {}
                 source = (ctx.get("chair_dispatch") or "").rpartition("/")[0] or ctx.get("call") or msg["id"]
+                if sender == "cartographer" and handle == "strategist" and source == "cartographer-repairs":
+                    # Concurrent routes report separately. Retain the latest comparison for each.
+                    scope = (ctx.get("project"), ctx.get("route"))
+                    if scope not in seen_repairs:
+                        seen_repairs.add(scope)
+                        notes.append(msg["text"])
+                    continue
                 if batch is not None and source != batch:
+                    if sender == "cartographer" and handle == "strategist":
+                        continue  # Older routes may still have a comparison for this review.
                     break
                 batch = source
                 notes.append(msg["text"])
@@ -318,38 +383,12 @@ def agent_instructions(output_dir: str, handle: str, python: str | None = None,
     board messaging and escalations work identically across every CLI sandbox
     (including restricted Claude and Agy sandboxes without shell access).
     """
-    parts = [
-        "## Agent board",
-        f"You are `@{handle}`. A shared board connects all agents, the orchestrator "
-        f"(`@manager`) and the human user (`@human`). To post to the board, include one "
-        f"or more fenced `board-post` blocks anywhere in your final response (no shell needed):",
-        "```board-post",
-        "to: @human",
-        "type: answer",
-        "reply_to: <optional message id>",
-        "refs: <optional STEP_ID>",
-        "<concise message for the board>",
-        "```",
-        "Allowed `type`: `info`, `question`, `answer`, `escalation`, `cannot_follow`. "
-        "Handles: " + " ".join("@" + h for h in (*ROLES, *GROUPS, "all")),
-        "",
-        "**Keep `@human` in the loop:** Whenever `@human` has an unread message below, "
-        "include a `board-post` block with `to: @human` and `type: answer` replying directly "
-        "to their point or question.",
-        "",
-        "**Escalate instead of improvising** (`type: escalation`, `to: @manager`) when a step you "
-        "were given is false, cannot be proved as stated, or you believe a step written by "
-        "another agent is wrong. An escalation must carry evidence: a counterexample, the exact "
-        "obstruction, or the precise false sub-claim. Escalating merely because a step is hard "
-        "is not allowed and will be rejected. After escalating, finish what you can and mark "
-        "the affected section `BLOCKED (see board)`.",
-        "Messages to `@human` do not pause the run; an answer, if any, reaches you later.",
-    ]
+    handles = " ".join("@" + public_handle(h) for h in (*ROLES, *GROUPS, "all"))
+    parts = [prompt_text.load("collaboration/messages#protocol", handle=public_handle(handle), handles=handles)]
     if handle == "strategist":
         parts.append(chair_guidance(output_dir))
     if Path(output_dir, "subproject_origin.json").is_file():
-        import subprojects
-        parts += ["", subprojects.REPORT_RULE]
+        parts += ["", prompt_text.load("shared/subprojects#report")]
     if unread:
         parts += ["", "### Unread messages for you", format_messages(unread)]
     return "\n".join(parts)
@@ -403,6 +442,26 @@ def parse_response_posts(text: str) -> list[dict]:
             "text": body,
         })
     return posts
+
+
+def split_human_replies(response):
+    """Separate threaded human answers from tool calls and structured artifacts."""
+    replies = []
+    if not response or "board" not in response.lower():
+        return response, replies
+
+    def extract(block):
+        posts = parse_response_posts(block[0])
+        if posts:
+            post = posts[0]
+            if (post["reply_to"] is not None and post["type"] == "answer"
+                    and (not post["to"] or resolve_handles(post["to"]) == ["human"])):
+                replies.append(post)
+                return ""
+        return block[0]
+
+    cleaned = _BOARD_POST_BLOCK.sub(extract, response)
+    return cleaned.strip() if replies else response, replies
 
 
 def _response_digest(text: str, limit: int | None = 650) -> str:
@@ -560,7 +619,7 @@ def _main(argv=None) -> int:
             return 2
         msg = post(args.dir, args.sender, text, to=[args.to], type=args.type,
                    refs=args.refs.replace(",", " ").split(), reply_to=args.reply_to)
-        print(f"posted #{msg['id']} to {' '.join('@' + t for t in msg['to']) or '(board)'}")
+        print(f"posted #{msg['id']} to {' '.join('@' + public_handle(t) for t in msg['to']) or '(board)'}")
         return 0
     msgs = read_all(args.dir) if args.all or not args.handle else unread_for(args.dir, args.handle)
     print(format_messages(msgs) or "(no messages)")

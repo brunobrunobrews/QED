@@ -1,4 +1,4 @@
-"""The Chair carries out operator requests: panel rounds, step jumps, settings and plans."""
+"""The Orchestrator carries out operator requests: panel rounds, step jumps, settings and plans."""
 import json
 import os
 import tempfile

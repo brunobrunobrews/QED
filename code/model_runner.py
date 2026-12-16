@@ -8,6 +8,7 @@ All three providers are invoked via their respective CLIs (subprocess),
 wrapped in ``asyncio`` executors so the main event loop stays non-blocking.
 """
 
+import prompt_text
 import asyncio
 from contextvars import ContextVar
 import model_handoff
@@ -206,7 +207,7 @@ _HB = {"dir": "", "stage": "", "seq": 0}
 
 
 # What this runner supports live; the UI reads these flags from the heartbeat.
-CAPABILITIES = ("live_effort", "live_agents", "abort_safe_stop", "safe_stop", "loose_checkpoint", "live_timing",
+CAPABILITIES = ("decision_guidance", "live_effort", "live_agents", "abort_safe_stop", "safe_stop", "loose_checkpoint", "live_timing",
                 "live_branches", "live_plan_budget", "live_strategy_controls")
 
 
@@ -224,7 +225,7 @@ def run_id(root: str | None = None) -> str | None:
 
 
 def active_calls() -> dict[int, dict]:
-    """The calls in flight in this process (live; Safe Stop marks the ones waiting at a checkpoint)."""
+    """The calls in flight in this process."""
     return _ACTIVE
 
 
@@ -251,6 +252,7 @@ def write_heartbeat(ended: str = "") -> None:
             "waiting_until": _HB.get("waiting_until") or 0}
     if ended:
         data["ended"] = ended
+        data["methodologist_auto"] = bool(_HB.get("methodologist_auto"))
     path = os.path.join(_HB["dir"], HEARTBEAT_FILE)
     try:
         with open(path + ".tmp", "w", encoding="utf-8") as f:
@@ -265,10 +267,11 @@ def set_stage(stage: str) -> None:
     write_heartbeat()
 
 
-def set_run_dir(output_dir: str) -> None:
+def set_run_dir(output_dir: str, *, loose=False, methodologist_auto=False) -> None:
     """The run folder: heartbeat, resumable sessions and the usage-limit note live there."""
     _HB["dir"] = output_dir
-    _HB["switch_run"] = uuid.uuid4().hex
+    _HB["switch_run"] = safe_stop.launch_id(loose=loose)
+    _HB["methodologist_auto"] = methodologist_auto
 
 
 async def heartbeat_loop(output_dir: str, every: float = 5.0, *, maintenance=None) -> None:
@@ -315,10 +318,6 @@ def _call_ended(k: int, outcome: str) -> None:
 # ---------------------------------------------------------------------------
 
 RESUME_FILE = "resumable_calls.json"
-RESUME_PROMPT = ("You were interrupted (a usage limit or a restart) before you finished. Your earlier "
-                 "turns are above. Continue the same task from where you stopped: check what you "
-                 "already wrote to disk, do not redo finished work, and end with the same final "
-                 "answer you were asked for.")
 
 
 _RESUME_LOCK = threading.Lock()
@@ -352,6 +351,9 @@ def _resume_save(data: dict) -> None:
 
 
 def _resume_key(call_name: str, prompt: str, instructions: str | None) -> str:
+    # Per-turn mailbox names must not change the resumable session identity.
+    prompt = re.sub(r"\.qed-message-[0-9a-f]{32}\.md", ".qed-message.md", prompt)
+    prompt = re.sub(r"board/live/[0-9a-f]{32}\.json", "board/live/turn.json", prompt)
     h = hashlib.sha1((prompt + "\0" + (instructions or "")).encode("utf-8", "replace")).hexdigest()[:16]
     return f"{call_name or 'claude'}|{h}"
 
@@ -371,10 +373,27 @@ def note_session(key: str, session: str, call_name: str = "") -> None:
 # Codex and Gemini cannot take a session id up front. Their calls are noted at the
 # start (no session yet); Codex's id is noted as soon as its stream prints it, and
 # Gemini's is looked up in its chat files when the call is resumed. When no session
-# can be found, the call reruns with CONTINUE_NOTE so it builds on what it saved.
-CONTINUE_NOTE = ("> **Resumed task.** An earlier run of this exact task was interrupted (a usage limit or "
-                 "a restart). Files it wrote may already exist in the working directory: check them first, "
-                 "keep what is sound, and continue from there instead of starting over.\n\n")
+# can be found, a fresh call receives the saved-work reminder with the original task.
+def _checkpoint_prompt(prompt):
+    return prompt_text.load("shared/resume#checkpoint") + "\n\n" + prompt
+
+
+def _resume_text(prompt, saving, resume, prev):
+    if saving:
+        return prompt
+    if resume:
+        message = prompt_text.load("shared/resume#session")
+        mailboxes = re.findall(r"\.qed-message-[0-9a-f]{32}\.md", prompt)
+        import live_mail
+        inbox = live_mail.CURRENT.get()
+        if inbox and inbox.name in prompt:
+            message += live_mail.guidance(inbox)
+        if mailboxes:
+            message += "\n" + prompt_text.load("investigations#mailbox", file=mailboxes[-1])
+        return message
+    if prev:
+        return _checkpoint_prompt(prompt)
+    return prompt
 
 
 def note_call(key: str, provider: str, call_name: str, prompt: str) -> dict:
@@ -712,7 +731,7 @@ async def run_claude_agent(
             text = inline_inst_prefix + prompt
         elif resuming:
             head = ["--resume", session]
-            text = RESUME_PROMPT
+            text = _resume_text(prompt, False, session, None)
         else:
             session = fixed_sid or str(uuid.uuid4())
             note_session(resume_key, session, call_name)
@@ -945,10 +964,13 @@ def _codex_sandbox_config(config):
 
 
 def codex_command(prompt: str, config: dict, working_dir: str, resume: str = "") -> list[str]:
-    head = [config.get("cli_path", "codex"), "--search", "-m", config.get("model", DEFAULT_CODEX_MODEL),
+    review = config.get("_methodologist") is True
+    head = [config.get("cli_path", "codex"), *([] if review else ["--search"]), "-m", config.get("model", DEFAULT_CODEX_MODEL),
             "-c", f'model_reasoning_effort="{codex_reasoning_effort(config)}"',
-            "--sandbox", "workspace-write", "--ask-for-approval", "never",
+            "--sandbox", "read-only" if review else "workspace-write", "--ask-for-approval", "never",
             *_codex_sandbox_config(config)]
+    if review:
+        head += ["-c", 'web_search="disabled"', "-c", "features.shell_tool=false"]
     head += ["exec", "--ignore-user-config", "--ignore-rules", "--json", "--skip-git-repo-check"]
     if resume:
         return head + ["resume", "--", resume, prompt]
@@ -1129,7 +1151,7 @@ async def run_codex_agent(
     saving = bool(progress_session and progress_session.get("saving"))
     if saving:
         resume = progress_session.get("session_id") or ""
-    text = prompt if saving else (RESUME_PROMPT if resume else (CONTINUE_NOTE + prompt if prev else prompt))
+    text = _resume_text(prompt, saving, resume, prev)
     if logger:
         logger.log(f"[Codex] Starting {call_name} (model={model})"
                    + (f" — resuming session {resume}" if resume else " — continuing an interrupted run" if prev else ""))
@@ -1139,7 +1161,7 @@ async def run_codex_agent(
         if not saving and resume and result.returncode and not result.stdout.strip():
             # The saved session could not be resumed: rerun the task, building on its files.
             set_session(key, "")
-            result = await asyncio.to_thread(run_codex_cli, CONTINUE_NOTE + prompt, codex_config, working_dir,
+            result = await asyncio.to_thread(run_codex_cli, _checkpoint_prompt(prompt), codex_config, working_dir,
                                              None, "", lambda tid: set_session(key, tid))
     except subprocess.TimeoutExpired as exc:
         elapsed = (datetime.now() - start).total_seconds()
@@ -1398,7 +1420,7 @@ async def run_gemini_agent(
     saving = bool(progress_session and progress_session.get("saving"))
     if saving:
         resume = progress_session.get("session_id") or ""
-    text = prompt if saving else (RESUME_PROMPT if resume else (CONTINUE_NOTE + prompt if prev else prompt))
+    text = _resume_text(prompt, saving, resume, prev)
     if logger:
         logger.log(f"[Gemini] Starting {call_name} (model={model})"
                    + (f" — resuming session {resume}" if resume else " — continuing an interrupted run" if prev else ""))
@@ -1412,7 +1434,7 @@ async def run_gemini_agent(
             if is_agy:
                 set_session(key, "")
             result = await asyncio.to_thread(
-                run_gemini_cli, CONTINUE_NOTE + prompt, gemini_config, working_dir, None, "",
+                run_gemini_cli, _checkpoint_prompt(prompt), gemini_config, working_dir, None, "",
                 (lambda sid: set_session(key, sid)) if is_agy else None,
             )
     except subprocess.TimeoutExpired as exc:
@@ -1561,10 +1583,7 @@ async def run_model(
     """
     if instructions and provider in ("codex", "gemini"):
         prompt = (
-            "# Shared guidance\n\n"
-            "Apply this guidance within your assigned role. The assigned task "
-            "below governs scope, required actions, and output format.\n\n"
-            f"{instructions}\n\n# Assigned task\n\n{prompt}"
+            prompt_text.load("shared/provider", instructions=instructions, prompt=prompt)
         )
 
     if provider == "claude":
@@ -1633,20 +1652,33 @@ def _board_handle_for_call(call_name: str) -> str:
 
 def _ingest_board_from_call(working_dir: str, call_name: str, response: str) -> None:
     """Record any board-post blocks (or a concise response digest) after an agent call."""
+    # The assignment wrapper attributes live replies to the exact recipient
+    # and strips them before any tool or proof parser sees the response.
+    import live_mail
+    if live_mail.CURRENT.get() is not None:
+        import board
+        response, replies = board.split_human_replies(response)
+        if replies and not board.parse_response_posts(response):
+            return
     if "```qed-finding" in (response or ""):
         import knowledge
         response = knowledge.NOTE.sub("", response).strip()
-    if "qed-teacher" in (response or ""):
+    if "qed-" in (response or ""):
         import agent_workspace
-        if agent_workspace.REQUEST.fullmatch(response.strip()):
+        import dialogue
+        if agent_workspace.REQUEST.fullmatch(response.strip()) or dialogue.REQUEST.fullmatch(response.strip()):
             return
     if "qed-" in (response or "").lower():
         import private_review
         if private_review.REQUEST.fullmatch(response) or private_review.ADVERSARIAL_REQUEST.fullmatch(response):
             return
+    # Orchestrator actions publish once under their exact address in hybrid_chair.
+    # Never echo a private exchange under a prover role inferred from its name.
+    if call_name.startswith(("hybrid_", "exchange_", "private_")):
+        return
     handle = _board_handle_for_call(call_name)
     if re.fullmatch(r"strategist_1_(map|expand|reframe)", call_name):
-        handle = "strategist"  # Solo synthesis is the Chair, not panel seat one.
+        handle = "strategist"  # Solo synthesis is the Orchestrator, not panel seat one.
     if not handle or not working_dir or not (response or "").strip():
         return
     if not (os.path.isfile(os.path.join(working_dir, "problem.tex"))
@@ -1661,6 +1693,10 @@ def _ingest_board_from_call(working_dir: str, call_name: str, response: str) -> 
 
 
 def _model_handle(call_name):
+    if call_name.startswith(("hybrid_", "exchange_")):
+        import agent_runner
+        import roles
+        return roles.model_role(agent_runner.current_activity().get("handle", ""))
     # Private reviews inherit live role selections but never publish a Board digest.
     if call_name.startswith("private_"):
         import agent_runner
@@ -1675,6 +1711,8 @@ def _model_handle(call_name):
         return "loose_verifier"
     if call_name.startswith("proof_verify_") and call_name.endswith("_escalated"):
         return "escalated_verifier"
+    if re.fullmatch(r"strategist_1_(map|expand|reframe)", call_name):
+        return "strategist"
     return _board_handle_for_call(call_name)
 
 
@@ -1685,6 +1723,11 @@ async def run_model_for_agent(agent_role_cfg, prompt, working_dir, config, *,
     await safe_stop.checkpoint()
     root, run_id = _HB["dir"], _HB.get("switch_run")
     handle = _model_handle(call_name)
+    if handle == "strategist":
+        import family_chair
+        prompt = family_chair.without_meters(prompt)
+        if instructions:
+            instructions = family_chair.without_meters(instructions)
     kwargs = dict(logger=logger, tracker=tracker, call_name=call_name, instructions=instructions,
                   loose_session=loose_session)
     if not root or not run_id or not handle:
@@ -1777,8 +1820,9 @@ async def _dispatch_agent(
         name = agent_role_cfg.get("model") or merged_provider_cfg.get("model")
         if not name and provider == "claude":
             name = (claude_opts or {}).get("model") or make_claude_options(merged_provider_cfg)["model"]
+        handle = _model_handle(call_name)
         effort = model_handoff.live_effort(_HB["dir"], _HB.get("switch_run"),
-                                           _model_handle(call_name), provider, name)
+                                           "chair" if handle == "strategist" else handle, provider, name)
         if effort:
             change = {"thinking_level": effort.upper()} if provider == "gemini" else {"reasoning_effort": effort}
             agent_role_cfg = {**agent_role_cfg, **change}
@@ -1829,18 +1873,20 @@ async def _dispatch_agent(
         while True:
             try:
                 await safe_stop.checkpoint()
-                result = await run_model(
-                    provider,
-                    prompt,
-                    working_dir,
-                    effective_config,
-                    claude_opts=effective_claude_opts,
-                    logger=logger,
-                    tracker=tracker,
-                    call_name=call_name,
-                    instructions=instructions,
-                    **({"progress_session": loose_session} if loose_session is not None else {}),
-                )
+                import family_capacity
+                async with family_capacity.turn(run_dir(), run_id(), config, working_dir, call_name or "") as notice:
+                    result = await run_model(
+                        provider,
+                        prompt + notice,
+                        working_dir,
+                        effective_config,
+                        claude_opts=effective_claude_opts,
+                        logger=logger,
+                        tracker=tracker,
+                        call_name=call_name,
+                        instructions=instructions,
+                        **({"progress_session": loose_session} if loose_session is not None else {}),
+                    )
                 outcome = "ok"
                 if handoff:
                     model_handoff.consumed(handoff)

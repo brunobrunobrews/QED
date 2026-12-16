@@ -1,17 +1,21 @@
 import { useBoard } from '../../Workspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { api } from '../api';
+import { api, deliveryNotice } from '../api';
 import { BoardMessage } from '../components/BoardMessage';
 import { QueuedAsks } from '../components/QueuedAsks';
 import { Switch } from '../components/Switch';
-import { handleOf, roleName } from '../roles';
+import { roleName, publicHandle } from '../roles';
+import { RecipientPicker, recipientOptions, type Mention } from '../components/RecipientPicker';
+import { useAgentMap } from '../components/AgentPicker';
 
 interface BoardViewProps {
   projectId: string;
   activity: any;
-  mentions: { name: string; desc: string }[];
+  mentions: (Mention & { strategy?: string })[];
   onRefresh: () => void;
+  /** Routes and agents for the strategy-map selector. */
+  project?: any;
 }
 
 const QUICK_TARGETS = ([
@@ -29,7 +33,7 @@ const QUICK_TARGETS = ([
   ['all', 'Every agent'],
 ] as const).map(([handle, desc]) => ({ handle, label: roleName(handle), desc }));
 
-export function BoardView({ projectId, activity, mentions, onRefresh }: BoardViewProps) {
+export function BoardView({ projectId, activity, mentions, onRefresh, project }: BoardViewProps) {
   const { channel, setChannel, target, setTarget, showEvents, setShowEvents,
     draft, setDraft, replyTo, setReplyTo, sending, setSending } = useBoard();
   const feedEndRef = useRef<HTMLDivElement | null>(null);
@@ -37,7 +41,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
 
   const queued = activity?.queued_asks ?? [];
   const live = Boolean(activity?.can_ask_now);
-  const askLabel = live ? 'Ask & Reply Now' : 'Ask on Continue';
+  const askLabel = live ? 'Send message' : 'Send on Continue';
   const rawMessages: any[] = activity?.messages ?? [];
   const pendingReplies: { id: number; role: string; started: number }[] = activity?.pending_replies ?? [];
   const agents: any[] = activity?.agents ?? [];
@@ -66,28 +70,38 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
     });
   }, [chronological, showEvents, channel]);
 
+  // Open on the newest message: jump (no animation) when the Board opens or the
+  // channel changes, and hold the bottom while math and fonts finish laying out,
+  // unless the reader scrolls up. Later arrivals still glide into view.
+  const jumpRef = useRef(true);
+  const pinnedRef = useRef(true);
   useEffect(() => {
-    // Leave the reader in place when a new update arrives during expansion.
-    if (feedEndRef.current?.parentElement?.querySelector('.board-expand[aria-expanded="true"]')) return;
-    feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [visibleMessages.length, pendingReplies.length, queued.length]);
+    jumpRef.current = true;
+    pinnedRef.current = true;
+  }, [channel, showEvents]);
 
-  const targetOptions = useMemo(() => {
-    const seen = new Set<string>();
-    const out: { handle: string; label: string; desc: string }[] = [];
-    for (const t of QUICK_TARGETS) {
-      seen.add(t.handle);
-      out.push(t);
+  useEffect(() => {
+    const stream = feedEndRef.current?.parentElement;
+    if (!stream) return;
+    if (jumpRef.current) {
+      if (visibleMessages.length) jumpRef.current = false;
+      const toEnd = () => { if (pinnedRef.current) stream.scrollTop = stream.scrollHeight; };
+      toEnd();
+      const frame = requestAnimationFrame(toEnd);
+      const timers = [150, 400, 1000, 2000].map((ms) => setTimeout(toEnd, ms));
+      return () => {
+        cancelAnimationFrame(frame);
+        timers.forEach(clearTimeout);
+      };
     }
-    for (const m of mentions || []) {
-      const handle = handleOf(m.name);
-      if (!seen.has(handle) && handle !== 'human') {
-        seen.add(handle);
-        out.push({ handle, label: roleName(handle), desc: m.desc });
-      }
-    }
-    return out;
-  }, [mentions]);
+    // Leave the reader in place when a new update arrives during expansion.
+    if (stream.querySelector('.board-expand[aria-expanded="true"]')) return;
+    feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [visibleMessages.length, pendingReplies.length, queued.length, channel, showEvents]);
+
+  const targetOptions = useMemo(() => recipientOptions([...QUICK_TARGETS], mentions), [mentions]);
+  const map = useAgentMap(project, (h) => h === 'human');
+  const railRoles = useMemo(() => targetOptions.filter((t) => t.kind === 'role' && t.handle !== 'orchestrator'), [targetOptions]);
 
   const selectChannel = (ch: string) => {
     setChannel(ch);
@@ -96,10 +110,15 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
     }
   };
 
+  const sender = (m: any) => {
+    const address = m.context?.call;
+    return address?.startsWith(m.from + '_') && targetOptions.some(t => t.handle === address) ? address : m.from;
+  };
+  const assignmentName = (m: any) => roleName(sender(m), mentions?.find(t => t.name === sender(m))?.strategy);
   const handleReplyClick = (msg: any) => {
-    const who = msg.from && msg.from !== 'human' && msg.from !== 'orchestrator' ? msg.from : target;
+    const who = msg.from && msg.from !== 'human' && msg.from !== 'orchestrator' ? sender(msg) : target;
     setTarget(who);
-    setReplyTo({ id: msg.id, from: msg.from });
+    setReplyTo({ id: msg.id, from: sender(msg) });
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
@@ -113,11 +132,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
         const res = await api.askBoard(projectId, text, { to, reply_to: replyTo?.id });
         setDraft('');
         setReplyTo(null);
-        if (res.mode === 'queued') {
-          toast.success('Request queued', { description: 'The agent will reply when you start or continue this project.' });
-        } else {
-          toast.success('Asked @' + res.target, { description: 'Waiting for a live reply on the Board.' });
-        }
+        toast.success(deliveryNotice(res));
       } else {
         const res = await api.postBoard(projectId, text, {
           to,
@@ -127,7 +142,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
         });
         setDraft('');
         setReplyTo(null);
-        toast.success(`Queued for @${target}`, { description: res.mode === 'queued' ? 'Will be posted before proof work starts.' : 'Will be delivered on its next turn.' });
+        toast.success('Brief saved', { description: res.mode === 'queued' ? 'Will be posted before proof work starts.' : 'Will be delivered on its next turn.' });
       }
       onRefresh();
     } catch (e: any) {
@@ -171,9 +186,9 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
           <span className="mono dim">{roleCounts.human || 0}</span>
         </button>
 
-        <div className="board-rail-sep">Agents</div>
+        <div className="board-rail-sep">Roles</div>
         <div className="board-rail-list">
-          {QUICK_TARGETS.filter((t) => t.handle !== 'all').map((t) => {
+          {railRoles.map((t) => {
             const live = activeRoles.has(t.handle) || pendingReplies.some((p) => p.role === t.handle);
             const cnt = roleCounts[t.handle] || 0;
             return (
@@ -197,10 +212,10 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
         <div className="board-head">
           <div>
             <strong>
-              {channel === 'all' ? 'Agent Board — All Channels' : `Channel: @${channel}`}
+              {channel === 'all' ? 'Agent Board — All Channels' : `Channel: @${publicHandle(channel)}`}
             </strong>
             <div className="dim" style={{ fontSize: '0.78rem' }}>
-              Two-way dialogue with agents · Ask Now for an immediate reply or Queue for the next pipeline turn.
+              Ask for a reply or send a brief for the next assignment.
             </div>
           </div>
           <label className="ev-tog">
@@ -209,12 +224,11 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
           </label>
         </div>
 
-        <div className="board-stream selectable">
+        <div className="board-stream selectable" onScroll={(e) => { const s = e.currentTarget; pinnedRef.current = s.scrollHeight - s.scrollTop - s.clientHeight < 48; }}>
           {!visibleMessages.length && !pendingReplies.length && !queued.length ? (
             <div className="board-empty">
               <p className="muted" style={{ margin: 0 }}>
-                No messages in this channel yet. Pick an agent below and click <b>{askLabel}</b> to talk
-                directly, or <b>Queue for Run</b> to steer its next turn.
+                No messages in this channel yet. Pick an agent below and click <b>{askLabel}</b> to send a message, or <b>Brief for Run</b> to steer its next turn.
               </p>
             </div>
           ) : (
@@ -230,7 +244,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
                 >
                   <div className="mhead">
                     <strong>
-                      #{m.id} <span title={'@' + m.from}>{roleName(m.from)}</span>
+                      #{m.id} <span title={'@' + publicHandle(sender(m))}>{assignmentName(m)}</span>
                     </strong>
                     <span className="dim">→</span>
                     <span className="mono acc">
@@ -288,20 +302,10 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
 
         <div className="board-compose">
           <div className="board-compose-bar">
-            <label className="board-to-lbl">
+            <div className="board-to-lbl">
               <span className="dim">To</span>
-              <select
-                aria-label="Recipient agent"
-                value={target}
-                onChange={(e) => setTarget(e.currentTarget.value)}
-              >
-                {targetOptions.map((o) => (
-                  <option key={o.handle} value={o.handle}>
-                    {o.label} — {o.desc}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <RecipientPicker options={targetOptions} value={target} onChange={setTarget} map={map} />
+            </div>
             {replyTo ? (
               <span className="badge accent">
                 Replying to #{replyTo.id} ({roleName(replyTo.from)})
@@ -323,7 +327,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
               rows={2}
               value={draft}
               disabled={sending !== 'none'}
-              placeholder={`Message @${target}… (Ctrl+Enter to ${askLabel})`}
+              placeholder={`Message @${publicHandle(target)} or start with @key_prover_a8_r3_p1 for one assignment…`}
               onChange={(e) => setDraft(e.currentTarget.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -338,18 +342,18 @@ export function BoardView({ projectId, activity, mentions, onRefresh }: BoardVie
                 className="btn-pill primary"
                 disabled={!draft.trim() || sending !== 'none'}
                 onClick={() => void sendMessage('ask')}
-                title={live ? 'Ask for a live reply' : 'The agent will reply when you start or continue the project. No quota is used now.'}
+                title={live ? 'Message current agents or prompt an idle recipient' : 'The agent will reply when you start or continue the project. No quota is used now.'}
               >
                 {sending === 'ask' ? 'Asking…' : askLabel}
               </button>
               <button
                 type="button"
                 className="btn-pill"
-                disabled={!draft.trim() || sending !== 'none'}
+                disabled={!draft.trim() || sending !== 'none' || /^\/(interview|pollinate|seminar|conference)\b/i.test(draft)}
                 onClick={() => void sendMessage('queue')}
                 title="Queue message on the board for the agent's next pipeline turn (0 tokens now)"
               >
-                {sending === 'queue' ? 'Posting…' : 'Queue for Run'}
+                {sending === 'queue' ? 'Posting…' : 'Brief for Run'}
               </button>
             </div>
           </div>

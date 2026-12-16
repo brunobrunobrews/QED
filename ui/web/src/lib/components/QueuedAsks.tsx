@@ -1,3 +1,4 @@
+import { publicHandle } from '../roles';
 import { toast } from 'sonner';
 import { api } from '../api';
 
@@ -23,7 +24,7 @@ export function QueuedAsks({ projectId, items, channel, refresh }: {
     item.to.includes(channel) || item.to.includes('all')).map(item => (
     <article key={item.key} className="bmsg me">
       <div className="mhead">
-        <strong>@{item.target}</strong>
+        <strong>@{publicHandle(item.target)}</strong>
         <span className="badge accent">{item.sending ? 'Sending before startup' : 'Queued for startup'}</span>
         {!item.sending && <button type="button" className="btn-link" onClick={() => cancel(item.key)}>Cancel request</button>}
       </div>

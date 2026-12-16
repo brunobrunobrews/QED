@@ -27,7 +27,7 @@ import { EvaTicker } from './lib/eva/EvaTicker';
 import { EvaQuotaReestablishment } from './lib/eva/EvaQuotaReestablishment';
 import { EvaAlertFlash, type AlertFlashVariant } from './lib/eva/AlertFlash';
 import { magiDisplayText } from './lib/magi';
-import { roleName } from '../../../web/src/lib/roles';
+import { publicHandle, roleName } from '../../../web/src/lib/roles';
 
 const seal = new URL('./qed.svg', import.meta.url).href;
 const LENSES = [
@@ -243,7 +243,7 @@ export default function App({session}: {session: HarnessSession}) {
     try {
       await api.postBoard(project.meta.id, text, { to: [recipient], type: 'answer', reply_to: msgId, force_board: true });
       setInboxReplies((prev) => ({ ...prev, [msgId]: '' }));
-      toast.success('Reply sent', { description: `Delivered to @${recipient}.` });
+      toast.success('Reply sent', { description: `Delivered to @${publicHandle(recipient)}.` });
       refreshProject();
     } catch (e: any) {
       toast.error('Reply failed', { description: e.message });
@@ -633,8 +633,7 @@ export default function App({session}: {session: HarnessSession}) {
                 ) : null}
 
                 <Subprojects project={project} open={openProject} refresh={() => { refreshList(); refreshProject(); }}
-                  board={() => { setScreen('workspace'); setLens('board'); }}
-                  showDrafts={screen === 'workspace' && (lens === 'overview' || lens === 'board')} />
+ />
                 {project.controls.gate ? (
                   <div className="banner accent">
                     <div className="eva-banner-row">
@@ -793,11 +792,11 @@ export default function App({session}: {session: HarnessSession}) {
                                 setLens('board');
                                 setChannel('strategist');
                                 setTarget('strategist');
-                                composerRef.current?.focusWith('@strategist ');
+                                composerRef.current?.focusWith('@orchestrator ');
                               }}
-                              title="Queue a request for @strategist when you continue"
+                              title="Queue a request for @orchestrator when you continue"
                             >
-                              Prompt @strategist
+                              Prompt @orchestrator
                             </button>
                             <button
                               type="button"
@@ -865,6 +864,7 @@ export default function App({session}: {session: HarnessSession}) {
                     routes={project.routes}
                     onSteer={steer}
                     project={project}
+                    onOpenProject={openProject}
                     refresh={() => {
                       refreshProject();
                       refreshList();
@@ -879,6 +879,7 @@ export default function App({session}: {session: HarnessSession}) {
                     activity={project.activity}
                     mentions={project.controls.mentions}
                     onRefresh={refreshProject}
+                    project={project}
                   />
                 ) : (
                   <ActivityView key={project.meta.id} onConnect={role => {
@@ -887,7 +888,7 @@ export default function App({session}: {session: HarnessSession}) {
                       setTarget(role === 'literature' ? 'literature_survey' : role === 'summary' ? 'proof_summary' : role);
                     }
                     setLens('board');
-                  }} projectId={project.meta.id} activity={project.activity} />
+                  }} projectId={project.meta.id} activity={project.activity} project={project} />
                 )}
               </div>
 

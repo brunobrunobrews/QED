@@ -80,6 +80,11 @@ export function ProofView({ projectId, proof }: ProofViewProps) {
 
   return (
     <div className="proof-page">
+      {proof?.interim_reports?.map((report: { name: string; text: string }) => (
+        <Accordion key={report.name} title={'Interim research report · ' + report.name.slice(0, 19).replace('_', ' ').replace(/-(?=\d\d(?:-\d\d)?$)/g, ':')}>
+          <MathText text={report.text} block className={skin.mathClass} />
+        </Accordion>
+      ))}
       {!proofs.length && !proof?.final_proof ? (
         <div className="empty card">
           <h3>No proof written yet</h3>

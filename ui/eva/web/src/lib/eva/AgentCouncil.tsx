@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { api } from '../api';
-import { magiDisplayText } from '../magi';
+import { api, deliveryNotice } from '../api';
+import { chamberRing, magiDisplayText } from '../magi';
 import { BoardMessage } from '../../../../../web/src/lib/components/BoardMessage';
-import { roleName } from '../../../../../web/src/lib/roles';
+import { publicHandle, roleName, handleOf } from '../../../../../web/src/lib/roles';
 
 interface Agent {
   role: string;
@@ -13,6 +13,8 @@ interface Agent {
   disabled?: boolean;
   waiting_until?: string;
   calls: number;
+  /** Distinct agents that have held this role, active or not. */
+  agents?: number;
   now_text: string;
   mode?: string;
   now_elapsed: string;
@@ -87,7 +89,7 @@ export function AgentChannels({ agents, calls, onConnect }: {
             </svg>
             <b>{magiDisplayText(a.name)}</b>
             <span className="channel-model">{a.model || 'Default'}</span>
-            <small>{a.waiting ? 'QUOTA WAIT' : live ? a.mode || 'LIVE' : a.disabled ? 'OFF' : a.calls ? a.calls + ' CALLS' : 'IDLE'}</small>
+            <small>{a.waiting ? 'QUOTA WAIT' : live ? a.mode || 'LIVE' : a.disabled ? 'OFF' : a.agents ? a.agents + (a.agents === 1 ? ' AGENT' : ' AGENTS') : 'IDLE'}</small>
           </button>
         })}
       </div>
@@ -104,7 +106,7 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
   const [error, setError] = useState('');
   const agent = agents.find(a => a.role === role);
   const handle = addresses[role] ?? role;
-  const available = mentions?.some(m => m.name === handle);
+  const available = mentions?.some(m => handleOf(m.name) === handle);
   const draft = drafts[role] ?? '';
   const thread = [...messages]
     .reverse()
@@ -125,16 +127,15 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
       if (mode === 'ask') {
         const res = await api.askBoard(projectId, draft.trim(), { to: [handle] });
         setDrafts(prev => ({ ...prev, [role]: '' }));
-        if (res.mode === 'queued') toast.success('Request queued until you continue this project');
-        else toast.success('Asked @' + magiDisplayText(handle), { description: 'Awaiting live reply…' });
+        toast.success(deliveryNotice(res));
       } else {
         await api.postBoard(projectId, draft.trim(), { to: [handle], type: 'info', force_board: true });
         setDrafts(prev => ({ ...prev, [role]: '' }));
-        toast.success('Queued for @' + magiDisplayText(handle));
+        toast.success('Queued for @' + magiDisplayText(publicHandle(handle)));
       }
       onRefresh?.();
     } catch (e) {
-      const msg = 'Could not transmit to @' + handle + '. ' + (e instanceof Error ? e.message : '');
+      const msg = 'Could not transmit to @' + publicHandle(handle) + '. ' + (e instanceof Error ? e.message : '');
       setError(msg);
       toast.error(msg);
     } finally {
@@ -152,7 +153,7 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
       </header>
       <div className="committee-body">
         <div className="chamber">
-          <div className="camera">
+          <div className="camera" style={chamberRing(agents.length)}>
             <div className="table-plane" aria-hidden />
             <div className="orbit" data-paused={paused}>
               {agents.map((a,i) => (
@@ -175,7 +176,7 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
             <select aria-label="Message recipient" value={role} onChange={e => select(e.target.value)}>
               {agents.map((a,i) => <option key={a.role} value={a.role}>{number(i)} / {magiDisplayText(a.name)}</option>)}
             </select>
-            <small>{agent.model || 'DEFAULT'} / {agent.calls} CALLS / {agent.elapsed_text}</small>
+            <small>{agent.model || 'DEFAULT'} / {agent.agents ?? 0} AGENTS · {agent.calls} CALLS / {agent.elapsed_text}</small>
             <p>{agent.now_text || 'Standby'} {agent.now_elapsed}</p>
             <div className="channel-log selectable" key={role}>
               {!thread.length && !isReplying && <small>No board messages for this channel.</small>}
@@ -184,12 +185,12 @@ export function AgentCouncil({ projectId, agents, mentions, messages, channel, s
                 <BoardMessage key={m.ts} projectId={projectId} message={m} />
               </article>)}
               {isReplying && <article>
-                <b>@{magiDisplayText(handle)}</b>
+                <b>@{magiDisplayText(publicHandle(handle))}</b>
                 <small>Composing live reply…</small>
               </article>}
             </div>
             {available ? <>
-              <label htmlFor="agent-draft">TO @{magiDisplayText(handle)}</label>
+              <label htmlFor="agent-draft">TO @{magiDisplayText(publicHandle(handle))}</label>
               <textarea id="agent-draft" ref={input} rows={4} value={draft} disabled={!!pending}
                 placeholder="Write a message for the agent..."
                 onChange={e => setDrafts({...drafts,[role]:e.target.value})}
@@ -245,7 +246,7 @@ export function AgentTree({
                 className="nerve-row"
                 data-active={active ? 'true' : 'false'}
                 onClick={() => onConnect(a.role)}
-                title={`${name} / ${a.model || "Default"} · ${active ? 'ACTIVE' : a.waiting ? 'QUOTA WAIT (INACTIVE)' : a.disabled ? 'OFF IN SETTINGS' : 'INACTIVE'} · ${a.calls} calls`}
+                title={`${name} / ${a.model || "Default"} · ${active ? 'ACTIVE' : a.waiting ? 'QUOTA WAIT (INACTIVE)' : a.disabled ? 'OFF IN SETTINGS' : 'INACTIVE'} · ${a.agents ?? 0} agents · ${a.calls} calls`}
               >
                 <span className="nerve-code">A-{number(i)}</span>
                 <span className="nerve-trace" aria-hidden>

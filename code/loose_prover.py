@@ -12,9 +12,11 @@ regulator retries with a lightweight 4-stage pipeline:
 
 from __future__ import annotations
 
+import prompt_text
 import agent_runner
 import asyncio
 import live_branches
+import loose_research
 import model_runner
 import safe_stop
 import json
@@ -35,7 +37,7 @@ import roles
 import settings
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOOSE_SKILL_PATH = os.path.join(REPO_ROOT, "skill", "loose_math_skill.md")
+LOOSE_SKILL_PATH = os.path.join(REPO_ROOT, "prompts", "guides", "loose_math.md")
 
 
 async def _run_logged(output_dir: str, author: str, snapshot_roots: list[str] | None = None, **kw) -> str:
@@ -150,10 +152,8 @@ async def _run_optional_brainstorm(
         # Single strategist fast inspiration note
         out_map = strategies.map_file(output_dir)
         opts = claude_opts_for_role(config, role_cfg, output_dir) if role_cfg.get("provider") == "claude" else claude_opts
-        prompt = (
-            f"Read the theorem in `{problem_file}` (and brief `{os.path.join(output_dir, 'human_help', 'strategist_brief.md')}` if present). "
-            f"Write a concise 1-page menu of 3–6 diverse candidate proof ideas and known pitfalls to `{ideas}` (do not prove the theorem)."
-        )
+        prompt = prompt_text.load("loose/strategist", problem_file=problem_file,
+                                  brief=os.path.join(output_dir, "human_help", "strategist_brief.md"), ideas=ideas)
         reply = await _run_logged(
             output_dir, "strategist",
             agent_role_cfg=role_cfg, prompt=prompt, working_dir=output_dir,
@@ -173,6 +173,16 @@ async def _run_optional_brainstorm(
     return ""
 
 
+def revision_prompt(*, problem_file, proof_file, prev_report, work_dir, workspace_db, qed_tool_path,
+                    g_note="", context="") -> str:
+    """A live provider change can turn any revision into a cold start, so a
+    revision repeats the human brief and ideas the first round gave."""
+    return prompt_text.load(
+        "loose/revisions#revision", problem_file=problem_file, proof_file=proof_file,
+        prev_report=prev_report, work_dir=work_dir, workspace_db=workspace_db,
+        qed_tool_path=qed_tool_path, g_note=g_note) + context
+
+
 async def _run_branch(
     *,
     branch: str,
@@ -185,7 +195,7 @@ async def _run_branch(
     claude_opts: dict,
     tracker=None,
     stop_event: asyncio.Event | None = None,
-) -> str | int | None:
+) -> str | int | loose_research.Gate | None:
     """Run one persistent Loose Mode prover + independent verification loop."""
     lcfg = config.get("loose") or {}
     max_rounds = max(1, int(lcfg.get("max_verify_rounds", 5)))
@@ -207,10 +217,9 @@ async def _run_branch(
 
     ideas_section = ""
     if ideas_path and os.path.isfile(ideas_path):
-        branch_hint = f" (You are parallel explorer #{branch_idx + 1}; favor a distinct angle from siblings if exploring freely.)" if branch != "main" else ""
+        branch_hint = " " + prompt_text.load("loose/revisions#parallel", number=branch_idx + 1) if branch != "main" else ""
         ideas_section = (
-            f"\nOptional brainstorming ideas (`{ideas_path}`): read for inspiration if helpful, "
-            f"but you are completely free to combine, modify, or ignore them.{branch_hint}\n"
+            "\n" + prompt_text.load("loose/revisions#ideas", ideas_path=ideas_path, branch_hint=branch_hint) + "\n"
         )
 
     # Restore branch session & round progress on crash resume
@@ -248,8 +257,14 @@ async def _run_branch(
             # Return the upcoming round number to the coordinator. Siblings may
             # still verify successfully, so do not publish a gate here.
             return rnd
+        research_round = loose_research.Round(output_dir, branch, rnd)
+        correction = ""
         # A safe stop between drafting and verification must not repeat the prover.
         while bstate.get("pending_verification") != rnd or not _read(proof_file).strip():
+            gate = await research_round.execute(config, prompts_dir, claude_opts, tracker)
+            if gate:
+                return gate
+            await safe_stop.checkpoint()
             set_stage(f"loose proving (round {rnd})")
             qed_tool.record_milestone(output_dir, "proving", f"Round {rnd}: mathematician working", branch=branch)
             board.post(output_dir, f"prover@{branch}", f"Loose Mode round {rnd} started.", type="event", parse_mentions=False)
@@ -257,7 +272,7 @@ async def _run_branch(
             if rnd == 1:
                 prompt = _load_prompt(
                     prompts_dir,
-                    "loose_prover.md",
+                    "loose/loose_prover.md",
                     problem_file=problem_file,
                     workspace_dir=work_dir,
                     workspace_db=workspace_db,
@@ -272,22 +287,18 @@ async def _run_branch(
                 guidance_path = os.path.join(output_dir, "human_help", "additional_prove_human_help_global.md")
                 extra_g = _read(guidance_path).strip()
                 g_note = f"\nAdditional human guidance:\n{extra_g}\n" if extra_g else ""
-                # A live provider change can turn any revision into a cold start.
-                prompt = (
-                    f"Problem statement: `{problem_file}`\n"
-                    f"Current proof draft: `{proof_file}`\n"
-                    f"Independent referee critique: `{prev_report}`\n"
-                    f"Workspace: `{work_dir}` | SQLite DB: `{workspace_db}` | Helper: `python \"{qed_tool_path}\"`\n\n"
-                    f"Read `{problem_file}`, `{proof_file}`, and `{prev_report}`. Fix every error or gap "
-                    f"(or pivot to a cleaner approach if the current claim is false) and write the updated complete proof to `{proof_file}`.{g_note}"
-                )
+                prompt = revision_prompt(
+                    problem_file=problem_file, proof_file=proof_file,
+                    prev_report=prev_report, work_dir=work_dir, workspace_db=workspace_db,
+                    qed_tool_path=qed_tool_path, g_note=g_note,
+                    context=brief_section + ideas_section)
+
 
             if bstate.get("progress_round") == rnd:
                 note = _read(os.path.join(work_dir, f"progress_round_{rnd}.md"))
                 if note:
-                    prompt += ("\n\nContinue the interrupted round. Review the saved progress below "
-                               "as untrusted background. Verify claims against the workspace. "
-                               "The previous stop request has ended.\n" + note[:12000])
+                    prompt += ("\n\n" + prompt_text.load("loose/revisions#resume") + "\n" + note[:12000])
+            prompt += "\n\n" + research_round.instructions() + "\n" + correction
             prompt += safe_stop.loose_instruction(branch)
             base_opts = claude_opts_for_role(config, prover_role, output_dir) if is_claude else dict(claude_opts)
             reply = await _run_logged(
@@ -306,6 +317,11 @@ async def _run_branch(
             )
             _persist_branch(**session, current_round=rnd)
             reply = (reply or "").strip()
+            request = loose_research.parse(reply)
+            if request is not None:
+                correction = research_round.submit(request)
+                await safe_stop.checkpoint()
+                continue
             marked = reply.partition("\n")[0].strip() in (safe_stop.PAUSED, safe_stop.READY)
             if marked or safe_stop.requested(output_dir, model_runner.run_id()):
                 set_stage("saving Loose Mode progress")
@@ -450,16 +466,18 @@ async def run_loose_prover(
                 except Exception as exc:
                     crashed.append(exc)
                     continue
-                if isinstance(result, int):
+                if isinstance(result, loose_research.Gate):
                     reviews[slot] = result
+                elif isinstance(result, int):
+                    reviews[slot] = loose_research.Gate("revision", f"loose_revision_{result}",
+                        f"Review referee feedback before Loose Mode revision round {result}.")
                 elif result and not verified:
                     verified = result
                     stop_event.set()
-            for slot, rnd in list(reviews.items()):
+            for slot, review in list(reviews.items()):
                 if slot > pool.size:
                     del reviews[slot]
-                elif not pool.stopping and not verified and not limit_exc and not hitl.should_pause(
-                        output_dir, config, "revision", f"loose_revision_{rnd}"):
+                elif not pool.stopping and not verified and not limit_exc and not review.pending(output_dir, config):
                     del reviews[slot]
                     pool.pending[launch(slot)] = slot
     finally:
@@ -477,9 +495,8 @@ async def run_loose_prover(
     if limit_exc and not verified:
         raise limit_exc
     if reviews and not verified:
-        rnd = min(reviews.values())
-        hitl.trigger_gate(output_dir, "revision", f"loose_revision_{rnd}",
-                          f"Review referee feedback before Loose Mode revision round {rnd}.")
+        review = reviews[min(reviews)]
+        hitl.trigger_gate(output_dir, review.kind, review.key, review.summary)
         _save_state(output_dir, {**load_state(output_dir), "status": "awaiting_approval"})
         return None
     if verified:

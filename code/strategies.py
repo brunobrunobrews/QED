@@ -20,6 +20,7 @@ can each take one strategy through the same ``assign`` call.
 
 from __future__ import annotations
 
+import prompt_text
 import json
 import logging
 import os
@@ -575,7 +576,7 @@ def settle(out, sid, attempt, verdict, config):
 
 
 def decide_switch(out, branch, decision_id, approved):
-    """The operator approves or declines a pending Chair switch on ``branch``."""
+    """The operator approves or declines a pending Orchestrator switch on ``branch``."""
     def update(st):
         request = st.get("steering", {}).get(branch, {})
         chair = request.get("chair") or {}
@@ -660,7 +661,7 @@ def apply_steering(out, branch, config):
             elif old and entries[old]["status"] == "active":
                 if (chair and (chair.get("resume") or chair.get("lightbulb") or chair.get("research"))
                         and str(current) not in st["assignments"]):
-                    entries[old].update(status="viable", note="Judged before Chair checkpoint")
+                    entries[old].update(status="viable", note="Judged before Orchestrator checkpoint")
                 else:
                     reason = (chair or {}).get("reason", "")
                     note = "Paused for " + (sid or "another direction")
@@ -852,9 +853,7 @@ def pitfalls_section(out: str) -> str:
     body = open(path, encoding="utf-8").read().split("\n\n", 2)[-1].strip()
     if not body:
         return ""
-    return ("## Problem-specific pitfalls (adversarial checklist)\n\n"
-            "Besides your usual checks, test the proof against each trap below and report any "
-            "that applies as a definite defect.\n\n" + body)
+    return (prompt_text.load("tight/verifier_pitfalls") + "\n\n" + body)
 
 
 # --- budget, pause and continue --------------------------------------------
@@ -1091,9 +1090,7 @@ def decomposer_section(out: str, attempt: int, *, independent=False, share=True)
     lines = [
         f"## Assigned strategy: {s['id']} — {s.get('name', '')}",
         "",
-        "The strategist mapped the possible routes to this theorem; this attempt pursues "
-        f"**{s['id']}**. Build your plan on this route. Do not switch to another strategy; "
-        "if this one cannot work, say so in the plan's notes and the regulator will move on.",
+        prompt_text.load("tight/route_history#assigned", strategy=s['id']),
         "",
         f"- **Core idea:** {s.get('core_idea', '')}",
     ]
@@ -1111,8 +1108,7 @@ def decomposer_section(out: str, attempt: int, *, independent=False, share=True)
         lines += ["", f"This strategy was attempted before. The strategy judge's advice for this attempt: "
                   f"{prior[-1]['next']}", f"Gap last time: {prior[-1]['gap']}"]
     if independent and not share:
-        lines += ["", "Use your own route history. Work independently of other strategies. "
-                  "Use only evidence supplied for this route and explicit human guidance."]
+        lines += ["", prompt_text.load("tight/route_history#independent")]
         return "\n".join(lines)
     if independent:
         routes = {r["id"]: r for r in load_map(out)["strategies"]}
@@ -1120,8 +1116,7 @@ def decomposer_section(out: str, attempt: int, *, independent=False, share=True)
                                      lambda peer, j: full_report(out, peer, j))]
         return "\n".join(lines)
     if failed:
-        lines += ["", "Strategies already tried in this run without success (do not reuse their core "
-                  "idea unless you supply a materially new mechanism):"]
+        lines += ["", prompt_text.load("tight/route_history#failed")]
         for x in failed:
             j = (stat[x["id"]].get("judgments") or [{}])[-1]
             lines.append(f"- {x['id']} {x.get('name', '')} ({stat[x['id']]['status']}): "
@@ -1132,16 +1127,14 @@ def decomposer_section(out: str, attempt: int, *, independent=False, share=True)
         for a in raw_assumptions if isinstance(a, (dict, str)) and str(a).strip()
     ]
     if assumptions:
-        lines += ["", "The run stagnated earlier. The strategist's review found these assumptions shared "
-                  "by the failed routes; do not adopt them without justification:"]
+        lines += ["", prompt_text.load("tight/route_history#assumptions")]
         lines += [f"- {a.get('assumption', '')}" + (f" (challenged by {a.get('challenged_by')})"
                                                     if a.get("challenged_by") else "")
                   for a in assumptions[:6]]
     best = sorted((x for x in progress_log(out) if x["attempt"] != attempt and x["reward"] > 0),
                   key=lambda x: x["reward"])[-4:]
     if best:   # FunSearch / AlphaEvolve: show the best earlier attempts, best last
-        lines += ["", "Most successful earlier attempts, best last (progress = share of plan steps that "
-                  "passed; reuse what worked, cite them by address):"]
+        lines += ["", prompt_text.load("tight/route_history#best")]
         lines += [f"- `qed:a{x['attempt']}` ({x['strategy']}): progress {x['reward']:.2f}" for x in best]
     lines += ["", f"Full map: `{map_file(out)}`."]
     return "\n".join(lines)

@@ -6,7 +6,7 @@ export const ROLE_NAMES: Record<string, string> = {
   human: 'You',
   all: 'Everyone',
   literature_survey: 'Literature Survey',
-  strategist: 'Chair',
+  strategist: 'Orchestrator',
   strategist_1: 'Strategist 1',
   strategist_2: 'Strategist 2',
   strategist_3: 'Strategist 3',
@@ -27,6 +27,7 @@ export const ROLE_NAMES: Record<string, string> = {
   loose_prover: 'Loose Prover',
   loose_verifier: 'Loose Verifier',
   teacher: 'Teacher',
+  methodologist: 'Methodologist',
   cartographer: 'Cartographer',
   connector: 'Connector',
   researcher: 'Loose Researcher',
@@ -36,22 +37,32 @@ export const ROLE_NAMES: Record<string, string> = {
   seminar: 'SEMINAR',
   conference: 'SEMINAR',
   subagent: 'Subagent',
-  architect: 'Architect tier',
-  worker: 'Worker tier',
+  architect: 'Architect category',
+  worker: 'Worker category',
   provers: 'All provers',
   verifiers: 'All verifiers',
 };
 
+/** Stored Board ids predate the separation of the Orchestrator and the Harness. */
+export function publicHandle(id: string): string {
+  return (id || '').replace(/^@?(strategist|chair|orchestrator)(?=@|$)/, (_, name) =>
+    name === 'orchestrator' ? 'harness' : 'orchestrator');
+}
+
 /** The name for a Board handle; unknown handles read as words ("foo_bar" -> "Foo bar"). */
-export function roleName(handle: string | undefined | null): string {
+export function roleName(handle: string | undefined | null, strategy?: string): string {
   if (!handle) return '';
   const h = handle.replace(/^@/, '');
+  const proof = h.match(/^(.+)_a(\d+)_r(\d+)_p(\d+)$/);
+  if (proof) return [roleName(proof[1]), strategy, 'attempt ' + proof[2], 'revision ' + proof[3], 'proof ' + proof[4]].filter(Boolean).join(' · ');
+  const job = h.match(/^(.+)_j(\d+)(?:_b(\d+))?$/);
+  if (job) return roleName(job[1]) + ' · Orchestrator action ' + job[2] + (job[3] ? ' · branch ' + job[3] : '');
   return ROLE_NAMES[h] ?? h.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 }
 
 /** Readable mentions the Board also accepts, folded back to their handles. */
 const ALIASES: Record<string, string> = {
-  chair: 'strategist', judge: 'strategy_judge', harness: 'orchestrator', qed: 'orchestrator', manager: 'orchestrator',
+  orchestrator: 'strategist', chair: 'strategist', judge: 'strategy_judge', harness: 'orchestrator', qed: 'orchestrator', manager: 'orchestrator',
 };
 
 export function handleOf(name: string): string {

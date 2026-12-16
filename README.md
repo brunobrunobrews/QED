@@ -24,14 +24,14 @@ and verify it before anything is accepted.
 
 | Area | What the fork adds |
 | --- | --- |
-| Running | Safe Stop and Immediate Stop; resumable calls on every provider; one-click Windows launchers |
+| Running | Safe Stop, Safe Stop Now and Immediate Stop; resumable calls on every provider; one-click Windows launchers |
 | Proof cycle | Strategy map before planning; split key/detail provers; targeted patches; escalation instead of improvising |
 | Loose Mode | One warm frontier session with direct tools, a shared SQLite workspace and an independent referee |
 | Verification | Cheap screens that can only reject; full-effort confirmation that alone can accept; Python verdict |
 | Strategies | A panel of strategists; a judge that rules on routes; full coverage of the map in Auto; stagnation reviews |
 | Scale | Parallel branches; nested subprojects that prove a blocking lemma as a child project |
 | Memory | Message board, pull-based lemma bank, provenance ledger, subagents, a shared research database |
-| People | Auto or HITL approval, live guidance, the Chair's steering, an attention inbox |
+| People | Auto or HITL approval, live guidance, the Orchestrator's steering, an attention inbox |
 | Interface | React desktop Harness with five views, two themes, live updates |
 | Cost | Context isolation, Python pre-checks, a literature digest, slimmer prompts |
 
@@ -40,7 +40,12 @@ architecture is also loosely based on OpenAI's
 [prompt for its proof of the Cycle Double Cover Conjecture](https://cdn.openai.com/pdf/04d1d1e4-bc75-476a-97cf-49055cd98d31/cdc_prompt.pdf): diverse
 routes explored independently, a registry of approach families, blocked routes
 reopened only with a new mechanism, adversarial verification, and a root agent
-that keeps synthesising and redirecting.
+that keeps synthesising and redirecting. Two Anthropic articles also inspired it:
+[*Safely scaling multi-agent teams with Claude Fable 5.2*](https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/)
+(a lead agent with many helpers sharing one database, and a push not to give up
+early) and [*Evidence from scaling agents at Anthropic*](https://www.anthropic.com/institute/scaling-agents)
+(larger teams reach results faster). The **Flow** view in Activity is based on
+[Agent Flow](https://github.com/patoles/agent-flow) by Simon Patole.
 
 ## Quick start
 
@@ -70,6 +75,7 @@ in [Setup and configuration](docs/setup.md).
 | Page | What it covers |
 | --- | --- |
 | [Setup and configuration](docs/setup.md) | Installing, the two authentication tracks, models, limits, quota brakes, the standalone verifier, security |
+| [Editing agent prompts](prompts/README.md) | Entry points, runtime context, addresses and response formats |
 | [Running proofs](docs/guide.md) | How a run proceeds, steering it, subprojects, resuming, logs and output files |
 | [Architecture guide](docs/architecture.html) ([Spanish](docs/architecture.es.html)) | The whole system with diagrams |
 | [FORK_NOTES](FORK_NOTES.md) | What the fork changes and why, section by section |
@@ -92,8 +98,12 @@ geometry, probability and inverse problems, were produced with upstream QED and
 are theirs. This fork is maintained by
 [brunobrunobrews](https://github.com/brunobrunobrews) and builds on their work.
 Its multi-route architecture also draws loosely on OpenAI's
-[Cycle Double Cover prompt](https://cdn.openai.com/pdf/04d1d1e4-bc75-476a-97cf-49055cd98d31/cdc_prompt.pdf); see the
-[credits in FORK_NOTES](FORK_NOTES.md#credits).
+[Cycle Double Cover prompt](https://cdn.openai.com/pdf/04d1d1e4-bc75-476a-97cf-49055cd98d31/cdc_prompt.pdf)
+and was inspired by two Anthropic articles,
+[*Safely scaling multi-agent teams with Claude Fable 5.2*](https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/) and
+[*Evidence from scaling agents at Anthropic*](https://www.anthropic.com/institute/scaling-agents). The Activity
+**Flow** view is based on [Agent Flow](https://github.com/patoles/agent-flow) by Simon Patole
+(Apache-2.0). See the [credits in FORK_NOTES](FORK_NOTES.md#credits).
 
 <details>
 <summary><b>Citations</b></summary>
@@ -127,3 +137,7 @@ For the wave-equation weight construction and its applications, cite the [Carlem
 
 MIT, as upstream: see [LICENSE](LICENSE), which keeps the original copyright
 notice. The fork's changes are released under the same license.
+
+### Research ownership and stop behavior
+
+[Chapter 13](docs/architecture-map.svg#part13) shows how an agent's question becomes a reviewed investigation. The [design](docs/research-design.md#research-ownership) covers durable ownership, authority, the family graph, branch execution and promotion. See [the guide](docs/guide.md#three-ways-to-stop) for Safe Stop Now, the cooperative wrap-up option used by quota brakes.

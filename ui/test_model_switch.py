@@ -246,7 +246,7 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
     def test_loose_picker_separates_tiers_and_agents(self):
         cfg = projects.apply_quick({"loose": {"brainstorm": False}}, harness_mode="loose")
         controls = server._quick_controls(cfg)
-        self.assertEqual([r["id"] for r in controls["roles"]], ["strategist", "architect", "worker", "librarian"])
+        self.assertEqual([r["id"] for r in controls["roles"]], ["orchestrator", "strategist", "architect", "worker", "librarian"])
         cfg["loose"]["prover"] = {"tier": "worker"}
         agents = {r["id"]: r for r in server._quick_controls(cfg)["agents"]}
         self.assertEqual(agents["loose_prover"]["source"], "Worker")

@@ -114,7 +114,7 @@ def graph_data(out_dir: str) -> dict:
                     "id": nid, "label": f"{step} · attempt {a}",
                     "text": _short(s.get("statement", ""), 260),
                     "full": _short(s.get("statement", ""), 1400),
-                    "cluster": sid, "kind": "step", "status": status,
+                    "cluster": sid, "kind": "step", "status": status, "revision": r_num,
                     "meta": s_meta,
                     "steer": f"@provers Regarding {step} (attempt {a}): ",
                 })

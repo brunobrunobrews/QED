@@ -463,10 +463,12 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
                 value=bool(stc.get("expand_when_exhausted", True)), key="arch_st_exp", disabled=not st_on),
         }
         policy = decomp_cfg.get("research") or {}
+        policy = dict(policy, prover_residency=st.checkbox("Prover Residency",
+                      value=policy.get("prover_residency", True), key="arch_prover_residency"))
         if st_on:
             policy = dict(policy, seminar=st.checkbox("SEMINAR", value=policy.get("seminar", policy.get("conference", True)),
                                                           key="arch_seminar"))
-        policy = dict(policy, adversarial=st.checkbox("Adversarial (on demand and Chair reviews)",
+        policy = dict(policy, adversarial=st.checkbox("Adversarial (on demand and Orchestrator reviews)",
                       value=policy.get("adversarial", True), key="arch_adversarial"))
         hybrid = st_on and st.checkbox("Bounded Loose research", value=policy.get("hybrid", False),
                                        key="arch_hybrid")
@@ -500,7 +502,7 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
         pc = decomp_cfg.get("parallel", {}) or {}
         c1, c2 = st.columns(2)
         lightbulb = st.checkbox("Connector", value=bool(pc.get("lightbulb", True)),
-                                key="arch_lightbulb", help="Alert the Chair to findings that could unblock another route. Turning this off preserves Chair checkpoints.")
+                                key="arch_lightbulb", help="Alert the Orchestrator to findings that could unblock another route. Turning this off preserves Orchestrator checkpoints.")
         cross_on = st.checkbox("Cross-pollinate independently reviewed strategies",
                                value=bool(pc.get("cross_pollinate", False)), key="arch_par_cross_on")
         out["parallel"] = {

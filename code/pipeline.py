@@ -666,7 +666,9 @@ async def main():
 
     os.makedirs(output_dir, exist_ok=True)
     clear_usage_limit(output_dir)   # a new start: the smoke test already got through
-    set_run_dir(output_dir)
+    import settings
+    set_run_dir(output_dir, loose=prover_mode == "loose",
+                methodologist_auto=settings.research(config)["methodologist_auto"])
     from strategies import promote_checkpoint
     asyncio.create_task(heartbeat_loop(output_dir, maintenance=promote_checkpoint))
 
@@ -696,10 +698,9 @@ async def main():
     print(f"  Problem:    {problem_file}")
     print(f"  Output:     {output_dir}")
     print(f"  Mode:       {prover_mode}")
-    import settings
     limits = settings.limits(None, config)
     if settings.research(config)["quota_only"]:
-        print("  Spending governed by Chair reviews and enabled quota brakes.")
+        print("  Spending governed by Orchestrator reviews and enabled quota brakes.")
     else:
         for key, label in (("max_proof_attempts", "Max proof attempts"), ("max_revisions", "Max revisions"),
                            ("max_decompositions", "Max decompositions")):
@@ -735,7 +736,30 @@ async def main():
         os.path.join(output_dir, "human_help", "additional_verify_rule_global.md"),
     )
 
-    if prover_mode == "loose":
+    if settings.research(config)["chair_led"]:
+        import hybrid_chair
+        import decomposition_prover
+
+        async def survey():
+            if not literature_survey_complete(output_dir):
+                set_stage("literature survey")
+                await run_literature_survey(output_dir, problem_file, claude_opts, prompts_dir,
+                                            config, tracker=tracker)
+                set_stage("hybrid chair")
+
+        async def pipeline_step():
+            set_stage("proof search")
+            try:
+                return await decomposition_prover.run_decomposition_prover(
+                    problem_file, os.path.join(output_dir, "related_info", "related_work.md"),
+                    output_dir, config, prompts_dir, claude_opts, tracker=tracker)
+            finally:
+                set_stage("hybrid chair")
+
+        set_stage("hybrid chair")
+        verified = await hybrid_chair.run(output_dir, config, tracker, prompts_dir, claude_opts,
+                                          survey, pipeline_step)
+    elif prover_mode == "loose":
         print("=" * 60)
         print("STAGE 1: Proof Search  [LOOSE MODE — Unhobbled]")
         print("  (Persistent tool-empowered frontier session + independent verification gate)")
@@ -914,7 +938,7 @@ async def main():
 
         max_attempts = strategies.plan_budget(output_dir, config)["limit"] or "quota-based"
         summary_prompt = load_prompt(
-            prompts_dir, "proof_effort_summary.md",
+            prompts_dir, "proof_summary.md",
             output_dir=output_dir,
             outcome=outcome,
             total_attempts=attempts,

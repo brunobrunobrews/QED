@@ -51,7 +51,7 @@ export function ModelWheel({ roles = [], models = [], disabled = false, disableE
   return (
     <div className={`mw${disabled ? ' off' : ''}`}>
       <div className="mw-head">
-        <span>Role</span>
+        <span>Categories</span>
         <span>Model</span>
         <span>Effort</span>
       </div>

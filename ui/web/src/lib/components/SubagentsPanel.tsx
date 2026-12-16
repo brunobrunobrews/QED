@@ -1,3 +1,4 @@
+import { publicHandle } from '../roles';
 import { useEffect, useState } from 'react';
 import { api, type Subagent } from '../api';
 import { MathText } from './MathText';
@@ -37,7 +38,7 @@ export function SubagentsPanel({ projectId, running }: { projectId: string; runn
                style={{ cursor: r.result ? 'pointer' : 'default' }}
                onClick={() => setOpen(open === r.id ? null : r.id)}>
             <span className={`badge ${STATE_BADGE[r.state] ?? ''}`}>{r.state}</span>
-            <span className="badge">@{r.parent}</span>
+            <span className="badge">@{publicHandle(r.parent)}</span>
             {r.branch ? <span className="badge">{r.branch}</span> : null}
             <span style={{ flex: 1, minWidth: '12rem' }}><MathText text={r.task} /></span>
             <span className="mono dim">{[r.model, duration(r)].filter(Boolean).join(' · ')}</span>

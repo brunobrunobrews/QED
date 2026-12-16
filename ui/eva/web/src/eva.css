@@ -1162,18 +1162,21 @@
 }
 .camera, .orbit, .monolith { transform-style: preserve-3d; }
 .camera {
-  --radius: min(39cqw,53cqh);
-  --slab: calc(var(--radius)*.29);
-  --height: calc(var(--radius)*.68);
-  --depth: calc(var(--radius)*.056);
+  /* --unit is the chamber's size; chamberRing() widens --radius and slims the
+     slabs when there are too many monoliths to keep apart on the default ring. */
+  --unit: min(39cqw,53cqh);
+  --radius: var(--unit);
+  --slab: calc(var(--unit)*.29);
+  --height: calc(var(--unit)*.68);
+  --depth: calc(var(--unit)*.056);
   position: absolute;
   left: 50%;
   top: 44%;
-  transform: perspective(calc(var(--radius)*4.8)) rotateX(-26deg);
+  transform: perspective(calc(var(--unit)*4.8)) rotateX(-26deg);
 }
 .table-plane {
   position: absolute;
-  width: calc(var(--radius)*2.27);
+  width: calc(var(--radius)*2 + var(--slab)*.95);
   aspect-ratio: 1;
   transform: translate(-50%,-50%) translateY(calc(var(--height)*.51)) rotateX(90deg);
   border-radius: 50%;

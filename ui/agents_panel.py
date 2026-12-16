@@ -12,6 +12,7 @@ import html
 import re
 import time
 
+import board
 import graphs
 import ledger
 import projects
@@ -26,7 +27,7 @@ from widgets import copy_pill
 # Role, name, what it does. The order is the order of the pipeline.
 ROLES = [
     ("literature", "Literature survey", "surveys the literature"),
-    ("strategist", "Chair", "synthesizes the strategy map"),
+    ("strategist", "Orchestrator", "directs research and synthesizes the strategy map"),
     *((f"strategist_{i}", f"Strategist #{i}", "proposes and critiques strategies") for i in range(1, 6)),
     ("strategy_judge", "Strategy judge", "judges a strategy after an attempt"),
     ("decomposer", "Decomposer", "writes the plan"),
@@ -76,7 +77,7 @@ def role_of(call: str) -> str:
 
 
 def doing(call: str, branch: str = "") -> str:
-    """What a call is doing, in words: the role's task plus where (attempt, plan, proof)."""
+    """What a call is doing, in words: the role's task plus where (attempt, revision, proof)."""
     role = role_of(call)
     c = (call or "").lower()
     what = WHAT.get(role, call)
@@ -107,7 +108,7 @@ def doing(call: str, branch: str = "") -> str:
     if m:
         where.append(f"attempt {m.group(1)}")
         if m.group(2):
-            where.append(f"plan {m.group(2)}")
+            where.append(f"revision {m.group(2)}")
         if m.group(3):
             where.append(f"proof {m.group(3)}")
     j = re.search(r"strategy_judge_a\d+_(\w+)", call or "")
@@ -126,10 +127,10 @@ def assignment(entry, cfg):
         mode = "seminar"
     if call.startswith(("loose_", "private_researcher_")):
         mode = "loose"
-    task = job.get("task") or doing(call, branch)
+    task = (job.get("task") or doing(call, branch)).replace("Hybrid Chair ·", "Hybrid Orchestrator ·")
     extra = [branch if job.get("task") else "", job.get("route")]
     if job.get("task") and (stage := re.search(r"_a(\d+)_r(\d+)_p(\d+)", call)):
-        extra.extend(["attempt " + stage[1], "plan " + stage[2], "proof " + stage[3]])
+        extra.extend(["attempt " + stage[1], "revision " + stage[2], "proof " + stage[3]])
     elif job.get("attempt") and "_a" + str(job["attempt"]) not in call:
         extra.append("attempt " + str(job["attempt"]))
     task = " / ".join(str(part) for part in (task, *extra) if part)
@@ -207,22 +208,44 @@ def _assigned_model(cfg: dict, role: str) -> str:
     return " ".join(filter(None, (model, effort if effort != "default" else ""))) if model else ""
 
 
+def agent_handle(entry: dict, role: str) -> str:
+    """The Board address a call answers to: its exact assignment (key_prover_a8_r3_p1,
+    teacher_j3) when it had one, else its role. Same rule as the strategy-map picker."""
+    job = entry.get("activity") or {}
+    return board.address(job.get("address") or "") or board.address(entry.get("call", "")) or role
+
+
+def agent_key(entry: dict, role: str) -> str:
+    """One agent, for counting: retries of a call and a continued session are the same
+    agent; otherwise each call is its own. The ledger records no session ids."""
+    handle = agent_handle(entry, role)
+    if handle != role or role == "strategist" or re.fullmatch(r"strategist_\d", role):
+        return handle  # an exact assignment, the Orchestrator, or a panel seat
+    call = entry.get("call", "")
+    if loose := re.match(r"(loose_prover_.+?)_r\d+$", call):
+        return loose[1]  # one persistent session per Loose branch
+    branch = entry.get("branch") or (entry.get("author") or "").partition("@")[2]
+    return "|".join(map(str, (call, (entry.get("activity") or {}).get("attempt") or "", branch)))
+
+
 def agent_rows(out: str, hb: dict | None = None, config: dict | None = None) -> list[dict]:
-    """One row per agent role: working now, last call, model, calls, time spent."""
+    """One row per agent role: working now, last call, model, calls, agents, time spent."""
     hb = hb or projects.heartbeat(out)
     now = time.time()
     rows: dict[str, dict] = {}
 
     def row(role):
-        return rows.setdefault(role, {"role": role, "name": NAME.get(role, role), "active": [],
+        return rows.setdefault(role, {"role": role, "name": NAME.get(role, role), "active": [], "ids": set(),
                                       "last": None, "calls": 0, "failed": 0, "seconds": 0.0, "model": ""})
 
     cfg = config if config is not None else projects.config(out)
     for r in _expected(cfg):
         row(r)
     for e in ledger.entries(out):
-        r = row(call_role(e))
+        role = call_role(e)
+        r = row(role)
         r["calls"] += 1
+        r["ids"].add(agent_key(e, role))
         r["failed"] += 0 if e.get("ok", True) else 1
         r["seconds"] += e.get("seconds") or 0
         r["model"] = e.get("model") or r["model"]
@@ -236,17 +259,22 @@ def agent_rows(out: str, hb: dict | None = None, config: dict | None = None) -> 
             continue
         r = row(role)
         r["calls"] += 1
+        r["ids"].add(agent_key(c, role))
         r["failed"] += 0 if c.get("outcome") == "ok" else 1
         r["seconds"] += max(0.0, c.get("ended", 0) - c.get("started", 0))
         r["last"] = {"call": c.get("call", ""), "branch": c.get("branch", ""), "ended": c.get("ended", 0),
                      "ok": c.get("outcome") == "ok"}
         r["model"] = " ".join(x for x in (c.get("model"), c.get("effort")) if x) or r["model"]
     for c in hb.get("active", []):
-        r = row(call_role(c))
-        r["active"].append({**c, **assignment(c, cfg), "elapsed": now - c.get("started", now)})
+        role = call_role(c)
+        r = row(role)
+        r["ids"].add(agent_key(c, role))
+        r["active"].append({**c, **assignment(c, cfg), "handle": agent_handle(c, role),
+                            "elapsed": now - c.get("started", now)})
         r["model"] = " ".join(x for x in (c.get("model"), c.get("effort")) if x) or r["model"]
     enabled = set(roles.active_specialists(cfg))
     for role, r in rows.items():
+        r["agents"] = len(r.pop("ids"))
         key = roles.model_role(role)
         if key in roles.SPECIALISTS:
             r["disabled"] = not r["active"] and key not in enabled
@@ -273,6 +301,8 @@ def timeline_lanes(out: str, hb: dict | None = None) -> dict:
             "branch": branch,
             "role": role,
             "role_name": NAME.get(role, role),
+            "agent": agent_key(e, role),
+            "handle": agent_handle(e, role),
             "activity": e.get("activity"),
             "call": e.get("call", ""),
             "model": e.get("model", ""),
@@ -295,6 +325,8 @@ def timeline_lanes(out: str, hb: dict | None = None) -> dict:
             "branch": c.get("branch") or "main",
             "role": role,
             "role_name": NAME.get(role, role),
+            "agent": agent_key(c, role),
+            "handle": agent_handle(c, role),
             "activity": c.get("activity"),
             "call": c.get("call", ""),
             "model": " ".join(x for x in (c.get("model"), c.get("effort")) if x),
@@ -313,6 +345,8 @@ def timeline_lanes(out: str, hb: dict | None = None) -> dict:
             "branch": c.get("branch") or "main",
             "role": role,
             "role_name": NAME.get(role, role),
+            "agent": agent_key(c, role),
+            "handle": agent_handle(c, role),
             "activity": c.get("activity"),
             "call": c.get("call", ""),
             "model": " ".join(x for x in (c.get("model"), c.get("effort")) if x),

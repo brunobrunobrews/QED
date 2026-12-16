@@ -46,7 +46,7 @@ export interface Layout {
 export function layoutGraph(graph: { nodes?: any[]; links?: [string, string][]; advisory?: [string, string, Edge][]; clusters?: any[] }, aspect = 1): Layout {
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const nodes = (graph?.nodes || []).filter(n => n.kind !== 'claim').map((n: any) => ({ ...n, vx: 0, vy: 0 }));
+  const nodes = (graph?.nodes || []).map((n: any) => ({ ...n, vx: 0, vy: 0 }));
   const byId: Record<string, any> = {};
   nodes.forEach((n: any) => (byId[n.id] = n));
   const links: [any, any][] = (graph?.links || [])
@@ -121,24 +121,6 @@ export function layoutGraph(graph: { nodes?: any[]; links?: [string, string][]; 
       n.vx *= 0.55;
       n.vy *= 0.55;
     }
-  }
-  // Free-text claims use the sides of the canvas. Keep a readable length
-  // for patterned arrows without moving or obscuring the proof itself.
-  const count = graph.advisory?.length || 0;
-  const columns = count > 5 ? 2 : 1;
-  const halfWidth = Math.max(90, ...nodes.map(n => Math.abs(n.x)));
-  const height = Math.max(180, ...nodes.map(n => 2 * Math.abs(n.y)));
-  const span = Math.max(140, height * 0.44);
-  for (const claim of graph.nodes || []) {
-    if (claim.kind !== 'claim') continue;
-    const col = claim.row % columns;
-    const rows = Math.ceil((count - col) / columns);
-    const row = Math.floor(claim.row / columns);
-    const left = col ? -halfWidth - span - 110 : halfWidth + 110;
-    const node = { ...claim, r: 3.6, x: left + (claim.target ? span : 0),
-      y: (row - (rows - 1) / 2) * Math.max(42, height / rows) };
-    byId[node.id] = node;
-    nodes.push(node);
   }
   const all: Layout['links'] = [...links];
   for (const [from, to, edge] of graph.advisory || []) {

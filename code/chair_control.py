@@ -1,15 +1,16 @@
-"""Operator-requested control of the pipeline, carried out by the Chair.
+"""Operator-requested control of the pipeline, carried out by the Orchestrator.
 
-When the operator asks the Chair on the Board, the Chair may answer with
+When the operator asks the Orchestrator on the Board, the Orchestrator may answer with
 one ``qed-control`` block. It can convene the strategist panel, move a branch to
 another step of its attempt, change a whitelisted setting, or grant plans. The
 block is offered only in replies to the operator, never in the pipeline's own
-Chair calls, and the Harness validates every action before it takes effect.
+Orchestrator calls, and the Harness validates every action before it takes effect.
 
 Rounds and jumps are recorded in ``strategies/status.json`` and carried out by the
 running branch at its next checkpoint (or at the next Continue). Settings are
 applied by the server through the same path as the settings screen.
 """
+import prompt_text
 import json
 import re
 import uuid
@@ -50,31 +51,17 @@ MAX_ACTIONS = 6
 
 
 def instructions(out, config, branches_now):
-    """What the Chair may do for the operator in this reply."""
+    """What the Orchestrator may do for the operator in this reply."""
     if settings.harness_mode(config) == "loose" or not settings.strategist(config)["enabled"]:
         return ""
     current = _current(out, config)
     managed = settings.research(config)["quota_only"]
     offered = [k for k in SETTINGS if not managed or k not in LEGACY_LIMITS]
-    return (
-        "\n\nOperator controls. Use these ONLY to carry out something the operator asked for in this "
-        "message or earlier in this conversation. Never use them on your own initiative or to answer "
-        "a question. To act, append one fenced qed-control JSON block on separate lines:\n"
-        '```qed-control\n{"actions":[{"do":"convene","mode":"REFRAME"}],"reason":"operator asked for one more panel review"}\n```\n'
-        "Actions (at most " + str(MAX_ACTIONS) + "):\n"
-        '- {"do":"convene","mode":"REFRAME"|"EXPAND"}: gather the full strategist panel now. REFRAME '
-        "questions the assumptions the failed routes share; EXPAND adds routes. Caps and the stagnation "
-        "count do not apply.\n"
-        '- {"do":"jump","branch":"b1","to":STEP}: move a branch to another step of its attempt. Steps: '
-        + json.dumps(JUMPS) + ". The branch finishes its current agent call first.\n"
-        '- {"do":"set","key":KEY,"value":VALUE}: change a setting. Current values and bounds: '
-        + json.dumps({k: {"now": current.get(k), "allowed": list(SETTINGS[k])} for k in offered}) + ".\n"
-        + ("Chair reviews and quota brakes govern spending. Plans, edits and retries have no budget.\n" if managed else
-           '- {"do":"grant_plans","branch":"b1","plans":N}: give the branch\'s current strategy N more plans (1 to 50).\n')
-        + "Branches now: " + json.dumps(branches_now) + ". To switch a branch's strategy use the qed-strategy "
-        "block instead. The Harness validates each action and reports what it applied. Do not claim an "
-        "action has happened."
-    )
+    budget = ("orchestrator/controls#managed" if managed else "orchestrator/controls#legacy")
+    bounds = {k: {"now": current.get(k), "allowed": list(SETTINGS[k])} for k in offered}
+    return "\n\n" + prompt_text.load("orchestrator/controls#actions", limit=MAX_ACTIONS,
+                                     steps=json.dumps(JUMPS), settings=json.dumps(bounds),
+                                     budget=prompt_text.load(budget), branches=json.dumps(branches_now))
 
 
 def _current(out, config):

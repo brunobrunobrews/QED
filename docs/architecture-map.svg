@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1562 13327" width="1562" height="13327" role="group" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1562 15285" width="1562" height="15285" role="group" aria-labelledby="title desc">
 <title id="title">QED · The life of a proof</title>
-<desc id="desc">Eleven linked chapters. Start at S0 or select a section in the index. In each chapter, follow arrows between stages and use named links to reach distant steps. Solid lines carry the flow. Dashes identify evidence and controls.</desc>
-<rect width="1562" height="13327" fill="#091321"/>
+<desc id="desc">Thirteen linked chapters. Start at S0 or select a section in the index. In each chapter, follow arrows between stages and use named links to reach distant steps. Solid lines carry the flow. Dashes identify evidence and controls.</desc>
+<rect width="1562" height="15285" fill="#091321"/>
 <g font-family="Segoe UI, Arial, sans-serif">
 <style>
 text{font-family:"Segoe UI",Arial,sans-serif}
@@ -24,8 +24,9 @@ svg:root{width:100%;height:auto}
 <text x="58" y="57" font-size="19" fill="#64dfcb" font-weight="700">QED     /     ARCHITECTURE MAP</text>
 <text x="54" y="121" font-size="52" fill="#f4f7ff" font-weight="700">The life of a proof</text>
 <text x="651" y="78" font-size="21" fill="#dbe5f0" font-weight="400">Start at S0 and follow the arrows. Dashes carry evidence or control.</text>
-<a href="#part11" xlink:href="#part11"><rect x="650" y="97" width="498" height="42" rx="9" fill="#183641" stroke="#37837b" class="link"/>
-<text x="668" y="125" font-size="20" fill="#64dfcb" font-weight="700">11　Research decisions and shared knowledge →</text></a>
+<a href="#part11" xlink:href="#part11"><rect x="650" y="97" width="273" height="42" rx="9" fill="#183641" stroke="#37837b" class="link"/><text x="665" y="125" font-size="19" fill="#64dfcb" font-weight="700">11　Research decisions →</text></a>
+<a href="#part12" xlink:href="#part12"><rect x="936" y="97" width="250" height="42" rx="9" fill="#183641" stroke="#37837b" class="link"/><text x="951" y="125" font-size="19" fill="#64dfcb" font-weight="700">12　Methodologist →</text></a>
+<a href="#part13" xlink:href="#part13"><rect x="1199" y="97" width="305" height="42" rx="9" fill="#183641" stroke="#37837b" class="link"/><text x="1214" y="125" font-size="19" fill="#64dfcb" font-weight="700">13　Research ownership →</text></a>
 <a href="#part1" xlink:href="#part1" aria-label="Start a project"><title>Start a project</title>
 <rect x="56" y="163" width="278" height="72" rx="10" fill="#142338" stroke="#32465f" class="link"/>
 <text x="74" y="206" font-size="19" fill="#64dfcb" font-weight="700">01</text>
@@ -164,7 +165,7 @@ svg:root{width:100%;height:auto}
 <rect x="57" y="7541" width="56" height="45" rx="9" fill="#183641" />
 <text x="72" y="7571" font-size="22" fill="#64dfcb" font-weight="700">07</text>
 <text x="135" y="7573" font-size="31" fill="#f0f6ff" font-weight="700">Delegate a blocker</text>
-<text x="59" y="7613" font-size="18" fill="#aabdd4" font-weight="400">Only the Chair delegates. Only the owning branch waits.</text>
+<text x="59" y="7613" font-size="18" fill="#aabdd4" font-weight="400">Only the Orchestrator delegates. Only the owning branch waits.</text>
 <a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
 <rect x="1363" y="7544" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
 <text x="1400" y="7569" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
@@ -175,7 +176,7 @@ svg:root{width:100%;height:auto}
 <rect x="57" y="8257" width="56" height="45" rx="9" fill="#183641" />
 <text x="72" y="8287" font-size="22" fill="#64dfcb" font-weight="700">08</text>
 <text x="135" y="8289" font-size="31" fill="#f0f6ff" font-weight="700">Follow a new finding</text>
-<text x="59" y="8329" font-size="18" fill="#aabdd4" font-weight="400">The monitor identifies a lead. Only the Chair can propose a switch.</text>
+<text x="59" y="8329" font-size="18" fill="#aabdd4" font-weight="400">The monitor identifies a lead. Only the Orchestrator can propose a switch.</text>
 <a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
 <rect x="1363" y="8260" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
 <text x="1400" y="8285" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
@@ -249,8 +250,9 @@ svg:root{width:100%;height:auto}
 <rect x="1124" y="884" width="54" height="32" rx="8" fill="#87baff" fill-opacity=".14"/>
 <text x="1141" y="906" font-size="17" fill="#87baff" font-weight="700">S3</text>
 <text x="1189" y="907" font-size="21" fill="#f4f7fe" font-weight="700">Loose Prover</text>
-<text x="1127" y="960" font-size="18" fill="#ccd8e8" font-weight="400">Optional panel brainstorm, then a warm</text>
-<text x="1127" y="986" font-size="18" fill="#ccd8e8" font-weight="400">research session with tools and helpers.</text>
+<text x="1127" y="948" font-size="18" fill="#ccd8e8" font-weight="400">Optional brainstorm. The lead can</text>
+<text x="1127" y="974" font-size="18" fill="#ccd8e8" font-weight="400">use helpers, commission a test or call</text>
+<text x="1127" y="1000" font-size="18" fill="#ccd8e8" font-weight="400">Tight. Results return to this round.</text>
 </g>
 <g class="station" id="S6"><title>S6 · Shared context</title>
 <rect x="57" y="1136" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
@@ -258,7 +260,7 @@ svg:root{width:100%;height:auto}
 <text x="93" y="1182" font-size="17" fill="#64dfcb" font-weight="700">S6</text>
 <text x="141" y="1183" font-size="21" fill="#f4f7fe" font-weight="700">Shared context</text>
 <text x="79" y="1236" font-size="18" fill="#ccd8e8" font-weight="400">Brief, survey, pitfalls and role guidance.</text>
-<text x="79" y="1262" font-size="18" fill="#ccd8e8" font-weight="400">Chair → agents via Board · call ledger.</text>
+<text x="79" y="1262" font-size="18" fill="#ccd8e8" font-weight="400">Orchestrator → agents via Board · call ledger.</text>
 </g>
 <g class="station" id="S8"><title>S8 · Easy proof gate</title>
 <rect x="581" y="1136" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
@@ -320,11 +322,11 @@ svg:root{width:100%;height:auto}
 <text x="603" y="1970" font-size="18" fill="#ccd8e8" font-weight="400">assumptions, risks, separating tests and</text>
 <text x="603" y="1996" font-size="18" fill="#ccd8e8" font-weight="400">objections.</text>
 </g>
-<g class="station" id="A3"><title>A3 · Chair synthesis</title>
+<g class="station" id="A3"><title>A3 · Orchestrator synthesis</title>
 <rect x="1105" y="1852" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
 <rect x="1124" y="1876" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
 <text x="1140" y="1898" font-size="17" fill="#c7acff" font-weight="700">A3</text>
-<text x="1189" y="1899" font-size="21" fill="#f4f7fe" font-weight="700">Chair synthesis</text>
+<text x="1189" y="1899" font-size="21" fill="#f4f7fe" font-weight="700">Orchestrator synthesis</text>
 <text x="1127" y="1952" font-size="18" fill="#ccd8e8" font-weight="400">Rank proof families. Publish strategies.yaml</text>
 <text x="1127" y="1978" font-size="18" fill="#ccd8e8" font-weight="400">and IDEAS.md with stable IDs and dissent.</text>
 </g>
@@ -333,8 +335,8 @@ svg:root{width:100%;height:auto}
 <rect x="76" y="2152" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
 <text x="92" y="2174" font-size="17" fill="#a8bbcf" font-weight="700">A8</text>
 <text x="141" y="2175" font-size="21" fill="#f4f7fe" font-weight="700">Review research spending</text>
-<text x="79" y="2228" font-size="18" fill="#ccd8e8" font-weight="400">Chair reviews → Q4 on every mapped run.</text>
-<text x="79" y="2254" font-size="18" fill="#ccd8e8" font-weight="400">Model reserves trigger family Safe Stop.</text>
+<text x="79" y="2228" font-size="18" fill="#ccd8e8" font-weight="400">Orchestrator reviews → Q4 on every mapped run.</text>
+<text x="79" y="2254" font-size="18" fill="#ccd8e8" font-weight="400">Reserves trigger Safe Stop Now.</text>
 </g>
 <g class="station" id="A5"><title>A5 · Branch scheduler</title>
 <rect x="581" y="2128" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
@@ -357,7 +359,7 @@ svg:root{width:100%;height:auto}
 <rect x="76" y="2428" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
 <text x="92" y="2450" font-size="17" fill="#a8bbcf" font-weight="700">A9</text>
 <text x="141" y="2451" font-size="21" fill="#f4f7fe" font-weight="700">Check limits</text>
-<text x="79" y="2504" font-size="18" fill="#ccd8e8" font-weight="400">Check quota and the Chair’s next test.</text>
+<text x="79" y="2504" font-size="18" fill="#ccd8e8" font-weight="400">Review the next proposed test.</text>
 <text x="79" y="2530" font-size="18" fill="#ccd8e8" font-weight="400">Plan and retry counts record history.</text>
 </g>
 <g class="station" id="A11"><title>A11 · Which route next?</title>
@@ -367,7 +369,7 @@ svg:root{width:100%;height:auto}
 <text x="665" y="2442" font-size="21" fill="#f4f7fe" font-weight="700">Which route next?</text>
 <text x="603" y="2488" font-size="18" fill="#ccd8e8" font-weight="400">Weigh panel rank, the Regulator’s</text>
 <text x="603" y="2514" font-size="18" fill="#ccd8e8" font-weight="400">suggestion, family diversity and progress.</text>
-<a href="#A13" xlink:href="#A13" aria-label="Go to A13 · Chair checkpoint"><title>Go to A13 · Chair checkpoint</title>
+<a href="#A13" xlink:href="#A13" aria-label="Go to A13 · Orchestrator checkpoint"><title>Go to A13 · Orchestrator checkpoint</title>
 <g data-edge="A11 A13" data-kind="flow">
 <rect x="601" y="2548" width="188" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
 <text x="612" y="2570" font-size="16" fill="#c7acff" font-weight="700">Stuck or empty → A13</text>
@@ -397,7 +399,7 @@ svg:root{width:100%;height:auto}
 <rect x="1124" y="2704" width="54" height="32" rx="8" fill="#f9c372" fill-opacity=".14"/>
 <text x="1135" y="2726" font-size="17" fill="#f9c372" font-weight="700">A18</text>
 <text x="1189" y="2727" font-size="21" fill="#f4f7fe" font-weight="700">Safe switching point</text>
-<text x="1127" y="2772" font-size="18" fill="#ccd8e8" font-weight="400">HITL approves a Chair switch. Pause the</text>
+<text x="1127" y="2772" font-size="18" fill="#ccd8e8" font-weight="400">HITL approves a Orchestrator switch. Pause the</text>
 <text x="1127" y="2798" font-size="18" fill="#ccd8e8" font-weight="400">source and run the target. After judgment,</text>
 <text x="1127" y="2824" font-size="18" fill="#ccd8e8" font-weight="400">revisit the choice at A12.</text>
 </g>
@@ -622,7 +624,7 @@ svg:root{width:100%;height:auto}
 <text x="92" y="5417" font-size="17" fill="#ff9890" font-weight="700">R2</text>
 <text x="141" y="5418" font-size="21" fill="#f4f7fe" font-weight="700">REVISE_PROOF</text>
 <text x="79" y="5456" font-size="18" fill="#ccd8e8" font-weight="400">Retry a sound plan with a better argument.</text>
-<text x="79" y="5482" font-size="18" fill="#ccd8e8" font-weight="400">The Chair reviews failed checks, including</text>
+<text x="79" y="5482" font-size="18" fill="#ccd8e8" font-weight="400">The Orchestrator reviews failed checks, including</text>
 <text x="79" y="5508" font-size="18" fill="#ccd8e8" font-weight="400">automatic pre-check retries.</text>
 <a href="#B2" xlink:href="#B2" aria-label="Go to B2 · Plan approval"><title>Go to B2 · Plan approval</title>
 <g data-edge="R2 B2" data-kind="flow">
@@ -672,7 +674,7 @@ svg:root{width:100%;height:auto}
 <rect x="600" y="5680" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
 <text x="616" y="5702" font-size="17" fill="#ff9890" font-weight="700">R5</text>
 <text x="665" y="5703" font-size="21" fill="#f4f7fe" font-weight="700">GIVE_UP</text>
-<text x="603" y="5748" font-size="18" fill="#ccd8e8" font-weight="400">Recheck the Chair decision, remaining</text>
+<text x="603" y="5748" font-size="18" fill="#ccd8e8" font-weight="400">Recheck the Orchestrator decision, remaining</text>
 <text x="603" y="5774" font-size="18" fill="#ccd8e8" font-weight="400">routes and any parked source. Preserve a</text>
 <text x="603" y="5800" font-size="18" fill="#ccd8e8" font-weight="400">verified counterexample.</text>
 </g>
@@ -774,11 +776,11 @@ svg:root{width:100%;height:auto}
 <text x="1127" y="6766" font-size="18" fill="#ccd8e8" font-weight="400">later round can test an idea against its own</text>
 <text x="1127" y="6792" font-size="18" fill="#ccd8e8" font-weight="400">hypotheses.</text>
 </g>
-<g class="station" id="A12"><title>A12 · Chair · paused routes</title>
+<g class="station" id="A12"><title>A12 · Orchestrator · paused routes</title>
 <rect x="57" y="6924" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
 <rect x="76" y="6939" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
 <text x="87" y="6961" font-size="17" fill="#c7acff" font-weight="700">A12</text>
-<text x="141" y="6962" font-size="21" fill="#f4f7fe" font-weight="700">Chair · paused routes</text>
+<text x="141" y="6962" font-size="21" fill="#f4f7fe" font-weight="700">Orchestrator · paused routes</text>
 <text x="79" y="7000" font-size="18" fill="#ccd8e8" font-weight="400">After a detour, resume paused work at its</text>
 <text x="79" y="7026" font-size="18" fill="#ccd8e8" font-weight="400">saved step or defer with a reason before</text>
 <text x="79" y="7052" font-size="18" fill="#ccd8e8" font-weight="400">selecting another route.</text>
@@ -795,11 +797,11 @@ svg:root{width:100%;height:auto}
 </g>
 </a>
 </g>
-<g class="station" id="A13"><title>A13 · Chair checkpoint</title>
+<g class="station" id="A13"><title>A13 · Orchestrator checkpoint</title>
 <path class="face" d="M602 6924h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#c7acff" stroke-width="2"/>
 <rect x="600" y="6939" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
 <text x="611" y="6961" font-size="17" fill="#c7acff" font-weight="700">A13</text>
-<text x="665" y="6962" font-size="21" fill="#f4f7fe" font-weight="700">Chair checkpoint</text>
+<text x="665" y="6962" font-size="21" fill="#f4f7fe" font-weight="700">Orchestrator checkpoint</text>
 <text x="603" y="7000" font-size="18" fill="#ccd8e8" font-weight="400">Review gaps and bookmarks. Require a new</text>
 <text x="603" y="7026" font-size="18" fill="#ccd8e8" font-weight="400">mechanism and an affordable test to</text>
 <text x="603" y="7052" font-size="18" fill="#ccd8e8" font-weight="400">return.</text>
@@ -848,9 +850,9 @@ svg:root{width:100%;height:auto}
 <rect x="76" y="7655" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
 <text x="92" y="7677" font-size="17" fill="#c7acff" font-weight="700">D2</text>
 <text x="141" y="7678" font-size="21" fill="#f4f7fe" font-weight="700">Decisive blocker?</text>
-<text x="79" y="7724" font-size="18" fill="#ccd8e8" font-weight="400">Local Chair proposes an essential theorem.</text>
-<text x="79" y="7750" font-size="18" fill="#ccd8e8" font-weight="400">Family Chair authorizes at every depth.</text>
-<a href="#A12" xlink:href="#A12" aria-label="Go to A12 · Chair · paused routes"><title>Go to A12 · Chair · paused routes</title>
+<text x="79" y="7724" font-size="18" fill="#ccd8e8" font-weight="400">Orchestrator proposes a key theorem.</text>
+<text x="79" y="7750" font-size="18" fill="#ccd8e8" font-weight="400">Family Orchestrator authorizes funding.</text>
+<a href="#A12" xlink:href="#A12" aria-label="Go to A12 · Orchestrator · paused routes"><title>Go to A12 · Orchestrator · paused routes</title>
 <g data-edge="D2 A12" data-kind="flow">
 <rect x="77" y="7784" width="140" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
 <text x="88" y="7806" font-size="16" fill="#c7acff" font-weight="700">Move on → A12</text>
@@ -892,15 +894,15 @@ svg:root{width:100%;height:auto}
 <text x="603" y="8034" font-size="18" fill="#ccd8e8" font-weight="400">the saved child from its parent or let</text>
 <text x="603" y="8060" font-size="18" fill="#ccd8e8" font-weight="400">the branch move on.</text>
 </g>
-<g class="station" id="D5"><title>D5 · Report to parent Chair</title>
+<g class="station" id="D5"><title>D5 · Report to parent Orchestrator</title>
 <rect x="1105" y="7916" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
 <rect x="1124" y="7931" width="54" height="32" rx="8" fill="#f1a2da" fill-opacity=".14"/>
 <text x="1140" y="7953" font-size="17" fill="#f1a2da" font-weight="700">D5</text>
-<text x="1189" y="7954" font-size="21" fill="#f4f7fe" font-weight="700">Report to parent Chair</text>
+<text x="1189" y="7954" font-size="21" fill="#f4f7fe" font-weight="700">Report to parent Orchestrator</text>
 <text x="1127" y="7992" font-size="18" fill="#ccd8e8" font-weight="400">Return a proved lemma or explain a</text>
 <text x="1127" y="8018" font-size="18" fill="#ccd8e8" font-weight="400">disproof, stop or exhaustion. Release the</text>
 <text x="1127" y="8044" font-size="18" fill="#ccd8e8" font-weight="400">waiting slot.</text>
-<a href="#A12" xlink:href="#A12" aria-label="Go to A12 · Chair · paused routes"><title>Go to A12 · Chair · paused routes</title>
+<a href="#A12" xlink:href="#A12" aria-label="Go to A12 · Orchestrator · paused routes"><title>Go to A12 · Orchestrator · paused routes</title>
 <g data-edge="D5 A12" data-kind="flow">
 <rect x="1125" y="8060" width="188" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
 <text x="1136" y="8082" font-size="16" fill="#f1a2da" font-weight="700">Release branch → A12</text>
@@ -940,18 +942,18 @@ svg:root{width:100%;height:auto}
 <text x="141" y="8670" font-size="21" fill="#f4f7fe" font-weight="700">Bookmark</text>
 <text x="79" y="8716" font-size="18" fill="#ccd8e8" font-weight="400">Save the lead for A13. An explicit request to</text>
 <text x="79" y="8742" font-size="18" fill="#ccd8e8" font-weight="400">convene the panel still takes precedence.</text>
-<a href="#A13" xlink:href="#A13" aria-label="Go to A13 · Chair checkpoint"><title>Go to A13 · Chair checkpoint</title>
+<a href="#A13" xlink:href="#A13" aria-label="Go to A13 · Orchestrator checkpoint"><title>Go to A13 · Orchestrator checkpoint</title>
 <g data-edge="L8 A13" data-kind="signal">
 <rect x="77" y="8776" width="165" height="33" rx="7" fill="#101e30" stroke="#405572" class="link"/>
 <text x="88" y="8798" font-size="16" fill="#c7acff" font-weight="700">Next review → A13</text>
 </g>
 </a>
 </g>
-<g class="station" id="L3"><title>L3 · Chair · immediate review</title>
+<g class="station" id="L3"><title>L3 · Orchestrator · immediate review</title>
 <path class="face" d="M602 8632h358l21 21v150l-21 21h-358l-21 -21v-150z" fill="#1b2b40" stroke="#c7acff" stroke-width="2"/>
 <rect x="600" y="8656" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
 <text x="618" y="8678" font-size="17" fill="#c7acff" font-weight="700">L3</text>
-<text x="665" y="8679" font-size="21" fill="#f4f7fe" font-weight="700">Chair · immediate review</text>
+<text x="665" y="8679" font-size="21" fill="#f4f7fe" font-weight="700">Orchestrator · immediate review</text>
 <text x="603" y="8724" font-size="18" fill="#ccd8e8" font-weight="400">Dismiss, bookmark, investigate or return.</text>
 <text x="603" y="8750" font-size="18" fill="#ccd8e8" font-weight="400">Treat the finding as a lead. Consider the cost</text>
 <text x="603" y="8776" font-size="18" fill="#ccd8e8" font-weight="400">of switching.</text>
@@ -993,8 +995,8 @@ svg:root{width:100%;height:auto}
 <text x="1142" y="8954" font-size="17" fill="#64dfcb" font-weight="700">L7</text>
 <text x="1189" y="8955" font-size="21" fill="#f4f7fe" font-weight="700">Investigate</text>
 <text x="1127" y="9000" font-size="18" fill="#ccd8e8" font-weight="400">Use V2 to check the claim without revealing</text>
-<text x="1127" y="9026" font-size="18" fill="#ccd8e8" font-weight="400">the target gap. Give the Chair the result for a</text>
-<text x="1127" y="9052" font-size="18" fill="#ccd8e8" font-weight="400">final decision.</text>
+<text x="1127" y="9026" font-size="18" fill="#ccd8e8" font-weight="400">the gap. Return the result to the</text>
+<text x="1127" y="9052" font-size="18" fill="#ccd8e8" font-weight="400">Orchestrator for a final decision.</text>
 </g>
 <g class="station" id="L9"><title>L9 · Private handoff</title>
 <rect x="581" y="9184" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
@@ -1151,19 +1153,19 @@ svg:root{width:100%;height:auto}
 <rect x="581" y="11444" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
 <rect x="600" y="11468" width="54" height="32" rx="8" fill="#a8bbcf" fill-opacity=".14"/>
 <text x="616" y="11490" font-size="17" fill="#a8bbcf" font-weight="700">H2</text>
-<text x="665" y="11491" font-size="21" fill="#f4f7fe" font-weight="700">Safe Stop</text>
-<text x="603" y="11536" font-size="18" fill="#ccd8e8" font-weight="400">Finish eligible calls. Ask the Loose Prover to</text>
-<text x="603" y="11562" font-size="18" fill="#ccd8e8" font-weight="400">save progress. Checkpoint each branch and</text>
-<text x="603" y="11588" font-size="18" fill="#ccd8e8" font-weight="400">child.</text>
+<text x="665" y="11491" font-size="21" fill="#f4f7fe" font-weight="700">Safe Stop / Safe Stop Now</text>
+<text x="603" y="11536" font-size="18" fill="#ccd8e8" font-weight="400">Finish calls and save progress. Now also</text>
+<text x="603" y="11562" font-size="18" fill="#ccd8e8" font-weight="400">asks agents to wrap up. Tool access</text>
+<text x="603" y="11588" font-size="18" fill="#ccd8e8" font-weight="400">determines when they can read it.</text>
 </g>
 <g class="station" id="H5"><title>H5 · Quota brake or crash</title>
 <rect x="1105" y="11444" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
 <rect x="1124" y="11468" width="54" height="32" rx="8" fill="#ff9890" fill-opacity=".14"/>
 <text x="1140" y="11490" font-size="17" fill="#ff9890" font-weight="700">H5</text>
 <text x="1189" y="11491" font-size="21" fill="#f4f7fe" font-weight="700">Quota brake or crash</text>
-<text x="1127" y="11536" font-size="18" fill="#ccd8e8" font-weight="400">A configured per-model threshold stops the</text>
-<text x="1127" y="11562" font-size="18" fill="#ccd8e8" font-weight="400">tree. Surface crashes and preserve</text>
-<text x="1127" y="11588" font-size="18" fill="#ccd8e8" font-weight="400">completed work for recovery.</text>
+<text x="1127" y="11536" font-size="18" fill="#ccd8e8" font-weight="400">A brake requests Safe Stop Now across</text>
+<text x="1127" y="11562" font-size="18" fill="#ccd8e8" font-weight="400">the family. A crash requests ordinary</text>
+<text x="1127" y="11588" font-size="18" fill="#ccd8e8" font-weight="400">Safe Stop for surviving workers.</text>
 </g>
 <g class="station" id="H4"><title>H4 · Continue</title>
 <rect x="57" y="11720" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
@@ -1569,25 +1571,25 @@ svg:root{width:100%;height:auto}
 <text x="1127" y="12239" font-size="17" fill="#ccd8e8">Residency preserves partial findings.</text>
 <text x="1127" y="12265" font-size="17" fill="#ccd8e8">Search family records with source IDs.</text>
 <text x="1127" y="12291" font-size="17" fill="#ccd8e8">Check assumptions before reuse.</text>
-<text x="1127" y="12315" font-size="17" fill="#ccd8e8">Child closes → brief the Family Chair.</text>
+<text x="1127" y="12315" font-size="17" fill="#ccd8e8">Child closes → brief the Family Orchestrator.</text>
 <a href="#V1" xlink:href="#V1"><text x="1127" y="12337" font-size="17" fill="#64dfcb" font-weight="700">Verify a lemma → V1</text></a></g>
 <g class="station" id="Q4"><title>Q4 · Family resources</title><rect x="57" y="12436" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
 <text x="79" y="12476" font-size="18" font-weight="700" fill="#c7acff">Q4</text><text x="137" y="12476" font-size="21" fill="#f4f7fe" font-weight="700">Family resources</text>
-<text x="79" y="12515" font-size="17" fill="#ccd8e8">Check weekly quota left, missing data,</text>
-<text x="79" y="12541" font-size="17" fill="#ccd8e8">active children and outstanding tests.</text>
+<text x="79" y="12515" font-size="17" fill="#ccd8e8">Harness monitors quota privately.</text>
+<text x="79" y="12541" font-size="17" fill="#ccd8e8">Review children and pending tests.</text>
 <text x="79" y="12567" font-size="17" fill="#ccd8e8">A brake stops the whole tree safely.</text>
 <a href="#H5" xlink:href="#H5"><text x="79" y="12613" font-size="17" fill="#c7acff" font-weight="700">Brake or crash → H5</text></a></g>
-<g class="station" id="Q5"><title>Q5 · Chair allocation</title><rect x="581" y="12436" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
-<text x="603" y="12476" font-size="18" font-weight="700" fill="#c7acff">Q5</text><text x="661" y="12476" font-size="21" fill="#f4f7fe" font-weight="700">Chair allocation</text>
-<text x="603" y="12515" font-size="17" fill="#ccd8e8">Family Chair weighs every project</text>
+<g class="station" id="Q5"><title>Q5 · Orchestrator allocation</title><rect x="581" y="12436" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="603" y="12476" font-size="18" font-weight="700" fill="#c7acff">Q5</text><text x="661" y="12476" font-size="21" fill="#f4f7fe" font-weight="700">Orchestrator allocation</text>
+<text x="603" y="12515" font-size="17" fill="#ccd8e8">Family Orchestrator weighs every project</text>
 <text x="603" y="12541" font-size="17" fill="#ccd8e8">against the root goal. Fund a test, pause</text>
-<text x="603" y="12567" font-size="17" fill="#ccd8e8">or release. Local Chairs choose routes.</text>
+<text x="603" y="12567" font-size="17" fill="#ccd8e8">or release. Local Orchestrators choose routes.</text>
 <a href="#A12" xlink:href="#A12"><text x="603" y="12613" font-size="17" fill="#c7acff" font-weight="700">Paused work first → A12</text></a></g>
 <g class="station" id="Q6"><title>Q6 · Evidence for review</title><rect x="1105" y="12436" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
 <text x="1127" y="12476" font-size="18" font-weight="700" fill="#c7acff">Q6</text><text x="1185" y="12476" font-size="21" fill="#f4f7fe" font-weight="700">Evidence for review</text>
 <text x="1127" y="12515" font-size="17" fill="#ccd8e8">The Teacher records the lesson from a</text>
 <text x="1127" y="12541" font-size="17" fill="#ccd8e8">judgment. The Connector can alert the</text>
-<text x="1127" y="12567" font-size="17" fill="#ccd8e8">Chair earlier when a gap has a match.</text>
+<text x="1127" y="12567" font-size="17" fill="#ccd8e8">Orchestrator earlier when a gap has a match.</text>
 <a href="#L3" xlink:href="#L3"><text x="1127" y="12613" font-size="17" fill="#c7acff" font-weight="700">Review a lead → L3</text></a></g>
 <g class="station" id="Q7"><title>Q7 · Pause</title><rect x="57" y="12712" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
 <text x="79" y="12752" font-size="18" font-weight="700" fill="#f9c372">Q7</text><text x="137" y="12752" font-size="21" fill="#f4f7fe" font-weight="700">Pause</text>
@@ -1601,8 +1603,8 @@ svg:root{width:100%;height:auto}
 <text x="603" y="12817" font-size="17" fill="#ccd8e8">Check the target and any child holds.</text>
 <text x="603" y="12843" font-size="17" fill="#ccd8e8">HITL reviews route changes.</text>
 <a href="#A18" xlink:href="#A18"><text x="603" y="12889" font-size="17" fill="#f9c372" font-weight="700">Switch safely → A18</text></a></g>
-<g class="station" id="Q9"><title>Q9 · Chair assignment</title><rect x="1105" y="12712" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
-<text x="1127" y="12752" font-size="18" font-weight="700" fill="#f9c372">Q9</text><text x="1185" y="12752" font-size="21" fill="#f4f7fe" font-weight="700">Chair assignment</text>
+<g class="station" id="Q9"><title>Q9 · Orchestrator assignment</title><rect x="1105" y="12712" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="1127" y="12752" font-size="18" font-weight="700" fill="#f9c372">Q9</text><text x="1185" y="12752" font-size="21" fill="#f4f7fe" font-weight="700">Orchestrator assignment</text>
 <text x="1127" y="12791" font-size="17" fill="#ccd8e8">Justify a separate test. Ask for a critic</text>
 <text x="1127" y="12817" font-size="17" fill="#ccd8e8">or a seminar. Loose work is opt-in.</text>
 <text x="1127" y="12843" font-size="17" fill="#ccd8e8">HITL asks before dispatch.</text>
@@ -1617,13 +1619,13 @@ svg:root{width:100%;height:auto}
 <text x="603" y="13028" font-size="18" font-weight="700" fill="#87baff">Q11</text><text x="661" y="13028" font-size="21" fill="#f4f7fe" font-weight="700">Supervise</text>
 <text x="603" y="13067" font-size="17" fill="#ccd8e8">Stop on revocation, reassignment or</text>
 <text x="603" y="13093" font-size="17" fill="#ccd8e8">timeout. A specific unfinished test can</text>
-<text x="603" y="13119" font-size="17" fill="#ccd8e8">earn one more call from the Chair.</text>
+<text x="603" y="13119" font-size="17" fill="#ccd8e8">earn one more call from the Orchestrator.</text>
 <a href="#H2" xlink:href="#H2"><text x="603" y="13165" font-size="17" fill="#87baff" font-weight="700">Safe Stop → H2</text></a></g>
 <g class="station" id="Q12"><title>Q12 · SEMINAR · one slot</title><rect x="1105" y="12988" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
 <text x="1127" y="13028" font-size="18" font-weight="700" fill="#87baff">Q12</text><text x="1185" y="13028" font-size="21" fill="#f4f7fe" font-weight="700">SEMINAR · one slot</text>
-<text x="1127" y="13067" font-size="17" fill="#ccd8e8">Stall or 10% draw at a review. Chair picks.</text>
+<text x="1127" y="13067" font-size="17" fill="#ccd8e8">Stall or 10% draw. Orchestrator picks.</text>
 <text x="1127" y="13093" font-size="17" fill="#ccd8e8">Family talks → optional Q&amp;A → Coffee.</text>
-<text x="1127" y="13119" font-size="17" fill="#ccd8e8">Chair summary · 3N + 1 calls in all.</text>
+<text x="1127" y="13119" font-size="17" fill="#ccd8e8">Orchestrator summary · 3N + 1 calls in all.</text>
 <a href="#A5" xlink:href="#A5"><text x="1127" y="13165" font-size="17" fill="#87baff" font-weight="700">Scheduler → A5</text></a></g>
 <path d="M457 12261h120" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
 <path d="M981 12261h120" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
@@ -1636,6 +1638,146 @@ svg:root{width:100%;height:auto}
 <path d="M1305 12914v70" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
 <path d="M1105 13089H985" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
 <path d="M581 13089H461" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+</g>
+<g id="part12">
+<rect x="33" y="13313" width="1496" height="669" rx="22" fill="#0d1b2c" stroke="#374b62"/>
+<text x="57" y="13368" font-size="30" font-weight="700" fill="#64dfcb">12　Methodologist · retrospective review</text>
+<a href="#index" xlink:href="#index"><text x="1394" y="13368" font-size="18" fill="#a8bbcf" font-weight="700">↑ Index</text></a>
+<text x="58" y="13406" font-size="18" fill="#aabdd4">All research modes · Project-local evidence · Separate from the proof and its verdict</text>
+<g class="station" id="ME1"><title>ME1 · Observe</title><rect x="57" y="13442" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="79" y="13484" font-size="21" font-weight="700" fill="#87baff">ME1　Observe</text>
+<text x="79" y="13527" font-size="17" fill="#ccd8e8">Any agent can leave a process note.</text>
+<text x="79" y="13556" font-size="17" fill="#ccd8e8">Record the incident, cost and evidence.</text>
+<text x="79" y="13585" font-size="17" fill="#ccd8e8">Continue the research assignment.</text>
+</g>
+<g class="station" id="ME2"><title>ME2 · Request review</title><rect x="581" y="13442" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="603" y="13484" font-size="21" font-weight="700" fill="#87baff">ME2　Request review</text>
+<text x="603" y="13527" font-size="17" fill="#ccd8e8">Manual in Activity. Optional after Safe</text>
+<text x="603" y="13556" font-size="17" fill="#ccd8e8">Stop, conclusion or five fresh notes.</text>
+<text x="603" y="13585" font-size="17" fill="#ccd8e8">HITL requires a manual request.</text>
+</g>
+<g class="station" id="ME3"><title>ME3 · Check permission</title><rect x="1105" y="13442" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="1127" y="13484" font-size="21" font-weight="700" fill="#87baff">ME3　Check permission</text>
+<text x="1127" y="13527" font-size="17" fill="#ccd8e8">Wait for the family to be idle. Check</text>
+<text x="1127" y="13556" font-size="17" fill="#ccd8e8">quota brakes before each call. Avoid</text>
+<text x="1127" y="13585" font-size="17" fill="#ccd8e8">duplicate reviews across listeners.</text>
+</g>
+<g class="station" id="ME4"><title>ME4 · Diagnose</title><rect x="1105" y="13726" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="1127" y="13768" font-size="21" font-weight="700" fill="#87baff">ME4　Diagnose</text>
+<text x="1127" y="13811" font-size="17" fill="#ccd8e8">Review calls, costs, Board messages,</text>
+<text x="1127" y="13840" font-size="17" fill="#ccd8e8">judgments, observations and the bank.</text>
+<text x="1127" y="13869" font-size="17" fill="#ccd8e8">Separate math gaps from process issues.</text>
+</g>
+<g class="station" id="ME5"><title>ME5 · Propose if enabled</title><rect x="581" y="13726" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="603" y="13768" font-size="21" font-weight="700" fill="#87baff">ME5　Propose if enabled</text>
+<text x="603" y="13811" font-size="17" fill="#ccd8e8">Inspect committed files. Check edits,</text>
+<text x="603" y="13840" font-size="17" fill="#ccd8e8">source assertions and Python syntax.</text>
+<text x="603" y="13869" font-size="17" fill="#ccd8e8">Write only to a local proposal branch.</text>
+</g>
+<g class="station" id="ME6"><title>ME6 · Human review</title><rect x="57" y="13726" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="79" y="13768" font-size="21" font-weight="700" fill="#87baff">ME6　Human review</text>
+<text x="79" y="13811" font-size="17" fill="#ccd8e8">Read evidence, trade-offs and tests</text>
+<text x="79" y="13840" font-size="17" fill="#ccd8e8">in Activity. Inspect the diff and test it.</text>
+<text x="79" y="13869" font-size="17" fill="#ccd8e8">Only the user decides to merge.</text>
+</g>
+<path d="M457 13543h120" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M981 13543h120" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M1305 13644v78" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M1105 13827H985" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+<path d="M581 13827H461" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
+</g>
+<g id="part13">
+<rect x="33" y="14035" width="1496" height="1201" rx="22" fill="#0d1b2c" stroke="#374b62"/>
+<text x="57" y="14090" font-size="30" font-weight="700" fill="#64dfcb">13　Research ownership · from question to evidence</text>
+<a href="#index" xlink:href="#index"><text x="1394" y="14090" font-size="18" fill="#a8bbcf" font-weight="700">↑ Index</text></a>
+<text x="58" y="14127" font-size="18" fill="#aabdd4">One family Knowledge Bank · scoped mathematical relationships and a separate history of responsibility</text>
+<g class="station" id="OWN1"><title>OWN1 · Propose a question</title><rect class="face" x="57" y="14164" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="76" y="14204" font-size="21" font-weight="700" fill="#87baff">01　Propose a question</text>
+<text x="76" y="14242" font-size="17" fill="#ccd8e8">A contributor identifies a gap.</text>
+<text x="76" y="14270" font-size="17" fill="#ccd8e8">State the assumptions, decisive test,</text>
+<text x="76" y="14298" font-size="17" fill="#ccd8e8">both outcomes and stopping rule.</text>
+<text x="76" y="14326" font-size="17" fill="#ccd8e8">A proposal cannot launch work.</text>
+</g>
+<path d="M457 14263h120" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
+<g class="station" id="OWN2"><title>OWN2 · Map the claim</title><rect class="face" x="581" y="14164" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="600" y="14204" font-size="21" font-weight="700" fill="#64dfcb">02　Map the claim</text>
+<text x="600" y="14242" font-size="17" fill="#ccd8e8">The Cartographer links a scoped claim</text>
+<text x="600" y="14270" font-size="17" fill="#ccd8e8">to routes, steps and earlier revisions.</text>
+<text x="600" y="14298" font-size="17" fill="#ccd8e8">Keep confidence and direction.</text>
+<text x="600" y="14326" font-size="17" fill="#ccd8e8">Do several tests share a premise?</text>
+</g>
+<path d="M981 14263h120" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
+<g class="station" id="OWN3"><title>OWN3 · Authorize the objective</title><rect class="face" x="1105" y="14164" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="1124" y="14204" font-size="21" font-weight="700" fill="#f9c372">03　Authorize the objective</text>
+<text x="1124" y="14242" font-size="17" fill="#ccd8e8">The Family Orchestrator weighs value,</text>
+<text x="1124" y="14270" font-size="17" fill="#ccd8e8">novelty, alternatives and cost. Set an</text>
+<text x="1124" y="14298" font-size="17" fill="#ccd8e8">owner, purpose and authority. Defer</text>
+<text x="1124" y="14326" font-size="17" fill="#ccd8e8">unfunded questions. Respect HITL.</text>
+</g>
+<path d="M1305 14362v57" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
+<g class="station" id="OWN4"><title>OWN4 · Claim a test</title><rect class="face" x="1105" y="14422" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="1124" y="14462" font-size="21" font-weight="700" fill="#87baff">04　Claim a test</text>
+<text x="1124" y="14500" font-size="17" fill="#ccd8e8">Hybrid branches or a Tight checkpoint</text>
+<text x="1124" y="14528" font-size="17" fill="#ccd8e8">take approved tests by priority.</text>
+<text x="1124" y="14556" font-size="17" fill="#ccd8e8">Record an execution ID. Reuse earlier</text>
+<text x="1124" y="14584" font-size="17" fill="#ccd8e8">reports after a stop or model change.</text>
+</g>
+<path d="M1105 14521h-120" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
+<g class="station" id="OWN5"><title>OWN5 · Delegate within scope</title><rect class="face" x="581" y="14422" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="600" y="14462" font-size="21" font-weight="700" fill="#87baff">05　Delegate within scope</text>
+<text x="600" y="14500" font-size="17" fill="#ccd8e8">Direct owners work personally.</text>
+<text x="600" y="14528" font-size="17" fill="#ccd8e8">Delegated owners can recruit helpers.</text>
+<text x="600" y="14556" font-size="17" fill="#ccd8e8">Autonomous owners may form teams.</text>
+<text x="600" y="14584" font-size="17" fill="#ccd8e8">Each child must justify its purpose.</text>
+</g>
+<path d="M581 14521h-120" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
+<g class="station" id="OWN6"><title>OWN6 · Run supporting branches</title><rect class="face" x="57" y="14422" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="76" y="14462" font-size="21" font-weight="700" fill="#87baff">06　Run supporting branches</text>
+<text x="76" y="14500" font-size="17" fill="#ccd8e8">Assign each distinct test once.</text>
+<text x="76" y="14528" font-size="17" fill="#ccd8e8">Free slots take other ready tasks.</text>
+<text x="76" y="14556" font-size="17" fill="#ccd8e8">Reduce authority at the review interval.</text>
+<text x="76" y="14584" font-size="17" fill="#ccd8e8">Keep the original objective visible.</text>
+</g>
+<path d="M257 14620v57" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
+<g class="station" id="OWN7"><title>OWN7 · Integrate the returns</title><rect class="face" x="57" y="14680" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="76" y="14720" font-size="21" font-weight="700" fill="#64dfcb">07　Integrate the returns</text>
+<text x="76" y="14758" font-size="17" fill="#ccd8e8">The owner must explain what changed.</text>
+<text x="76" y="14786" font-size="17" fill="#ccd8e8">Separate conditional arguments from</text>
+<text x="76" y="14814" font-size="17" fill="#ccd8e8">verified results. Keep failures and</text>
+<text x="76" y="14842" font-size="17" fill="#ccd8e8">counterexamples with their scope.</text>
+</g>
+<path d="M457 14779h120" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
+<g class="station" id="OWN8"><title>OWN8 · Check and share</title><rect class="face" x="581" y="14680" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="600" y="14720" font-size="21" font-weight="700" fill="#64dfcb">08　Check and share</text>
+<text x="600" y="14758" font-size="17" fill="#ccd8e8">Verify a claim independently.</text>
+<text x="600" y="14786" font-size="17" fill="#ccd8e8">The Teacher retrieves family evidence.</text>
+<text x="600" y="14814" font-size="17" fill="#ccd8e8">The Connector flags a precise bridge.</text>
+<text x="600" y="14842" font-size="17" fill="#ccd8e8">Only a full check can accept a proof.</text>
+</g>
+<path d="M981 14779h120" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
+<g class="station" id="OWN9"><title>OWN9 · Reassess relevance</title><rect class="face" x="1105" y="14680" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="1124" y="14720" font-size="21" font-weight="700" fill="#f9c372">09　Reassess relevance</text>
+<text x="1124" y="14758" font-size="17" fill="#ccd8e8">The Orchestrator may resolve, redirect,</text>
+<text x="1124" y="14786" font-size="17" fill="#ccd8e8">pause or retire the work. Reopening</text>
+<text x="1124" y="14814" font-size="17" fill="#ccd8e8">requires new evidence. A changed</text>
+<text x="1124" y="14842" font-size="17" fill="#ccd8e8">assignment fences off late results.</text>
+</g>
+<path d="M1305 14878v57" fill="none" stroke="#a8bbcf" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#tips)"/>
+<g class="station" id="OWN10"><title>OWN10 · Retain or promote</title><rect class="face" x="1105" y="14938" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="1124" y="14978" font-size="21" font-weight="700" fill="#f1a2da">10　Retain or promote</text>
+<text x="1124" y="15016" font-size="17" fill="#ccd8e8">A shared objective can survive a route.</text>
+<text x="1124" y="15044" font-size="17" fill="#ccd8e8">Review work that loses all support.</text>
+<text x="1124" y="15072" font-size="17" fill="#ccd8e8">Only a pivotal stalled theorem qualifies</text>
+<text x="1124" y="15100" font-size="17" fill="#ccd8e8">for a child with a parent branch hold.</text>
+</g>
+<path d="M1105 15037h-120" fill="none" stroke="#a8bbcf" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#tips)"/>
+<g class="station" id="OWN11"><title>OWN11 · Stop and recover</title><rect class="face" x="581" y="14938" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="600" y="14978" font-size="21" font-weight="700" fill="#ff9890">11　Stop and recover</text>
+<text x="600" y="15016" font-size="17" fill="#ccd8e8">Wrap up or continue on cancel.</text>
+<text x="600" y="15044" font-size="17" fill="#ccd8e8">A brake applies it to the whole family.</text>
+<text x="600" y="15072" font-size="17" fill="#ccd8e8">Resume unfinished jobs at Continue.</text>
+<text x="600" y="15100" font-size="17" fill="#ccd8e8">Preserve all completed reports.</text>
+</g>
+<path d="M581 15037h-120" fill="none" stroke="#a8bbcf" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#tips)"/>
+<g class="station" id="OWN12"><title>OWN12 · Learn from the history</title><rect class="face" x="57" y="14938" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="76" y="14978" font-size="21" font-weight="700" fill="#64dfcb">12　Learn from the history</text>
+<text x="76" y="15016" font-size="17" fill="#ccd8e8">The Methodologist checks duplication,</text>
+<text x="76" y="15044" font-size="17" fill="#ccd8e8">missed reuse and integration costs.</text>
+<text x="76" y="15072" font-size="17" fill="#ccd8e8">The next review can authorize a new</text>
+<text x="76" y="15100" font-size="17" fill="#ccd8e8">test with a more precise question.</text>
+</g>
+<a href="#part7" xlink:href="#part7"><text x="57" y="15197" fill="#87baff" font-size="18">07 · Child projects →</text></a>
+<a href="#part9" xlink:href="#part9"><text x="386" y="15197" fill="#87baff" font-size="18">09 · Knowledge Bank →</text></a>
+<a href="#part10" xlink:href="#part10"><text x="752" y="15197" fill="#87baff" font-size="18">10 · Stop controls →</text></a>
+<a href="#part12" xlink:href="#part12"><text x="1116" y="15197" fill="#87baff" font-size="18">12 · Methodologist →</text></a>
 </g>
 </g>
 <script><![CDATA[

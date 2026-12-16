@@ -1,0 +1,45 @@
+/* RecipientPicker: one Board recipient, grouped Roles / Agents / Groups, description under each name. */
+.rpick { position: relative; min-width: 0; flex: 1 1 18rem; max-width: 34rem; }
+.rpick-row { display: flex; align-items: center; gap: .45rem; }
+.rpick-map { flex: none; white-space: nowrap; }
+.rpick-trigger { display: flex; align-items: center; gap: .55rem; width: 100%; padding: .3rem .6rem; text-align: left;
+  border: 1px solid var(--border); border-radius: .7rem; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.rpick-trigger:hover { border-color: var(--accent-border); }
+.rpick-trigger[aria-expanded="true"] { border-color: var(--accent-border); }
+.rpick-who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.rpick-caret { color: var(--text-muted); font-size: .8rem; }
+
+.rpick-name { font-weight: 600; font-size: .84rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rpick-desc { font-size: .74rem; color: var(--text-muted); line-height: 1.3; overflow: hidden; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.rpick-trigger .rpick-desc { -webkit-line-clamp: 1; }
+.rpick-handle { font: .72rem var(--font-mono, monospace); color: var(--text-muted); white-space: nowrap; }
+
+.rpick-kind { flex: none; font: 600 .62rem var(--font-ui); text-transform: uppercase; letter-spacing: .05em;
+  padding: .12rem .38rem; border-radius: .4rem; border: 1px solid var(--border); color: var(--text-muted); }
+.rpick-kind.k-agent { color: var(--accent-text); border-color: var(--accent-border); background: var(--accent-bg); }
+
+.rpick-pop { position: absolute; left: 0; bottom: calc(100% + .4rem); z-index: 45; width: min(30rem, 86vw);
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: .8rem;
+  box-shadow: var(--shadow); overflow: hidden; transform-origin: bottom left; animation: rpick-in 140ms cubic-bezier(.23, 1, .32, 1); }
+@keyframes rpick-in { from { opacity: 0; transform: scale(.97) translateY(3px); } }
+.rpick-search { margin: .4rem; padding: .4rem .6rem; border-radius: .55rem; border: 1px solid var(--border);
+  background: transparent; color: var(--text); font: inherit; font-size: .84rem; }
+.rpick-search:focus { outline: none; border-color: var(--accent-border); }
+.rpick-list { max-height: min(24rem, 55vh); overflow-y: auto; padding: 0 .3rem .35rem; }
+.rpick-sec-head { position: sticky; top: 0; z-index: 1; padding: .45rem .45rem .2rem; background: var(--surface);
+  font: 700 .66rem var(--font-ui); text-transform: uppercase; letter-spacing: .06em; color: var(--text); }
+.rpick-sec-head span { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text-muted); }
+.rpick-opt { display: flex; flex-direction: column; gap: .12rem; width: 100%; padding: .38rem .5rem; border: 0; border-radius: .5rem;
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.rpick-opt[data-on="true"] { background: var(--surface-2); }
+.rpick-opt[aria-selected="true"] .rpick-name { color: var(--accent-text); }
+.rpick-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .45rem; min-width: 0; }
+.rpick-opt .rpick-name { white-space: normal; }
+.rpick-state { margin-left: auto; font-size: .66rem; color: var(--text-muted); }
+.rpick-state.s-working-now { color: var(--ok); }
+.rpick-empty { padding: .8rem; font-size: .8rem; color: var(--text-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .rpick-pop { animation: none; }
+}

@@ -407,7 +407,7 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
     def test_chair_must_justify_and_step_must_feed_goal(self):
         for change in (dict(dependence="PARTIAL"), dict(remaining_work=""), dict(alternatives="none"),
                        dict(reduction="STEP7 would prove GOAL")):
-            with self.assertRaisesRegex(ValueError, "Chair must"):
+            with self.assertRaisesRegex(ValueError, "Orchestrator must"):
                 sp.propose(self.root, self.cfg, "strategist", self.payload | change, direct=True)
         (self.plan / "decomposition.yaml").write_text("steps:\n- id: STEP8\n- id: GOAL\n  inputs: []\n")
         with self.assertRaisesRegex(ValueError, "dependency"):
@@ -691,7 +691,7 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         self.cfg["decomposition"]["hitl"] = dict(mode="hitl")
         projects.save_config(self.root, self.cfg)
         proposal = self.payload | {"theorem": "A strictly smaller lemma"}
-        with self.assertRaisesRegex(ValueError, "Family Chair"):
+        with self.assertRaisesRegex(ValueError, "Family Orchestrator"):
             sp.propose(str(child), cfg, "strategist", proposal)
         responses = [dict(action="decline", reason="The parent has a cheaper alternative"),
                      dict(action="authorize", reason="All alternatives failed", stop_if="The odd case fails")]
@@ -1065,6 +1065,27 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sync()["state"], "returned")
         self.assertFalse(safe_stop.requested(child, "202"))
 
+    async def test_wrap_stop_broadcasts_once_and_aborts_as_a_tree(self):
+        root, child, grandchild = self.make_tree()
+        self.assertTrue((await self.stop(root, "safe_now"))["pending"])
+        self.assertTrue((await self.stop(root, "safe_now"))["pending"])
+        for d in self.paths:
+            self.assertTrue(safe_stop.stop_state(d, str(self.ids[d]))["wrap_up"])
+            notices = [m for m in board.read_all(d) if (m.get("context") or {}).get("wrap_up")]
+            self.assertEqual(len(notices), 1)
+            self.assertEqual(notices[0]["to"], ["all"])
+            self.assertNotIn(notices[0], board.messages_for(d, "strategist"))
+        token = safe_stop.pending_id(root, "201")
+        self.assertIsNone(safe_stop.pending_id(child,"202"))
+        self.assertTrue((await self.stop(root, abort=token))["ok"])
+        self.assertFalse(any(safe_stop.requested(d,str(self.ids[d])) for d in self.paths))
+        for d in self.paths:
+            messages = [m for m in board.read_all(d) if (m.get("context") or {}).get("wrap_up")]
+            self.assertEqual([m["text"].splitlines()[0] for m in messages], ["WRAP_UP", "CONTINUE"])
+            self.assertEqual(messages[-1]["to"], ["all"])
+            self.assertNotIn(messages[-1], board.messages_for(d, "strategist"))
+        self.kill.assert_not_called()
+
     async def test_quota_brake_one_model_stops_tree_including_other_models(self):
         import quota_brakes as brakes
         root, child, grandchild = self.make_tree()
@@ -1083,6 +1104,12 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(safe_stop.requested(d, str(self.ids[d])) for d in self.paths))
         self.kill.assert_not_called()
         self.assertEqual(sum("Quota brake triggered" in r["text"] for r in board.read_all(root)), 1)
+        for d in self.paths:
+            state = safe_stop.stop_state(d,str(self.ids[d]))
+            self.assertTrue(state["brake"] and state["wrap_up"])
+            self.assertFalse(state["token"])
+            self.assertEqual(sum("Safe Stop Now" in m["text"] and "all" in m["to"]
+                                 for m in board.read_all(d)), 1)
         self.assertIn("40%", brakes.reason(grandchild))
         self.assertEqual((await server.api_start(self.request())).status_code, 409)
 
@@ -1252,6 +1279,37 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(manager.stopped_together(root), [child])
         Path(child, ".qed-stop").unlink()
         self.assertEqual(manager.stopped_together(root), [])
+
+    async def test_private_stop_preserves_family_and_child_semantics(self):
+        root, child, grand = self.make_tree()
+        control = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(safe_stop, "_control_base", return_value=Path(control)))
+        runs = {p: safe_stop.launch_id() for p in self.paths}
+        for p, run in runs.items():
+            self.beats[p]["switch_run"] = run
+            sp.write(Path(p, "heartbeat.json"), dict(switch_run=run, ts=1))
+        before = sp.requests(root)
+        import run_control
+        run_control.stop_tree(child, dict(run=runs[child]), "safe")
+        self.assertEqual(before, sp.requests(root))
+        self.assertFalse(manager.needs_sync(root))
+        self.active.remove(child)
+        self.assertEqual(manager.outcome(root, before[0]), "manual stop")
+        self.active.add(child)
+        token = safe_stop.pending_id(child, runs[child])
+        self.assertTrue(safe_stop.abort_tree(child, runs[child], token, runs))
+        run_control.stop_tree(root, dict(run=runs[root]), "safe")
+        self.assertTrue(safe_stop.pending_tree(root, runs[root], runs))
+        self.assertIsNone(safe_stop.pending_id(child, runs[child]))
+        for p, run in runs.items():
+            self.assertFalse(list(Path(p).glob(".qed-stop*")))
+            self.assertTrue(safe_stop.commit(p, run, safe_stop.stop_state(p, run)["token"]))
+            sp.write(Path(p, "heartbeat.json"), dict(switch_run=run, ts=1, ended="stopped"))
+            Path(p, "decomposition").mkdir(exist_ok=True)
+            self.beats[p] = dict(ended="stopped")
+            self.active.remove(p)
+        self.assertFalse(manager.needs_sync(root))
+        self.assertEqual(manager.stopped_together(root), [child, grand])
 
     async def test_no_early_restart_while_ancestor_drains(self):
         root, child, grandchild = self.make_tree()

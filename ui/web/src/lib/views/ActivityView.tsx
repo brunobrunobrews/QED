@@ -1,17 +1,84 @@
-import { useMemo, useState } from 'react';
+import { MethodologistActivity } from '../components/MethodologistActivity';
+import { OrchestratorActivity } from '../components/OrchestratorActivity';
+import { currentCall } from '../activitySelection';
+import { StageBar, currentStage, projectStages } from '../components/StageBar';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { CopyPill } from '../components/CopyPill';
-import { BoardMessage } from '../components/BoardMessage';
-import { Switch } from '../components/Switch';
-import { useSlidingPill } from '../useSlidingPill';
 import { api } from '../api';
 import { useSkin } from '../skin';
-import { roleName } from '../roles';
+import { roleName, publicHandle } from '../roles';
+
+// The flow canvas loads on demand: it brings its own renderer and layout library.
+const loadRunFlow = () => import('../components/RunFlow');
+const RunFlow = lazy(loadRunFlow);
+// Fetch the flow's code once the app is idle, so Activity doesn't wait on a busy server.
+if (typeof window !== 'undefined') {
+  const idle = (window as any).requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 2000));
+  idle(() => { loadRunFlow().catch(() => {}); });
+}
+
+/**
+ * Full screen for one element: the browser's full-screen mode where allowed, else the
+ * element fills the window (`is-full`). Esc leaves either.
+ */
+function useFullScreen(ref: React.RefObject<HTMLElement | null>) {
+  const [full, setFull] = useState(false);
+  const [fallback, setFallback] = useState(false);
+  useEffect(() => {
+    const sync = () => {
+      const on = document.fullscreenElement === ref.current && !!ref.current;
+      setFull(on);
+      if (on) setFallback(false);
+    };
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, [ref]);
+  useEffect(() => {
+    if (!fallback) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setFallback(false); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [fallback]);
+  const toggle = async () => {
+    const el = ref.current;
+    if (!el) return;
+    if (full) return void document.exitFullscreen().catch(() => {});
+    if (fallback) return setFallback(false);
+    if (!el.requestFullscreen) return setFallback(true);
+    // Some embedded browsers neither grant nor refuse the request: fill the window
+    // unless full screen has begun shortly after asking.
+    const timer = setTimeout(() => { if (document.fullscreenElement !== el) setFallback(true); }, 500);
+    try {
+      await el.requestFullscreen();
+    } catch {
+      clearTimeout(timer);
+      setFallback(true);
+    }
+  };
+  return { on: full || fallback, fallback, toggle };
+}
+
+/** True while the element is on screen: the flow only animates where it can be seen. */
+function useOnScreen<T extends Element>() {
+  const ref = useRef<T>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setSeen(e.isIntersecting), { rootMargin: '120px' });
+    io.observe(el);
+    return () => io.disconnect();
+  });
+  return [ref, seen] as const;
+}
 
 interface ActivityViewProps {
   projectId: string;
   activity: any;
   /** Open the board conversation of a role (used by skins with clickable agent panels). */
   onConnect?: (role: string) => void;
+  /** The project, for the stage bar shown above the flow in full screen. */
+  project?: any;
 }
 
 function fmtDur(s: number): string {
@@ -37,105 +104,145 @@ function shortRole(name: string): string {
   return (name || '').slice(0, 5);
 }
 
-function RoleGrid({ agents }: { agents: any[] }) {
-  const hasActive = agents.some((a) => a.active?.length && !a.waiting);
+/** Who is working now in one role: each active agent with its assignment. */
+function RoleAgents({ row, close }: { row: any; close: () => void }) {
+  const active: any[] = row.active ?? [];
+  const total = row.agents ?? 0;
   return (
-    <div className={`role-grid${hasActive ? ' has-active' : ''}`}>
-      {agents.map((a) => {
-        const waiting = !!a.waiting;
-        const on = a.active?.length > 0 && !waiting;
-        return (
-          <div key={a.name} className={`role-card card${on ? ' on' : ''}${!on && !waiting && a.calls === 0 ? ' unused' : ''}`}>
-            <div className="rc-h">
-              <span className="rc-dot" style={{ background: waiting ? 'var(--warn)' : a.color }} />
-              <span className="rc-name-act">{a.name}</span>
-              <span className="mono rc-cnt">{a.calls}×</span>
+    <section className="role-agents card" aria-label={`${row.name} agents`}>
+      <div className="ra-head">
+        <span className="rc-dot" style={{ background: row.color }} />
+        <strong>{row.name}</strong>
+        <span className="muted">
+          {active.length ? `${active.length} working now` : 'none working now'} · {total} {total === 1 ? 'agent' : 'agents'} in total
+        </span>
+        <button type="button" className="btn-icon" aria-label="Close" onClick={close}>×</button>
+      </div>
+      {!active.length ? (
+        <p className="muted ra-empty">No {row.name} agent is working right now.</p>
+      ) : (
+        active.map((a, i) => (
+          <div key={(a.call || '') + i} className="ra-row">
+            <div className="ra-line">
+              <strong>{a.handle && a.handle !== row.role ? roleName(a.handle) : row.name}</strong>
+              {a.handle && a.handle !== row.role ? <span className="mono muted">@{publicHandle(a.handle)}</span> : null}
+              {a.waiting_until ? <span className="badge warn">Waiting for quota</span> : <span className="badge accent">{a.mode}</span>}
+              <span className="mono muted ra-meta">
+                {[a.model, a.effort].filter(Boolean).join(' ')} · {fmtDur(a.elapsed)}
+              </span>
             </div>
-            <div className="rc-now">
-              {on ? (
-                <>
-                  <span className="spin" style={{ width: '0.65rem', height: '0.65rem' }} />
-                  <span className="live-txt">
-                    {a.now_text} · <b>{a.now_elapsed}</b>
-                  </span>
-                </>
-              ) : waiting ? (
-                <span className="badge warn">
-                  <i />
-                  {a.now_text || `Quota wait until ${a.waiting_until}`}
-                </span>
-              ) : a.disabled ? (
-                <span className="muted" title={a.now_text || undefined}>Off in settings</span>
-              ) : a.now_text ? (
-                <span className="muted">
-                  {a.now_text} · {a.now_elapsed}
-                </span>
-              ) : (
-                <span className="dim">idle</span>
-              )}
-            </div>
-            <div className="rc-foot mono">
-              <span>{a.model || '—'}</span>
-              <span>{a.elapsed_text}</span>
-            </div>
+            {a.task ? <div className="ra-task">{a.task}</div> : null}
+            {a.subject ? <div className="ra-subject">{a.subject}</div> : null}
           </div>
-        );
-      })}
-    </div>
+        ))
+      )}
+    </section>
   );
 }
 
-export function ActivityView({ projectId, activity, onConnect = () => {} }: ActivityViewProps) {
-  const [sub, setSub] = useState<'messages' | 'trace'>('messages');
-  const [showEvents, setShowEvents] = useState(false);
-  const [selectedCall, setSelectedCall] = useState<any>(null);
+function RoleGrid({ agents }: { agents: any[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const hasActive = agents.some((a) => a.active?.length && !a.waiting);
+  return (
+    <>
+      <div className={`role-grid${hasActive ? ' has-active' : ''}`}>
+        {agents.map((a) => {
+          const waiting = !!a.waiting;
+          const on = a.active?.length > 0 && !waiting;
+          const total = a.agents ?? 0;
+          return [
+            <button
+              type="button"
+              key={a.name}
+              aria-expanded={open === a.role}
+              onClick={() => setOpen(open === a.role ? null : a.role)}
+              className={`role-card card${on ? ' on' : ''}${open === a.role ? ' picked' : ''}${!on && !waiting && a.calls === 0 ? ' unused' : ''}`}
+            >
+              <div className="rc-h">
+                <span className="rc-dot" style={{ background: waiting ? 'var(--warn)' : a.color }} />
+                <span className="rc-name-act">{a.name}</span>
+                <span className="mono rc-cnt" title={`${total} ${total === 1 ? 'agent' : 'agents'} with this role · ${a.calls} calls`}>
+                  {total}
+                </span>
+              </div>
+              <div className="rc-now">
+                {on ? (
+                  <>
+                    <span className="spin" style={{ width: '0.65rem', height: '0.65rem' }} />
+                    <span className="live-txt">
+                      {a.active.length > 1 ? `${a.active.length} working · ` : ''}{a.now_text} · <b>{a.now_elapsed}</b>
+                    </span>
+                  </>
+                ) : waiting ? (
+                  <span className="badge warn">
+                    <i />
+                    {a.now_text || `Quota wait until ${a.waiting_until}`}
+                  </span>
+                ) : a.disabled ? (
+                  <span className="muted" title={a.now_text || undefined}>Off in settings</span>
+                ) : a.now_text ? (
+                  <span className="muted">
+                    {a.now_text} · {a.now_elapsed}
+                  </span>
+                ) : (
+                  <span className="dim">idle</span>
+                )}
+              </div>
+              <div className="rc-foot mono">
+                <span>{a.model || '—'}</span>
+                <span>{a.elapsed_text}</span>
+              </div>
+            </button>,
+            open === a.role ? <RoleAgents key={'agents-' + a.role} row={a} close={() => setOpen(null)} /> : null,
+          ];
+        })}
+      </div>
+    </>
+  );
+}
+
+export function ActivityView({ projectId, activity, onConnect = () => {}, project }: ActivityViewProps) {
+  const [selection, setSelection] = useState<{
+    projectId: string; branch: string; call: string; start: number;
+  } | null>(null);
   const [lookupQuery, setLookupQuery] = useState('');
+  // Minimized stays minimized across visits and projects.
+  const [traceOpen, setTraceOpen] = useState(() => localStorage.getItem('qed.activity.trace') !== 'closed');
+  const [flowOpen, setFlowOpen] = useState(() => localStorage.getItem('qed.activity.flow') !== 'closed');
+  const [flowRef, flowSeen] = useOnScreen<HTMLDivElement>();
+  const flowFull = useFullScreen(flowRef);
+  // The stage bar above the full-screen flow; minimized stays minimized.
+  const [stagesOpen, setStagesOpen] = useState(() => localStorage.getItem('qed.activity.flow.stages') !== 'closed');
+  const toggleStages = () => setStagesOpen((open) => {
+    localStorage.setItem('qed.activity.flow.stages', open ? 'closed' : 'open');
+    return !open;
+  });
+  const stages = project?.stage_flow ? projectStages(project) : [];
+  const stageNow = currentStage(stages);
+  const toggleFlow = () => setFlowOpen((open) => {
+    localStorage.setItem('qed.activity.flow', open ? 'closed' : 'open');
+    return !open;
+  });
+  const toggleTrace = () => setTraceOpen((open) => {
+    localStorage.setItem('qed.activity.trace', open ? 'closed' : 'open');
+    return !open;
+  });
   const [lookupResult, setLookupResult] = useState<any>(null);
 
-  const subRef = useSlidingPill(sub);
   const skin = useSkin();
-  const { SwimFrame, Agents, MessagesHeader, TraceHeader } = skin.activity;
+  const { SwimFrame, Agents, TraceHeader } = skin.activity;
   const roleText = skin.text;
 
   const swim = activity?.swimlane ?? { lanes: [], events: [], span: 0 };
+  const selectedCall = currentCall<any>(swim.lanes, selection?.projectId === projectId ? selection : null);
   const agents: any[] = activity?.agents ?? [];
-  const messages = useMemo(
-    () => (activity?.messages ?? []).filter((m: any) => showEvents || m.type !== 'event'),
-    [activity?.messages, showEvents],
-  );
-  const escalationCount = messages.filter((m: any) => m.type === 'escalation').length;
   const calls: any[] = activity?.calls ?? [];
-
-  const commSvg = useMemo(() => {
-    const nodes: any[] = activity?.comm?.nodes ?? [];
-    const edges: any[] = activity?.comm?.edges ?? [];
-    if (!nodes.length) return null;
-    const W = 340;
-    const H = 240;
-    const cx = W / 2;
-    const cy = H / 2 - 4;
-    const rx = nodes.length === 1 ? 0 : 108;
-    const ry = nodes.length === 1 ? 0 : 72;
-    const pos: Record<string, { x: number; y: number; color: string; id: string }> = {};
-    nodes.forEach((n, i) => {
-      const a = -Math.PI / 2 + (2 * Math.PI * i) / nodes.length;
-      pos[n.id] = { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a), color: n.color, id: n.id };
-    });
-    const drawn = edges
-      .filter((e) => pos[e.from] && pos[e.to])
-      .map((e) => ({
-        from: e.from,
-        to: e.to,
-        x1: pos[e.from].x,
-        y1: pos[e.from].y,
-        x2: pos[e.to].x,
-        y2: pos[e.to].y,
-        count: e.count,
-        severity: e.severity,
-        w: Math.min(3.5, 1 + Math.log2(e.count + 1)),
-      }));
-    return { W, H, nodes: Object.values(pos), edges: drawn };
-  }, [activity?.comm]);
+  const orchestrator = agents.find((a) => a.role === 'strategist');
+  const deciding = orchestrator?.active?.[0]
+    ? { task: orchestrator.active[0].task || orchestrator.now_text, elapsed: orchestrator.now_elapsed, waiting: orchestrator.waiting }
+    : null;
+  const showOrchestrator = Boolean(activity?.orchestrator || deciding);
+  const rail = showOrchestrator || Boolean(activity?.methodologist);
 
   const doLookup = async () => {
     const q = lookupQuery.trim();
@@ -151,22 +258,52 @@ export function ActivityView({ projectId, activity, onConnect = () => {} }: Acti
   };
 
   return (
+    <div className="act-shell">
+    <div className={`act-cols${rail ? ' has-rail' : ''}`}>
     <div className="act-page">
-      {activity?.work?.length > 0 && <section className="card" style={{ padding: '1rem', marginBottom: '1rem' }}>
-        <div className="sub-cap">Current assignments</div>
-        {activity.work.map((job: any, i: number) => (
-          <div key={i} style={{ paddingBlock: 8, overflowWrap: 'anywhere' }}>
-            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              <strong>{roleText(job.name)}</strong>
-              <span className={job.waiting ? 'badge warn' : 'badge accent'}>{job.mode}</span>
-              {job.waiting && <span className="badge warn">Waiting for quota</span>}
-              <span>{job.task}</span>
-              <span className="mono muted" style={{ marginLeft: 'auto' }}>{job.model} {job.elapsed}</span>
+      <h3 className="sub-cap act-trace-cap act-flow-cap">
+        <button type="button" className="act-trace-toggle" aria-expanded={flowOpen} aria-controls="act-flow" onClick={toggleFlow}>
+          <span className="act-trace-chev" aria-hidden>▸</span>
+          Flow
+        </button>
+        <span className="act-flow-credit">Based on Agent Flow by Simon Patole</span>
+        {flowOpen ? (
+          <button type="button" className="btn-pill act-flow-full" aria-pressed={flowFull.on} onClick={flowFull.toggle}>
+            {flowFull.on ? 'Exit full screen' : 'Full screen'}
+          </button>
+        ) : null}
+      </h3>
+      {flowOpen ? (
+        <div className={`act-flow card${flowFull.fallback ? ' is-full' : ''}`} id="act-flow" ref={flowRef}>
+          {flowFull.on ? (
+            <div className="act-flow-top">
+              {stages.length && stagesOpen ? (
+                <StageBar
+                  project={project}
+                  className="act-flow-stages"
+                  extra={
+                    <button type="button" className="btn-icon act-flow-min" aria-label="Minimize stages" title="Minimize stages" onClick={toggleStages}>
+                      –
+                    </button>
+                  }
+                />
+              ) : stages.length ? (
+                <button type="button" className="btn-pill act-flow-full act-flow-stages-pill" aria-label="Show stages" onClick={toggleStages}>
+                  <span className="act-flow-pct">{project.stage_flow.percent ?? 0}%</span>
+                  {stageNow ? stageNow.label : 'Stages'}
+                  <span aria-hidden>▾</span>
+                </button>
+              ) : null}
+              <button type="button" className="btn-pill act-flow-full" onClick={flowFull.toggle}>Exit full screen</button>
             </div>
-            {job.subject && <div style={{ marginTop: 4, whiteSpace: 'pre-wrap' }}>{job.subject}</div>}
-          </div>
-        ))}
-      </section>}
+          ) : null}
+          {flowSeen ? (
+            <Suspense fallback={<p className="muted act-flow-wait">Loading the flow…</p>}>
+              <RunFlow key={projectId} projectId={projectId} activity={activity} />
+            </Suspense>
+          ) : null}
+        </div>
+      ) : null}
       <SwimFrame calls={swim.events.length} span={fmtDur(swim.span)}>
         {!swim.lanes.length ? (
           <p className="muted" style={{ margin: '0.4rem 0 0' }}>
@@ -185,12 +322,13 @@ export function ActivityView({ projectId, activity, onConnect = () => {} }: Acti
                     const lbl = width >= 18 ? ev.role_name : width >= 8 ? (skin.shortRole(ev.role_name) ?? shortRole(ev.role_name)) : '';
                     return (
                       <button
-                        key={ev.call || idx}
+                        key={[ev.call, ev.start, idx].join('-')}
                         type="button"
                         className={`bar${ev.active ? ' live' : ''}${!ev.ok ? ' bad' : ''}${selectedCall === ev ? ' picked' : ''}${!lbl ? ' micro' : ''}`}
                         style={{ left: `${left}%`, width: `${width}%`, background: ev.color }}
                         title={`${roleText(ev.role_name)} (${ev.call}) · ${ev.model || 'default'} · ${fmtDur(ev.seconds)}`}
-                        onClick={() => setSelectedCall((cur: any) => (cur === ev ? null : ev))}
+                        onClick={() => setSelection(selectedCall === ev ? null :
+                          { projectId, branch: lane.branch, call: ev.call, start: ev.start })}
                       >
                         {lbl ? <span className="bar-lbl">{roleText(lbl)}</span> : null}
                       </button>
@@ -210,7 +348,7 @@ export function ActivityView({ projectId, activity, onConnect = () => {} }: Acti
                 <span>{selectedCall.mode} / {selectedCall.task}</span>
                 <span className={`badge ${selectedCall.active ? 'accent' : selectedCall.ok ? 'ok' : 'bad'}`}>
                   <i />
-                  {selectedCall.active ? 'running' : selectedCall.ok ? 'ok' : 'failed'}
+                  {selectedCall.waiting ? 'waiting for quota' : selectedCall.active ? 'running' : selectedCall.ok ? 'ok' : 'failed'}
                 </span>
               </div>
               <div className="cp-right">
@@ -222,7 +360,7 @@ export function ActivityView({ projectId, activity, onConnect = () => {} }: Acti
                   className="btn-icon"
                   style={{ width: '1.65rem', height: '1.65rem', flex: 'none' }}
                   aria-label="Close call details"
-                  onClick={() => setSelectedCall(null)}
+                  onClick={() => setSelection(null)}
                 >
                   ×
                 </button>
@@ -241,134 +379,14 @@ export function ActivityView({ projectId, activity, onConnect = () => {} }: Acti
 
       {Agents ? <Agents agents={agents} calls={calls} onConnect={onConnect} /> : <RoleGrid agents={agents} />}
 
-      <div className="sub-bar">
-        <div className="seg-track" ref={subRef}>
-          <button type="button" className={sub === 'messages' ? 'on' : undefined} onClick={() => setSub('messages')}>
-            Messages & Escalations ({messages.length})
-          </button>
-          <button type="button" className={sub === 'trace' ? 'on' : undefined} onClick={() => setSub('trace')}>
-            Call Trace & Provenance ({calls.length})
-          </button>
-        </div>
-        {sub === 'messages' ? (
-          <label className="ev-tog">
-            <span>System events</span>
-            <Switch checked={showEvents} label="Show orchestrator events" onChange={setShowEvents} />
-          </label>
-        ) : null}
-      </div>
-
-      {sub === 'messages' ? (
-        <div className="msg-layout">
-          <div className="msg-feed">
-            {MessagesHeader ? <MessagesHeader count={messages.length} escalations={escalationCount} /> : null}
-            {!messages.length ? (
-              <div className="card" style={{ padding: '1.6rem', textAlign: 'center' }}>
-                <span className="muted">
-                  No agent dialogue or escalations yet. Use the Guidance bar below with <code>@mentions</code> to address any
-                  agent.
-                </span>
-              </div>
-            ) : (
-              messages.map((m: any) => (
-                <div
-                  key={m.id}
-                  data-type={m.type}
-                  className={m === messages[0] ? 'mcard card received' : 'mcard card'}
-                  style={{ borderLeftColor: m.color }}
-                >
-                  <div className="mhead">
-                    <strong>
-                      #{m.id} {roleText(roleName(m.from))}
-                    </strong>
-                    <span className="dim">→</span>
-                    <span className="mono acc">
-                      {m.to.length ? m.to.map((x: string) => roleText(roleName(x))).join(', ') : 'board'}
-                    </span>
-                    <span
-                      className={`badge ${
-                        m.type === 'escalation'
-                          ? 'bad'
-                          : m.type === 'cannot_follow'
-                            ? 'warn'
-                            : m.type === 'question'
-                              ? 'accent'
-                              : m.type === 'answer'
-                                ? 'ok'
-                                : ''
-                      }`}
-                    >
-                      <i />
-                      {m.type.replace('_', ' ')}
-                    </span>
-                    <span className="mono dim" style={{ marginLeft: 'auto' }}>
-                      {m.ts}
-                    </span>
-                  </div>
-                  {m.text ? <BoardMessage key={[projectId, m.id, m.ts].join(':')} projectId={projectId} message={m} /> : null}
-                </div>
-              ))
-            )}
-          </div>
-
-          {commSvg ? (
-            <div className="comm-card card">
-              <div className="sub-cap">{skin.copy.commCaption}</div>
-              <svg viewBox={`0 0 ${commSvg.W} ${commSvg.H}`} className="comm-svg">
-                {commSvg.edges.map((e, i) => (
-                  <line
-                    key={`${e.from}-${e.to}-${e.count}-${i}`}
-                    className="comm-link"
-                    x1={e.x1}
-                    y1={e.y1}
-                    x2={e.x2}
-                    y2={e.y2}
-                    stroke={
-                      e.severity === 'bad'
-                        ? 'var(--bad)'
-                        : e.severity === 'warn'
-                          ? 'var(--warn)'
-                          : e.severity === 'accent'
-                            ? 'var(--accent-text)'
-                            : 'var(--border)'
-                    }
-                    strokeWidth={e.w}
-                    strokeOpacity="0.7"
-                  />
-                ))}
-                {commSvg.nodes.map((n) => (
-                  <g key={n.id} transform={`translate(${n.x}, ${n.y})`}>
-                    <circle
-                      key={commSvg.edges.reduce((sum, e) => sum + (e.from === n.id || e.to === n.id ? e.count : 0), 0)}
-                      className="comm-hit"
-                      r="17"
-                      fill="var(--surface-2)"
-                      stroke={n.color}
-                      strokeWidth="2.2"
-                    />
-                    <text y="4" textAnchor="middle" fill="var(--text)" fontSize="11" fontWeight="700">
-                      {n.id.slice(0, 3)}
-                    </text>
-                    <text
-                      y="31"
-                      textAnchor="middle"
-                      fill="var(--text-secondary)"
-                      stroke="var(--surface)"
-                      strokeWidth="3.2"
-                      paintOrder="stroke"
-                      fontSize="11.5"
-                      fontWeight="600"
-                    >
-                      @{n.id}
-                    </text>
-                  </g>
-                ))}
-              </svg>
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <div className="trace-box card">
+      <h3 className="sub-cap act-trace-cap">
+        <button type="button" className="act-trace-toggle" aria-expanded={traceOpen} aria-controls="act-trace" onClick={toggleTrace}>
+          <span className="act-trace-chev" aria-hidden>▸</span>
+          Call Trace &amp; Provenance ({calls.length})
+        </button>
+      </h3>
+      {traceOpen ? (
+        <div className="trace-box card" id="act-trace">
           {TraceHeader ? <TraceHeader calls={calls} /> : null}
           <div className="lookup-row">
             <input
@@ -387,7 +405,7 @@ export function ActivityView({ projectId, activity, onConnect = () => {} }: Acti
               {lookupResult.makers?.length ? (
                 <div className="badge ok">
                   <i />
-                  {lookupResult.makers.map((m: any) => `@${m.author} (${m.call}, ${m.ts})`).join(' · ')}
+                  {lookupResult.makers.map((m: any) => `@${publicHandle(m.author)} (${m.call}, ${m.ts})`).join(' · ')}
                 </div>
               ) : (
                 <span className="muted">
@@ -402,9 +420,9 @@ export function ActivityView({ projectId, activity, onConnect = () => {} }: Acti
             {calls.map((c, idx) => (
               <div key={c.call + idx} className="trow">
                 <span className="mono dim">{c.ts}</span>
-                <span className="trole" title={c.author}>
+                <span className="trole" title={'@' + publicHandle(c.author.slice(1))}>
                   <i style={{ background: c.color }} />
-                  {roleText(c.author)}
+                  {'@' + roleText(publicHandle(c.author.slice(1)))}
                 </span>
                 <span className="mono tcall" title={c.call}>{c.call}</span>
                 <span className="mono muted tmodel" title={c.model || '—'}>{c.model || '—'}</span>
@@ -420,7 +438,17 @@ export function ActivityView({ projectId, activity, onConnect = () => {} }: Acti
             ))}
           </div>
         </div>
-      )}
+      ) : null}
+    </div>
+      {rail ? (
+        <aside className="act-rail" aria-label="Direction">
+          {showOrchestrator && <OrchestratorActivity key={'orchestrator-' + projectId} projectId={projectId}
+            version={activity?.orchestrator ?? ''} calls={calls} now={deciding} formatDuration={fmtDur} />}
+          {activity?.methodologist && <MethodologistActivity key={'methodologist-' + projectId} projectId={projectId}
+            info={activity.methodologist} />}
+        </aside>
+      ) : null}
+    </div>
     </div>
   );
 }

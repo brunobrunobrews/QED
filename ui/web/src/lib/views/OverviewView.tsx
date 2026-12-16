@@ -1,7 +1,7 @@
 import { useCartography } from '../components/Cartographer';
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ProgressRing } from '../components/ProgressRing';
+import { StageBar } from '../components/StageBar';
 import { MathText } from '../components/MathText';
 import { SubagentsPanel } from '../components/SubagentsPanel';
 import { LooseDbPanel } from '../components/LooseDbPanel';
@@ -29,62 +29,10 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
 
   const selected = selectedId ? (graph.nodes || []).find((n: any) => n.id === selectedId) ?? null : null;
 
-  const displayStages = isLoose
-    ? (() => {
-        const hasSession =
-          !!project.meta?.started || looseMilestones.length > 0 || (looseDb.total_rows ?? 0) > 0 || stageFlow.proved;
-        const hasVerify =
-          stageFlow.proved ||
-          looseMilestones.some((m) => m.kind === 'verify_pass' || m.kind === 'verify_fail' || m.kind === 'verified');
-        const running = !!project.meta?.running;
-        return [
-          {
-            id: 'session',
-            label: 'Unhobbled Session',
-            done: hasSession && (!running || hasVerify || stageFlow.proved),
-            active: running && !hasVerify && !stageFlow.proved,
-          },
-          {
-            id: 'referee',
-            label: 'Referee Verify',
-            done: stageFlow.proved || looseMilestones.some((m) => m.kind === 'verify_pass' || m.kind === 'verified'),
-            active: running && hasVerify && !stageFlow.proved,
-          },
-          {
-            id: 'proved',
-            label: 'Proved',
-            done: !!stageFlow.proved,
-            active: false,
-          },
-        ];
-      })()
-    : stageFlow.stages;
 
   return (
     <div className="ov">
-      <div className="stage-bar card">
-        <ProgressRing percent={stageFlow.percent} done={stageFlow.proved} size={40} />
-        <div className="stages">
-          {displayStages.map((st: any, i: number) => (
-            <div key={st.id || st.label} style={{ display: 'contents' }}>
-              <div className={`st-node${st.done ? ' done' : ''}${st.active ? ' active' : ''}`}>
-                <span className="st-dot">
-                  {st.active ? <span className="spin" style={{ width: '0.65rem', height: '0.65rem' }} /> : st.done ? '✓' : i + 1}
-                </span>
-                <span className="st-lbl">{st.label}</span>
-              </div>
-              {i < displayStages.length - 1 ? <span className={`st-line${st.done ? ' done' : ''}`} /> : null}
-            </div>
-          ))}
-        </div>
-        {stageFlow.live_detail ? (
-          <span className="badge accent">{stageFlow.live_detail}</span>
-        ) : stageFlow.proved ? (
-          <button type="button" className="btn-pill accent stage-cta" onClick={onOpenProof}>
-            Read proof →
-          </button>
-        ) : null}
-      </div>
+      <StageBar project={project} onOpenProof={onOpenProof} />
 
       <SubagentsPanel projectId={project.meta.id} running={!!project.meta.running} />
 

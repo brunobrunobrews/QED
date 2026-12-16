@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, connectWs, type ProjectSummary } from './lib/api';
+import { toast } from 'sonner';
 import type { Prefs } from './lib/views/SettingsView';
+import { useRunSounds } from './lib/runSounds';
+import { useRunNotices } from './lib/runNotices';
 
 type LensId = 'overview' | 'routes' | 'proof' | 'activity' | 'board' | 'magi';
 
@@ -53,9 +56,14 @@ export function useHarness() {
     [applyPrefs],
   );
 
+  const sequence = useRef(0);
+  const applied = useRef({ list: 0, project: 0 });
   const refreshList = useCallback(async () => {
     try {
+      const order = ++sequence.current;
       const res = await api.listProjects();
+      if (order <= applied.current.list) return;
+      applied.current.list = order;
       setProjectsList(res.projects);
     } catch {
       /* ignore */
@@ -63,6 +71,7 @@ export function useHarness() {
   }, []);
 
   const refreshProject = useCallback(async (id?: string | null) => {
+    const order = ++sequence.current;
     const target = id !== undefined ? id : activeIdRef.current;
     if (!target) {
       setProject(null);
@@ -70,14 +79,20 @@ export function useHarness() {
     }
     try {
       const snap = await api.getProject(target);
-      if (activeIdRef.current === target) {
+      if (activeIdRef.current === target && order > applied.current.project) {
+        applied.current.project = order;
+        toast.dismiss('stale-project');
         setProject(snap);
         if (document.activeElement?.id !== 'inline-title') {
           setTitleDraft(snap.meta.name);
         }
       }
     } catch {
-      /* ignore */
+      if (activeIdRef.current === target && order > applied.current.project) {
+        toast.warning('Connection lost. Activity shows the last known state.', {
+          id: 'stale-project', duration: Infinity, dismissible: false,
+        });
+      }
     }
   }, []);
 
@@ -91,6 +106,8 @@ export function useHarness() {
 
   const openProject = useCallback(
     async (id: string | null) => {
+      toast.dismiss('stale-project');
+      if (activeIdRef.current !== id) setProject(null);
       setActiveId(id);
       activeIdRef.current = id;
       setScreen('workspace');
@@ -111,12 +128,25 @@ export function useHarness() {
     api.getPrefs().then(applyPrefs).catch(() => {});
     refreshList();
     refreshDefaults();
-    const closeWs = connectWs(() => {
+    const sync = () => {
+      if (document.hidden) return;
       refreshList();
-      if (activeIdRef.current) refreshProject(activeIdRef.current);
-    });
-    return () => closeWs();
+      if (activeIdRef.current) refreshProject();
+    };
+    const closeWs = connectWs(sync);
+    const timer = window.setInterval(sync, 15000);
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      closeWs();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('focus', sync);
+    };
   }, [applyPrefs, refreshList, refreshDefaults, refreshProject]);
+
+  useRunSounds(projectsList, project, ready && prefs.sounds !== 'off');
+  useRunNotices(projectsList, ready && prefs.notify === 'on', (id) => { void openProject(id); });
 
   return {
     projectsList, activeId, setActiveId, activeIdRef, project, setProject, defaults, prefs, ready,

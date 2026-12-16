@@ -461,7 +461,7 @@ export function MagiView({ project, onRefresh, onOpenRoutes }: MagiViewProps) {
                 <button
                   type="button"
                   className="magi-mini-btn"
-                  onClick={() => openTranscript(latestRound.ideas_rel, 'MAGI-01 CORE // IDEAS.md', 'Chair Synthesis')}
+                  onClick={() => openTranscript(latestRound.ideas_rel, 'MAGI-01 CORE // IDEAS.md', 'Orchestrator Synthesis')}
                 >
                   IDEAS.md
                 </button>

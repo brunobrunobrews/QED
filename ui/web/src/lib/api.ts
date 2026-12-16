@@ -1,5 +1,8 @@
 // Typed fetch & WebSocket bridge to ui/server.py
 
+/** An agent that worked on a route: a Board address, or its role when the call had no assignment. */
+export interface MapAgent { handle: string; role: string; calls: number; attempts: number[]; proposed?: boolean }
+
 export interface Subagent {
   id: string;
   parent: string;
@@ -41,19 +44,60 @@ export interface ProjectSummary {
   ago?: string;
 }
 
+export type DecisionGuidance = {
+  number: number; run?: string; open: boolean;
+  messages: {id: number; kind: string; text: string; acknowledged: boolean}[];
+  progress: {subject: string; at: number}[];
+  tools: Record<string, number>;
+};
+
+export type BoardDelivery = {
+  ok: boolean; mode: string; id?: number | null; target?: string; to?: string[];
+  delivered?: number; prompted?: string[]; deferred?: string[];
+};
+
+export function deliveryNotice(res: BoardDelivery) {
+  if (res.mode === 'queued') return 'Queued for the next Start or Continue';
+  const notices: string[] = [];
+  if (res.delivered) notices.push('Posted to ' + res.delivered + ' active inbox' + (res.delivered === 1 ? '' : 'es'));
+  const asked = res.prompted?.length ?? (res.mode === 'ask' ? 1 : 0);
+  if (asked) notices.push(asked + ' idle agent' + (asked === 1 ? '' : 's') + ' prompted');
+  if (res.deferred?.length) notices.push('Saved on the Board for ' + res.deferred.length + ' without a live inbox');
+  return notices.join(' · ') || 'Posted to the Board';
+}
+
 export const api = {
+  steerDecision: (id: string, number: number, run: string, kind: string, text: string) =>
+    req<{ok: boolean}>('/api/project/orchestrator/request', jsonInit('POST', {id, number, run, kind, text})),
+  orchestrator: (id: string, number: number) => req<{
+    numbers: number[]; files?: string[]; current?: DecisionGuidance; guidance?: DecisionGuidance;
+    steps?: { number: number; action: string; done: boolean; reason: string }[];
+    action: null | { number: number; action: string; done: boolean; reason?: string; memo?: string; question?: string; result?: string; assignment?: unknown; reports?: unknown };
+  }>('/api/project/orchestrator?id=' + encodeURIComponent(id) + '&number=' + number),
+  methodology: (id: string, review: string) => req<{
+    observations: { id: string; author: string; call: string; text: string }[];
+    reports: { id: string; started: number; trigger: string; status: string }[];
+    review: { status?: string; started?: number; model?: string; trigger?: string; error?: string;
+      usage?: { input: number; output: number }[];
+      report?: { diagnosis: string; evidence: Record<string, string>; recommendation: string;
+        tradeoffs: string; validation: string; commit?: string; proposal_error?: string;
+        checks?: { path: string; kind: string; value: string }[] } };
+  }>('/api/project/methodologist?id=' + encodeURIComponent(id) + '&review=' + encodeURIComponent(review)),
+  startMethodologist: (id: string) => req('/api/project/methodologist', jsonInit('POST', { id })),
+  chairBranch: (id: string) => req<{branch: string; commit?: string; proposals?: string[]; diff?: string; command?: string}>(
+    `/api/project/chair-branch?id=${encodeURIComponent(id)}`),
   listProjects: () => req<{ projects: ProjectSummary[] }>('/api/projects'),
   createProject: (theorem: string, brief: string, config?: any) =>
     req<{ id: string }>('/api/projects', jsonInit('POST', { theorem, brief, config })),
   addExternal: (path: string) =>
     req<{ id: string }>('/api/projects/external', jsonInit('POST', { path })),
-  getPrefs: () => req<{ ui_scale: number; theme: 'dark' | 'light'; motion: 'on' | 'off' }>('/api/prefs'),
-  putPrefs: (patch: Partial<{ ui_scale: number; theme: 'dark' | 'light'; motion: 'on' | 'off' }>) =>
+  getPrefs: () => req<{ ui_scale: number; theme: 'dark' | 'light'; motion: 'on' | 'off'; sounds?: 'on' | 'off'; notify?: 'on' | 'off' }>('/api/prefs'),
+  putPrefs: (patch: Partial<{ ui_scale: number; theme: 'dark' | 'light'; motion: 'on' | 'off'; sounds: 'on' | 'off'; notify: 'on' | 'off' }>) =>
     req<{ ui_scale: number; theme: 'dark' | 'light'; motion: 'on' | 'off' }>('/api/prefs', jsonInit('PUT', patch)),
   getDefaults: () => req<{ config: any; quick: any }>('/api/defaults'),
   putDefaults: (payload: { config?: any; quick?: any }) =>
     req<{ config: any; quick: any }>('/api/defaults', jsonInit('PUT', payload)),
-  getProject: (id: string) => req<any>(`/api/project?id=${encodeURIComponent(id)}`),
+  getProject: (id: string) => req<any>(`/api/project?id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(20000) }),
   getBoardMessage: (id: string, message: number) =>
     req<{ text: string }>(`/api/project/board/message?id=${encodeURIComponent(id)}&message=${message}`),
   getDb: (id: string, table = '', q = '', limit = 80) =>
@@ -66,7 +110,11 @@ export const api = {
     ),
   getFile: (id: string, rel: string) =>
     req<{ rel: string; content: string }>(`/api/file?id=${encodeURIComponent(id)}&rel=${encodeURIComponent(rel)}`),
-  knowledge: (id: string) => req<{ local: string; entries: any[] }>(`/api/project/knowledge?id=${encodeURIComponent(id)}`),
+  knowledge: (id: string, links = false) => req<{ local: string; entries: any[]; graph?: {claims: Record<string, any>; edges: any[]} }>(`/api/project/knowledge?id=${encodeURIComponent(id)}&links=${Number(links)}`),
+  seminarRoster: (id: string) => req<{ local: string; seats: { id: string; role: string; project: string; branch: string; strategy: string; closed: boolean }[] }>(
+    `/api/project/seminar/roster?id=${encodeURIComponent(id)}`),
+  agentMap: (id: string) => req<{ routes: Record<string, MapAgent[]>; family: MapAgent[] }>(
+    `/api/project/agent-map?id=${encodeURIComponent(id)}`),
   subagents: (id: string) => req<{ subagents: Subagent[] }>(`/api/project/subagents?id=${encodeURIComponent(id)}`),
   lookupLedger: (id: string, addr: string) =>
     req<{ address: string; makers: any[]; path: string | null }>(
@@ -93,14 +141,14 @@ export const api = {
     });
   },
   postBoard: (id: string, text: string, opts: { to?: string[]; type?: string; reply_to?: number; force_board?: boolean } = {}) =>
-    req<{ ok: boolean; mode: string; id?: number | null; target?: string; to?: string[] }>(
+    req<BoardDelivery>(
       '/api/project/board',
       jsonInit('POST', { id, text, ...opts }),
     ),
   cancelAsk: (id: string, key: string) =>
     req('/api/project/board/cancel', jsonInit('POST', { id, key })),
   askBoard: (id: string, text: string, opts: { to?: string[]; reply_to?: number } = {}) =>
-    req<{ ok: boolean; mode: string; id: number | null; target: string; to: string[] }>(
+    req<BoardDelivery>(
       '/api/project/board/ask',
       jsonInit('POST', { id, text, ...opts }),
     ),
@@ -115,7 +163,7 @@ export const api = {
     req('/api/project/retry-quota', jsonInit('POST', { id, pid, tokens, at })),
   abortSafeStop: (id: string, pid: number | null, run: string | null, token: string) =>
     req('/api/project/abort-safe-stop', jsonInit('POST', { id, pid, run, token })),
-  stop: (id: string, mode: 'immediate' | 'safe', pid: number | null, run: string | null) =>
+  stop: (id: string, mode: 'immediate' | 'safe' | 'safe_now', pid: number | null, run: string | null) =>
     req<{ pending: boolean }>(mode === 'safe' ? '/api/project/safe-stop' : '/api/project/stop', jsonInit('POST', { id, mode, pid, run })),
   pauseAction: (id: string, action: 'continue' | 'stop', extra = 3, expand = true) =>
     req('/api/project/pause', jsonInit('POST', { id, action, extra, expand })),
@@ -142,6 +190,7 @@ export function connectWs(onEvent: (msg: { type: string }) => void): () => void 
     if (closed) return;
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${proto}//${location.host}/ws`);
+    ws.onopen = () => { if (!closed) onEvent({ type: 'connected' }); };
     ws.onmessage = (e) => {
       try {
         onEvent(JSON.parse(e.data));

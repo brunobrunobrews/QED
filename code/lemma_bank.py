@@ -20,6 +20,7 @@ Proofs cite a bank lemma as ``[[bank:L3]]``.
 
 from __future__ import annotations
 
+import prompt_text
 import argparse
 import json
 import math
@@ -532,37 +533,23 @@ def prover_section(output_dir: str, handle: str, attempt: int, revision: int, pr
     if lemmas and can_search:
         n_ver = sum(l["status"] == "verified" for l in lemmas)
         parts += [
-            f"A bank of results from earlier work in this run is available: {n_ver} verified, "
-            f"{len(lemmas) - n_ver} proposed. It is an optional tool, not a hint. Most attempts "
-            "do not need it; do not build your plan around it. Consult it only when a specific "
-            f"step needs a result it might hold by reading `{bank_md}` with your file-read tool "
-            "(no shell required).",
-            "Entries are lemmas, partial results, "
-            "counterexamples to sublemmas, and records of failed approaches (check these before "
-            "betting on an idea).",
-            "Cite a bank lemma as `[[bank:L3]]`. Only **verified** lemmas may be cited as "
-            "established; a **proposed** lemma is an idea: if you use it, prove it in full.",
+            prompt_text.load("shared/bank#find", verified=n_ver, proposed=len(lemmas) - n_ver, bank_md=bank_md),
+            prompt_text.load("shared/bank#entries"),
+            prompt_text.load("shared/bank#cite"),
         ]
         if new:
             parts += ["", "New to this strategy since your last call:"] + [_line(l) for l in new]
     if can_add:
         parts += [
             "",
-            f"If you prove an intermediate result of independent interest (useful beyond this "
-            f"proof), you may add it (if shell tools are available), at most {max_adds} per call. "
-            "Its exact statement and full proof must be in your output file; a verifier will judge it.",
+            prompt_text.load("shared/bank#propose", max_adds=max_adds),
             "```bash",
-            f"{cli} add --from {handle} --attempt {attempt} --revision {revision} --proof {proof} "
-            f"--max {max_adds} --step STEP_ID --scope <general|strategy> "
-            f"--kind <lemma|partial|counterexample> [--depends L2,L5] <<'EOF'",
+            prompt_text.load("shared/bank#command", cli=cli, handle=handle, attempt=attempt, revision=revision, proof=proof, max_adds=max_adds),
             "<exact statement>",
             "EOF",
             "```",
-            "`partial`: a weaker or special-case version of what a step needs. `counterexample`: "
-            "an explicit object showing that a proposed sublemma (name it) is false. `--depends`: "
-            "bank entries your result relies on.",
-            "`general`: true independently of this proof strategy (e.g. a standard fact about "
-            "planar graphs). `strategy`: only useful within this approach.",
+            prompt_text.load("shared/bank#kind"),
+            prompt_text.load("shared/bank#scope"),
         ]
     return "\n".join(parts)
 
@@ -590,14 +577,11 @@ def cited_section(output_dir: str, text: str, audience: str = "prover",
     if audience == "verifier":
         for l in lems:
             if l["status"] == "verified":
-                rows.append(f"{_line(l)}\n  Verified earlier ({l['note']}); accept it as "
-                            "established if the proof uses exactly this statement.")
+                rows.append(prompt_text.load("shared/bank#verified", claim=_line(l), note=l['note']))
             else:
-                rows.append(f"{_line(l)}\n  NOT verified: a step that only cites it is "
-                            "unproven unless the proof proves it in full.")
+                rows.append(prompt_text.load("shared/bank#unverified", claim=_line(l)))
         return "## Bank lemmas cited by this proof\n" + "\n".join(rows)
-    return ("## Bank lemmas the architect relies on\n"
-            "Use exactly these statements; cite them as written.\n"
+    return (prompt_text.load("shared/bank#key") + "\n"
             + "\n".join(rows + [_line(l) for l in lems]))
 
 
@@ -606,10 +590,7 @@ def judgment_section(output_dir: str, tag: str) -> str:
     lems = [l for l in load(output_dir) if l["source"]["tag"] == tag and l["status"] == "proposed"]
     if not lems:
         return ""
-    return ("## Lemmas proposed for the bank from this proof\n"
-            "These intermediate results were proposed for reuse. Judge each one on the proof "
-            "given for it in this proof file, independently of your overall verdict, with one "
-            "line each, exactly:\n`Lemma L3: VERIFIED` or `Lemma L3: REFUTED`\n"
+    return (prompt_text.load("shared/bank#judge") + "\n"
             + "\n".join(f"{_line(l)} (step {l['source']['step'] or '?'})" for l in lems))
 
 

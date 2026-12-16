@@ -1,3 +1,4 @@
+import { kindOf, type RecipientKind } from './RecipientPicker';
 import { usePromptFiles } from './PromptFiles';
 import { AbortSafeStop } from './StopDialog';
 import { useModelSwitch } from './ModelSwitch';
@@ -10,7 +11,7 @@ import { MathText } from './MathText';
 import { ModelWheel } from './ModelWheel';
 import { LimitWheel } from './LimitWheel';
 import { useSlidingPill } from '../useSlidingPill';
-import { api } from '../api';
+import { api, deliveryNotice } from '../api';
 import { useSkin } from '../skin';
 
 export interface ComposerDockHandle {
@@ -44,7 +45,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   const POP_MOTION = skin.popMotion;
   const [openPop, setOpenPop] = useState<'none' | 'models' | 'branches' | 'attempts' | 'context'>('none');
   const [previewFocused, setPreviewFocused] = useState(false);
-  const [mentionItems, setMentionItems] = useState<{ name: string; desc: string }[]>([]);
+  const [mentionItems, setMentionItems] = useState<{ name: string; desc: string; kind?: RecipientKind }[]>([]);
   const [mentionSel, setMentionSel] = useState(0);
   const [sending, setSending] = useState(false);
 
@@ -70,7 +71,8 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   const hasTex = /\$|\\[a-zA-Z]|\\\(|\\\[/.test(activeInput);
 
   const hitlRef = useSlidingPill(quick?.hitl_mode);
-  const harnessRef = useSlidingPill(quick?.harness_mode);
+  const harnessMode = quick?.chair_led ? 'hybrid' : quick?.harness_mode;
+  const harnessRef = useSlidingPill(harnessMode);
 
   useImperativeHandle(ref, () => ({
     focusWith(prefix: string) {
@@ -109,7 +111,9 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
     }
     mentionStartRef.current = el.selectionStart - m[2].length;
     const q = m[2].toLowerCase();
-    setMentionItems(mentions.filter((h: any) => h.name.startsWith(q) || h.name.includes('_' + q)));
+    const order = { role: 0, agent: 1, group: 2 } as const;
+    setMentionItems(mentions.filter((h: any) => h.name.startsWith(q) || h.name.includes('_' + q))
+      .sort((a: any, b: any) => order[kindOf(a.name, a.kind)] - order[kindOf(b.name, b.kind)]));
     setMentionSel(0);
   };
 
@@ -151,22 +155,16 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
         const text = draftText.trim();
         if (!text && !attachments.files.length) return;
         const references = await attachments.upload(project.meta.id);
-        if (!started && !hasMap && !text.startsWith('@')) {
+        const tagged = /(^|[^\w@])@([a-zA-Z0-9_]+)/g;
+        const directed = Array.from(text.matchAll(tagged)).some(m => mentions.some((h: any) => h.name === m[2].toLowerCase()));
+        if (!started && !hasMap && !directed && !text.startsWith('@')) {
           const res = text ? await api.updateGuidance(project.meta.id, { brief: text }) : { changed: [] };
           toast.success(references ? 'Files attached to brief' : res.changed?.length ? 'Brief saved' : 'Nothing changed');
         } else {
           const res = await api.postBoard(project.meta.id, [text, references].filter(Boolean).join('\n\n'));
           onDraftChange('');
-          if (res.mode === 'queued') {
-            toast.success('Request queued', { description: 'The agent will reply when you start or continue this project.' });
-          } else if (res.mode === 'ask') {
-            toast.success(`Sent to @${res.target || 'strategist'}`, {
-              description: 'Check the Board for a live reply.',
-            });
-          } else if (res.mode === 'board') {
-            toast.success('Posted to board', {
-              description: res.to?.map((t: string) => `@${t}`).join(' ') || undefined,
-            });
+          if (res.mode !== 'guidance') {
+            toast.success(deliveryNotice(res));
           } else {
             toast.success('Guidance added', { description: 'Provers read it at their next call.' });
           }
@@ -263,7 +261,12 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
         <AnimatePresence>
           {mentionItems.length > 0 ? (
             <motion.div key="mention-pop" className="mention-pop" {...POP_MOTION}>
-              {mentionItems.map((it, i) => (
+              {mentionItems.map((it, i) => [
+                kindOf(it.name, it.kind) !== (i ? kindOf(mentionItems[i - 1].name, mentionItems[i - 1].kind) : null) ? (
+                  <div key={'h-' + i} className="m-sec">
+                    {{ role: 'Roles · whoever next fills the role', agent: 'Agents · one exact assignment', group: 'Groups' }[kindOf(it.name, it.kind)]}
+                  </div>
+                ) : null,
                 <button
                   key={it.name}
                   type="button"
@@ -278,8 +281,8 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                     {skin.mentionSuffix(it.name)}
                   </span>
                   <span className="m-desc">{skin.text(it.desc)}</span>
-                </button>
-              ))}
+                </button>,
+              ])}
             </motion.div>
           ) : null}
         </AnimatePresence>
@@ -368,7 +371,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                   type="button"
                   className="btn-pill"
                   onClick={() => setOpenPop((p) => (p === 'models' ? 'none' : 'models'))}
-                  title="Configure model & thinking effort per role"
+                  title="Configure model & thinking effort per category"
                 >
                   <span>{quick.summary || 'Models'}</span>
                 </button>
@@ -399,9 +402,9 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                   type="button"
                   className="btn-pill chip-drop"
                   onClick={() => setOpenPop((p) => (p === 'branches' ? 'none' : 'branches'))}
-                  title="Parallel strategy slots, including attached subprojects"
+                  title={harnessMode === 'hybrid' ? 'The Orchestrator chooses how many research branches to run. Adjust Tight slots here.' : 'Parallel strategy slots, including attached subprojects'}
                 >
-                  <span>{quick.branches === 1 ? '1 strat' : `${quick.branches}× par`}</span>
+                  <span>{harnessMode === 'hybrid' ? 'Branches · Auto' : quick.branches === 1 ? '1 strat' : `${quick.branches}× par`}</span>
                   <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M6 9l6 6 6-6" />
                   </svg>
@@ -409,7 +412,11 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 <AnimatePresence>
                   {openPop === 'branches' ? (
                     <motion.div key="br-pop" className="pop-card br-pop" style={{ maxHeight: 'min(55vh, 27rem)', overflowY: 'auto' }} {...POP_MOTION}>
-                      <div className="pop-cap">Parallel Branches</div>
+                      {harnessMode === 'hybrid' && <>
+                        <div className="pop-cap">Hybrid research</div>
+                        <div className="muted">The Orchestrator chooses up to {quick.branch_capacity ?? 4} concurrent assignments per turn.</div>
+                      </>}
+                      <div className="pop-cap">Parallel Tight strategies</div>
                       <div className="muted">Each attached subproject uses one parent slot.</div>
                       {/* No upper limit: the list always reaches four past the current count. */}
                       {Array.from({ length: Math.max(8, quick.branches + 4) }, (_, i) => i + 1).map((v) => ({
@@ -472,13 +479,21 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
               <div className="seg-track compact" ref={harnessRef}>
                 <button
                   type="button"
-                  className={quick.harness_mode !== 'loose' ? 'on' : undefined}
+                  className={harnessMode === 'tight' ? 'on' : undefined}
                   disabled={running}
                   title="Tight Mode: structured multi-agent decomposition, verification cascade & regulator"
                   onClick={() => pickQuick({ harness_mode: 'tight' })}
                 >
                   Tight
                 </button>
+                {!(mode === 'project' && project?.controls?.subprojects?.origin) && (
+                  <button type="button" className={harnessMode === 'hybrid' ? 'on' : undefined}
+                    disabled={running}
+                    title="The Orchestrator chooses research branches, specialists and when to use Tight"
+                    onClick={() => pickQuick({ harness_mode: 'hybrid' })}>
+                    Hybrid
+                  </button>
+                )}
                 <button
                   type="button"
                   className={quick.harness_mode === 'loose' ? 'on' : undefined}
@@ -502,7 +517,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 <button
                   type="button"
                   className={quick.hitl_mode === 'hitl' ? 'on' : undefined}
-                  title={quick.harness_mode === 'loose' ? 'Pause after brainstorming and before proof revisions' : 'Pause after strategy map and plans for human approval'}
+                  title={harnessMode === 'hybrid' ? 'Review each proposed research action before it runs' : quick.harness_mode === 'loose' ? 'Pause after brainstorming and before proof revisions' : 'Pause after strategy map and plans for human approval'}
                   onClick={() => pickQuick({ hitl_mode: 'hitl' })}
                 >
                   HITL
