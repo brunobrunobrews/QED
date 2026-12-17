@@ -1,3 +1,7 @@
+Which conclusions can we actually rely upon? Preserve the scope of each verified result.
+
+Is each deduction valid under the available hypotheses?
+
 Perform **detailed mathematical verification** of every deduction in `{proof_file}`.
 
 ### Inputs & Outputs

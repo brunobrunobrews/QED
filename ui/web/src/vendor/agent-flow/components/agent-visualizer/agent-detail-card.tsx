@@ -1,6 +1,6 @@
 'use client'
 
-import { CARD, Z, type AgentState } from '../../lib/agent-types'
+import { CARD, Z, type AgentState, type ProjectOrbit } from '../../lib/agent-types'
 import { COLORS, getStateColor } from '../../lib/colors'
 import { formatTokens, formatModelName } from '../../lib/utils'
 import { GlassCard } from './glass-card'
@@ -8,6 +8,7 @@ import { PanelHeader, ProgressBar } from './shared-ui'
 
 interface AgentDetailCardProps {
   agent: {
+    project?: ProjectOrbit
     id: string
     name: string
     state: AgentState
@@ -42,6 +43,7 @@ export function AgentDetailCard({
         left,
         top,
         width: CARD.detail.width,
+        maxWidth: 'calc(100% - 24px)', maxHeight:'calc(100% - 108px)', overflow:'auto',
         zIndex: Z.detailCard,
       }}
     >
@@ -62,8 +64,14 @@ export function AgentDetailCard({
         </div>
       </PanelHeader>
 
-      {/* Context bar */}
-      <div className="mb-3">
+      {agent.project ? <div className="text-xs" style={{color: COLORS.textPrimary, overflowWrap: 'anywhere'}}>
+        <strong>{agent.project.ephemeral ? 'Ephemeral' : 'Permanent'} · {agent.project.mode}</strong>
+        <p>{agent.project.title}</p>
+        <p>Owner · @{agent.project.owner === 'strategist' ? 'orchestrator' : agent.project.owner}</p>
+        <p>{agent.project.active ? 'Running' : agent.project.state === 'started' ? 'Suspended' : agent.project.state}</p>
+        <small>Double-click to focus · Zoom out to collapse</small>
+      </div> : <>
+      {agent.tokensUsed > 0 && <div className="mb-3">
         <div className="flex justify-between mb-1">
           <span className="text-[10px]" style={{ color: COLORS.textMuted }}>Context</span>
           <span className="text-[10px] font-mono" style={{ color: COLORS.textDim }}>
@@ -71,7 +79,7 @@ export function AgentDetailCard({
           </span>
         </div>
         <ProgressBar percent={contextPercent} color={stateColor} />
-      </div>
+      </div>}
 
       {/* Stats row */}
       <div className="flex gap-3 mb-3 text-[10px] font-mono" style={{ color: COLORS.textDim }}>
@@ -80,6 +88,7 @@ export function AgentDetailCard({
         <span className="capitalize" style={{ color: stateColor }}>{agent.state}</span>
       </div>
 
+      </>}
       {/* Current tool */}
       {agent.currentTool && (
         <div

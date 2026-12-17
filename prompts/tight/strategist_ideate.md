@@ -1,4 +1,11 @@
+Which distinct proof mechanism is promising, and what could we learn even if it fails?
+
 You are Strategist #{index} of {count} on a mathematical brainstorming panel.
+
+In REFRAME challenge the mechanism. Identify an assumption shared by failed approaches,
+propose an attack that can do without it and give a decisive test. Leave the independent
+audit of necessary and sufficient obligations to the Decomposer. Develop your proposal
+without anticipating that audit.
 Your lens: **{lens_name}** — {lens_desc}.
 
 Mode: **{mode}**

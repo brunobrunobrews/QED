@@ -71,8 +71,8 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
   return (
     <div className="ov">
       <div className="stage-bar card">
-        <HexProgress key={project.meta.id} percent={stageFlow.percent} />
-        <Gauge percent={stageFlow.percent} heartbeat={project.activity?.heartbeat} running={project.meta.running}/>
+        {!stageFlow.institutional && <><HexProgress key={project.meta.id} percent={stageFlow.percent} />
+        <Gauge percent={stageFlow.percent} heartbeat={project.activity?.heartbeat} running={project.meta.running}/></>}
         <div className="stages">
           {displayStages.map((st: any, i: number) => (
             <div key={st.id || st.label} style={{ display: 'contents' }}>
@@ -160,7 +160,7 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
               }}>{mode}</button>)}
           </div>
           <span className="eva-tab-meta">
-            {(graph.nodes || []).length} NODES // {(graph.clusters || []).length} ROUTES // {stageFlow.percent}% SYNC
+            {(graph.nodes || []).length} NODES // {(graph.clusters || []).length} ROUTES // {stageFlow.institutional?'HYBRID':stageFlow.percent+'% SYNC'}
           </span>
         </div>
       <div className="canvas-card eva-hex-bg">
@@ -202,6 +202,8 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
                 title: `QUOTA WAIT // RESUMES ${quota.until_hm || 'SOON'}`,
                 sub: `Strategists are paused until ${quota.until_hm || 'quota refills'} and will resume automatically to populate candidate routes.`,
               }
+            : running && project.meta?.harness_mode === 'hybrid'
+              ? {tone:'active' as const,title:'RESEARCH IN PROGRESS',sub:'See Research for current questions. Tight routes appear here when mapped.'}
             : running
               ? {
                   tone: 'active' as const,
@@ -250,7 +252,7 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
                   {quotaWaiting
                     ? `Quota wait — resumes ${quota.until_hm || 'at reset'}`
                     : running
-                      ? 'Mapping proof space…'
+                      ? project.meta?.harness_mode === 'hybrid' ? 'Research in progress' : 'Mapping proof space…'
                       : stt === 'Failed'
                         ? 'Pipeline halted'
                         : started
@@ -258,7 +260,9 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
                           : 'Awaiting Start'}
                 </div>
                 <div className="eh-sub">
-                  {quotaWaiting ? (
+                  {project.meta?.harness_mode === 'hybrid' && !quotaWaiting && stt!=='Failed' ? (
+                    <>Open Research for current questions, colleagues and the Teacher’s account. A strategy map is optional in Hybrid.</>
+                  ) : quotaWaiting ? (
                     <>
                       Strategists are paused until <strong>{quota.until_hm || 'quota refills'}</strong> and will resume
                       automatically to populate candidate routes.

@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1562 15285" width="1562" height="15285" role="group" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1562 18880" width="1562" height="18880" role="group" aria-labelledby="title desc">
 <title id="title">QED · The life of a proof</title>
-<desc id="desc">Thirteen linked chapters. Start at S0 or select a section in the index. In each chapter, follow arrows between stages and use named links to reach distant steps. Solid lines carry the flow. Dashes identify evidence and controls.</desc>
-<rect width="1562" height="15285" fill="#091321"/>
+<desc id="desc">Fifteen linked chapters of a Tight run. Start at S0 or select a section in the index. In each chapter, follow arrows between stages and use named links to reach distant steps. Solid lines carry the flow. Dashes identify evidence and controls.</desc>
+<rect width="1562" height="18880" fill="#091321"/>
 <g font-family="Segoe UI, Arial, sans-serif">
 <style>
 text{font-family:"Segoe UI",Arial,sans-serif}
@@ -23,10 +23,12 @@ svg:root{width:100%;height:auto}
 <g id="index">
 <text x="58" y="57" font-size="19" fill="#64dfcb" font-weight="700">QED     /     ARCHITECTURE MAP</text>
 <text x="54" y="121" font-size="52" fill="#f4f7ff" font-weight="700">The life of a proof</text>
-<text x="651" y="78" font-size="21" fill="#dbe5f0" font-weight="400">Start at S0 and follow the arrows. Dashes carry evidence or control.</text>
+<text x="651" y="78" font-size="21" fill="#dbe5f0" font-weight="400">Start at S0. Dashes carry evidence or control.</text>
+<a href="#part15" xlink:href="#part15"><text x="1188" y="43" font-size="19" font-weight="700" fill="#64dfcb">15　Planning and Tight →</text></a>
+<a href="#part14" xlink:href="#part14"><text x="1188" y="78" font-size="19" font-weight="700" fill="#64dfcb">14　Delegation and modes →</text></a>
 <a href="#part11" xlink:href="#part11"><rect x="650" y="97" width="273" height="42" rx="9" fill="#183641" stroke="#37837b" class="link"/><text x="665" y="125" font-size="19" fill="#64dfcb" font-weight="700">11　Research decisions →</text></a>
 <a href="#part12" xlink:href="#part12"><rect x="936" y="97" width="250" height="42" rx="9" fill="#183641" stroke="#37837b" class="link"/><text x="951" y="125" font-size="19" fill="#64dfcb" font-weight="700">12　Methodologist →</text></a>
-<a href="#part13" xlink:href="#part13"><rect x="1199" y="97" width="305" height="42" rx="9" fill="#183641" stroke="#37837b" class="link"/><text x="1214" y="125" font-size="19" fill="#64dfcb" font-weight="700">13　Research ownership →</text></a>
+<a href="#part13" xlink:href="#part13"><rect x="1199" y="97" width="305" height="42" rx="9" fill="#183641" stroke="#37837b" class="link"/><text x="1214" y="125" font-size="19" fill="#64dfcb" font-weight="700">13　Research coordination →</text></a>
 <a href="#part1" xlink:href="#part1" aria-label="Start a project"><title>Start a project</title>
 <rect x="56" y="163" width="278" height="72" rx="10" fill="#142338" stroke="#32465f" class="link"/>
 <text x="74" y="206" font-size="19" fill="#64dfcb" font-weight="700">01</text>
@@ -165,7 +167,7 @@ svg:root{width:100%;height:auto}
 <rect x="57" y="7541" width="56" height="45" rx="9" fill="#183641" />
 <text x="72" y="7571" font-size="22" fill="#64dfcb" font-weight="700">07</text>
 <text x="135" y="7573" font-size="31" fill="#f0f6ff" font-weight="700">Delegate a blocker</text>
-<text x="59" y="7613" font-size="18" fill="#aabdd4" font-weight="400">Only the Orchestrator delegates. Only the owning branch waits.</text>
+<text x="59" y="7613" font-size="18" fill="#aabdd4" font-weight="400">For a blocked step, only the owning branch waits. See 14 for research projects.</text>
 <a href="#index" xlink:href="#index" aria-label="Back to chapter list"><title>Back to chapter list</title>
 <rect x="1363" y="7544" width="140" height="37" rx="9" fill="#17293e" stroke="#2d415a" class="link"/>
 <text x="1400" y="7569" font-size="17" fill="#a8bbcf" font-weight="700">↑   Index</text>
@@ -245,11 +247,11 @@ svg:root{width:100%;height:auto}
 <text x="603" y="960" font-size="18" fill="#ccd8e8" font-weight="400">Find relevant prior work, assess difficulty</text>
 <text x="603" y="986" font-size="18" fill="#ccd8e8" font-weight="400">and attempt an Easy proof.</text>
 </g>
-<g class="station" id="S3"><title>S3 · Loose Prover</title>
+<g class="station" id="S3"><title>S3 · Key Prover · Loose</title>
 <rect x="1105" y="860" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
 <rect x="1124" y="884" width="54" height="32" rx="8" fill="#87baff" fill-opacity=".14"/>
 <text x="1141" y="906" font-size="17" fill="#87baff" font-weight="700">S3</text>
-<text x="1189" y="907" font-size="21" fill="#f4f7fe" font-weight="700">Loose Prover</text>
+<text x="1189" y="907" font-size="21" fill="#f4f7fe" font-weight="700">Key Prover · Loose</text>
 <text x="1127" y="948" font-size="18" fill="#ccd8e8" font-weight="400">Optional brainstorm. The lead can</text>
 <text x="1127" y="974" font-size="18" fill="#ccd8e8" font-weight="400">use helpers, commission a test or call</text>
 <text x="1127" y="1000" font-size="18" fill="#ccd8e8" font-weight="400">Tight. Results return to this round.</text>
@@ -817,9 +819,9 @@ svg:root{width:100%;height:auto}
 <rect x="1124" y="6948" width="54" height="32" rx="8" fill="#c7acff" fill-opacity=".14"/>
 <text x="1135" y="6970" font-size="17" fill="#c7acff" font-weight="700">A14</text>
 <text x="1189" y="6971" font-size="21" fill="#f4f7fe" font-weight="700">Panel · REFRAME</text>
-<text x="1127" y="7016" font-size="18" fill="#ccd8e8" font-weight="400">After stagnation, question shared</text>
-<text x="1127" y="7042" font-size="18" fill="#ccd8e8" font-weight="400">assumptions. Add strategies that drop or</text>
-<text x="1127" y="7068" font-size="18" fill="#ccd8e8" font-weight="400">reverse them.</text>
+<text x="1127" y="7016" font-size="18" fill="#ccd8e8" font-weight="400">Challenge shared assumptions.</text>
+<text x="1127" y="7042" font-size="18" fill="#ccd8e8" font-weight="400">Audit the proof structure. Combine</text>
+<text x="1127" y="7068" font-size="18" fill="#ccd8e8" font-weight="400">both views in synthesis. See 15.</text>
 </g>
 <g class="station" id="A15"><title>A15 · Panel · EXPAND</title>
 <rect x="581" y="7200" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
@@ -1020,7 +1022,7 @@ svg:root{width:100%;height:auto}
 <rect x="581" y="9624" width="400" height="192" rx="14" fill="#16263b" class="face" stroke="#374b62" stroke-width="1.5"/>
 <rect x="600" y="9648" width="54" height="32" rx="8" fill="#87baff" fill-opacity=".14"/>
 <text x="616" y="9670" font-size="17" fill="#87baff" font-weight="700">V1</text>
-<text x="665" y="9671" font-size="21" fill="#f4f7fe" font-weight="700">Any agent · private checks</text>
+<text x="665" y="9671" font-size="21" fill="#f4f7fe" font-weight="700">Checks and planning · see 15</text>
 <text x="603" y="9716" font-size="18" fill="#ccd8e8" font-weight="400">@adversarial seeks a counterexample.</text>
 <text x="603" y="9742" font-size="18" fill="#ccd8e8" font-weight="400">@verifier checks a claim with a proof</text>
 <text x="603" y="9768" font-size="18" fill="#ccd8e8" font-weight="400">and verified dependencies.</text>
@@ -1688,14 +1690,14 @@ svg:root{width:100%;height:auto}
 </g>
 <g id="part13">
 <rect x="33" y="14035" width="1496" height="1201" rx="22" fill="#0d1b2c" stroke="#374b62"/>
-<text x="57" y="14090" font-size="30" font-weight="700" fill="#64dfcb">13　Research ownership · from question to evidence</text>
+<text x="57" y="14090" font-size="30" font-weight="700" fill="#64dfcb">13　Research coordination · from question to evidence</text>
 <a href="#index" xlink:href="#index"><text x="1394" y="14090" font-size="18" fill="#a8bbcf" font-weight="700">↑ Index</text></a>
-<text x="58" y="14127" font-size="18" fill="#aabdd4">One family Knowledge Bank · scoped mathematical relationships and a separate history of responsibility</text>
+<text x="58" y="14127" font-size="18" fill="#aabdd4">One family Knowledge Bank · scoped mathematical relationships and a shared history of contributions</text>
 <g class="station" id="OWN1"><title>OWN1 · Propose a question</title><rect class="face" x="57" y="14164" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="76" y="14204" font-size="21" font-weight="700" fill="#87baff">01　Propose a question</text>
 <text x="76" y="14242" font-size="17" fill="#ccd8e8">A contributor identifies a gap.</text>
 <text x="76" y="14270" font-size="17" fill="#ccd8e8">State the assumptions, decisive test,</text>
 <text x="76" y="14298" font-size="17" fill="#ccd8e8">both outcomes and stopping rule.</text>
-<text x="76" y="14326" font-size="17" fill="#ccd8e8">A proposal cannot launch work.</text>
+<text x="76" y="14326" font-size="17" fill="#ccd8e8">Auto can start the work directly.</text>
 </g>
 <path d="M457 14263h120" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
 <g class="station" id="OWN2"><title>OWN2 · Map the claim</title><rect class="face" x="581" y="14164" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="600" y="14204" font-size="21" font-weight="700" fill="#64dfcb">02　Map the claim</text>
@@ -1705,36 +1707,36 @@ svg:root{width:100%;height:auto}
 <text x="600" y="14326" font-size="17" fill="#ccd8e8">Do several tests share a premise?</text>
 </g>
 <path d="M981 14263h120" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
-<g class="station" id="OWN3"><title>OWN3 · Authorize the objective</title><rect class="face" x="1105" y="14164" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="1124" y="14204" font-size="21" font-weight="700" fill="#f9c372">03　Authorize the objective</text>
-<text x="1124" y="14242" font-size="17" fill="#ccd8e8">The Family Orchestrator weighs value,</text>
-<text x="1124" y="14270" font-size="17" fill="#ccd8e8">novelty, alternatives and cost. Set an</text>
-<text x="1124" y="14298" font-size="17" fill="#ccd8e8">owner, purpose and authority. Defer</text>
-<text x="1124" y="14326" font-size="17" fill="#ccd8e8">unfunded questions. Respect HITL.</text>
+<g class="station" id="OWN3"><title>OWN3 · Start or review</title><rect class="face" x="1105" y="14164" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="1124" y="14204" font-size="21" font-weight="700" fill="#f9c372">03　Start or review</text>
+<text x="1124" y="14242" font-size="17" fill="#ccd8e8">In Auto every colleague can start</text>
+<text x="1124" y="14270" font-size="17" fill="#ccd8e8">an investigation. HITL decisions</text>
+<text x="1124" y="14298" font-size="17" fill="#ccd8e8">have separate revisions. Other</text>
+<text x="1124" y="14326" font-size="17" fill="#ccd8e8">work continues during review.</text>
 </g>
 <path d="M1305 14362v57" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
-<g class="station" id="OWN4"><title>OWN4 · Claim a test</title><rect class="face" x="1105" y="14422" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="1124" y="14462" font-size="21" font-weight="700" fill="#87baff">04　Claim a test</text>
-<text x="1124" y="14500" font-size="17" fill="#ccd8e8">Hybrid branches or a Tight checkpoint</text>
-<text x="1124" y="14528" font-size="17" fill="#ccd8e8">take approved tests by priority.</text>
+<g class="station" id="OWN4"><title>OWN4 · Follow a question</title><rect class="face" x="1105" y="14422" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="1124" y="14462" font-size="21" font-weight="700" fill="#87baff">04　Follow a question</text>
+<text x="1124" y="14500" font-size="17" fill="#ccd8e8">An invitation can recall a colleague.</text>
+<text x="1124" y="14528" font-size="17" fill="#ccd8e8">Parked work consumes no slot.</text>
 <text x="1124" y="14556" font-size="17" fill="#ccd8e8">Record an execution ID. Reuse earlier</text>
 <text x="1124" y="14584" font-size="17" fill="#ccd8e8">reports after a stop or model change.</text>
 </g>
 <path d="M1105 14521h-120" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
 <g class="station" id="OWN5"><title>OWN5 · Delegate within scope</title><rect class="face" x="581" y="14422" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="600" y="14462" font-size="21" font-weight="700" fill="#87baff">05　Delegate within scope</text>
-<text x="600" y="14500" font-size="17" fill="#ccd8e8">Direct owners work personally.</text>
-<text x="600" y="14528" font-size="17" fill="#ccd8e8">Delegated owners can recruit helpers.</text>
-<text x="600" y="14556" font-size="17" fill="#ccd8e8">Autonomous owners may form teams.</text>
+<text x="600" y="14500" font-size="17" fill="#ccd8e8">Invite one or more colleagues.</text>
+<text x="600" y="14528" font-size="17" fill="#ccd8e8">Open a Seminar or a child project.</text>
+<text x="600" y="14556" font-size="17" fill="#ccd8e8">Use Tight, Hybrid or Loose.</text>
 <text x="600" y="14584" font-size="17" fill="#ccd8e8">Each child must justify its purpose.</text>
 </g>
 <path d="M581 14521h-120" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
 <g class="station" id="OWN6"><title>OWN6 · Run supporting branches</title><rect class="face" x="57" y="14422" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="76" y="14462" font-size="21" font-weight="700" fill="#87baff">06　Run supporting branches</text>
 <text x="76" y="14500" font-size="17" fill="#ccd8e8">Assign each distinct test once.</text>
 <text x="76" y="14528" font-size="17" fill="#ccd8e8">Free slots take other ready tasks.</text>
-<text x="76" y="14556" font-size="17" fill="#ccd8e8">Reduce authority at the review interval.</text>
+<text x="76" y="14556" font-size="17" fill="#ccd8e8">Waits release their execution slots.</text>
 <text x="76" y="14584" font-size="17" fill="#ccd8e8">Keep the original objective visible.</text>
 </g>
 <path d="M257 14620v57" fill="none" stroke="#a8bbcf" stroke-width="2.5"  marker-end="url(#tips)"/>
 <g class="station" id="OWN7"><title>OWN7 · Integrate the returns</title><rect class="face" x="57" y="14680" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="76" y="14720" font-size="21" font-weight="700" fill="#64dfcb">07　Integrate the returns</text>
-<text x="76" y="14758" font-size="17" fill="#ccd8e8">The owner must explain what changed.</text>
+<text x="76" y="14758" font-size="17" fill="#ccd8e8">Report what changed and why.</text>
 <text x="76" y="14786" font-size="17" fill="#ccd8e8">Separate conditional arguments from</text>
 <text x="76" y="14814" font-size="17" fill="#ccd8e8">verified results. Keep failures and</text>
 <text x="76" y="14842" font-size="17" fill="#ccd8e8">counterexamples with their scope.</text>
@@ -1757,8 +1759,8 @@ svg:root{width:100%;height:auto}
 <g class="station" id="OWN10"><title>OWN10 · Retain or promote</title><rect class="face" x="1105" y="14938" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="1124" y="14978" font-size="21" font-weight="700" fill="#f1a2da">10　Retain or promote</text>
 <text x="1124" y="15016" font-size="17" fill="#ccd8e8">A shared objective can survive a route.</text>
 <text x="1124" y="15044" font-size="17" fill="#ccd8e8">Review work that loses all support.</text>
-<text x="1124" y="15072" font-size="17" fill="#ccd8e8">Only a pivotal stalled theorem qualifies</text>
-<text x="1124" y="15100" font-size="17" fill="#ccd8e8">for a child with a parent branch hold.</text>
+<text x="1124" y="15072" font-size="17" fill="#ccd8e8">Hybrid can open a child directly.</text>
+<text x="1124" y="15100" font-size="17" fill="#ccd8e8">Tight retains its branch hold.</text>
 </g>
 <path d="M1105 15037h-120" fill="none" stroke="#a8bbcf" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#tips)"/>
 <g class="station" id="OWN11"><title>OWN11 · Stop and recover</title><rect class="face" x="581" y="14938" width="400" height="198" rx="14" fill="#16263b" stroke="#374b62"/><text x="600" y="14978" font-size="21" font-weight="700" fill="#ff9890">11　Stop and recover</text>
@@ -1779,6 +1781,324 @@ svg:root{width:100%;height:auto}
 <a href="#part10" xlink:href="#part10"><text x="752" y="15197" fill="#87baff" font-size="18">10 · Stop controls →</text></a>
 <a href="#part12" xlink:href="#part12"><text x="1116" y="15197" fill="#87baff" font-size="18">12 · Methodologist →</text></a>
 </g>
+<g id="part14" transform="translate(0 15290)">
+<rect x="32" y="10" width="1496" height="1680" rx="24" fill="#0d1d30" stroke="#315677"/>
+<text x="80" y="70" font-size="34" font-weight="700" fill="#f4f7fe">14    Delegation and execution modes</text>
+<text x="80" y="109" font-size="19" font-weight="400" fill="#dbe5f0">Choose how much autonomy the question needs. Any contributor can propose work. Only activation spends a project slot.</text>
+<g class="station"><rect class="face" x="81" y="155" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="101" y="191" font-size="21" font-weight="700" fill="#64dfcb">Consultation</text>
+<text x="101" y="224" font-size="17" font-weight="400" fill="#dbe5f0">Ask one address a concrete question.</text>
+<text x="101" y="250" font-size="17" font-weight="400" fill="#dbe5f0">Return advice to the requesting agent.</text>
+<text x="101" y="276" font-size="17" font-weight="400" fill="#dbe5f0">Keep the exchange on the Board.</text>
+<text x="101" y="302" font-size="17" font-weight="400" fill="#dbe5f0">Verification is a separate decision.</text>
+</g>
+<g class="station"><rect class="face" x="561" y="155" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="581" y="191" font-size="21" font-weight="700" fill="#64dfcb">Assignment</text>
+<text x="581" y="224" font-size="17" font-weight="400" fill="#dbe5f0">Give a preset or custom specialist</text>
+<text x="581" y="250" font-size="17" font-weight="400" fill="#dbe5f0">a deliverable and a stopping rule.</text>
+<text x="581" y="276" font-size="17" font-weight="400" fill="#dbe5f0">Save each report by stable address.</text>
+<text x="581" y="302" font-size="17" font-weight="400" fill="#dbe5f0">Resume with its prior work.</text>
+</g>
+<g class="station"><rect class="face" x="1041" y="155" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="1061" y="191" font-size="21" font-weight="700" fill="#64dfcb">Subproject proposal</text>
+<text x="1061" y="224" font-size="17" font-weight="400" fill="#dbe5f0">Capture the question, hypotheses,</text>
+<text x="1061" y="250" font-size="17" font-weight="400" fill="#dbe5f0">colleagues and evidence needed.</text>
+<text x="1061" y="276" font-size="17" font-weight="400" fill="#dbe5f0">Reuse the same objective locally.</text>
+<text x="1061" y="302" font-size="17" font-weight="400" fill="#dbe5f0">No session starts here.</text>
+</g>
+<path d="M301 321 V377" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M781 321 V377" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M1261 321 V377" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<g class="station"><rect class="face" x="81" y="380" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="101" y="416" font-size="21" font-weight="700" fill="#64dfcb">Caller continues</text>
+<text x="101" y="449" font-size="17" font-weight="400" fill="#dbe5f0">Weigh the answer against evidence.</text>
+<text x="101" y="475" font-size="17" font-weight="400" fill="#dbe5f0">Request an independent check when</text>
+<text x="101" y="501" font-size="17" font-weight="400" fill="#dbe5f0">the result matters to a proof.</text>
+<text x="101" y="527" font-size="17" font-weight="400" fill="#dbe5f0">Record failures and useful conditions.</text>
+</g>
+<g class="station"><rect class="face" x="561" y="380" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="581" y="416" font-size="21" font-weight="700" fill="#64dfcb">Orchestrator integrates</text>
+<text x="581" y="449" font-size="17" font-weight="400" fill="#dbe5f0">Review reports and unresolved gaps.</text>
+<text x="581" y="475" font-size="17" font-weight="400" fill="#dbe5f0">Reassign, follow up, or propose a</text>
+<text x="581" y="501" font-size="17" font-weight="400" fill="#dbe5f0">separate objective when it needs</text>
+<text x="581" y="527" font-size="17" font-weight="400" fill="#dbe5f0">its own research lifecycle.</text>
+</g>
+<path d="M1001 460 H1032 V238 H1039" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)" stroke-dasharray="8 6"/>
+<g class="station"><rect class="face" x="1041" y="380" width="440" height="166" rx="16" stroke="#f9c372" fill="#122943"/>
+<text x="1061" y="416" font-size="21" font-weight="700" fill="#f9c372">Family spending decision</text>
+<text x="1061" y="449" font-size="17" font-weight="400" fill="#dbe5f0">Compare value and cost. Identify the</text>
+<text x="1061" y="475" font-size="17" font-weight="400" fill="#dbe5f0">next decision the result will change.</text>
+<text x="1061" y="501" font-size="17" font-weight="400" fill="#dbe5f0">Park, dismiss or authorize one mode.</text>
+<text x="1061" y="527" font-size="17" font-weight="400" fill="#dbe5f0">Nested requests go to the family root.</text>
+</g>
+<path d="M1261 546 V671 H1004" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<g class="station"><rect class="face" x="561" y="590" width="440" height="166" rx="16" stroke="#f9c372" fill="#122943"/>
+<text x="581" y="626" font-size="21" font-weight="700" fill="#f9c372">Activation and approval</text>
+<text x="581" y="659" font-size="17" font-weight="400" fill="#dbe5f0">HITL lets the user change the mode.</text>
+<text x="581" y="685" font-size="17" font-weight="400" fill="#dbe5f0">Reserve the parent slot. Check lineage,</text>
+<text x="581" y="711" font-size="17" font-weight="400" fill="#dbe5f0">quota brakes and active ancestors.</text>
+<text x="581" y="737" font-size="17" font-weight="400" fill="#dbe5f0">Create or restore the child workspace.</text>
+</g>
+<g class="station"><rect class="face" x="81" y="590" width="440" height="166" rx="16" stroke="#c7acff" fill="#122943"/>
+<text x="101" y="626" font-size="21" font-weight="700" fill="#c7acff">Parked question</text>
+<text x="101" y="659" font-size="17" font-weight="400" fill="#dbe5f0">Retain the source, exact obstruction,</text>
+<text x="101" y="685" font-size="17" font-weight="400" fill="#dbe5f0">evidence, consumers and revival test.</text>
+<text x="101" y="711" font-size="17" font-weight="400" fill="#dbe5f0">No active session or reserved slot.</text>
+<text x="101" y="737" font-size="17" font-weight="400" fill="#dbe5f0">Reactivation needs fresh authority.</text>
+</g>
+<path d="M781 756 V790 H301 V826" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M781 756 V826" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M781 790 H1261 V826" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<g class="station"><rect class="face" x="81" y="830" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="101" y="866" font-size="21" font-weight="700" fill="#64dfcb">Tight</text>
+<text x="101" y="899" font-size="17" font-weight="400" fill="#dbe5f0">Map and decompose the theorem.</text>
+<text x="101" y="925" font-size="17" font-weight="400" fill="#dbe5f0">Key Prover handles conceptual steps.</text>
+<text x="101" y="951" font-size="17" font-weight="400" fill="#dbe5f0">Detail Prover completes the argument.</text>
+<text x="101" y="977" font-size="17" font-weight="400" fill="#dbe5f0">Run the verification cascade.</text>
+</g>
+<g class="station"><rect class="face" x="561" y="830" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="581" y="866" font-size="21" font-weight="700" fill="#64dfcb">Hybrid</text>
+<text x="581" y="899" font-size="17" font-weight="400" fill="#dbe5f0">Compare work across the family.</text>
+<text x="581" y="925" font-size="17" font-weight="400" fill="#dbe5f0">Resume, reframe or test a blocker.</text>
+<text x="581" y="951" font-size="17" font-weight="400" fill="#dbe5f0">See 15. Direct submissions need</text>
+<text x="581" y="977" font-size="17" font-weight="400" fill="#dbe5f0">a fresh independent referee.</text>
+</g>
+<g class="station"><rect class="face" x="1041" y="830" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="1061" y="866" font-size="21" font-weight="700" fill="#64dfcb">Loose</text>
+<text x="1061" y="899" font-size="17" font-weight="400" fill="#dbe5f0">Key Prover owns the whole objective.</text>
+<text x="1061" y="925" font-size="17" font-weight="400" fill="#dbe5f0">Keep the session through revisions.</text>
+<text x="1061" y="951" font-size="17" font-weight="400" fill="#dbe5f0">Request Tight stages as needed.</text>
+<text x="1061" y="977" font-size="17" font-weight="400" fill="#dbe5f0">An independent referee checks drafts.</text>
+</g>
+<path d="M301 996 V1066" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M781 996 V1066" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M1261 996 V1066" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<g class="station"><rect class="face" x="81" y="1070" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="101" y="1106" font-size="21" font-weight="700" fill="#64dfcb">Preserve progress</text>
+<text x="101" y="1139" font-size="17" font-weight="400" fill="#dbe5f0">Save claims, obstructions, artifacts</text>
+<text x="101" y="1165" font-size="17" font-weight="400" fill="#dbe5f0">and next tests. Share provisional</text>
+<text x="101" y="1191" font-size="17" font-weight="400" fill="#dbe5f0">lessons in the family Knowledge Bank.</text>
+<text x="101" y="1217" font-size="17" font-weight="400" fill="#dbe5f0">Safe Stop drains attached work.</text>
+</g>
+<g class="station"><rect class="face" x="561" y="1070" width="440" height="166" rx="16" stroke="#87baff" fill="#122943"/>
+<text x="581" y="1106" font-size="21" font-weight="700" fill="#87baff">Change mode at rest</text>
+<text x="581" y="1139" font-size="17" font-weight="400" fill="#dbe5f0">Keep the workspace and history.</text>
+<text x="581" y="1165" font-size="17" font-weight="400" fill="#dbe5f0">Teacher briefs the incoming team.</text>
+<text x="581" y="1191" font-size="17" font-weight="400" fill="#dbe5f0">Restore the selected mode’s journal.</text>
+<text x="581" y="1217" font-size="17" font-weight="400" fill="#dbe5f0">Mode changes do not certify results.</text>
+</g>
+<g class="station"><rect class="face" x="1041" y="1070" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="1061" y="1106" font-size="21" font-weight="700" fill="#64dfcb">Evaluate the outcome</text>
+<text x="1061" y="1139" font-size="17" font-weight="400" fill="#dbe5f0">Accept only a matching verified proof.</text>
+<text x="1061" y="1165" font-size="17" font-weight="400" fill="#dbe5f0">Return useful failures without credit.</text>
+<text x="1061" y="1191" font-size="17" font-weight="400" fill="#dbe5f0">Tell the waiting parent, then release</text>
+<text x="1061" y="1217" font-size="17" font-weight="400" fill="#dbe5f0">the slot for the next decision.</text>
+</g>
+<path d="M521 1150 H558" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)" stroke-dasharray="8 6"/>
+<path d="M1001 1150 H1038" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)" stroke-dasharray="8 6"/>
+<path d="M301 1236 V1306" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M1261 1236 V1306" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<g class="station"><rect class="face" x="81" y="1310" width="440" height="166" rx="16" stroke="#c7acff" fill="#122943"/>
+<text x="101" y="1346" font-size="21" font-weight="700" fill="#c7acff">Connector</text>
+<text x="101" y="1379" font-size="17" font-weight="400" fill="#dbe5f0">Match new evidence to recorded gaps.</text>
+<text x="101" y="1405" font-size="17" font-weight="400" fill="#dbe5f0">Cite a source and propose a test.</text>
+<text x="101" y="1431" font-size="17" font-weight="400" fill="#dbe5f0">A match alone cannot restart work.</text>
+<text x="101" y="1457" font-size="17" font-weight="400" fill="#dbe5f0">Send the lead to the Orchestrator.</text>
+</g>
+<g class="station"><rect class="face" x="561" y="1310" width="440" height="166" rx="16" stroke="#c7acff" fill="#122943"/>
+<text x="581" y="1346" font-size="21" font-weight="700" fill="#c7acff">Reconsider priorities</text>
+<text x="581" y="1379" font-size="17" font-weight="400" fill="#dbe5f0">Check returning dependencies and</text>
+<text x="581" y="1405" font-size="17" font-weight="400" fill="#dbe5f0">the evidence behind each new lead.</text>
+<text x="581" y="1431" font-size="17" font-weight="400" fill="#dbe5f0">Reactivate the same question or</text>
+<text x="581" y="1457" font-size="17" font-weight="400" fill="#dbe5f0">redirect attention elsewhere.</text>
+</g>
+<g class="station"><rect class="face" x="1041" y="1310" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="1061" y="1346" font-size="21" font-weight="700" fill="#64dfcb">Parent resumes</text>
+<text x="1061" y="1379" font-size="17" font-weight="400" fill="#dbe5f0">Recheck the returned hypotheses.</text>
+<text x="1061" y="1405" font-size="17" font-weight="400" fill="#dbe5f0">Update the relevant consumers.</text>
+<text x="1061" y="1431" font-size="17" font-weight="400" fill="#dbe5f0">Keep the parent’s own verification</text>
+<text x="1061" y="1457" font-size="17" font-weight="400" fill="#dbe5f0">independent of the child outcome.</text>
+</g>
+<path d="M521 1393 H558" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)" stroke-dasharray="8 6"/>
+<path d="M1041 1393 H1004" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)" stroke-dasharray="8 6"/>
+<path d="M781 1476 V1524 H1500 V462 H1485" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)" stroke-dasharray="8 6"/>
+<path d="M81 1393 H55 V673 H78" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)" stroke-dasharray="8 6"/>
+<a href="#index" xlink:href="#index">
+<text x="80" y="1614" font-size="19" font-weight="700" fill="#87baff">↑  Index</text>
+</a>
+<a href="#part7" xlink:href="#part7">
+<text x="360" y="1614" font-size="19" font-weight="700" fill="#87baff">07   Blocked theorems</text>
+</a>
+<a href="#part9" xlink:href="#part9">
+<text x="740" y="1614" font-size="19" font-weight="700" fill="#87baff">09   Knowledge Bank</text>
+</a>
+<a href="#part13" xlink:href="#part13">
+<text x="1130" y="1614" font-size="19" font-weight="700" fill="#87baff">13   Research coordination</text>
+</a>
+</g>
+<g id="part15" transform="translate(0 17040)">
+<rect x="32" y="10" width="1496" height="1800" rx="24" fill="#0d1d30" stroke="#315677"/>
+<text x="80" y="70" font-size="34" font-weight="700" fill="#f4f7fe">15    Planning and the return to Tight</text>
+<text x="80" y="110" font-size="20" font-weight="700" fill="#87baff">01     HYBRID     /     At each decision, compare the current evidence with the saved proof.</text>
+<g class="station"><rect class="face" x="81" y="145" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="101" y="181" font-size="21" font-weight="700" fill="#64dfcb">Read the Tight checkpoint</text>
+<text x="101" y="214" font-size="17" font-weight="400" fill="#dbe5f0">Which slots can advance? Inspect</text>
+<text x="101" y="240" font-size="17" font-weight="400" fill="#dbe5f0">the route, proof stage, key steps,</text>
+<text x="101" y="266" font-size="17" font-weight="400" fill="#dbe5f0">escalation, files and child waits.</text>
+<text x="101" y="292" font-size="17" font-weight="400" fill="#dbe5f0">Review teams, gaps and new leads.</text>
+</g>
+<g class="station"><rect class="face" x="561" y="145" width="440" height="166" rx="16" stroke="#f9c372" fill="#122943"/>
+<text x="581" y="181" font-size="21" font-weight="700" fill="#f9c372">Orchestrator decision</text>
+<text x="581" y="214" font-size="17" font-weight="400" fill="#dbe5f0">Which mathematical question would</text>
+<text x="581" y="240" font-size="17" font-weight="400" fill="#dbe5f0">change what we do next? Explain</text>
+<text x="581" y="266" font-size="17" font-weight="400" fill="#dbe5f0">the choice. HITL reviews the action</text>
+<text x="581" y="292" font-size="17" font-weight="400" fill="#dbe5f0">before the team starts work.</text>
+</g>
+<g class="station"><rect class="face" x="1041" y="145" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="1061" y="181" font-size="21" font-weight="700" fill="#64dfcb">Resolve a specific unknown</text>
+<text x="1061" y="214" font-size="17" font-weight="400" fill="#dbe5f0">Ask or invite a researcher. Say</text>
+<text x="1061" y="240" font-size="17" font-weight="400" fill="#dbe5f0">what would answer it. The work</text>
+<text x="1061" y="266" font-size="17" font-weight="400" fill="#dbe5f0">can become a child. Bring the</text>
+<text x="1061" y="292" font-size="17" font-weight="400" fill="#dbe5f0">evidence to the next decision.</text>
+</g>
+<path d="M521 228 H558" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M1001 228 H1038" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M1261 311 V340 H301 V313" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)" stroke-dasharray="8 6"/>
+<g class="station"><rect class="face" x="561" y="380" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="581" y="416" font-size="21" font-weight="700" fill="#64dfcb">Option · resume Tight</text>
+<text x="581" y="449" font-size="17" font-weight="400" fill="#dbe5f0">the pipeline command carries findings</text>
+<text x="581" y="475" font-size="17" font-weight="400" fill="#dbe5f0">to planners, provers and Regulator.</text>
+<text x="581" y="501" font-size="17" font-weight="400" fill="#dbe5f0">The same handoff survives Continue.</text>
+<text x="581" y="527" font-size="17" font-weight="400" fill="#dbe5f0">Independent checks stay separate.</text>
+</g>
+<g class="station"><rect class="face" x="81" y="380" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="101" y="416" font-size="21" font-weight="700" fill="#64dfcb">Proof and repair</text>
+<text x="101" y="449" font-size="17" font-weight="400" fill="#dbe5f0">Start MAP or resume the saved stage.</text>
+<text x="101" y="475" font-size="17" font-weight="400" fill="#dbe5f0">A new failure can return to Hybrid.</text>
+<text x="101" y="501" font-size="17" font-weight="400" fill="#dbe5f0">Acceptance requires the verification</text>
+<text x="101" y="527" font-size="17" font-weight="400" fill="#dbe5f0">cascade. Respect human gates.</text>
+</g>
+<g class="station"><rect class="face" x="1041" y="380" width="440" height="166" rx="16" stroke="#c7acff" fill="#122943"/>
+<text x="1061" y="416" font-size="21" font-weight="700" fill="#c7acff">Challenge the shared premise</text>
+<text x="1061" y="449" font-size="17" font-weight="400" fill="#dbe5f0">Inside Tight, REFRAME convenes the</text>
+<text x="1061" y="475" font-size="17" font-weight="400" fill="#dbe5f0">panel after stagnation. Hybrid asks</text>
+<text x="1061" y="501" font-size="17" font-weight="400" fill="#dbe5f0">strategize or colleagues instead.</text>
+<text x="1061" y="527" font-size="17" font-weight="400" fill="#dbe5f0">Keep the current proof position.</text>
+</g>
+<path d="M781 311 V377" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M561 463 H524" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M1001 463 H1038" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M81 463 H54 V228 H78" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)" stroke-dasharray="8 6"/>
+<text x="80" y="626" font-size="20" font-weight="700" fill="#87baff">02     REFRAME     /     Two independent questions, one synthesis</text>
+<g class="station"><rect class="face" x="81" y="665" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="101" y="701" font-size="21" font-weight="700" fill="#64dfcb">Tight detects stagnation</text>
+<text x="101" y="734" font-size="17" font-weight="400" fill="#dbe5f0">By default the last three judged</text>
+<text x="101" y="760" font-size="17" font-weight="400" fill="#dbe5f0">attempts did not beat the prior best.</text>
+<text x="101" y="786" font-size="17" font-weight="400" fill="#dbe5f0">Check saved leads before expanding.</text>
+<text x="101" y="812" font-size="17" font-weight="400" fill="#dbe5f0">Explicit requests can also convene.</text>
+</g>
+<g class="station"><rect class="face" x="561" y="665" width="440" height="166" rx="16" stroke="#c7acff" fill="#122943"/>
+<text x="581" y="701" font-size="21" font-weight="700" fill="#c7acff">Strategists · How could it work?</text>
+<text x="581" y="734" font-size="17" font-weight="400" fill="#dbe5f0">Develop independent mechanisms.</text>
+<text x="581" y="760" font-size="17" font-weight="400" fill="#dbe5f0">Drop a shared assumption. Propose</text>
+<text x="581" y="786" font-size="17" font-weight="400" fill="#dbe5f0">a decisive test. Critique peer ideas</text>
+<text x="581" y="812" font-size="17" font-weight="400" fill="#dbe5f0">before seeing the structural audit.</text>
+</g>
+<g class="station"><rect class="face" x="1041" y="665" width="440" height="166" rx="16" stroke="#c7acff" fill="#122943"/>
+<text x="1061" y="701" font-size="21" font-weight="700" fill="#c7acff">Decomposer · What suffices?</text>
+<text x="1061" y="734" font-size="17" font-weight="400" fill="#dbe5f0">Read the theorem, routes, judgments</text>
+<text x="1061" y="760" font-size="17" font-weight="400" fill="#dbe5f0">and plans. Check necessity, missing</text>
+<text x="1061" y="786" font-size="17" font-weight="400" fill="#dbe5f0">bridges and weaker sufficient goals.</text>
+<text x="1061" y="812" font-size="17" font-weight="400" fill="#dbe5f0">Post the advisory report to the Board.</text>
+</g>
+<path d="M521 748 H558" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M1261 546 V580 H781 V662" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M1001 748 H1038" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<g class="station"><rect class="face" x="561" y="900" width="440" height="166" rx="16" stroke="#f9c372" fill="#122943"/>
+<text x="581" y="936" font-size="21" font-weight="700" fill="#f9c372">Synthesize the map</text>
+<text x="581" y="969" font-size="17" font-weight="400" fill="#dbe5f0">Compare attacks with the revised</text>
+<text x="581" y="995" font-size="17" font-weight="400" fill="#dbe5f0">dependencies. Retain stable route</text>
+<text x="581" y="1021" font-size="17" font-weight="400" fill="#dbe5f0">IDs. Only a validated publication</text>
+<text x="581" y="1047" font-size="17" font-weight="400" fill="#dbe5f0">resets the stagnation window.</text>
+</g>
+<g class="station"><rect class="face" x="81" y="900" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="101" y="936" font-size="21" font-weight="700" fill="#64dfcb">Return to the proof</text>
+<text x="101" y="969" font-size="17" font-weight="400" fill="#dbe5f0">Use eligible routes at selection.</text>
+<text x="101" y="995" font-size="17" font-weight="400" fill="#dbe5f0">A map change alone does not move</text>
+<text x="101" y="1021" font-size="17" font-weight="400" fill="#dbe5f0">a saved proof. Completed reviews</text>
+<text x="101" y="1047" font-size="17" font-weight="400" fill="#dbe5f0">survive interruption and resumption.</text>
+</g>
+<path d="M1261 831 V983 H1004" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M781 831 V897" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)" stroke-dasharray="8 6"/>
+<path d="M561 983 H524" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M81 983 H54 V665 H65 V508 H78" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)" stroke-dasharray="8 6"/>
+<text x="80" y="1140" font-size="20" font-weight="700" fill="#87baff">03     PRIVATE ADVICE     /     Any agent can ask during an assignment</text>
+<g class="station"><rect class="face" x="81" y="1180" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="101" y="1216" font-size="21" font-weight="700" fill="#64dfcb">Pause the caller</text>
+<text x="101" y="1249" font-size="17" font-weight="400" fill="#dbe5f0">Send one fenced JSON request.</text>
+<text x="101" y="1275" font-size="17" font-weight="400" fill="#dbe5f0">Supply a question, context and</text>
+<text x="101" y="1301" font-size="17" font-weight="400" fill="#dbe5f0">assumptions. Keep the resume note</text>
+<text x="101" y="1327" font-size="17" font-weight="400" fill="#dbe5f0">private. Choose a specialist.</text>
+</g>
+<g class="station"><rect class="face" x="561" y="1180" width="440" height="166" rx="16" stroke="#c7acff" fill="#122943"/>
+<text x="581" y="1216" font-size="21" font-weight="700" fill="#c7acff">@decompose</text>
+<text x="581" y="1249" font-size="17" font-weight="400" fill="#dbe5f0">Ask what would actually suffice.</text>
+<text x="581" y="1275" font-size="17" font-weight="400" fill="#dbe5f0">Receive dependencies, a precise</text>
+<text x="581" y="1301" font-size="17" font-weight="400" fill="#dbe5f0">gap, a proposed revision and a test.</text>
+<text x="581" y="1327" font-size="17" font-weight="400" fill="#dbe5f0">No changes to the working plan.</text>
+</g>
+<g class="station"><rect class="face" x="1041" y="1180" width="440" height="166" rx="16" stroke="#c7acff" fill="#122943"/>
+<text x="1061" y="1216" font-size="21" font-weight="700" fill="#c7acff">@strategize</text>
+<text x="1061" y="1249" font-size="17" font-weight="400" fill="#dbe5f0">Use all configured strategist seats</text>
+<text x="1061" y="1275" font-size="17" font-weight="400" fill="#dbe5f0">or select one numbered seat. Each</text>
+<text x="1061" y="1301" font-size="17" font-weight="400" fill="#dbe5f0">receives the same evidence and a</text>
+<text x="1061" y="1327" font-size="17" font-weight="400" fill="#dbe5f0">distinct lens. No peer answers.</text>
+</g>
+<path d="M521 1263 H558" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M301 1180 V1160 H1261 V1177" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<g class="station"><rect class="face" x="81" y="1430" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="101" y="1466" font-size="21" font-weight="700" fill="#64dfcb">Existing checks · chapter 9</text>
+<text x="101" y="1499" font-size="17" font-weight="400" fill="#dbe5f0">@verifier checks a supplied proof.</text>
+<text x="101" y="1525" font-size="17" font-weight="400" fill="#dbe5f0">@adversarial looks for a witness.</text>
+<text x="101" y="1551" font-size="17" font-weight="400" fill="#dbe5f0">They retain their own evidence rules</text>
+<text x="101" y="1577" font-size="17" font-weight="400" fill="#dbe5f0">and availability settings.</text>
+</g>
+<g class="station"><rect class="face" x="561" y="1430" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="581" y="1466" font-size="21" font-weight="700" fill="#64dfcb">Resume the same assignment</text>
+<text x="581" y="1499" font-size="17" font-weight="400" fill="#dbe5f0">Return advice to the caller. Restore</text>
+<text x="581" y="1525" font-size="17" font-weight="400" fill="#dbe5f0">the reminder and original task.</text>
+<text x="581" y="1551" font-size="17" font-weight="400" fill="#dbe5f0">Reuse completed replies on retry.</text>
+<text x="581" y="1577" font-size="17" font-weight="400" fill="#dbe5f0">Check suggestions independently.</text>
+</g>
+<g class="station"><rect class="face" x="1041" y="1430" width="440" height="166" rx="16" stroke="#64dfcb" fill="#122943"/>
+<text x="1061" y="1466" font-size="21" font-weight="700" fill="#64dfcb">Authority stays with the team</text>
+<text x="1061" y="1499" font-size="17" font-weight="400" fill="#dbe5f0">Advice cannot publish a strategy,</text>
+<text x="1061" y="1525" font-size="17" font-weight="400" fill="#dbe5f0">reassign work or verify a proof.</text>
+<text x="1061" y="1551" font-size="17" font-weight="400" fill="#dbe5f0">Choose how to execute. Use a</text>
+<text x="1061" y="1577" font-size="17" font-weight="400" fill="#dbe5f0">Consultation for a named colleague.</text>
+</g>
+<path d="M301 1346 V1427" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M521 1513 H558" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M781 1346 V1427" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M1261 1346 V1386 H900 V1427" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<path d="M1001 1513 H1038" stroke="#64dfcb" stroke-width="2.5" fill="none" marker-end="url(#tipv)"/>
+<a href="#index" xlink:href="#index">
+<text x="80" y="1725" font-size="19" font-weight="700" fill="#87baff">↑  Index</text>
+</a>
+<a href="#part2" xlink:href="#part2">
+<text x="315" y="1725" font-size="19" font-weight="700" fill="#87baff">02   Strategy map</text>
+</a>
+<a href="#part5" xlink:href="#part5">
+<text x="625" y="1725" font-size="19" font-weight="700" fill="#87baff">05   Regulator</text>
+</a>
+<a href="#part9" xlink:href="#part9">
+<text x="885" y="1725" font-size="19" font-weight="700" fill="#87baff">09   Knowledge Bank</text>
+</a>
+<a href="#part14" xlink:href="#part14">
+<text x="1230" y="1725" font-size="19" font-weight="700" fill="#87baff">14   Delegation</text>
+</a>
+</g>
+
 </g>
 <script><![CDATA[
 (function () {

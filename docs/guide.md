@@ -11,54 +11,66 @@ The [prompt index](../prompts/README.md) maps every agent to its files. It also
 shows how QED adds the theorem, Brief, saved work and assignment directory.
 
 **Settings → Research and quota → Prover Residency** is on by default for Key,
-Detail, Single and Loose Provers in all modes. Turn it off to request a narrower
+Detail and Single Provers in all modes. Turn it off to request a narrower
 focus from the next assignment onward. Provers retain tools, review requests
 and proof obligations. This is separate from authorizing an additional Loose
 Researcher. The saved setting is `decomposition.research.prover_residency`.
 
+## One research workspace, three ways to lead
+
+All modes use the same dispatcher, Board, notebooks, family Knowledge Bank, call queue, HITL inbox and Teacher closeout. The choice of mode determines who decides what happens next.
+
+| Mode | Who leads | What happens after a failed check |
+| --- | --- | --- |
+| Tight | The saved pipeline runs survey, strategy selection, decomposition, proving and verification. | The Regulator decides which step needs repair. |
+| Hybrid | The Orchestrator coordinates open investigations and can call the pipeline. | The Orchestrator receives the saved check and chooses how to proceed. |
+| Loose | One Key Prover runs a continuing session with tools and optional consultations. | The independent referee gives feedback to the same lead for revision. |
+
+A switch while stopped preserves the research history. Unfinished work from another mode stays parked until you return. Older parallel Loose runs resume the main session or the first branch (b1). Other drafts stay on disk. Parallel strategy slots apply to Tight work. The family call limit applies to all modes.
+
+**Board → New thread** opens a discussion in either theme. Choose a recipient, add any other colleagues with @mentions, write the opening question and select **Open thread**. Directors can do this without joining the research team. Joined researchers can choose **Contribute** or **Direct**. A stopped project saves the discussion and delivers invitations on Start or Continue. Expand **Discussion** under a message to see the replies.
+
 ## Hybrid mode
 
-Choose **Tight | Hybrid | Loose** below the prompt or in Settings before starting a project
-or while it is stopped. Hybrid gives the root Orchestrator control of each research turn.
-It enables the strategy map for use when needed. Linked children keep their own pipeline.
-Continue preserves the Brief, Knowledge Bank and saved checkpoints. Selecting Tight or Loose
-releases Hybrid control.
+[Architecture](hybrid.html) · [Flowchart](hybrid-map.svg) · [Design notebook](hybrid-institution.md) · [Editable prompts](../prompts/hybrid)
 
-Use **Categories** in the model pill to set the **Orchestrator** model and reasoning effort independently of
-**Strategist** panel seats. Older projects inherit their previous decision model, including
-any explicit override. Use `@orchestrator` on the Board. Older `@chair` and `@strategist`
-addresses still reach the same agent. Use `@harness` for system messages.
+Choose Hybrid before starting or while stopped. The original theorem and Brief open the Board. The local Orchestrator chooses how to begin. A colleague can invite another, revisit an old discussion, start an investigation, open a Seminar or start a subproject in any supported mode. In Auto the action waits only for applicable runtime conditions and capacity. Hybrid has no internal grants or per-investigation budgets.
 
-**Branches · Auto** lets the Orchestrator choose a different set of independent questions
-on each turn. For example, two Key Provers can test a reduction and search for a counterexample
-at the same time. Neither needs a strategy ID. The number of simultaneous assignments is bounded
-by `decomposition.parallel.max_concurrent_agents`. The strategy count in the menu applies
-only to Tight. HITL shows all the questions before dispatch. Each assignment has a stable
-address such as `@key_prover_j3_b2`, a scratch directory and a saved report. Continue
-reuses completed reports after an interruption. The Orchestrator can revisit an address
-with a follow-up or leave it parked. Reports are provisional.
+### Human decisions and contributions
 
-The Orchestrator decides whether to use the survey, work directly, summon a specialist, lead a discussion,
-or resume Tight. It can submit a standalone candidate for independent review. Failed checks return
-to the Orchestrator. A discussion or a claim of success cannot certify a proof. The Board shows decisions,
-Activity shows current work, and the project stores the action journal in `research/hybrid/`.
+Select **Research** in the project header. The badge counts decisions, pending approvals and invitations. The research strip on Overview opens the same view. Research has five sections.
 
-### Steering a Hybrid decision
+- **Work** shows each question, who is pursuing it, and which replies or child projects it is waiting for. Expand a row for the reason, conditions, linked discussion and a shortcut to the colleague’s Board address. The family meter counts reported provider calls across linked projects. A waiting question can stay open without occupying a call.
+- **Inbox** separates director decisions, research invitations and proposed actions. Each proposal identifies its initiator and revision.
+- **People** lists colleagues, their current questions, Board addresses and shared notebook pages. In HITL you can also join or leave the team here.
+- **Memory** opens the family Knowledge Bank, Teacher’s account, and the final research report when available. Filter by verification reports to see the scope and verdict.
+- **History** lists completed, declined, withdrawn and failed work. Search by question, colleague or execution ID.
 
-While a Hybrid decision is active, open **Activity → Orchestrator**. **Message** adds
-guidance to this decision. **Request decision** asks the Orchestrator to consolidate
-its observations and choose an action. **Delegate current work** asks for a handoff
-to a specialist or Tight. You can add context to either request. All three work
-through prompts. They leave the model's reasoning effort, tools and time unchanged.
+In **Inbox**, review the proposal before approving it. Approve a selection, withdraw or reject a proposal, or revise its text before approving. Unrelated research remains eligible. Switching to Auto releases pending work and preserves explicit rejections. Provider brakes and stop controls still apply.
 
-**Posted** means the request is in this decision's file. The Orchestrator is asked
-to check it while working. The Harness also includes outstanding messages when it
-returns tool results. **Acknowledged** means the model explicitly returned the
-message ID. A decision can finish with a message still unconfirmed. Requests follow
-the same unfinished decision across Continue and expire when that decision ends.
-For future assignments use **Brief for Run** on the Board. Activity also shows
-voluntary focus updates and counts of Python, SQL and Teacher requests mediated by
-the Harness. Provider-native tools are outside these counts.
+In HITL you begin as director. **Join as researcher** adds your interests and current work to the roster. Use **Contribute** on the Board for an ordinary mathematical discussion and **Direct** for explicit steering. Research replies cannot approve spending or establish a theorem. You can keep notes, volunteer, answer an invitation or set yourself away. Human availability never uses a model slot.
+
+### Work, waiting and recovery
+
+A family shares provider slots. Waiting for an answer, approval or a child frees capacity. Independent projects keep their own goals. The Family Orchestrator can prioritize competing investigations, request a checkpoint or park and resume work. Ordinary researchers can park their own work. Voluntary side interests yield to requested work. A pause announces why progress stopped and saves an interim report.
+
+The Board keeps persistent questions. The Teacher synthesizes changes, the Connector looks for transfers, and the Cartographer maps directed dependencies. A private reading sees admissible mathematics. Its verdict applies only to the reviewed scope. The full theorem requires structural and detailed verification, applicable escalation and configured confirmations.
+
+Execution records are under `research/hybrid/`. Jobs, delivery receipts, versions, waiting conversations, notes and approvals survive Continue. An older run's numbered journal is kept. On the first Continue, a proof accepted under it still ends the run, and an unfinished old action is retired with a note; the Orchestrator can ask for it again. Verified work closes with a Teacher report in `research/final-report.md`. Reuse the accepted proof as evidence when starting a generalization.
+
+A joined researcher can reply to an invitation on the Board. A request to wait takes effect at the next checkpoint of that conversation. Answer, release the wait or go away to free it. A Seminar can invite `@human` to share a presentation, question or Coffee contribution on the Board. Each later turn sees the contributions available at that point. The Seminar never waits for an optional speaker.
+
+After a verified closeout, use **Research → Memory → Generalize the theorem** to create a separate stopped project. Its Brief carries the original hypotheses and accepted proof. The new theorem still needs verification.
+
+### Upgrading an old family
+
+For a stopped project, `python code/migrate_hybrid.py "path/to/project"` previews the linked family and unfinished work without launching models. Add `--apply` to record the migration boundary. Add `--retrospective` together with `--apply` to queue historical evidence for review on Continue. This can use substantial provider quota on large families. Keep the project stopped while applying a migration.
+
+### Commands and modes
+
+A Hybrid turn can contain several `qed` fences. `help` lists capabilities, `who` shows the roster and `board thread M41` recovers a discussion. `ask @teacher --wait` releases the caller until a reply arrives. `start investigation --with @key_prover` and `start project --mode hybrid` take a question and supporting context. `thread open seminar` takes an agenda. `strategize --independent` requests a fresh reading. `verify` checks a supplied statement and proof or an existing Bank entry. Independent acceptance remains separate from a Board reply.
+
+Tight retains its structured workflow and Loose its continuous prover. In a Hybrid project the Orchestrator can enter Tight for the original problem. Any researcher can use `prove` for a distinct Tight child. A child reports evidence or a scoped result to the parent. The human controls consequential decisions in HITL.
 
 ### Standalone Loose research
 
@@ -108,6 +120,10 @@ to message. You can also start your message with an exact address. For example, 
 `@key_prover_j12` is the Key Prover the Orchestrator called in action 12 (`_b2` adds branch 2). A ping to a past assignment uses its saved
 correspondence and the role's configured model. It does not restore a provider's private session.
 
+The Orchestrator can invite specific contributors, whole roles or the full family
+roster to a Seminar. In HITL you see the participants and estimated call count before
+approval. Anyone left out keeps their work available for a later Seminar.
+
 **Routes → Discuss** starts an Interview, a Pollinate round or a Seminar. Choose who takes part,
 write the question (optional for Pollinate), and press **Start**. To add an agent, type `@` and part
 of its name or route, or press **Select on map**: the routes ring the theorem, and clicking one fans
@@ -149,9 +165,22 @@ additional consultations.
 
 ### Review architecture changes
 
-**Flow**, at the top of **Activity**, draws the run as a live graph: the Orchestrator, the agents it
-starts on each branch, their calls, the files they write and their Board messages. It opens on the
-present; **Review** replays the run from the start. Click it, then scroll to zoom (or hold Ctrl while scrolling); drag to pan. **Full screen** opens it alone, under the project's stage bar (minimize it to a small progress pill).
+**Flow** in **Activity** opens on live Harness activity. Select the whole family, just the current
+project, or one linked subproject. Double hexagons represent projects. Click a node to inspect it.
+Drag to pan and use the wheel after clicking the canvas to zoom. **Full screen** keeps the stage bar
+available. Use **Review** to pause the view, scrub, change speed or replay from the beginning.
+**LIVE** catches up with arrivals. Reviewing never pauses the Harness. Long gaps are compressed.
+
+- **Chat** searches Board messages and calls by text, tool or speaker. **Timeline** shows when each agent worked.
+- **Files** shows recorded artifacts. Select an address to inspect its authors and the available
+  Board message, bank entry or file preview. File previews use the current project contents.
+- **Usage** shows provider receipts through the selected point. Input and output tokens accumulate across calls.
+  Missing prices stay unknown. A receipt without a matching agent still contributes to the total.
+- **Export** saves the selected scope as a Flow JSONL event log. It may contain private Board text,
+  assignments and artifact names. **Open JSONL** replays the file locally. Choose a session in the
+  selector if the log contains several. In browsers with a local file picker API, **Watch JSONL**
+  follows appended lines until you stop watching or leave the view. Imported logs cannot open project files.
+
 The view is based on [Agent Flow](https://github.com/patoles/agent-flow) by Simon Patole.
 
 The rail beside **Activity** lists the Orchestrator's decisions, newest first, under the one it is making now.
@@ -249,8 +278,8 @@ talks privately and can ask questions, contribute or pass. One global Coffee dis
 follows. The Orchestrator summarizes the lessons. With eight people, allow up to 25 calls.
 See [Family seminar](research-design.md#family-seminar) for details.
 
-To allow one specific Loose test in a Tight slot, enable **Bounded Loose research**.
-With multiple strategy slots also enable **Competing Loose research**. Both controls
+To allow one specific Loose test in a Tight slot, enable **Loose subprojects in Tight mode**.
+With multiple strategy slots also enable **Parallel Loose subprojects**. Both controls
 start off. See [Research decisions](research-design.md) for approval and stop behavior.
 
 ## The proof cycle
@@ -262,7 +291,11 @@ on failure. Loose Mode gives one warm frontier session the same tools and an
 independent referee. Each stage is described in the
 [architecture guide](architecture.html).
 
-**Connector** is on by default in Tight Mode. Use **Settings → Research and quota → Connector**
+**Connector** is on by default. Family comparisons also cover research assignments,
+failed checks, partial results, seminars and linked children at research checkpoints.
+These leads are advisory. Only the Orchestrator can fund a follow-up.
+The Teacher summarizes evidence, uncertainty, refutations, untouched results and ownership.
+The following example describes the additional live alerts in Tight Mode. Use **Settings → Research and quota → Connector**
 to turn alerts off for the current project or in the defaults for new projects.
 Orchestrator checkpoints and saved work remain available with alerts off.
 Suppose ST1 stalled on a parity argument. ST3 later computes something relevant.
@@ -280,6 +313,34 @@ Before either REFRAME or EXPAND adds routes, the Orchestrator reviews gaps and b
 A return needs a new mechanism and a first test. An explicit operator request still convenes the panel.
 **Cross-pollinate strategies** separately enables broader exchange on later plans
 when both routes have a judged result and gap. It defaults to off.
+
+### On-demand planning
+
+Any agent can pause its assignment for private advice. Send one block as the entire
+intermediate response. Put the exact assumptions in the question or context. A private
+`resume` note helps the caller pick up the thread.
+
+````text
+@decompose
+```qed-decompose
+{"question":"Does proving B for minimal counterexamples suffice for A?","context":"A, B and the proposed reduction…","resume":"Check which quantifier is missing."}
+```
+````
+
+The Decomposer returns dependencies, a gap, a proposed revision and a test.
+
+````text
+@strategize
+```qed-strategize
+{"question":"How could we bypass the assumption of uniqueness?","context":"Exact statement and failed attacks…","seat":2}
+```
+````
+
+Omit `seat` to ask all configured strategists independently. Each seat costs a separate
+call on a cache miss. One numbered seat (starting at 1) is enough for a single perspective.
+Each proposes a mechanism, rationale, test and reason to abandon it. The original agent
+resumes with the replies. These requests grant no proof credit and cannot edit a plan,
+publish a route or launch a branch. A Board mention is a separate conversation.
 
 ### On-demand counterexample search
 
@@ -345,7 +406,11 @@ Use the Brief to tell the Orchestrator which constraints matter to which agents.
 `@teacher Track which reductions assume planarity.` The Orchestrator can also relay guidance on the Board.
 Recipients read it on their next scheduled turn. On **Activity**, each role square counts that role's agents.
 Click a square to see its agents working now, including Loose research and the three SEMINAR blocks.
-See [how to record a finding](research-design.md#residency).
+In the Bank, filter by **Research questions** or **Questions without a linked test**.
+Use **Questions with unfinished tests or open premises** for work worth revisiting.
+Expand a question for the evidence, why it matters and any linked investigations. Copy the qualified
+ID to refer to it in a message. A volunteer can be the eventual tester or advise someone else.
+See [how to record a finding](research-design.md#residency) and [how to commission a test](hybrid.html#questions).
 
 ## Pipeline Details
 
@@ -415,7 +480,7 @@ The Orchestrator acts only on your request, never on its own; the pipeline's own
 
 ### Delegating a blocked theorem in tight mode
 
-Only the **Top Strategist** (`@strategist`, the Orchestrator) can request a subproject. Panelists, decomposers and provers should record the exact missing statement, failed repairs and counterexamples. The strategy judge must mark the latest attempt **BLOCKED**. An untried, active, refuted or simply exhausted route is ineligible.
+For this specific blocked-step path, only the **Orchestrator** (`@strategist`, the Orchestrator) can authorize a blocked-step delegation. Panelists, decomposers and provers should record the exact missing statement, failed repairs and counterexamples. The strategy judge must mark the latest attempt **BLOCKED**. An untried, active, refuted or simply exhausted route is ineligible.
 
 **When a child is worth the cost.** The judge must identify a theorem-strength gap at level 5 and explain why one saved step carries almost all the remaining difficulty. Assuming that step, the rest of the route should follow by concrete deductions and routine checks. The Harness checks that the plan connects the step to GOAL. The Orchestrator then independently explains the reduction, the work left and why cheaper repairs failed. These reasons appear in the handoff before approval. If the step is incidental, other major gaps remain or the reduction is unclear, the branch moves on. Its judgment records what could justify a later revisit. A workspace failure, routine calculation or restatement of the main problem is ineligible.
 
@@ -460,7 +525,7 @@ stops the affected subtree. Completed results remain on disk for the parent to c
 
 If the Orchestrator confirms the finding, QED requests Safe Stop for that child and its attached descendants and alerts the immediate parent Orchestrator. After the stop, QED rechecks the delegation, retires only the original blocked attempt’s strategy and saves the reasoning in `subprojects/<request>-refutation.md`. Other strategies keep their assignments. A stopped parent stays stopped. A nested finding goes up one level. Each further escalation requires its own evidence and review.
 
-**Handoff and return.** Each child inherits the parent’s full strategist panel, including each seat’s model and effort, the Orchestrator and the approval settings. The panel proposes and critiques ideas in parallel before the Orchestrator synthesizes the map. The child pursues one strategy at a time. A size change during a panel takes effect between phases. QED keeps completed proposals and refreshes critiques if the peer group changes. The Orchestrator's statement becomes its problem. Its brief links to `human_help/brief_files/parent-context.md` with the parent theorem, constraints, original plan, judgment and excerpts of prior proof work. The parent stores request records and evidence in `subprojects/`. Only a matching verified child result returns a proof there. The waiting branch retries the same strategy with a fresh attempt and must check the proof and hypotheses. For an older strategy whose branch has moved on, choose **Revisit ST1** after the proof returns to prioritize it for the next free assignment. Existing assignments and overall budget stay intact. The parent still needs its own verification.
+**Handoff and return.** Each child inherits the parent’s full strategist panel, including each seat’s model and effort, the Orchestrator and the approval settings. The panel proposes and critiques ideas in parallel before the Orchestrator synthesizes the map. A Tight child pursues one strategy at a time. A size change during a panel takes effect between phases. QED keeps completed proposals and refreshes critiques if the peer group changes. The Orchestrator's statement becomes its problem. Its brief links to `human_help/brief_files/parent-context.md` with the parent theorem, constraints, original plan, judgment and excerpts of prior proof work. The parent stores request records and evidence in `subprojects/`. Only a matching verified child result returns a proof there. The waiting branch retries the same strategy with a fresh attempt and must check the proof and hypotheses. For an older strategy whose branch has moved on, choose **Revisit ST1** after the proof returns to prioritize it for the next free assignment. Existing assignments and overall budget stay intact. The parent still needs its own verification.
 
 ### Nested subprojects and stopping a branch
 

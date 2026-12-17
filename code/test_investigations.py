@@ -14,7 +14,6 @@ import investigations as inv
 import knowledge
 import safe_stop
 import subagents
-import subprojects as sp
 
 
 def question(test="find a selector"):
@@ -42,6 +41,63 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
     def propose(self, **kw):
         return inv.propose(self.out, "key_prover_a1_r1_p1", dict(question(), **kw), "attempt-1")
 
+    async def test_question_is_a_note_until_a_reviewed_order(self):
+        import research_landscape
+        note = dict(question="Why do all witnesses contain twins?", conditions="odd cycles",
+                    evidence="graphs 8 and 12", why="possible alternative reduction",
+                    challenge="unique selector", test="remove one twin", interested=True,
+                    actor="forged", address="forged", status="verified", owner="teacher")
+        block = chr(96)*3 + "qed-finding\n" + json.dumps(note) + "\n" + chr(96)*3
+        self.runner.script["hybrid_key_prover"] = "No proof.\n" + block
+        for _ in range(2):
+            answer = await hybrid_chair.work(self.out, self.cfg, None, "key_prover",
+                "key_prover_j1_b1", 1, "test", "check the selector", assignment="research_branch")
+            self.assertEqual(answer, "No proof.")
+        self.assertEqual(len(self.runner.calls), 2)
+        item, = knowledge.search(self.out, "twins")
+        self.assertEqual(item["kind"], "question")
+        self.assertEqual(item["status"], "advisory")
+        self.assertEqual(item["statement"]["address"], "key_prover_j1_b1")
+        self.assertNotIn("owner", item["statement"])
+        self.assertFalse(inv.portfolio(self.out))
+        summary = knowledge.question_brief(self.out)
+        self.assertEqual(summary["unassigned"], 1)
+        self.assertTrue(summary["recent"][0]["interested"])
+        evidence, targets, recipients = research_landscape.inputs(self.out)
+        key = item["id"]
+        self.assertIn(key, targets)
+        self.assertNotIn(key, evidence)
+        self.assertEqual(recipients[key][1], "key_prover_j1_b1")
+        order = dict(question(), op="authorize", owner="adversarial", scope="odd cycles",
+                     from_question=key, reason="test the exception")
+        with self.assertRaises(ValueError):
+            inv.decide(self.out, self.cfg, "bad", [order, dict(order, from_question="../forged")])
+        self.assertFalse(inv.portfolio(self.out))
+        with self.assertRaises(ValueError):
+            inv.decide(self.out, self.cfg, "incomplete", [dict(order, stop_if="")])
+        qid, = inv.decide(self.out, self.cfg, "order", [order])
+        self.assertEqual(inv.decide(self.out, self.cfg, "order", [order]), [qid])
+        self.assertEqual(knowledge.question_brief(self.out)["unassigned"], 0)
+        self.assertEqual(knowledge.linked_tests(self.out)[key][0]["id"], self.root.name + "/" + qid)
+        self.assertNotIn(key, research_landscape.inputs(self.out)[1])
+        self.assertEqual(inv.portfolio(self.out)[0]["owner"], "adversarial")
+        self.assertEqual(len(self.runner.calls), 2)
+
+    def test_incomplete_question_can_preserve_a_valid_legacy_finding(self):
+        self.assertIsNone(knowledge.save_note(self.out, "teacher", dict(question="speculation")))
+        data = dict(claim="odd", conditions="integer", evidence="n=3", next="count", question="why?")
+        knowledge.save_note(self.out, "teacher", data)
+        item, = knowledge.records(self.out)
+        self.assertEqual(item["kind"], "finding")
+        self.assertNotIn("question", item["statement"])
+
+    def test_custom_specialty_retains_assigned_role(self):
+        q = self.propose()
+        inv.decide(self.out, self.cfg, "custom", [grant(q,custom="parity specialist")])
+        job = inv.read(self.out)["tasks"][q]
+        self.assertEqual(job["custom"], "parity specialist")
+        self.assertEqual(job["owner"], "key_prover_a1_r1_p1")
+
     async def test_one_claim_different_tests_no_spending_and_no_verdict(self):
         q = self.propose()
         self.assertEqual(q,self.propose())
@@ -51,15 +107,6 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len([r for r in items if r["kind"]=="claim"]),2)
         self.assertFalse(self.runner.calls)
         self.assertTrue(all(t["state"]=="proposed" for t in inv.portfolio(self.out)))
-        self.runner.script["hybrid_key_prover"] = '{"report":"proof offered","verified":true}'
-        jobs = [dict(investigation=q, scope="ST1", reason="test")]
-        report = await hybrid_chair.run_branches(self.out,self.cfg,None,self.root/"research/hybrid",4,jobs)
-        self.assertEqual(report[0]["state"],"review")
-        self.assertNotIn("qed-subagents", self.runner.calls[-1]["instructions"])
-        self.assertEqual(report[0]["owner"],"key_prover_a1_r1_p1")
-        self.assertEqual(await hybrid_chair.run_branches(self.out,self.cfg,None,
-                         self.root/"research/hybrid",4,jobs),report)
-        self.assertEqual(len(self.runner.calls),1)
         self.assertFalse(any(r["status"]=="verified" for r in knowledge.records(self.out)))
 
     async def test_autonomous_delegation_and_integration(self):
@@ -201,17 +248,50 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(file.read_text("utf8").splitlines()[0], "WRAP_UP")
         self.assertFalse(file.exists())
 
-    async def test_hybrid_orchestrator_uses_the_same_receipt_and_bank(self):
-        from unittest.mock import AsyncMock
-        q=self.propose()
-        self.runner.script.update(hybrid_strategist_=[
-            json.dumps(dict(action="investigate",reason="check",orders=[grant(q)])),
-            json.dumps(dict(action="pause",reason="test pause"))],
-            hybrid_key_prover="one result")
-        with patch("research.rescue_action",return_value=None), self.assertRaises(safe_stop.SafeStop):
-            await hybrid_chair.run(self.out,self.cfg,None,"",{},AsyncMock(),AsyncMock())
-        self.assertIn("one result",self.runner.calls[-1]["prompt"])
-        self.assertEqual(inv.portfolio(self.out)[0]["state"],"review")
+    async def test_linked_test_can_leave_a_question_open_and_teacher_gets_both(self):
+        import research_landscape
+        knowledge.save_note(self.out, "teacher", dict(question="Which pairing?", conditions="cycles",
+            evidence="two examples", why="test reduction"))
+        ref = knowledge.question_brief(self.out)["recent"][0]["id"]
+        order = dict(question(), op="authorize", from_question=ref, reason="test reduction",
+                     scope="two examples", owner="key_prover")
+        self.runner.script["hybrid_key_prover"] = json.dumps(dict(report="conditional",
+            unresolved=["boundary parity"], blocked=True))
+        await inv.run(self.out, self.cfg, None, "run", [order])
+        brief = knowledge.question_brief(self.out)
+        self.assertEqual(brief["unassigned"], 0)
+        self.assertEqual(brief["revisit"][0]["tests"][0]["unresolved"], ["boundary parity"])
+        self.assertIn("boundary parity", research_landscape.inputs(self.out)[1][ref]["gap"])
+        self.runner.script["private_teacher"] = json.dumps(dict(answer="Still conditional"))
+        answer = await knowledge.consult(self.out, self.cfg, None, ref)
+        self.assertIn("boundary parity", answer)
+        self.assertIn("Which pairing?", answer)
+
+    async def test_older_observations_reach_the_map_and_recall_batch(self):
+        import research_landscape
+        knowledge.save_note(self.out, "decomposer", dict(claim="reversible monodromy",
+            conditions="torus", evidence="transport", next="try conjugation"))
+        old, = knowledge.records(self.out)
+        for i in range(32):
+            knowledge.save_note(self.out, "worker", dict(claim=f"unrelated {i}",
+                conditions="x", evidence="none", next="try y"))
+        knowledge.save_note(self.out, "teacher", dict(question="Which invariant?",
+            conditions="cycle", evidence="sample", why="reduction"))
+        edge = {"from":old["id"],"to":"ST1","relation":"suggests","confidence":"low","why":"transport"}
+        self.runner.script["private_cartographer"] = json.dumps(dict(edges=[
+            edge, dict(edge, relation="requires"), dict(edge, to="unlinked/note-forged")]))
+        await knowledge.map_event(self.out,self.cfg,None,"plan-1","monodromy on the torus")
+        self.assertIn(old["id"], self.runner.calls[-1]["prompt"])
+        graph = inv.graph(self.out)
+        only, = graph["edges"]
+        self.assertEqual(only["source"], old["id"])
+        self.assertEqual(only["relation"], "suggests")
+        self.runner.script.update(private_teacher="{}", private_monitor='{"leads":[]}')
+        await research_landscape.refresh(self.out, self.cfg, None)
+        for call in self.runner.calls[-2:]:
+            self.assertIn("reversible monodromy", call["prompt"])
+            self.assertIn("transport", call["prompt"])
+        self.assertIn(old["id"], research_landscape.portfolio(self.out)["related_sources"])
 
     async def test_historical_map_versions_do_not_alias_steps(self):
         e = {"from":"STEP1","to":"ST1","confidence":"high","relation":"requires","why":"test"}

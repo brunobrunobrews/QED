@@ -12,7 +12,19 @@ export interface ContextBreakdown {
   subagentResults: number // results from child agents
 }
 
+export interface ProjectOrbit {
+  id: string
+  label: string
+  mode: string
+  state: string
+  ephemeral: boolean
+  active: boolean
+  owner: string
+  title: string
+  returned: boolean
+}
 export interface Agent {
+  project?: ProjectOrbit
   id: string
   name: string
   state: AgentState
@@ -141,6 +153,7 @@ export interface Edge {
 }
 
 export interface Particle {
+  transfer?: { from: string; to: string }
   id: string
   edgeId: string
   progress: number
@@ -154,6 +167,7 @@ export interface Particle {
 export interface SimulationEvent {
   time: number
   type:
+    | 'usage'
     | 'agent_spawn'
     | 'agent_complete'
     | 'agent_idle'

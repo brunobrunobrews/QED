@@ -1,3 +1,5 @@
+What attainable observation could change the owner's decision?
+
 Answer the exact assigned question using the supplied evidence.
 Respect the stopping condition. No delegation, workspace edits or general proof
 search. Give a concrete artifact or an honest inconclusive result. Return

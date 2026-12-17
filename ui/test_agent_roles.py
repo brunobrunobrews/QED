@@ -9,6 +9,29 @@ from roles import apply_tier, seat
 
 
 class AgentRoles(unittest.TestCase):
+    def test_key_prover_inherits_strategist_and_keeps_overrides(self):
+        import roles
+        import seminar
+        cfg = self.cfg
+        cfg["tiers"].update(strategist=dict(provider="codex", model="gpt-lead", reasoning_effort="high"),
+                            architect=dict(provider="codex", model="gpt-plan", reasoning_effort="medium"))
+        for old in ({}, {"tier": "architect"}):
+            cfg["decomposition"]["models"]["key_prover"] = old
+            self.assertEqual(roles.agent(cfg, "key_prover")["model"], "gpt-lead")
+            self.assertEqual(projects.quick(cfg)["key_prover_effort"], "high")
+            self.assertEqual(model_handoff.role_for(cfg, "key_prover"), "strategist")
+        old["reasoning_effort"] = "persistent"
+        projects.with_orchestrator(cfg)
+        self.assertEqual(old["tier"], "strategist")
+        self.assertEqual(seminar.model(cfg,"key_prover")["reasoning_effort"], "persistent")
+        self.assertEqual(server._resolve_chat_role_cfg(cfg, "key_prover_j3")["model"], "gpt-lead")
+        projects.apply_quick(cfg, key_prover="gpt-custom")
+        projects.apply_quick(cfg, strategist="gpt-new")
+        self.assertEqual(roles.agent(cfg,"key_prover")["model"],"gpt-custom")
+        self.assertIsNone(model_handoff.role_for(cfg,"key_prover"))
+        projects.apply_quick(cfg, key_prover="inherit")
+        self.assertEqual(roles.agent(cfg,"key_prover")["model"],"gpt-new")
+
     def setUp(self):
         self.cfg = projects.with_agent_roles({
             "tiers": {"worker": {"provider": "codex", "model": "gpt-6.3-astra"}},

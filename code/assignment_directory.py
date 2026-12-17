@@ -7,6 +7,7 @@ import yaml
 
 import attempt_store
 import board
+import hybrid_store
 import ledger
 import prompt_text
 import strategies
@@ -81,7 +82,7 @@ def describe(out, *, extra=(), only=None):
         return {}
     routes = strategies.assignments(str(out))
     plans, jobs, labels = {}, {}, {}
-    folder = root / "research" / "hybrid"
+    folder = hybrid_store.folder(root)
     for path in (folder / "branches").glob("*.json"):
         if path.is_symlink():
             continue
@@ -116,6 +117,8 @@ def describe(out, *, extra=(), only=None):
             if row.get("done") and addr not in active:
                 state = "earlier work"
             parts.append("Orchestrator action " + job[1] + (", branch " + job[2] if job[2] else ""))
+            if row.get("custom"):
+                parts.append(_label(row["custom"]))
             parts.append(task if addr in active else _label(row.get("question")) or task)
         if not parts:
             continue

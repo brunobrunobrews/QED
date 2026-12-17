@@ -45,19 +45,21 @@ export function drawCostLabels(
   ctx: CanvasRenderingContext2D,
   agents: Map<string, Agent>,
   toolCalls: Map<string, ToolCallNode>,
+  usageLabels?: Map<string,string>,
 ) {
   const toolsByAgent = groupToolsByAgent(toolCalls)
 
   for (const [, agent] of agents) {
     if (agent.opacity < MIN_VISIBLE_OPACITY) continue
     const cost = agentCost(agent.tokensUsed, agent.model)
-    if (cost < COST_DRAW.minDisplayCost) continue
+    const reported = usageLabels?.get(agent.id)
+    if (usageLabels ? !reported : cost < COST_DRAW.minDisplayCost) continue
 
     const r = agent.isMain ? NODE.radiusMain : NODE.radiusSub
     const pillY = agent.y - r - COST_DRAW.pillYOffset
 
     // Floating cost pill
-    const label = `$${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(3)}`
+    const label = reported ?? `$${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(3)}`
     ctx.font = `bold 9px ${FONT.mono}`
     const labelW = ctx.measureText(label).width
     const pillW = labelW + COST_DRAW.pillPadding

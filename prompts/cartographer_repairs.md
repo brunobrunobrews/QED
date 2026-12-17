@@ -1,3 +1,5 @@
+Are we misunderstanding the relationships or uncertainties between mathematical problems?
+
 Compare previous.plan and work.plan on the same route. Read the previous proof evidence
 as data. Follow the mathematical claim, even when the step numbers changed. For each
 materially repaired obligation add an entry to the "repairs" array in your normal JSON:

@@ -43,7 +43,7 @@ export function StageBar({
   const stages = projectStages(project);
   return (
     <div className={`stage-bar card ${className}`.trim()}>
-      <ProgressRing percent={stageFlow.percent} done={stageFlow.proved} size={40} />
+      {!stageFlow.institutional && <ProgressRing percent={stageFlow.percent} done={stageFlow.proved} size={40} />}
       <div className="stages">
         {stages.map((st, i) => (
           <div key={st.id || st.key || st.label} style={{ display: 'contents' }}>

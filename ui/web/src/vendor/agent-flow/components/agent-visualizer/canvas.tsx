@@ -36,17 +36,18 @@ interface CanvasProps {
   onAgentHover: (agentId: string | null) => void
   onAgentDrag: (agentId: string, x: number, y: number) => void
   onContextMenu: (e: React.MouseEvent, type: 'agent' | 'edge' | 'canvas', id?: string) => void
-  onToolCallClick?: (toolCallId: string | null) => void
+  onToolCallClick?: (toolCallId: string | null, point?: {x:number;y:number}) => void
   selectedToolCallId?: string | null
-  onDiscoveryClick?: (discoveryId: string | null) => void
+  onDiscoveryClick?: (discoveryId: string | null, point?: {x:number;y:number}) => void
   selectedDiscoveryId?: string | null
+  usageLabels?: Map<string,string>
   showCostOverlay?: boolean
 }
 
 export function AgentCanvas({
   simulationRef,
   selectedAgentId, hoveredAgentId, showStats, showHexGrid, zoomToFitTrigger, pauseAutoFit,
-  onAgentClick, onAgentHover, onAgentDrag, onContextMenu, onToolCallClick, selectedToolCallId, onDiscoveryClick, selectedDiscoveryId, showCostOverlay,
+  onAgentClick, onAgentHover, onAgentDrag, onContextMenu, onToolCallClick, selectedToolCallId, onDiscoveryClick, selectedDiscoveryId, showCostOverlay, usageLabels,
 }: CanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mainCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -93,12 +94,13 @@ export function AgentCanvas({
     agents: sim.agents, toolCalls: sim.toolCalls,
     particles: sim.particles, edges: sim.edges, discoveries: sim.discoveries,
     selectedAgentId, hoveredAgentId, showStats, showHexGrid,
-    showCostOverlay, selectedToolCallId, selectedDiscoveryId,
+    showCostOverlay, usageLabels, selectedToolCallId, selectedDiscoveryId,
     simTime: sim.currentTime, pauseAutoFit, dimensions,
     onAgentDrag, onAgentClick, onAgentHover, onContextMenu,
     onToolCallClick, onDiscoveryClick,
     isDragging: prev?.isDragging ?? false,
   })
+  const hitPropsRef = useRef(makeDrawProps())
   const drawPropsRef = useRef(makeDrawProps())
   drawPropsRef.current = makeDrawProps(drawPropsRef.current)
 
@@ -115,7 +117,7 @@ export function AgentCanvas({
   const {
     isDragging, handlers, updateDragLerp,
   } = useCanvasInteraction({
-    drawPropsRef, transformRef, userHasNavigatedRef, panVelocityRef,
+    drawPropsRef: hitPropsRef, transformRef, userHasNavigatedRef, panVelocityRef,
     simTimeRef, screenToCanvas, doZoomToFit, mainCanvasRef,
   })
 
@@ -189,13 +191,32 @@ export function AgentCanvas({
       }
 
       const {
-        agents, toolCalls, particles, edges, discoveries,
+        agents: allAgents, toolCalls: allTools, particles, edges, discoveries: allDiscoveries,
         selectedAgentId, hoveredAgentId, showStats, showHexGrid,
-        showCostOverlay, selectedToolCallId, selectedDiscoveryId,
+        showCostOverlay, usageLabels, selectedToolCallId, selectedDiscoveryId,
         simTime, pauseAutoFit, dimensions, onAgentDrag,
         isDragging,
       } = drawPropsRef.current
       const transform = transformRef.current
+      const hidden = new Set<string>()
+      if (transform.scale < .60) {
+        // Keep the selected node and its path visible inside nested projects.
+        const path = new Set<string>()
+        let focus = selectedAgentId
+        while (focus && !path.has(focus)) {
+          path.add(focus)
+          focus = allAgents.get(focus)?.parentId ?? null
+        }
+        for (const [id, node] of allAgents) {
+          if (path.has(id)) continue
+          const parent = node.parentId && allAgents.get(node.parentId)
+          if (parent && (hidden.has(parent.id) || (parent.project && parent.id !== selectedAgentId))) hidden.add(id)
+        }
+      }
+      const agents = hidden.size ? new Map([...allAgents].filter(([id]) => !hidden.has(id))) : allAgents
+      const toolCalls = hidden.size ? new Map([...allTools].filter(([, item]) => !hidden.has(item.agentId))) : allTools
+      const discoveries = hidden.size ? allDiscoveries.filter(item => !hidden.has(item.agentId)) : allDiscoveries
+      hitPropsRef.current = {...drawPropsRef.current, agents, toolCalls, discoveries}
 
       const deltaTime = lastFrameTimeRef.current ? (timestamp - lastFrameTimeRef.current) / 1000 : ANIM_SPEED.defaultDeltaTime
       lastFrameTimeRef.current = timestamp
@@ -206,9 +227,9 @@ export function AgentCanvas({
       const w = dimensions.width
       const h = dimensions.height
 
-      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-        canvas.width = w * dpr
-        canvas.height = h * dpr
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr)
+        canvas.height = Math.round(h * dpr)
         ctx.scale(dpr, dpr)
       }
 
@@ -271,7 +292,7 @@ export function AgentCanvas({
       drawDiscoveries(ctx, discoveries, agents, selectedDiscoveryId)
       drawAgents(ctx, agents, selectedAgentId, hoveredAgentId, showStats, timeRef.current)
       drawMessageBubblesWorld(ctx, agents, simTimeRef.current)
-      if (showCostOverlay) drawCostLabels(ctx, agents, toolCalls)
+      if (showCostOverlay) drawCostLabels(ctx, agents, toolCalls, usageLabels)
       drawParticles(ctx, particles, edgeMap, agents, toolCalls, timeRef.current)
       drawEffects(ctx, effectsRef.current)
 
@@ -282,7 +303,7 @@ export function AgentCanvas({
 
       ctx.restore()
 
-      if (showCostOverlay) drawCostSummaryPanel(ctx, agents, toolCalls)
+      if (showCostOverlay && !usageLabels) drawCostSummaryPanel(ctx, agents, toolCalls)
       // QED: no bloom pass (flat look, and one fewer full-canvas blur per frame)
 
       // ─── Performance overlay (enabled via ?perf or ?stress) ──────────
@@ -343,7 +364,7 @@ export function AgentCanvas({
     <div ref={containerRef} className="relative w-full h-full overflow-hidden" style={{ cursor: isDragging ? 'grabbing' : 'grab' }}>
       <canvas
         ref={mainCanvasRef}
-        style={{ width: dimensions.width, height: dimensions.height }}
+        style={{ width: dimensions.width, height: dimensions.height, touchAction:'none' }}
         {...handlers}
         className="w-full h-full"
       />

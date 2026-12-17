@@ -527,6 +527,17 @@ class Allocation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.runner.calls), 2)
         self.assertTrue(knowledge.search(self.out, "orbit"))
 
+    async def test_review_can_choose_a_subset_of_seminar_seats(self):
+        self.policy["seminar_chance"] = 100
+        ledger.record(self.out,"key_prover_a1_r1_p1","key_prover@b1","test",[])
+        self.runner.script["private_chair"] = json.dumps(dict(MISSION,kind="seminar",
+            agents=["parent/decomposer","strategy_judge"]))
+        with patch.object(research,"experiment",new_callable=AsyncMock,return_value={}) as run:
+            await self.check()
+        plan = run.await_args.kwargs["agenda"]
+        self.assertCountEqual(plan["speakers"],["parent/decomposer","parent/strategy_judge"])
+        self.assertEqual(run.await_args.args[3]["seminar"]["total_calls"],7)
+
     async def test_seminar_requires_one_approval_and_resumes_critique(self):
         self.policy["seminar_chance"] = 100
         self.cfg["decomposition"]["hitl"] = dict(mode="hitl")

@@ -8,15 +8,33 @@ desktop interface for steering a run.
 
 These notes say **what the fork changes and why**. They describe the system as
 it works today; older designs that were replaced are left to the git history.
+
+Today the Harness runs a project in one of three modes. Tight follows a fixed
+pipeline of strategy map, plan, proof and verification cascade, across parallel
+branches and child projects. Loose lets one Key Prover lead a long session with
+direct tools until an independent referee accepts a manuscript. Hybrid hands the
+research decisions to the agents: each colleague works in turns of `qed`
+commands, the Orchestrator holds sittings to set priorities, and watchers keep
+the family's knowledge current. There the Harness keeps only checks of finished
+work, human approvals, hard spending limits and the independence of verifiers
+([ADR 0001](docs/adr/0001-harness-powers.md)).
 The sections follow [the architecture guide](docs/architecture.html)
 ([Spanish](docs/architecture.es.html)), which has the diagrams. Section numbers
 match.
+
+## Institutional memory
+
+Completed decisions and closeouts enter the family Bank with scope and provenance.
+Failed approaches are reported, including legacy records that used verified for visibility.
+The Teacher can nominate pivotal findings. The Orchestrator can commission an independent
+check of one local source. An explicit block parks only its author. See
+[Hybrid recovery](docs/hybrid.html#events).
 
 ## At a glance
 
 | Area | What the fork adds |
 | --- | --- |
-| [Hybrid mode](docs/guide.md#hybrid-mode) | The Orchestrator can direct the agenda, summon specialists and resume Tight at a saved checkpoint. It can leave process observations for later review. |
+| [Hybrid mode](docs/guide.md#hybrid-mode) | Research as an institution: every colleague works in `qed` command turns, asks and invites others, starts investigations or child projects, and records findings. The Orchestrator runs sittings and can resume Tight at a saved checkpoint. Only verification changes a result's status. |
 | [Methodologist](docs/guide.md#review-architecture-changes) | Separate retrospective in Activity with evidence, usage, recommendations and optional local Git proposals. Automatic reviews require opt-in. |
 | Agent conversations | Brief a future proof assignment, ping an individual, interview named agents or convene a random POLLINATE group. |
 | Running | Native Windows launchers; Safe Stop, Safe Stop Now and Immediate Stop; resumable calls on every provider |
@@ -27,7 +45,7 @@ match.
 | Scale | Parallel branches; nested subprojects that prove a blocking lemma as a child project |
 | Memory | Message board, pull-based lemma bank, provenance ledger, subagents |
 | People | Auto or HITL approval, live guidance, the Orchestrator's steering, an attention inbox |
-| Interface | React desktop harness with four lenses, two themes, live updates |
+| Interface | React desktop harness with five lenses, a live Flow view, sounds and desktop notifications, two themes |
 | Cost | Context isolation, Python pre-checks, a literature digest, slimmer prompts |
 
 ## 1 · Overview
@@ -73,8 +91,8 @@ it. On failure the regulator chooses REVISE_PROOF, REVISE_PLAN or REWRITE. The
 Orchestrator controls spending on mapped runs. Plans, edits and retries remain actions
 and history. The Orchestrator reviews further work on every mapped run.
 
-- **Split provers** (`decomposition.prover_mode: split`). The key prover, an
-  architect, proves only the plan's key steps into `key_steps.md`. It states
+- **Split provers** (`decomposition.prover_mode: split`). The Key Prover, in the
+  Strategist category, proves only the plan's key steps into `key_steps.md`. It states
   exactly what it needs from the other steps. The detail prover, a worker,
   proves the routine steps and assembles the proof with the key-step blocks
   copied verbatim. Python compares the blocks (whitespace aside). A mismatch
@@ -206,6 +224,12 @@ limits stops new alerts and preserves the Orchestrator checkpoints.
 Orchestrator reviews gaps and saved leads. Reusing a route needs a new mechanism
 and a test within budget. Explicit panel requests still proceed. A pending
 panel resumes its previous round.
+
+**Planning and proof ownership.** Hybrid compares the live Tight checkpoint with
+research detours on every decision. It can request the native REFRAME on return.
+Strategists challenge mechanisms. The Decomposer separately audits the implication
+to the original theorem. Any agent can use [DECOMPOSE or STRATEGIZE](docs/guide.md#on-demand-planning)
+for private advice. See [chapter 15](docs/architecture-map.svg#part15).
 
 **Independent checks.** Any agent can use [the on-demand protocol](docs/guide.md#on-demand-verifier).
 A fresh Detailed Verifier sees the claim, evidence and verified dependencies.
@@ -389,8 +413,8 @@ strategist seat.
 
 | Tier | Agents |
 | --- | --- |
-| strategist | the strategist seats and Orchestrator, the strategy judge, the Loose prover |
-| architect | composer, key prover, regulator; also the single prover, the verifiers and the writeup |
+| strategist | the strategist seats, Key Prover, strategy judge and Loose prover |
+| architect | decomposer, regulator; also the single prover, the verifiers and the writeup |
 | worker | detail prover |
 | librarian | literature survey and proof summary |
 
@@ -536,7 +560,10 @@ callers use instead of re-deriving the rules themselves:
 | --- | --- |
 | `code/settings.py` | Every setting for a run: the live overlay (`.qed-parallel.json`), then the project config, then `config.yaml`, with one table of limits. `config.yaml` is the only source of defaults. |
 | `code/roles.py` | Resolving an agent's or a strategist seat's tier, model and effort, the same way for the runner, the panel, the writeup and the UI. |
-| `code/agent_runner.py` | The agent-call seam. Every agent asks through `agent_runner.call`. Production installs the CLI runner wrapped in layers (ledger, delegated-slot wait, concurrency limit); tests install `agent_runner.Scripted`, which answers from a script. |
+| `code/hybrid_engine.py` | The one Hybrid loop. Every Hybrid agent call goes through `hybrid_engine.ask`; a run from before the engine is upgraded once on Continue. |
+| `code/hybrid_dispatch.py` | Board delivery in Hybrid: one receipt per message and recipient (`receipt`), with one rule for its states (`advance`). |
+| `code/hybrid_store.py` · `code/hybrid_commands.py` | The `research/hybrid/` records (`folder`, `read`, `write`, locked job updates); the `qed` grammar, the three-part prompt (`assemble`) and seat mail (`mail`). |
+| `code/agent_runner.py` | The agent-call seam. Tight and Loose agents ask through `agent_runner.call`, whose Board guidance counts as read only once the call returns. Production installs the CLI runner wrapped in layers (ledger, delegated-slot wait, concurrency limit); tests install `agent_runner.Scripted`, which answers from a script. |
 | `code/subagents.py` | Serving `qed-subagents` requests, as a layer of that seam. |
 | `code/strategies.py` | The strategy map and the route portfolio: `assign`, `settle`, `steer`, `apply_steering`, `decide_switch`, budgets and pauses. |
 | `code/chair_control.py` | What the Orchestrator may do when the operator asks: validate a `qed-control` block, and queue panel rounds and step jumps for the runner. |
@@ -552,7 +579,14 @@ through the scripted runner, with no model.
 
 ## Credits
 
-The fork borrows from published work:
+QED itself is the work of **Chenyang An, Qihao Ye, Minghao Pan and Jiayun Zhang**
+([proofQED/QED](https://github.com/proofQED/QED), [paper](https://arxiv.org/abs/2604.24021)).
+This fork keeps their method and builds on their code: the literature survey, the
+decomposition and its provers, the Regulator, the structural and detailed verification
+passes, the mathematical guidance, the standalone verifier and the problem format. Their five
+[expert-verified results](docs/upstream-results.md) were produced with upstream QED.
+
+The fork also borrows from published work:
 
 - **OpenAI, [prompt used for "A Proof of the Cycle Double Cover
   Conjecture"](https://cdn.openai.com/pdf/04d1d1e4-bc75-476a-97cf-49055cd98d31/cdc_prompt.pdf)**: the architecture is loosely based on it. Its search
@@ -580,6 +614,15 @@ The fork borrows from published work:
   faster for little extra compute, which backs running several routes and
   branches in parallel rather than one at a time.
 
+- **Lance Martin, [*Unhobbling agent harnesses*](https://claude.dev/blog/unhobbling-agent-harnesses/)**
+  (claude.dev, December 2026): guides the Hybrid redesign
+  (`docs/hybrid-institution.md`). Harness structure that decides for capable
+  models should go (the pause ladder was removed), hard limits stay as
+  backstops, roles should not be fixed by the program, and checks belong on
+  finished work against clear criteria. QED does not show agents quota or
+  token meters: its brakes measure shared provider quota, which project token
+  counts cannot report reliably (ADR 0003).
+
 - **Simon Patole, [Agent Flow](https://github.com/patoles/agent-flow)** (Apache-2.0): the Activity
   **Flow** view is a copy of its web visualizer, adapted to QED, in
   `ui/web/src/vendor/agent-flow` with its license, trademark notice and a list
@@ -598,3 +641,18 @@ The fork borrows from published work:
 ### Research ownership and stop behavior
 
 [Chapter 13](docs/architecture-map.svg#part13) shows how an agent's question becomes a reviewed investigation. The [design](docs/research-design.md#research-ownership) covers durable ownership, authority, the family graph, branch execution and promotion. See [the guide](docs/guide.md#three-ways-to-stop) for Safe Stop Now, the cooperative wrap-up option used by quota brakes.
+
+## Research projects and the Key Prover
+
+The Key Prover now leads Loose sessions as well as conceptual proof assignments. A single
+picker controls it. Legacy call names and Board aliases keep old histories readable.
+Research proposals share the existing subproject reservation and stop protocol. Separate
+records for paused work preserve negative findings, ownership and reactivation criteria.
+Custom assignments can keep one role's model and tools while changing the mathematical
+specialty. See [the guide](docs/guide.md#research-questions-and-ownership) and
+[the execution diagram](docs/architecture-map.svg#part14).
+
+
+## Hybrid institution · December 2026
+
+The Hybrid runner uses event-driven sittings and a shared family call limit. Every public colleague can start research in Auto. Human reviewers can make independent decisions on several revisions and join the Board as a researcher. The Teacher consolidates results, while Strategists can question the framing. The old numbered decision loop is gone: a run from before the engine is upgraded once on Continue, keeping a proof accepted under its journal and retiring unfinished old actions with a note. Board delivery has one receipt per message and recipient. See the [notebook](docs/hybrid-institution.md), [diagram](docs/hybrid-map.svg) and [operator guide](docs/guide.md#hybrid-mode).

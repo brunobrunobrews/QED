@@ -53,9 +53,11 @@ def _path(output_dir: str, name: str) -> str:
 
 
 def _read_json(path: str, default):
+    # Only a missing file is empty. A busy or damaged one must raise: writers
+    # load, append and save, so an empty default would erase the whole bank.
     try:
         return read_json(path)
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return default
 
 
@@ -71,6 +73,8 @@ def load(output_dir: str, *, assignments: dict | None = None) -> list[dict]:
     lemmas = _read_json(_path(output_dir, "lemmas.json"), [])
     for lem in lemmas:   # entries written before kinds / dependencies / rounds existed
         lem.setdefault("kind", "lemma")
+        if lem["kind"] == "failed_approach" and lem["status"] == "verified":
+            lem["status"] = "reported"
         lem.setdefault("depends", [])
         lem.setdefault("round", 0)
         # Legacy banks have only an attempt number. Never infer a strategy
@@ -140,6 +144,8 @@ def add(output_dir: str, author: str, statement: str, attempt: int, revision: in
     one if duplicate). ``depends``: bank ids it relies on; if one of them is
     refuted, this entry is demoted to proposed."""
     kind = kind if kind in KINDS else "lemma"
+    if kind == "failed_approach":
+        status = "reported"
     depends = [d.strip().upper() for d in (depends or []) if d and d.strip()]
     statement = (statement or "").strip()
     if not statement:
@@ -196,7 +202,7 @@ def prune_missing(output_dir: str) -> list[str]:
         return []
     with _lock(output_dir):
         lemmas = load(output_dir)
-        keep = [l for l in lemmas if exists(l["source"]["tag"])]
+        keep = [l for l in lemmas if exists(l["source"]["tag"]) or (l["source"]["attempt"] == 0 and l.get("independent"))]
         for l in keep:
             l["used_in_passing"] = [t for t in l["used_in_passing"] if exists(t)]
             l["used_in_failing"] = [t for t in l["used_in_failing"] if exists(t)]
@@ -225,7 +231,7 @@ def set_status(output_dir: str, lemma_id: str, status: str, note: str = "") -> N
     with _lock(output_dir):
         lemmas = load(output_dir)
         for lem in lemmas:
-            if lem["id"] == lemma_id:
+            if lem["id"] == lemma_id and not (lem["kind"] == "failed_approach" and status == "verified"):
                 lem["status"] = status
                 if note:
                     lem["note"] = note
@@ -349,7 +355,7 @@ def visible(lemmas: list[dict], attempt: int, hide_on_rewrite: bool = True,
                          else source["attempt"] == attempt)
         if reviewed is not None:
             # No early leaks through general labels or failure summaries.
-            if same_strategy or (lem["status"] == "verified" and source["attempt"] in reviewed):
+            if same_strategy or (lem["status"] in ("verified", "reported") and source["attempt"] in reviewed):
                 out.append(lem)
             continue
         shared = (lem["status"] == "verified" and lem["scope"] == "general") or \
@@ -533,7 +539,7 @@ def prover_section(output_dir: str, handle: str, attempt: int, revision: int, pr
     if lemmas and can_search:
         n_ver = sum(l["status"] == "verified" for l in lemmas)
         parts += [
-            prompt_text.load("shared/bank#find", verified=n_ver, proposed=len(lemmas) - n_ver, bank_md=bank_md),
+            prompt_text.load("shared/bank#find", verified=n_ver, proposed=sum(l["status"] == "proposed" for l in lemmas), bank_md=bank_md),
             prompt_text.load("shared/bank#entries"),
             prompt_text.load("shared/bank#cite"),
         ]
@@ -597,7 +603,7 @@ def judgment_section(output_dir: str, tag: str) -> str:
 def _markdown(output_dir: str, lemmas: list[dict]) -> str:
     stats = _read_json(_path(output_dir, "stats.json"), {"proofs": [], "citing": []})
     n, c = len(stats["proofs"]), len(stats["citing"])
-    by = {s: sum(l["status"] == s for l in lemmas) for s in ("proposed", "verified", "refuted", "archived")}
+    by = {s: sum(l["status"] == s for l in lemmas) for s in ("proposed", "verified", "refuted", "archived", "reported")}
     lines = ["# Lemma Bank", "",
              f"{len(lemmas)} lemmas: " + ", ".join(f"{v} {k}" for k, v in by.items()) + ".",
              f"Bank usage: {c} of {n} finished proofs cited it"

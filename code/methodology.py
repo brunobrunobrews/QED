@@ -7,6 +7,7 @@ import tempfile
 
 import board
 import chair_branch
+import hybrid_store
 import knowledge
 import ledger
 import model_runner
@@ -23,6 +24,11 @@ def evidence(out, notes):
         text = json.dumps(value, ensure_ascii=False)
         rows[key] = text if len(text) <= size else text[:size] + " [excerpt]"
 
+    import research_landscape
+    import hybrid_store
+    for group, data in hybrid_store.diagnostics(out).items():
+        add("hybrid/"+group, data[-40:] if isinstance(data,list) else data, 10000)
+    add("portfolio", research_landscape.portfolio(out), 6000)
     calls = ledger.entries(out)
     for i, c in list(enumerate(calls, 1))[-40:]:
         add(f"call/{i}", {k: c.get(k) for k in ("ts", "call", "seconds", "ok", "activity")}, 450)
@@ -33,10 +39,14 @@ def evidence(out, notes):
     for msg in board.read_all(out)[-20:]:
         add(f"board/{msg['id']}", {k: msg.get(k) for k in ("ts", "from", "type", "text")})
     import decision_inbox
-    folder = Path(out, "research", "hybrid")
+    folder = hybrid_store.folder(out)
     for n in sorted(int(p.stem) for p in folder.glob("*.json") if re.fullmatch(r"[1-9][0-9]{0,8}",p.stem))[-12:]:
         row = sp.read_object(folder/f"{n}.json")
         activity = decision_inbox.view(out,n)
+        jobs = row.get("jobs") or []
+        if isinstance(jobs, list) and jobs:
+            add(f"ownership/{n}", [dict(owner=j.get("resume") or j.get("to") or j.get("custom"),
+                purpose=str(j.get("question", ""))[:230]) for j in jobs if isinstance(j, dict)], 2000)
         add(f"decision/{n}", dict(action=row.get("action"), reason=row.get("reason"),
             tools=activity.get("tools"), subjects=[p["subject"] for p in activity.get("progress",[])],
             requests=[(m["kind"],m["acknowledged"]) for m in activity.get("messages",[])]))

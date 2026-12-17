@@ -88,6 +88,7 @@ export interface TopBarProps {
   connectionStatus: ConnectionStatus
   // Stats
   agentCount: number
+  usage?: {cost:number; unknown:number; count:number}
   totalTokens: number
   // Panel toggles
   showFileAttention: boolean
@@ -101,7 +102,7 @@ export interface TopBarProps {
 }
 
 export const TopBar = memo(function TopBar({
-  sessions, selectedSessionId, sessionsWithActivity,
+  usage, sessions, selectedSessionId, sessionsWithActivity,
   onSelectSession, onCloseSession,
   isVSCode, connectionStatus,
   agentCount, totalTokens,
@@ -127,13 +128,13 @@ export const TopBar = memo(function TopBar({
       <div className="flex-1" />
 
       {/* Right-side info/controls */}
-      <div className="flex items-center gap-4 flex-shrink-0" style={{ color: COLORS.textMuted }}>
+      <div className="qed-flow-stats flex items-center gap-4 flex-shrink-0" style={{ color: COLORS.textMuted }}>
         {isVSCode && <ConnectionIndicator status={connectionStatus} />}
-        <span>{agentCount} agents</span>
+        <span>{agentCount} {agentCount === 1 ? 'agent' : 'agents'}</span>
         <span>
-          {formatTokens(totalTokens)} tokens
+          {usage && !usage.count ? "Usage pending" : formatTokens(totalTokens) + " tokens"}
           <span style={{ color: COLORS.complete + '65', marginLeft: 4 }}>
-            ~${agentCost(totalTokens).toFixed(2)}
+            {usage ? (usage.cost ? '$'+usage.cost.toFixed(2)+(usage.unknown?' partial':'') : '') : '~$'+agentCost(totalTokens).toFixed(2)}
           </span>
         </span>
 
@@ -150,7 +151,7 @@ export const TopBar = memo(function TopBar({
             activeColor={{ bg: COLORS.costActiveBg, text: COLORS.complete }}
             style={{ background: showCostOverlay ? undefined : 'transparent', border: 'none' }}
           >
-            $Cost
+            {usage ? "Usage" : "$Cost"}
           </ToggleButton>
         </div>
 

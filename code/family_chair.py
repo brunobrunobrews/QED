@@ -192,14 +192,18 @@ async def consult(out, config, tracker, event, task, packet):
         family = context(out, root, chain, event)
         seat = roles.agent(cfg, "strategist")
         family["model"] = {k: seat.get(k) for k in ("provider", "model", "reasoning_effort")}
-        data = dict(packet, allocation=family, resources=resources(out))
+        import research_landscape
+        import institution
+        data = dict(packet, allocation=family, resources=resources(out),
+                    history_matches=institution.recall(out, packet),
+                    portfolio=research_landscape.portfolio(out))
         answer = await private_review.ask(out, cfg, tracker, "chair", mandate(cfg, root) + "\n" + task, data)
         await safe_stop.checkpoint()
         if authority(out) != (root, chain):
             raise ValueError("Delegation changed during family review.")
         receipt = dict(project=family["requester"], event=event, key=packet.get("key"),
                        model=family["model"],
-                       **{k: answer[k] for k in ("action", "kind", "reason", "test", "stop_if")
+                       **{k: answer[k] for k in ("action", "kind", "reason", "test", "stop_if", "survived", "obstacle", "resume_when")
                           if isinstance(answer.get(k), str)})
         folder = knowledge.folder(root) / "allocations"
         folder.mkdir(exist_ok=True)

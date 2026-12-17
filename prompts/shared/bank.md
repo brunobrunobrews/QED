@@ -4,7 +4,7 @@ A bank of results from earlier work in this run is available: <<verified>> verif
 
 ## [entries]
 
-Entries are lemmas, partial results, counterexamples to sublemmas, and records of failed approaches (check these before betting on an idea).
+Entries are lemmas, partial results, counterexamples to sublemmas, and records of failed approaches (check these before betting on an idea). Reported failures describe research history. BLOCKED leaves the claim open. A route refutation applies only under the stated assumptions.
 
 ## [cite]
 

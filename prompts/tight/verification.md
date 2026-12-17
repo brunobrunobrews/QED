@@ -1,5 +1,6 @@
 ## [screen]
 
+Which definite defect, if any, rules this proof out?
 You are the SCREENING pass of a two-stage verification cascade. A separate,
 independent full-effort verifier decides acceptance; your job is to reject,
 cheaply, proofs that contain a definite defect.

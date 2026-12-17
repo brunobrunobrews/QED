@@ -8,6 +8,7 @@ import agent_runner
 import board
 import hitl
 import investigations
+import research_projects as rp
 import knowledge
 import private_review
 import prompt_text
@@ -17,7 +18,7 @@ import strategies
 import subprojects as sp
 
 REQUEST = re.compile(r"```qed-tight[ \t]*\r?\n(.*?)\r?\n```", re.S)
-STAGES = ("survey", "map", "plan", "prove", "verify", "regulate", "pipeline", "investigate")
+STAGES = ("survey", "map", "plan", "prove", "verify", "regulate", "pipeline", "investigate", "subproject")
 
 
 @dataclass
@@ -40,6 +41,8 @@ def parse(reply):
         req = None
     if not isinstance(req, dict) or req.get("stage") not in STAGES:
         return {"error": "Return a valid qed-tight request with a supported stage."}
+    if req["stage"] == "subproject":
+        return dict(stage="subproject", project=req.get("project"))
     if req["stage"] == "investigate":
         if not isinstance(req.get("orders"), list) or not req["orders"]:
             return {"error": "Include investigation orders."}
@@ -95,7 +98,8 @@ class Round:
 
     def instructions(self):
         text = prompt_text.load("loose/research") + "\n" + prompt_text.load("investigations#orders")
-        text += "\n" + json.dumps(dict(investigations=investigations.portfolio(self.root)), ensure_ascii=False)
+        text += "\n" + json.dumps(dict(investigations=investigations.portfolio(self.root),projects=rp.portfolio(self.root),
+                                    questions=knowledge.question_brief(self.root)), ensure_ascii=False)
         if self.data["results"]:
             text += "\n" + prompt_text.load("loose/research_results") + "\n" + json.dumps(self.data["results"],ensure_ascii=False)
         return text
@@ -112,11 +116,13 @@ class Round:
         await safe_stop.checkpoint()
         gate = Gate("loose_research", "loose-request-"+key,
                     f"Loose {self.branch} requests {stage}\n"+json.dumps(req,ensure_ascii=False,indent=2))
-        if gate.pending(root,cfg):
+        if stage != "subproject" and gate.pending(root,cfg):
             return gate
         board.post(root, "orchestrator", f"Loose {self.branch} · {stage} · "+req.get("question","Research orders"),
                    to=["human"],type="event",parse_mentions=False,context={"chair_dispatch":"loose-start/"+key})
-        if stage == "investigate":
+        if stage == "subproject":
+            result = await rp.commission(root,cfg,tracker,req.get("project"),"loose/"+key,self.branch)
+        elif stage == "investigate":
             result = await investigations.run(root,cfg,tracker,"loose/"+key,req["orders"])
         else:
             result = await self.tight(pending,cfg,prompts,opts,tracker)

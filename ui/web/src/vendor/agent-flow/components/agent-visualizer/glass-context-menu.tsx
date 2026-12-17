@@ -1,11 +1,10 @@
 'use client'
 
-import { useRef } from 'react'
 import { Z, TIMING } from '../../lib/agent-types'
 import { COLORS } from '../../lib/colors'
 import { GlassCard } from './glass-card'
 import { useClickOutside } from '../../hooks/use-click-outside'
-import { stopPropagationHandlers } from './shared-ui'
+import { stopPropagationHandlers, usePanelPosition } from './shared-ui'
 
 interface ContextMenuProps {
   position: { x: number; y: number }
@@ -19,7 +18,7 @@ interface ContextMenuProps {
 }
 
 export function GlassContextMenu({ position, items, onClose }: ContextMenuProps) {
-  const ref = useRef<HTMLDivElement>(null)
+  const ref = usePanelPosition(position)
 
   useClickOutside(ref, onClose, TIMING.contextMenuDelayMs)
 
@@ -28,9 +27,9 @@ export function GlassContextMenu({ position, items, onClose }: ContextMenuProps)
       ref={ref}
       {...stopPropagationHandlers}
       style={{
-        position: 'fixed',
-        left: position.x,
-        top: position.y,
+        position: 'absolute',
+        maxHeight:'calc(100% - 12px)',
+        overflow:'auto',
         zIndex: Z.contextMenu,
       }}
     >

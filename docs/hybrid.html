@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hybrid research · QED architecture</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1422;--ink:#eff5ff;--text:#c6d4e6;--muted:#a1b6ce;--line:#2c4057;--teal:#64dfcb;--blue:#88baff;--gold:#ffd087}
+*{box-sizing:border-box}html{scroll-padding-top:20px}body{margin:0;background:var(--bg);color:var(--text);font:17px/1.65 "Segoe UI",system-ui,sans-serif}a{color:var(--blue);text-underline-offset:.21em}
+a:hover{color:var(--teal)}main,header,footer{max-width:1180px;margin:auto;padding:0 32px}header{display:flex;align-items:center;gap:24px;padding-block:26px;border-bottom:1px solid var(--line);flex-wrap:wrap}header a:first-child{margin-right:auto;text-decoration:none;color:var(--teal);letter-spacing:.1em;font-weight:800}
+h1,h2,h3,strong{color:var(--ink)}h1,h2,h3{line-height:1.16;letter-spacing:-.025em}h1{font-size:clamp(2.5rem,5vw,4.1rem);margin:14px 0}h2{font-size:clamp(1.7rem,4vw,2.5rem);margin:10px 0 22px}h3{font-size:1.35rem;margin:30px 0 10px}p{margin:10px 0 18px}
+section{padding:46px 0;border-bottom:1px solid var(--line)}.intro{padding-top:62px}.kicker,header,footer{font:600 14px/1.4 Consolas,monospace}.kicker{color:var(--teal);letter-spacing:.1em;text-transform:uppercase}.lede{max-width:860px;font-size:1.35rem;line-height:1.48}.prose{max-width:850px}nav,.tools{display:flex;gap:10px 22px;align-items:center;flex-wrap:wrap}nav{margin-top:30px;font-size:16px}.tools{gap:8px;margin-bottom:14px}
+button{border:1px solid var(--line);border-radius:6px;color:var(--text);background:#142338;font:inherit;font-size:15px;padding:7px 13px;cursor:pointer}button[aria-pressed=true],button:hover{color:#0b1422;background:var(--teal);border-color:var(--teal)}.tools a{margin-left:auto}figure{margin:15px 0}figcaption,small{font-size:15px;color:var(--muted)}figcaption{margin-top:14px}.scroll{overflow:auto}#mapbox{border:1px solid var(--line);border-radius:14px;min-width:780px;overflow:hidden}#mapbox img{width:100%;height:auto;display:block}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:16px;min-width:680px}td,th{padding:15px 16px;vertical-align:top;border-bottom:1px solid var(--line)}th{font-size:14px;color:var(--teal);letter-spacing:.06em;text-transform:uppercase}td:first-child{color:var(--ink);font-weight:600;width:21%}td:last-child{width:36%}code,pre{font: .93em/1.55 Consolas,monospace;color:#c9e1ff;overflow-wrap:anywhere}pre{background:#132237;border:1px solid var(--line);border-radius:10px;padding:20px;white-space:pre-wrap}aside{border-left:3px solid var(--gold);padding:4px 0 4px 20px;max-width:880px;margin:24px 0}aside b,.review .kicker{color:var(--gold)}li{margin:9px 0}footer{padding-block:40px}summary{cursor:pointer;color:var(--blue)}details{margin:20px 0}
+@media(max-width:680px){main,header,footer{padding-inline:18px}section{padding-block:32px}header{gap:14px}.lede{font-size:1.12rem}.tools a{margin:4px 0}header a:first-child{width:100%}}
+@media print{body{background:white;--text:#142338;--ink:#0b1422;--teal:#106257;--blue:#144d8f;--gold:#865b11;--muted:#344664;font-size:11pt}header,nav,.tools{display:none}#map{break-before:page;break-after:page;padding:0}#mapbox{aspect-ratio:auto!important;min-width:0;width:124mm;margin:auto}#mapbox img{transform:none!important}table{min-width:0}tr,aside,h3{break-inside:avoid}code,pre{color:#142338;background:white}}
+</style>
+</head>
+<body>
+<header><a href="architecture.html">Q.E.D. / ARCHITECTURE</a><a href="guide.md">Operator guide</a><a href="research-design.md">Research policy</a><a href="architecture-map.svg">Full Harness map</a></header>
+<main>
+<section class="intro"><div class="kicker">Hybrid · research architecture</div><h1>How colleagues work together</h1>
+<p class="lede">A question can outlive an investigation. A discovery can bring its researchers back.</p>
+<nav><a href="#map">Architecture</a><a href="#actions">Actions</a><a href="#journal">Recovery</a><a href="hybrid-institution.md">Design notebook</a></nav></section>
+<section id="map">
+<div class="kicker">01 / System diagram</div><h2>Follow one research turn</h2>
+<div class="tools" id="buttons" hidden><a href="hybrid-map.svg">Open the full SVG ↗</a></div>
+<figure>
+<div class="scroll"><div id="mapbox"><img src="hybrid-map.svg" width="1440" height="3520" alt="Hybrid research from the opening sitting to independent proof acceptance."></div></div>
+<figcaption id="caption" aria-live="polite">The first three sections describe execution. Follow an idea, a decision and a live event across turns.</figcaption>
+</figure>
+</section>
+<section id="loop"><h2 id="actions">Research across the family</h2>
+<p>Post a question once and return to it when the evidence changes. The first sitting starts from the theorem and human Brief. There is no required opening panel. Each researcher can take the initiative in Auto. Calls wait for available family capacity. HITL holds individual actions for human decisions.</p>
+<div class="scroll"><table><thead><tr><th>Need</th><th>Action</th><th>Result</th></tr></thead><tbody>
+<tr id="independent"><td>A fresh perspective</td><td><code>strategize --independent</code></td><td>A separate Strategist reads the theorem and verified facts without prior judgements.</td></tr>
+<tr><td>A conversation</td><td><code>ask @teacher --wait</code> or <code>invite</code></td><td>A reply can resume a suspended conversation. Its colleague remains available for other questions.</td></tr>
+<tr><td>Other approaches</td><td>Interview, pollinate or <code>thread open seminar</code></td><td>Named interviews, random peers, or brief talks followed by optional questions and shared Coffee.</td></tr>
+<tr><td>An investigation</td><td><code>start investigation</code></td><td>A persistent colleague can save notes, return evidence or park the work.</td></tr>
+<tr><td>A separate theorem</td><td><code>start project --mode hybrid</code> or <code>prove</code></td><td>A child can use Tight, Hybrid or Loose. A proof request uses Tight. A returned result retains its scope.</td></tr>
+<tr><td>Original goal</td><td><code>pipeline</code> or <code>submit</code></td><td>Run the Tight pipeline or submit a complete argument to independent structural and detailed checks.</td></tr>
+</tbody></table></div>
+<h2 id="journal">Sittings, records and recovery</h2>
+<p>Each project has its own research programme. The Family Orchestrator sees competing work and can prioritize, request a checkpoint, park, resume or redirect it. The family shares execution slots and quota brakes. Waiting consumes no slot. A personal interest can occupy spare capacity until requested work needs it.</p>
+<p>The approval inbox lists each action, its initiator and revision. In HITL the director can also join as a researcher, announce interests, receive invitations and contribute on the Board. Only a director action or an approval control carries human authority.</p>
+<p id="questions">The Evidence extractor preserves scoped claims and failures. The Cartographer maps dependencies. The Connector revisits old obstacles. The Teacher maintains a family account. Strategists can question the programme when evidence changes. A separate verification verdict records exactly what was checked.</p>
+<p id="events">The dispatcher tracks messages, waiting conversations, execution IDs and receipts in <code>research/hybrid/</code>. Continue reconciles saved turns and decisions. The transition to idle opens one sitting. A pause needs a reason, Board notice and interim report. An awaited event needs a source.</p>
+<p>After acceptance, the Teacher consolidates the research report and open questions. The Methodologist reviews evidence of lost work, delays and coordination problems. The human can pursue a generalization separately while preserving the original proof.</p></section>
+</main><footer>QED · Hybrid research &nbsp; / &nbsp; <a href="#map">Return to diagram ↑</a></footer>
+<script>
+const box = document.querySelector('#mapbox'), bar = document.querySelector('#buttons')
+const views = [["Full map", 0, 3520, "Opening, capacity, research, memory, authority and outcomes."], ["Opening", 244, 819, "Who chooses the first question?"], ["Capacity", 819, 1290, "Who gets the next slot?"], ["Research", 1300, 1712, "What can run concurrently?"], ["Memory", 1720, 2160, "How does a discovery travel?"], ["Authority", 2170, 2580, "Who intervenes?"], ["Outcomes", 2590, 3510, "What survives the run?"]]
+for (const [name,top,bottom,caption] of views) {
+ const b=document.createElement('button')
+ b.textContent=name
+ b.type='button'
+ b.setAttribute('aria-pressed',String(top===0))
+ b.onclick=()=>{
+   for(const other of bar.querySelectorAll('button')) other.setAttribute('aria-pressed', String(b===other))
+   box.style.aspectRatio='1440 / '+(bottom-top)
+   box.firstElementChild.style.transform='translateY('+(-100*top/3520)+'%)'
+   document.querySelector('#caption').textContent=caption
+ }
+ bar.insertBefore(b,bar.lastElementChild)
+}
+bar.hidden=false
+</script>
+</body></html>

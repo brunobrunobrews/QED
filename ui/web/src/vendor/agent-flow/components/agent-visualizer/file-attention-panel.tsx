@@ -16,9 +16,10 @@ export function FileAttentionPanel({ visible, fileAttention, onClose, onOpenFile
   if (!visible) return null
 
   const files = Array.from(fileAttention.values())
-    .sort((a, b) => b.totalTokens - a.totalTokens)
-
-  const maxTokens = Math.max(...files.map(f => f.totalTokens), 1)
+  const priced = files.some(f=>f.totalTokens>0)
+  const weight = (f: FileAttention) => priced ? f.totalTokens : f.edits+f.reads
+  files.sort((a,b) => weight(b)-weight(a) || b.lastAccessed-a.lastAccessed)
+  const maxTokens = Math.max(...files.map(weight), 1)
 
   return (
     <SlidingPanel
@@ -42,11 +43,11 @@ export function FileAttentionPanel({ visible, fileAttention, onClose, onOpenFile
             </div>
           )}
           {files.map((file) => {
-            const heatRatio = file.totalTokens / maxTokens
+            const heatRatio = weight(file) / maxTokens
             const heatColor = heatRatio > 0.7 ? COLORS.error :
               heatRatio > 0.4 ? COLORS.tool :
                 COLORS.holoBase
-            const canOpen = onOpenFile && file.path.startsWith('/')
+            const canOpen = onOpenFile && /^(?:[^/]+\/)?qed:/.test(file.path)
             const displayPath = truncatePath(file.path)
 
             return (
@@ -59,7 +60,10 @@ export function FileAttentionPanel({ visible, fileAttention, onClose, onOpenFile
                   cursor: canOpen ? 'pointer' : undefined,
                 }}
                 onClick={canOpen ? () => onOpenFile(file.path) : undefined}
-                title={canOpen ? file.path : undefined}
+                role={canOpen ? 'button' : undefined}
+                tabIndex={canOpen ? 0 : undefined}
+                onKeyDown={e=>{if(canOpen && (e.key==='Enter'||e.key===' ')){e.preventDefault();e.stopPropagation();onOpenFile(file.path)}}}
+                title={file.path}
               >
                 {/* Filename */}
                 <div className="flex items-center justify-between">

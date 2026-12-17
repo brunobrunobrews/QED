@@ -122,6 +122,7 @@ async def run_independent_verifier(
     role_cfg: dict,
     tracker=None,
     call_name: str = "independent_verifier",
+    instructions: str | None = None,
 ) -> tuple[bool, str]:
     """Run one fresh-context adversarial verification pass on *proof_file*."""
     verify_rules = os.path.join(output_dir, "human_help", "additional_verify_rule_global.md")
@@ -144,6 +145,7 @@ async def run_independent_verifier(
         claude_opts=opts,
         tracker=tracker,
         call_name=call_name,
+        instructions=instructions,
     )
     text = _read(report_file)
     if not text.strip() and (reply or "").strip():

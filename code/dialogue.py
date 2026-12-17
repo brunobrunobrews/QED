@@ -64,7 +64,7 @@ def guidance(out, sender, cfg=None, *, private=False, hybrid_decision=False):
     return hints + "Your address: @" + board.public_handle(sender) + "\n"
 
 
-REQUEST = re.compile(r"```qed-(ping|pollinate|interview)[ \t]*\r?\n(.*?)\r?\n```", re.S)
+REQUEST = re.compile(r"```qed-(consult|ping|pollinate|interview)[ \t]*\r?\n(.*?)\r?\n```", re.S)
 
 
 def command(text):
@@ -179,7 +179,7 @@ async def discuss(out, cfg, tracker, sender, kind, data, source, runner=None):
             import tempfile
             with agent_runner.activity(handle=role, address=target, mode=kind, task=kind.upper() + " · @" + target,
                                        subject=subject), tempfile.TemporaryDirectory(prefix="qed-talk-") as tmp:
-                reply = await (runner or agent_runner.current())(
+                reply = await private_review.assisted(runner or agent_runner.current(), _planning_root=out,
                     agent_role_cfg=dict(seminar.model(cfg, role), tools=[], permission_mode="plan"),
                     config=cfg, tracker=tracker, working_dir=tmp, instructions=instructions,
                     prompt=json.dumps(payload, ensure_ascii=False), call_name=f"exchange_{kind}_{key[:12]}_{i}")

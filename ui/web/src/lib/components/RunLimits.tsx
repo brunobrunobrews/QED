@@ -57,7 +57,7 @@ export function RunLimits({ controls, meta, refresh, query }: {
     <h3>Research and quota</h3>
     {showResidency && typeof quick.prover_residency === 'boolean' && <div className="sw-row sub">
       <div><strong>Prover Residency</strong>
-        <div className="fhelp">Let Key, Detail, Single and Loose Provers follow useful leads within an assignment.
+        <div className="fhelp">Let Key, Detail and Single Provers follow useful leads within an assignment.
           Turn off to keep them focused on the requested proof. Applies from the next assignment in every mode.</div>
       </div>
       <div className="limit-action"><b>{quick.prover_residency ? 'On' : 'Off'}</b>
@@ -84,13 +84,13 @@ export function RunLimits({ controls, meta, refresh, query }: {
       </div>
     </>}
     {showResearch && quick.quota_only && <>
-      {!controls?.subprojects?.origin && <>
+      {quick.chair_led ? <>
         <div className="sw-row sub">
           <div><strong>Hybrid mode</strong>
-            <div className="fhelp">Select Hybrid in the mode pill to let the Orchestrator choose up to {quick.branch_capacity ?? 4} concurrent research assignments, independently of Tight strategy slots.</div>
+            <div className="fhelp">Any colleague can open an investigation, convene a Seminar or propose a subproject. HITL holds new work in Research → Inbox. Waiting releases capacity.</div>
           </div>
         </div>
-      </>}
+      </> : <>
       <div>
         <strong>Orchestrator reviews</strong>
         <div className="fhelp">The Orchestrator reviews each strategy judgment and every {quick.review_every} failed checks.
@@ -100,10 +100,10 @@ export function RunLimits({ controls, meta, refresh, query }: {
       <div><strong>Focused research</strong>
         <div className="fhelp">The Orchestrator can commission one assignment in this branch's slot.
           HITL asks first. Turning off a mode cancels its assignment.</div>
-      </div>
+      </div></>}
         <div className="sw-row sub">
           <div><strong>SEMINAR</strong>
-            <div className="fhelp">The Orchestrator can convene a seminar when progress stalls or at {quick.seminar_chance}% of routine reviews.
+            <div className="fhelp">{quick.chair_led ? 'Any colleague may invite the family to discuss a question.' : 'The Orchestrator can convene a seminar when progress stalls or at '+quick.seminar_chance+'% of routine reviews.'}
               Family contributors, including provers from unsuccessful branches, give brief talks.
               Optional Q&amp;A and one shared Coffee follow. Allow three calls per participant plus the Orchestrator’s summary.</div>
           </div>
@@ -112,21 +112,21 @@ export function RunLimits({ controls, meta, refresh, query }: {
               onChange={v => update({ seminar: v })} />
           </div>
         </div>
-        <div className="sw-row sub">
-          <div><strong>Bounded Loose research</strong>
-            <div className="fhelp">Allow a separate Loose researcher to revisit saved work. HITL asks first.
-              {quick.branches > 1 && ' Multiple slots also require permission for competing research.'}</div>
+        {!quick.chair_led && <><div className="sw-row sub">
+          <div><strong>Loose subprojects in Tight mode</strong>
+            <div className="fhelp">Let a Tight research review lend its slot to a Key Prover with a persistent session and independent proof checks. HITL asks before launch.
+              {quick.branches > 1 && ' With multiple strategy slots, also enable Parallel Loose subprojects below.'}</div>
           </div>
-          <Switch label="Bounded Loose research" checked={!!quick.hybrid} disabled={busy}
+          <Switch label="Loose subprojects in Tight mode" checked={!!quick.hybrid} disabled={busy}
             onChange={v => update({ hybrid: v })} />
         </div>
         <div className="sw-row sub">
-          <div><strong>Competing Loose research</strong>
-            <div className="fhelp">Allow a Loose test alongside Tight work when two or more strategy slots are configured. This can use more quota.</div>
+          <div><strong>Parallel Loose subprojects</strong>
+            <div className="fhelp">Allow a Loose child alongside other Tight branches when two or more strategy slots are configured. This can use more quota.</div>
           </div>
-          <Switch label="Competing Loose research" checked={!!quick.competing} disabled={busy || !quick.hybrid}
+          <Switch label="Parallel Loose subprojects" checked={!!quick.competing} disabled={busy || !quick.hybrid}
             onChange={v => update({ competing: v })} />
-        </div>
+        </div></>}
     </>}
     {typeof quick.adversarial !== 'boolean' && <div role="alert">Research settings are unavailable. Update the running Harness server to use these controls.</div>}
     {showAdversarial && typeof quick.adversarial === 'boolean' && <div className="sw-row sub">

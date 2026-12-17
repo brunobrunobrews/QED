@@ -89,14 +89,14 @@ export function useSelectionState(deps: {
     }
   }, [agents, clearOtherSelections])
 
-  const handleToolCallClick = useCallback((toolCallId: string | null) => {
+  const handleToolCallClick = useCallback((toolCallId: string | null, point?:ScreenPos) => {
     setSelectedToolCallId(toolCallId)
     if (toolCallId) {
       // Only cross-clear when making a positive selection
       clearOtherSelections('tool')
       const tool = toolCalls.get(toolCallId)
       if (tool) {
-        setSelectedToolScreenPos({ x: tool.x, y: tool.y })
+        setSelectedToolScreenPos(point ?? { x: tool.x, y: tool.y })
         // Snapshot data so popup persists after tool card fades
         setSelectedToolData({
           id: tool.id, toolName: tool.toolName, state: tool.state, args: tool.args,
@@ -109,14 +109,14 @@ export function useSelectionState(deps: {
     }
   }, [toolCalls, clearOtherSelections])
 
-  const handleDiscoveryClick = useCallback((discoveryId: string | null) => {
+  const handleDiscoveryClick = useCallback((discoveryId: string | null, point?:ScreenPos) => {
     setSelectedDiscoveryId(discoveryId)
     if (discoveryId) {
       // Only cross-clear when making a positive selection
       clearOtherSelections('discovery')
       const disc = discoveries.find(d => d.id === discoveryId)
       if (disc) {
-        setSelectedDiscoveryScreenPos({ x: disc.x, y: disc.y })
+        setSelectedDiscoveryScreenPos(point ?? { x: disc.x, y: disc.y })
         // Snapshot data so popup persists after discovery card fades
         setSelectedDiscoveryData({
           id: disc.id, type: disc.type, label: disc.label, content: disc.content, agentId: disc.agentId,
@@ -129,10 +129,12 @@ export function useSelectionState(deps: {
   }, [discoveries, clearOtherSelections])
 
   const handleContextMenu = useCallback((e: React.MouseEvent, type: 'agent' | 'edge' | 'canvas', id?: string) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const x = e.clientX - rect.left, y = e.clientY - rect.top
     if (type === 'agent' && id) {
-      setContextMenu({ x: e.clientX, y: e.clientY, agentId: id })
+      setContextMenu({ x,y, agentId: id })
     } else if (type === 'canvas') {
-      setContextMenu({ x: e.clientX, y: e.clientY })
+      setContextMenu({ x,y })
     } else {
       setContextMenu(null)
     }

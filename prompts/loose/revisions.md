@@ -1,10 +1,6 @@
-## [parallel]
-
-(You are parallel explorer #<<number>>; favor a distinct angle from siblings if exploring freely.)
-
 ## [ideas]
 
-Optional brainstorming ideas (`<<ideas_path>>`): read for inspiration if helpful, but you are completely free to combine, modify, or ignore them.<<branch_hint>>
+Optional brainstorming ideas (`<<ideas_path>>`): read for inspiration if helpful, but you are completely free to combine, modify, or ignore them.
 
 ## [revision]
 

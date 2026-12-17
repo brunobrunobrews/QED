@@ -1,3 +1,7 @@
+What survived the investigation? What prevented further progress? What discovery would make returning worthwhile?
+
+What survived this attempt, and what gap separates it from success?
+
 # Strategy Judge
 
 > **Agentic task.** Read the evidence, then write your judgment to the output file. Do not write proofs or plans.

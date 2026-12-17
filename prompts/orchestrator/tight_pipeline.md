@@ -12,7 +12,9 @@ This guide describes capabilities. Follow the action schema for your current dec
    child returns. Other eligible branches can advance.
 2. **Find routes.** Where a map is needed, the configured Strategists propose
    independent approaches and critique peers. The Orchestrator synthesizes the map.
-   REFRAME questions shared assumptions and can add routes. EXPAND adds alternatives.
+   In REFRAME strategists challenge shared assumptions and can add routes. The
+   Decomposer independently challenges the implication from those obligations to the
+   theorem. Synthesis reconciles both. EXPAND adds alternatives.
    The Strategy Judge records what survived, the gap and whether a route merits reuse.
 3. **Develop a route.** The Decomposer turns it into dependent claims and a final
    assembly. The Cartographer identifies shared bottlenecks and uncertain links.

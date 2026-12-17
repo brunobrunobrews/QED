@@ -67,12 +67,37 @@ function ResearchNote({ projectId, path }: { projectId: string; path: string }) 
   </details>;
 }
 
+function PromoteAssignment({projectId, number, address, question}: {
+  projectId: string; number: number; address: string; question: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  return <details className="fam-portfolio">
+    <summary>Promote @{address} to subproject</summary>
+    <form onSubmit={async event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      setBusy(true);
+      try {
+        await api.promoteAssignment(projectId, number, address, String(data.get('question')), String(data.get('mode')));
+        setMessage('Saved in Projects. The Orchestrator can activate it at a checkpoint.');
+      } catch (err: any) { setMessage(err.message); } finally { setBusy(false); }
+    }}>
+      <label>Independent objective with hypotheses<textarea required name="question" defaultValue={question} /></label>
+      <label>Mode<select name="mode"><option value="loose">Loose</option><option value="tight">Tight</option><option value="hybrid">Hybrid</option></select></label>
+      <button type="submit" disabled={busy} className="btn-pill">Create parked subproject</button>
+      <small>Includes reports through this action and available assignment files. No model call or change to active work.</small>
+      <span role="status">{message}</span>
+    </form>
+  </details>;
+}
+
 type Step = NonNullable<Journal['steps']>[number];
 type Call = { call: string; seconds: number; ts: string };
 
 /** One saved decision: the reason in brief, the full record when opened. */
-function Decision({ projectId, version, step, call, open, toggle, formatDuration }: {
-  projectId: string; version: string; step: Step; call?: Call; open: boolean; toggle: () => void;
+function Decision({ projectId, version, step, call, running, open, toggle, formatDuration }: {
+  projectId: string; version: string; step: Step; call?: Call; running: boolean; open: boolean; toggle: () => void;
   formatDuration: (seconds: number) => string;
 }) {
   const [detail, setDetail] = useState<Journal>();
@@ -89,7 +114,8 @@ function Decision({ projectId, version, step, call, open, toggle, formatDuration
     <button type="button" className="oj-head" aria-expanded={open} onClick={toggle}>
       <span className="oa-line">
         <span className="badge accent">#{step.number} · {step.action}</span>
-        {!step.done && <span className="muted">action unfinished</span>}
+        <span className="muted">{step.done ? 'Completed' : running ? 'In progress' : 'Pending'}
+          {step.expected != null && ` · ${step.received}/${step.expected} branch reports`}</span>
         {call && <span className="muted mono" title="Decision call duration and finish time">{formatDuration(call.seconds)} · {call.ts}</span>}
       </span>
       {!open && step.reason && <span className="oj-clamp">{step.reason}</span>}
@@ -100,6 +126,7 @@ function Decision({ projectId, version, step, call, open, toggle, formatDuration
           {detail?.guidance?.number && <Requests data={detail.guidance} />}
           {typeof row.assignment === 'object' && <details><summary>Assignments and reports</summary>
             <pre className="oa-scroll">{JSON.stringify({ assignments: row.assignment, reports: row.reports }, null, 2)}</pre></details>}
+          {row.assignments?.map(a => <PromoteAssignment key={a.address} projectId={projectId} number={row.number} {...a} />)}
           {row.reason && <MathText block text={row.reason} />}
           {row.memo && <><div className="sub-cap">Research handoff</div><MathText block text={row.memo} /></>}
           {detail?.files?.map(path => <ResearchNote key={path} path={path} projectId={projectId} />)}
@@ -114,8 +141,9 @@ function Decision({ projectId, version, step, call, open, toggle, formatDuration
 }
 
 /** The Orchestrator's decisions as a journal, newest first, with the call in progress on top. */
-export function OrchestratorActivity({ projectId, version, calls, now, formatDuration }: {
+export function OrchestratorActivity({ projectId, version, calls, now, running, formatDuration }: {
   projectId: string; version: string; calls: Call[];
+  running: boolean;
   now?: { task: string; elapsed: string; waiting?: boolean } | null;
   formatDuration: (seconds: number) => string;
 }) {
@@ -131,7 +159,7 @@ export function OrchestratorActivity({ projectId, version, calls, now, formatDur
       if (live) { setJournal(data); setJournalError(''); }
     }, err => { if (live) setJournalError(err.message); });
     return () => { live = false; };
-  }, [projectId, version]);
+  }, [projectId, version, running, now?.task]);
 
   useEffect(() => {
     if (!now) { setCurrent(undefined); return; }
@@ -167,7 +195,7 @@ export function OrchestratorActivity({ projectId, version, calls, now, formatDur
               refresh={() => setReload(n => n + 1)} />}
           </div>
         </li>}
-        {steps.map(step => <Decision key={step.number} projectId={projectId} version={version} step={step}
+        {steps.map(step => <Decision key={step.number} projectId={projectId} version={version} step={step} running={running}
           call={calls.find(c => c.call === 'hybrid_strategist_' + step.number)} formatDuration={formatDuration}
           open={open === step.number} toggle={() => setOpen(open === step.number ? null : step.number)} />)}
         {!now && !steps.length && <li className="muted">No saved decisions yet.</li>}

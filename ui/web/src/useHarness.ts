@@ -6,7 +6,7 @@ import type { Prefs } from './lib/views/SettingsView';
 import { useRunSounds } from './lib/runSounds';
 import { useRunNotices } from './lib/runNotices';
 
-type LensId = 'overview' | 'routes' | 'proof' | 'activity' | 'board' | 'magi';
+type LensId = 'research' | 'overview' | 'routes' | 'proof' | 'activity' | 'board' | 'magi';
 
 // Owned above both themes so a theme change never reconnects the socket or reloads a run.
 export function useHarness() {
@@ -18,6 +18,11 @@ export function useHarness() {
 
   const [screen, setScreen] = useState<'workspace' | 'settings' | 'defaults'>('workspace');
   const [lens, setLens] = useState<LensId>('overview');
+
+  const hybrid = !!project?.controls?.institution;
+  useEffect(() => {
+    if (!hybrid && lens === 'research') setLens('overview');
+  }, [hybrid, lens]);
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'running' | 'open' | 'proved'>('all');
@@ -128,18 +133,30 @@ export function useHarness() {
   // Initial load + live WebSocket
   useEffect(() => {
     api.getPrefs().then(applyPrefs).catch(() => {});
-    refreshList();
     refreshDefaults();
+    // Bursts of file changes can arrive faster than a large project snapshot.
+    // Keep one background refresh in flight and one trailing update.
+    let busy = false, pending = false, disposed = false;
+    let trailing: number | undefined;
     const sync = () => {
-      if (document.hidden) return;
-      refreshList();
-      if (activeIdRef.current) refreshProject();
+      if (disposed || document.hidden) return;
+      if (busy) { pending = true; return; }
+      window.clearTimeout(trailing);
+      pending = false;
+      busy = true;
+      void Promise.all([refreshList(), activeIdRef.current ? refreshProject() : undefined]).finally(() => {
+        busy = false;
+        if (pending && !disposed) trailing = window.setTimeout(sync, 400);
+      });
     };
+    sync();
     const closeWs = connectWs(sync);
     const timer = window.setInterval(sync, 15000);
     document.addEventListener('visibilitychange', sync);
     window.addEventListener('focus', sync);
     return () => {
+      disposed = true;
+      window.clearTimeout(trailing);
       closeWs();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', sync);

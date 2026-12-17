@@ -187,7 +187,18 @@ def select(out, plan, picks):
     """Keep only the chosen participants, in roster order. A pick is a seat id or a
     role, which selects every seat of that role. Work of seats left out is not marked
     as presented, so a later seminar can still hear it."""
-    picks = {board.ALIASES.get(p.lower(), p) for p in picks or []}
+    if not isinstance(picks, list) or not picks or not all(isinstance(p, str) and p.strip() for p in picks):
+        raise ValueError("Provide a list of eligible Seminar seat IDs or roles. Omit agents for everyone.")
+    eligible = set(plan["speakers"]) | {s["role"] for s in plan["seats"].values()}
+    chosen = set()
+    for raw in picks:
+        name = raw.strip().removeprefix("@")
+        if "/" not in name:
+            name = "strategist" if name.lower() == "orchestrator" else board.ALIASES.get(name.lower(), name.lower())
+        if name not in eligible:
+            raise ValueError(f"Unknown or unavailable Seminar participant: {raw}. Choose from seminar_cost.speakers.")
+        chosen.add(name)
+    picks = chosen
     kept = [k for k in plan["speakers"] if k in picks or plan["seats"][k]["role"] in picks]
     if len(kept) < 2:
         raise ValueError("Choose at least two participants with work to present.")

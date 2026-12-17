@@ -1,11 +1,14 @@
 """Knowledge Bank shared by one attached project family. Local lemma IDs never cross a proof boundary."""
 from __future__ import annotations
 
+from collections import Counter
 import prompt_text
 import json
 from pathlib import Path
+from itertools import islice, zip_longest
 import re
 
+import institution
 import lemma_bank
 import repair_comparison
 import investigations
@@ -65,7 +68,12 @@ def records(out, *, local=False):
     """Read at consultation time, so refutations, releases and revisions take effect."""
     for root in ([Path(out)] if local else family(out)):
         pid = root.name
+        for path in (root/"research"/"hybrid"/"verdicts").glob("*.json"):
+            if not path.is_symlink() and (review_record:=sp.read_object(path)):
+                yield dict(id=pid+"/review-"+path.stem,kind="review",status="recorded",
+                           statement=review_record)
         yield from investigations.records(root)
+        replay = institution.index(root)
         for item in lemma_bank.load(str(root)):
             if item["status"] == "archived":
                 continue
@@ -74,6 +82,7 @@ def records(out, *, local=False):
                        statement=item["statement"], source=item.get("source"), depends=item.get("depends", []),
                        evidence=(item.get("independent") or {}).get("evidence",""))
         routes = strategies.statuses(str(root)) if (root / "strategies").is_dir() else {}
+        yield from institution.closeouts(root, routes)
         for sid, e in routes.items():
             for report in reversed(e.get("judgments") or []):
                 j = strategies.full_report(str(root), sid, report)
@@ -88,13 +97,34 @@ def records(out, *, local=False):
                     continue
                 kind = {"teacher": "debrief", "graph": "dependencies", "note": "finding",
                         "finding": "assignment"}[path.stem.split("-")[0]]
+                if kind == "finding":
+                    value = institution.enrich(replay, path.stem, value)
+                    if value.get("category") in ("observation","technique","conjecture","negative_result","counterexample") and not value.get("question"):
+                        kind = value["category"]
+                if kind == "finding" and value.get("question"):
+                    kind = "question"
                 if kind == "assignment" and (value.get("assignment") or {}).get("kind") in ("seminar", "conference"):
                     value["assignment"]["kind"] = "seminar"
                     import seminar
                     value["steps"] = seminar.contributions(value.get("steps", []))
                 yield dict(id=f"{pid}/{path.stem}", kind=kind,
-                           status="provisional" if kind in ("finding", "assignment") else "advisory",
+                           status="provisional" if kind == "assignment" or (path.stem.startswith("note-") and kind != "question") else "advisory",
                            statement=value)
+        yield from institution.decisions(root)
+
+
+def related(query, documents, limit=6):
+    """Rank candidate references by shared terms. This cannot establish a mathematical link."""
+    def terms(value):
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        return {w for w in re.findall(r"[^\W_]+", text.casefold()) if len(w) >= 3 and w not in {
+            "the", "and", "for", "are", "with", "from", "this", "that", "which", "test",
+            "question", "claim", "gap", "proof", "what", "why", "how", "conditions", "evidence"}}
+    words = terms(query)
+    matches = {key: terms(doc) & words for key, doc in documents.items()}
+    counts = Counter(w for group in matches.values() for w in group)
+    scores = {key:sum(1 / counts[w] for w in sorted(group)) for key, group in matches.items() if group}
+    return sorted(scores, key=lambda k: (-scores[k], k))[:limit]
 
 
 def search(out, question, limit=6, *, evidence=True):
@@ -148,31 +178,105 @@ def overview(out):
 NOTE = re.compile(r"^```qed-finding[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.M | re.S)
 
 
-def save_note(out, actor, data, *, state=None):
+def questions(out, *, local=False):
+    """Read only the attached family's actual notes. A bank ID is never a path supplied by a model."""
+    for root in ([Path(out).resolve()] if local else family(out)):
+        replay = institution.index(root)
+        for path in (root / "research").glob("note-*.json"):
+            if path.is_symlink():
+                continue
+            try:
+                stamp = path.stat().st_mtime_ns
+            except OSError:
+                continue
+            data = institution.enrich(replay, path.stem, sp.read_object(path))
+            if data.get("question"):
+                yield f"{root.name}/{path.stem}", data, stamp
+
+
+def linked_tests(out):
+    """Match source IDs to tests in any currently attached workspace, including closed tests."""
+    links = {}
+    for root in family(out):
+        for row in investigations.read(root)["tasks"].values():
+            if not row.get("questions"):
+                continue
+            latest = next((r for r in reversed(row["returns"]) if not r["superseded"]), {})
+            for q in row["questions"]:
+                links.setdefault(q, []).append(dict(id=f"{root.name}/{row['id']}", state=row["state"],
+                    test=row["test"], unresolved=latest.get("unresolved", [])))
+    return links
+
+
+def outstanding(tests):
+    """A completed test can leave premises open. Active work already has a destination."""
+    if any(t["state"] in ("active", "authorized", "waiting") for t in tests):
+        return []
+    return [t for t in tests if t["unresolved"] or t["state"] in ("blocked", "paused")]
+
+
+def question_brief(out, limit=6):
+    """The newest unanswered questions, interleaved so a busy project cannot crowd out siblings."""
+    by_project, revisit = {}, []
+    links = linked_tests(out)
+    for key, note, _ in sorted(questions(out), key=lambda item: (-item[2], item[0])):
+        if key in links:
+            pending = outstanding(links[key])
+            if pending:
+                revisit.append(dict(id=key, question=note["question"], tests=pending))
+            continue
+        summary = {k:note[k] for k in ("actor","address","question","conditions","why","challenge","test","interested","retrospective")
+                   if k in note}
+        by_project.setdefault(key.partition("/")[0], []).append(dict(id=key, **summary))
+    total = sum(map(len, by_project.values()))
+    interleaved = (item for group in zip_longest(*by_project.values()) for item in group if item)
+    return dict(unassigned=total, recent=list(islice(interleaved, limit)),
+                still_open=len(revisit), revisit=revisit[:limit])
+
+
+def save_note(out, actor, data, *, state=None, address=None, call=None, route=None):
     """Only the harness sets identity, scope and status. A note grants no authority."""
     if not isinstance(data, dict):
         return
+    def present(key):
+        return isinstance(data.get(key), str) and bool(data[key].strip())
     keys = ("claim", "conditions", "evidence", "next")
-    if not all(isinstance(data.get(k), str) and data[k].strip() for k in keys):
+    inquiry = ("question", "conditions", "evidence", "why")
+    if all(map(present, inquiry)):
+        note = {k:data[k].strip() for k in (*keys, "question", "why", "challenge", "test") if present(k)}
+        if type(data.get("interested")) is bool:
+            note["interested"] = data["interested"]
+    elif all(map(present, keys)):
+        note = {k: data[k].strip() for k in keys}
+    else:
         return
-    note = {k: data[k].strip() for k in keys}
-    note.update(actor=actor, status="provisional")
+    categories = ("observation", "technique", "conjecture", "negative_result", "counterexample")
+    if data.get("category") in categories:
+        note["category"] = data["category"]
+    note.update(institution.text(data, "survived", "obstacle", "resume_when"))
+    for k, value in (("address", address), ("call", call), ("route", route)):
+        if value:
+            note[k] = value
+    note.update(actor=actor, status="advisory" if "question" in note else "provisional")
     if state and Path(state.output_dir).resolve() == Path(out).resolve():
         note.update(attempt=state.attempt, revision=state.revision, proof=state.proof,
                     branch=state.branch, strategy=strategies.assigned(out, state.attempt))
-    path = folder(out) / ("note-" + review.digest(note) + ".json")
+    # A legacy replay without address metadata must resolve to the same original observation.
+    identity = note if "question" in note else {k:v for k,v in note.items() if k not in ("address","call","route")}
+    path = folder(out) / ("note-" + review.digest(identity) + ".json")
     if not path.exists():
         sp.write(path, note)
     return note
 
 
-def collect(out, actor, response):
+def collect(out, actor, response, *, address=None, route=None):
     """Separate optional notes from required proof, map, tool or verdict syntax."""
     if "```qed-finding" not in (response or ""):
         return response
     for block in NOTE.finditer(response):
         try:
-            save_note(out, actor, json.loads(block[1]), state=review.CURRENT_STATE.get())
+            save_note(out, actor, json.loads(block[1]), state=review.CURRENT_STATE.get(),
+                      address=address, call=actor, route=route)
         except (ValueError, OSError):
             continue
     body = NOTE.sub("", response).strip()
@@ -216,12 +320,24 @@ def notes(out, attempt, limit=4):
 
 
 async def consult(out, config, tracker, question):
+    import research_landscape
     hits = search(out, question)
     if not hits:
         return "No matching family records. This is not evidence that the claim is open."
+    # A request by exact Bank ID should retrieve the other end of a handoff as well.
+    links = linked_tests(out)
+    related_ids = set()
+    for hit in hits:
+        if hit["kind"] == "question":
+            related_ids.update(t["id"] for t in links.get(hit["id"], []))
+        elif hit["kind"] == "investigation":
+            related_ids.update(hit["statement"].get("questions", []))
+    related_ids.difference_update(h["id"] for h in hits)
+    if related_ids:
+        hits.extend(islice((r for r in records(out) if r["id"] in related_ids), 6))
     reply = await review.ask(out, config, tracker, "teacher",
         prompt_text.load("teacher#question")+"\n"+prompt_text.load("investigations#teacher"),
-        dict(question=question, records=hits))
+        dict(question=question, records=hits, family_overview=research_landscape.portfolio(out)["teacher"]))
     return json.dumps(dict(answer=reply.get("answer"), sources=hits),ensure_ascii=False)
 
 
@@ -235,11 +351,13 @@ async def map_event(out, config, tracker, key, work):
     if saved.get("fingerprint") != fingerprint:
         goal = sp.read(Path(out,"problem.tex"))
         references = [row for row in search(out,goal+" "+str(work)[:2000],evidence=False)
-                      if row["id"] != f"{Path(out).name}/{path.stem}" and (row["kind"] not in ("debrief", "finding", "assignment"))]
+                      if "/note-" not in row["id"] and row["kind"] != "decision" and row["id"] != f"{Path(out).name}/{path.stem}" and (row["kind"] not in ("debrief", "finding", "assignment", "question"))]
+        notes = {r["id"]:r["statement"] for r in records(out) if "/note-" in r["id"]}
+        matches = related([goal, work], notes)
         task = prompt_text.load("cartographer")+"\n"+prompt_text.load("investigations#map")
         claims = investigations.map_claims(out,key,work)
         packet = dict(goal=goal, stage=key, work=work, knowledge=references, claims=claims,
-                      investigations=investigations.portfolio(out))
+                      advisory_notes={k:notes[k] for k in matches}, investigations=investigations.portfolio(out))
         if prior:
             packet["previous"] = prior
             task += "\n\n" + prompt_text.load("cartographer_repairs")
@@ -250,6 +368,10 @@ async def map_event(out, config, tracker, key, work):
                  and e.get("confidence") in ("low","medium","high")
                  and e.get("relation") in ("requires","sufficient","equivalent","generalizes","weakens",
                                           "contradicts","alternative","suggests")] if isinstance(edges,list) else []
+        # Advisory references use exact family IDs. A question is never a necessary proof step.
+        valid = [edge for edge in valid if all("/note-" not in endpoint or
+                 (endpoint in matches and edge["relation"] == "suggests")
+                 for endpoint in (edge["from"], edge["to"]))]
         chart = dict(fingerprint=fingerprint, edges=valid, claims=claims, test=answer.get("test") or "")
         if key.startswith("plan-") and isinstance(work, dict) and type(work.get("revision")) is int:
             revision = work["revision"]
@@ -281,7 +403,7 @@ async def debrief(out, config, tracker, sid, attempt, judgment):
     record["investigations"] = investigations.portfolio(out)
     result = await review.ask(out,config,tracker,"teacher",
         prompt_text.load("teacher#attempt")+"\n"+prompt_text.load("investigations#teacher"),record)
-    sp.write(path,dict(source=f"{sid}/{attempt}", **{k:result.get(k) for k in ("learned","warning","next_test")}))
+    sp.write(path,dict(source=f"{sid}/{attempt}", **{k:result.get(k) for k in ("learned","warning","next_test","resume_when")}))
 
 
 def conclusion(parent, row):

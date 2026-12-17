@@ -1,10 +1,10 @@
 'use client'
 
-import { useRef, type ReactNode } from 'react'
+import { useRef, useLayoutEffect, type ReactNode } from 'react'
 import { Z } from '../../lib/agent-types'
 import { COLORS } from '../../lib/colors'
 import { useClickOutside } from '../../hooks/use-click-outside'
-import { clampPopupPosition } from '../../lib/clamp-popup-position'
+
 import { GlassCard } from './glass-card'
 
 // ─── Stop Propagation Handlers ──────────────────────────────────────────────
@@ -69,9 +69,30 @@ interface DetailPopupProps {
   children: ReactNode
 }
 
-export function DetailPopup({ position, width, estimatedHeight, onClose, children }: DetailPopupProps) {
+// Flow may occupy just a small fraction of the browser viewport.
+export function usePanelPosition(position:{x:number;y:number}, centered=false) {
   const ref = useRef<HTMLDivElement>(null)
-  const { left, top } = clampPopupPosition(position, width, estimatedHeight)
+  useLayoutEffect(() => {
+    const el = ref.current
+    const frame = el?.offsetParent
+    if (!el || !frame) return
+    function place() {
+      if (!el || !frame) return
+      const fit = (v:number,max:number) => Math.max(6, Math.min(v,max-6))
+      el.style.left = fit(position.x-(centered ? el.offsetWidth/2 : 0), frame.clientWidth-el.offsetWidth)+'px'
+      el.style.top = fit(position.y+(centered ? 16 : 0), frame.clientHeight-el.offsetHeight)+'px'
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(frame)
+    observer.observe(el)
+    return () => observer.disconnect()
+  },[position.x,position.y,centered])
+  return ref
+}
+
+export function DetailPopup({ position, width, estimatedHeight, onClose, children }: DetailPopupProps) {
+  const ref = usePanelPosition(position,true)
 
   useClickOutside(ref, onClose)
 
@@ -79,7 +100,7 @@ export function DetailPopup({ position, width, estimatedHeight, onClose, childre
     <div
       ref={ref}
       {...stopPropagationHandlers}
-      style={{ position: 'absolute', left, top, width, zIndex: Z.detailCard }}
+      style={{ position: 'absolute', width, maxWidth:'calc(100% - 12px)', maxHeight:'calc(100% - 12px)', overflow:'auto', zIndex: Z.detailCard }}
     >
       <GlassCard visible={true}>
         {children}
@@ -120,6 +141,9 @@ export function SlidingPanel({
         pointerEvents: visible ? 'auto' : 'none',
         zIndex,
         width,
+        maxWidth:'calc(100% - 16px)',
+        maxHeight:'calc(100% - 52px)',
+        overflow:'auto',
         ...style,
       }}
     >

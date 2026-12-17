@@ -397,14 +397,14 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 </AnimatePresence>
               </div>
 
-              <div className="pop-anchor">
+              {harnessMode !== 'loose' && <div className="pop-anchor">
                 <button
                   type="button"
                   className="btn-pill chip-drop"
                   onClick={() => setOpenPop((p) => (p === 'branches' ? 'none' : 'branches'))}
-                  title={harnessMode === 'hybrid' ? 'The Orchestrator chooses how many research branches to run. Adjust Tight slots here.' : 'Parallel strategy slots, including attached subprojects'}
+                  title={harnessMode === 'hybrid' ? 'The family shares concurrent calls. Adjust Tight strategy slots here.' : 'Parallel strategy slots, including attached subprojects'}
                 >
-                  <span>{harnessMode === 'hybrid' ? 'Branches · Auto' : quick.branches === 1 ? '1 strat' : `${quick.branches}× par`}</span>
+                  <span>{harnessMode === 'hybrid' ? 'Tight · ' + quick.branches + (quick.branches === 1 ? ' slot' : ' slots') : quick.branches === 1 ? '1 strat' : `${quick.branches}× par`}</span>
                   <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M6 9l6 6 6-6" />
                   </svg>
@@ -414,7 +414,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                     <motion.div key="br-pop" className="pop-card br-pop" style={{ maxHeight: 'min(55vh, 27rem)', overflowY: 'auto' }} {...POP_MOTION}>
                       {harnessMode === 'hybrid' && <>
                         <div className="pop-cap">Hybrid research</div>
-                        <div className="muted">The Orchestrator chooses up to {quick.branch_capacity ?? 4} concurrent assignments per turn.</div>
+                        <div className="muted">Research can follow many questions. The family shares a call limit set in Settings. The slots below apply only to Tight strategies.</div>
                       </>}
                       <div className="pop-cap">Parallel Tight strategies</div>
                       <div className="muted">Each attached subproject uses one parent slot.</div>
@@ -448,7 +448,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                     </motion.div>
                   ) : null}
                 </AnimatePresence>
-              </div>
+              </div>}
 
               {quick.harness_mode === 'loose' && (
               <div className="pop-anchor">
@@ -486,14 +486,12 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 >
                   Tight
                 </button>
-                {!(mode === 'project' && project?.controls?.subprojects?.origin) && (
                   <button type="button" className={harnessMode === 'hybrid' ? 'on' : undefined}
                     disabled={running}
-                    title="The Orchestrator chooses research branches, specialists and when to use Tight"
+                    title="Colleagues initiate research and share discoveries. The Orchestrator coordinates priorities."
                     onClick={() => pickQuick({ harness_mode: 'hybrid' })}>
                     Hybrid
                   </button>
-                )}
                 <button
                   type="button"
                   className={quick.harness_mode === 'loose' ? 'on' : undefined}
@@ -517,7 +515,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 <button
                   type="button"
                   className={quick.hitl_mode === 'hitl' ? 'on' : undefined}
-                  title={harnessMode === 'hybrid' ? 'Review each proposed research action before it runs' : quick.harness_mode === 'loose' ? 'Pause after brainstorming and before proof revisions' : 'Pause after strategy map and plans for human approval'}
+                  title={harnessMode === 'hybrid' ? 'Review new investigations, subprojects, Seminars and submissions. Join as a researcher in Research → People.' : quick.harness_mode === 'loose' ? 'Pause after brainstorming and before proof revisions' : 'Pause after strategy map and plans for human approval'}
                   onClick={() => pickQuick({ hitl_mode: 'hitl' })}
                 >
                   HITL

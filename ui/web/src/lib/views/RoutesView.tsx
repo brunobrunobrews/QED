@@ -55,13 +55,13 @@ function SeminarRecord({ data }: { data: any }) {
   </>;
 }
 
-function KnowledgeBank({ projectId }: { projectId: string }) {
+export function KnowledgeBank({ projectId, expanded = false }: { projectId: string; expanded?: boolean }) {
   const [bank, setBank] = useState<Awaited<ReturnType<typeof api.knowledge>>>();
   const [error, setError] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [limit, setLimit] = useState(25);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(expanded);
   useEffect(() => {
     if (!open || !projectId) return;
     let stopped = false;
@@ -81,16 +81,22 @@ function KnowledgeBank({ projectId }: { projectId: string }) {
   const hits = useMemo(() => {
     const words = query.toLowerCase().trim().split(/\s+/);
     return (bank?.entries || []).filter(item => {
+      if (filter === 'reviews' && item.kind !== 'review') return false;
       if (filter === 'verified' && item.status !== 'verified') return false;
       if (filter === 'local' && !item.id.startsWith(bank!.local + '/')) return false;
-      if (filter === 'research' && !['judgment','debrief','dependencies','finding','assignment','claim','investigation'].includes(item.kind)) return false;
+      if (filter === 'research' && !['review','judgment','debrief','dependencies','finding','question','assignment','claim','investigation','observation','technique','negative_result','conjecture','decision','closeout','counterexample'].includes(item.kind)) return false;
+      if (filter === 'memory' && !['closeout','decision'].includes(item.kind)) return false;
+      if (filter === 'retrospective' && !item.statement?.retrospective && !item.id.includes('/teacher-retrospective-')) return false;
+      if (filter === 'questions' && item.kind !== 'question') return false;
+      if (filter === 'revisit' && !item.revisit) return false;
+      if (filter === 'unassigned' && (item.kind !== 'question' || item.tests?.length)) return false;
       if (filter === 'investigations' && item.kind !== 'investigation') return false;
       if (filter === 'open' && (item.kind !== 'investigation' || ['obsolete','resolved'].includes(item.statement?.state))) return false;
       const text = JSON.stringify(item).toLowerCase();
       return words.every(w => text.includes(w));
     });
   }, [bank, query, filter]);
-  return <details className="card" style={{ padding: 16, marginBottom: 12 }} onToggle={e => setOpen(e.currentTarget.open)}>
+  return <details open={open} className="card" style={{ padding: 16, marginBottom: 12 }} onToggle={e => setOpen(e.currentTarget.open)}>
     <summary style={{ cursor: 'pointer' }}><strong>Knowledge Bank</strong> <span className="muted"> / Project family</span></summary>
     {open && <>
       <p>Search the records available to the Teacher. Check assumptions before reusing another project's result. Lemma IDs apply only in their home project.</p>
@@ -99,6 +105,9 @@ function KnowledgeBank({ projectId }: { projectId: string }) {
           style={{ flex: '1 1 16rem', minWidth: 0 }} onChange={e => { setQuery(e.target.value); setLimit(25); }} />
         <select aria-label="Filter knowledge" value={filter} onChange={e => { setFilter(e.target.value); setLimit(25); }}>
           <option value="all">All records</option><option value="verified">Verified only</option>
+          <option value="reviews">Verification reports</option><option value="memory">Decisions and closeouts</option><option value="retrospective">Retrospective</option>
+          <option value="questions">Research questions</option><option value="unassigned">Questions without a linked test</option>
+          <option value="revisit">Questions with unfinished tests or open premises</option>
           <option value="open">Open investigations</option><option value="investigations">All investigations</option>
           <option value="research">Research and judgments</option><option value="local">This project</option>
         </select>
@@ -129,12 +138,20 @@ function KnowledgeBank({ projectId }: { projectId: string }) {
       {hits.slice(0, limit).map(item => {
         const data = item.statement;
         const seminar = item.kind === "assignment" && data?.assignment?.seminar;
-        const title = typeof data === 'string' ? data : data?.claim || data?.learned || data?.test || data?.assignment?.question;
+        const title = typeof data === 'string' ? data : data?.statement || data?.question || data?.claim || data?.learned || data?.test || data?.assignment?.question || data?.reason || data?.obstacle || data?.survived;
         const details = typeof data === 'object' && data ? data : { ...item, id: undefined, status: undefined, kind: undefined, statement: undefined };
         return <details key={item.id} style={{ paddingBlock: 10, overflowWrap: 'anywhere' }}>
           <summary style={{ cursor: 'pointer' }}>
             <span className={'badge ' + (item.status === 'verified' ? 'ok' : statusTone(item.status))}>{item.status}</span>
+            {item.kind === 'review' && <span className="badge">{data.verdict} · {data.scope}</span>}
             <strong> {seminar ? "SEMINAR" : item.kind} </strong><span className="mono">{item.id}</span>
+            {item.kind === 'question' && <div style={{marginBlock:6}}>
+              <strong>{data.address ? '@' + data.address : data.actor}</strong>
+              {data.retrospective && ' · Recovered next step · Check later work'}
+              {data.interested === true && ' · Available to follow up'}
+              {item.revisit && ' · Revisit'}
+              {item.tests?.length ? ' · ' + item.tests.length + ' linked test(s)' : ' · No linked test'}
+            </div>}
             {item.kind === 'investigation' && <div style={{marginBlock:6}}>
               <strong>{data.state}</strong> · @{data.owner} · {data.authority} · {data.routes.join(', ') || 'Project'}
               <div>{data.test}</div>
@@ -146,6 +163,13 @@ function KnowledgeBank({ projectId }: { projectId: string }) {
             {typeof value === 'object' ? <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(value, null, 2)}</pre> :
               <p><MathText text={String(value)} /></p>}
           </div> : null)}
+          {item.kind === 'question' && item.tests?.map((test: {id:string; state:string; test?:string; unresolved?:string[]}) =>
+            <div key={test.id} style={{marginBlock:12}}>
+              <strong>{test.state}</strong> · {test.id} <CopyPill value={test.id} />
+              {test.test && <MathText text={test.test} block />}
+              {!!test.unresolved?.length && <><strong>Open premises</strong>
+                <ul>{test.unresolved.map((text,i) => <li key={i}><MathText text={text} /></li>)}</ul></>}
+            </div>)}
           <CopyPill value={item.id} />
         </details>;
       })}
@@ -266,7 +290,8 @@ export function RoutesView({ routes, onSteer, project, refresh, onOpenProject }:
         <div className="empty card">
           <h3>No strategy map yet</h3>
           <p>
-            {skin.copy.mapEmpty} You can steer preferred or forbidden approaches in the bar below first.
+            {project?.meta?.harness_mode === 'hybrid' ? 'A map is optional in Hybrid. Open Research to follow active questions or start a discussion below.' :
+              <>{skin.copy.mapEmpty} You can steer preferred or forbidden approaches in the bar below first.</>}
           </p>
         </div>
       ) : (

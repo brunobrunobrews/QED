@@ -162,11 +162,14 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
         token = dp.CURRENT_STATE.set(state)
         try:
             text = dp.agent_instructions(self.out, "key_prover")
+            unsent = dp.agent_instructions(self.out, "key_prover")
+            board.commit_reads(board.claim_reads())  # what agent_runner.call does once the call returns
             again = dp.agent_instructions(self.out, "key_prover")
         finally:
             dp.CURRENT_STATE.reset(token)
         self.assertIn("Check the boundary case first.", text)
         self.assertNotIn("Not yours.", text)
+        self.assertIn("Check the boundary case first.", unsent)
         self.assertNotIn("Check the boundary case first.", again)
 
     def test_loose_revision_keeps_the_brief_and_ideas(self):

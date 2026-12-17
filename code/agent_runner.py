@@ -78,10 +78,11 @@ async def call(*args, **kwargs) -> str:
             kwargs["instructions"] = (named.get("instructions") or "") + "\nFrom the human Brief:\n" + "\n".join(lines)
     if out and handle and "## Agent board" not in (named.get("instructions") or ""):
         # Pipeline, Loose and writeup roles do not build the Tight agent prompt.
-        messages = board.unread_for(out, handle, cursor="@".join(filter(None, (handle, model_runner.branch()))))
+        messages = board.unread_for(out, handle, cursor="@".join(filter(None, (handle, model_runner.branch()))),
+                                    defer=True)
         if addr and addr != handle:
             seen = {m["id"] for m in messages}
-            messages = sorted(messages + [m for m in board.unread_for(out, addr) if m["id"] not in seen],
+            messages = sorted(messages + [m for m in board.unread_for(out, addr, defer=True) if m["id"] not in seen],
                               key=lambda m: m["id"])
         if messages:
             kwargs["instructions"] = (kwargs.get("instructions") or "") + "\n## Directed guidance\n" + board.format_messages(messages)
@@ -111,9 +112,14 @@ async def call(*args, **kwargs) -> str:
     mode = settings.harness_mode(named.get("config"))
     if mode == "tight" and not call_name.startswith("loose_"):
         job["assignment"] = "pipeline"
+    # Includes reads gathered while the caller built this prompt (decomposition_prover).
+    reads = board.claim_reads()
     with activity(**job, mode=mode, route=route,
                   attempt=state.attempt if state else None):
-        return await with_tools(current(), args, kwargs)
+        result = await with_tools(current(), args, kwargs)
+    # Only a call that returned has seen its messages; a failed one gets them again.
+    board.commit_reads(reads)
+    return result
 
 
 async def with_tools(runner, args, kwargs, *, read_only=False):

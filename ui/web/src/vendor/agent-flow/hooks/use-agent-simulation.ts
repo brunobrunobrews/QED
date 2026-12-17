@@ -9,17 +9,18 @@ import {
   type TimelineEntry,
 } from '../lib/agent-types'
 import { MOCK_SCENARIO } from '../lib/mock-scenario'
-import { TOOL_CARD_W, TOOL_CARD_H, FORCE, TOOL_SLOT, BUBBLE_VISIBLE_S, MODEL_FAMILY_CONTEXT, DEFAULT_CONTEXT_SIZE, FALLBACK_CONTEXT_SIZE, ANIM_SPEED } from '../lib/canvas-constants'
+import { AGENT_SPAWN_DISTANCE, TOOL_MIN_DISPLAY_S, TOOL_CARD_W, TOOL_CARD_H, FORCE, TOOL_SLOT, BUBBLE_VISIBLE_S, MODEL_FAMILY_CONTEXT, DEFAULT_CONTEXT_SIZE, FALLBACK_CONTEXT_SIZE, ANIM_SPEED } from '../lib/canvas-constants'
 import { forceSimulation, forceLink, forceManyBody, forceCenter, forceCollide, type Simulation } from 'd3-force'
 
 import type { SimulationState, ForceNode, ForceLink, UseAgentSimulationOptions } from './simulation/types'
-import { createEmptyState, MAX_EVENT_LOG } from './simulation/types'
+import { createEmptyState } from './simulation/types'
 import { processEvent, type ProcessEventContext } from './simulation/process-event'
 import { computeNextFrame } from './simulation/animate'
 import { snapVisualState } from './simulation/snap-visual-state'
 import { shouldCommitFrame } from './simulation/ui-throttle'
 
 export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
+  const consumed = useRef<typeof options.externalEvents>(undefined)
   const { useMockData = true, externalEvents, onExternalEventsConsumed, sessionFilter, sessionFilterRef: externalFilterRef, disable1MContext = false } = options
   const internalFilterRef = useRef(sessionFilter)
   internalFilterRef.current = sessionFilter
@@ -55,7 +56,7 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
       .force('charge', forceManyBody().strength(FORCE.chargeStrength))
       .force('center', forceCenter(0, 0).strength(FORCE.centerStrength))
       .force('collide', forceCollide(FORCE.collideRadius))
-      .force('link', forceLink<ForceNode, ForceLink>([]).id(d => d.id).distance(FORCE.linkDistance).strength(FORCE.linkStrength))
+      .force('link', forceLink<ForceNode, ForceLink>([]).id(d => d.id).distance(d => d.orbit ?? FORCE.linkDistance).strength(FORCE.linkStrength))
       .alphaDecay(FORCE.alphaDecay)
       .velocityDecay(FORCE.velocityDecay)
       .on('tick', () => {
@@ -97,7 +98,8 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
 
     const links: ForceLink[] = edges
       .filter(e => e.type === 'parent-child')
-      .map(e => ({ id: e.id, source: e.from, target: e.to }))
+      .map(e => ({ id: e.id, source: e.from, target: e.to,
+        orbit: agents.get(e.to)?.project ? 560 : agents.get(e.from)?.project ? 230 : FORCE.linkDistance }))
 
     sim.nodes(nodes)
     const linkForce = sim.force('link') as ReturnType<typeof forceLink> | undefined
@@ -105,48 +107,6 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
     sim.alpha(0.3).restart()
     for (let i = 0; i < 15; i++) sim.tick()
     sim.stop()
-  }, [])
-
-  // ─── Tool slot placement ─────────────────────────────────────────────────
-  const findToolSlot = useCallback((
-    agent: Agent, agents: Map<string, Agent>,
-    toolCalls: Map<string, ToolCallNode>, currentTime: number,
-  ): { x: number; y: number } => {
-    const visibleBubbles = agent.messageBubbles.filter(b => currentTime - b.time <= BUBBLE_VISIBLE_S)
-    const bubbleRect = visibleBubbles.length > 0 ? {
-      x1: agent.x + 30, y1: agent.y - 30,
-      x2: agent.x + 300, y2: agent.y - 20 + visibleBubbles.length * 60 + 20,
-    } : null
-
-    const overlaps = (cx: number, cy: number) => {
-      if (bubbleRect && cx + TOOL_CARD_W / 2 > bubbleRect.x1 && cx - TOOL_CARD_W / 2 < bubbleRect.x2
-        && cy + TOOL_CARD_H / 2 > bubbleRect.y1 && cy - TOOL_CARD_H / 2 < bubbleRect.y2) return true
-      for (const tc of toolCalls.values()) {
-        if (Math.abs(cx - tc.x) < TOOL_CARD_W && Math.abs(cy - tc.y) < TOOL_CARD_H) return true
-      }
-      return false
-    }
-
-    let outAngle = -Math.PI / 2
-    if (agent.parentId) {
-      const parent = agents.get(agent.parentId)
-      if (parent) {
-        outAngle = Math.atan2(agent.y - parent.y, agent.x - parent.x)
-      }
-    }
-
-    for (let ring = 1; ring <= TOOL_SLOT.maxRings; ring++) {
-      const dist = TOOL_SLOT.baseDistance + ring * TOOL_SLOT.ringIncrement
-      const steps = TOOL_SLOT.baseSteps + ring * TOOL_SLOT.stepsPerRing
-      for (let i = 0; i < steps; i++) {
-        const sweep = (i / (steps - 1) - 0.5) * Math.PI
-        const angle = outAngle + sweep
-        const cx = agent.x + Math.cos(angle) * dist
-        const cy = agent.y + Math.sin(angle) * dist
-        if (!overlaps(cx, cy)) return { x: cx, y: cy }
-      }
-    }
-    return { x: agent.x + Math.cos(outAngle) * TOOL_SLOT.fallbackDistance, y: agent.y + Math.sin(outAngle) * TOOL_SLOT.fallbackDistance }
   }, [])
 
   const getContextWindowSize = useCallback((modelId?: string): number => {
@@ -184,19 +144,17 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
     const deltaTime = Math.min((timestamp - lastTimeRef.current) / 1000, ANIM_SPEED.maxDeltaTime)
     lastTimeRef.current = timestamp
 
+    const prev = frameRef.current
+    if (!prev.isPlaying) return
     // Snapshot and consume external events OUTSIDE the main processing
     // to avoid React strict mode double-invocation clearing them
     let capturedEvents: SimulationEvent[] | null = null
-    if (externalEvents && externalEvents.length > 0 && !useMockData) {
+    if (externalEvents && externalEvents !== consumed.current && externalEvents.length > 0 && !useMockData) {
+      consumed.current = externalEvents
       capturedEvents = externalEvents.slice()
       onExternalEventsConsumed?.()
     }
 
-    const prev = frameRef.current
-    if (!prev.isPlaying) {
-      animationRef.current = requestAnimationFrame(animateRef.current)
-      return
-    }
 
     let newTime = prev.currentTime + deltaTime * prev.speed
     let maxT = Math.max(prev.maxTimeReached, newTime)
@@ -216,7 +174,7 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
     } else {
       while (newEventIndex < currentState.eventLog.length && currentState.eventLog[newEventIndex].time <= newTime) {
         const evt = currentState.eventLog[newEventIndex]
-        currentState = processEventWithContext(evt, currentState)
+        currentState = processEventWithContext(evt, {...currentState, currentTime:evt.time})
         newEventIndex++
       }
     }
@@ -253,10 +211,8 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
 
     // Append new events to log
     if (newEvents.length > 0) {
-      let newLog = currentState.eventLog.concat(newEvents)
-      if (newLog.length > MAX_EVENT_LOG) {
-        newLog = newLog.slice(newLog.length - MAX_EVENT_LOG)
-      }
+      // Trimming the spawn prefix makes later seeks lose agents and their entire transcripts.
+      const newLog = currentState.eventLog.concat(newEvents)
       // In mock mode, eventIndex tracks position in MOCK_SCENARIO (not the log).
       // In live mode, eventIndex tracks position in the event log.
       if (!useMockData) {
@@ -403,7 +359,7 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
     }
     skipForceSyncRef.current = false
 
-    replayState = snapVisualState(replayState, targetTime)
+    replayState = arrangeRadially(snapVisualState(replayState, targetTime))
     replayState.currentTime = targetTime
     replayState.eventIndex = newEventIndex
 
@@ -430,7 +386,10 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
       }
       skipForceSyncRef.current = false
       const t = Math.max(st.currentTime, st.maxTimeReached)
-      st = { ...snapVisualState(st, t), currentTime: t, eventIndex: st.eventLog.length }
+      st = { ...snapVisualState(st, t), currentTime: t, maxTimeReached: t, eventIndex: st.eventLog.length }
+      // QED: replaying a long history leaves the surviving agents wherever gaps opened
+      // among agents that have since gone; spread each parent's children evenly again.
+      st = arrangeRadially(st)
     }
     commitState({ ...st, isPlaying: true })
     setTimeout(() => syncForceSimulation(st.agents, st.edges), 0)
@@ -438,7 +397,7 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
 
   return {
     // Canvas reads frameRef directly for 60fps rendering
-    frameRef,
+    frameRef, eventLog:state.eventLog, eventIndex:state.eventIndex,
     // UI components use React state (updated only on events/user actions)
     agents: state.agents, toolCalls: state.toolCalls,
     particles: state.particles, edges: state.edges,
@@ -452,4 +411,88 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
     updateAgentPosition,
     saveSnapshot, restoreSnapshot,
   }
+}
+
+/** Place siblings along the wider horizontal axis first. Move their open cards with them. */
+function arrangeRadially(state: SimulationState): SimulationState {
+  const {agents} = state
+  const out = new Map(agents)
+  const byParent = new Map<string, Agent[]>()
+  for (const a of agents.values()) {
+    if (!a.parentId || a.pinned || !agents.has(a.parentId)) continue
+    const list = byParent.get(a.parentId) ?? []
+    list.push(a)
+    byParent.set(a.parentId, list)
+  }
+  // Parents first, so grandchildren are placed around their parent's new position.
+  const placeAround = (parentId: string) => {
+    const parent = out.get(parentId)!
+    const kids = (byParent.get(parentId) ?? []).sort((a, b) => a.spawnTime - b.spawnTime)
+    kids.forEach((kid, i) => {
+      const angle = (2 * Math.PI * i) / kids.length + (parent.project ? Math.PI / 2 : 0)
+      out.set(kid.id, {
+        ...kid, vx: 0, vy: 0,
+        x: parent.x + Math.cos(angle) * AGENT_SPAWN_DISTANCE * (kid.project ? 1.85 : agents.get(parentId)?.project ? .82 : 1),
+        y: parent.y + Math.sin(angle) * AGENT_SPAWN_DISTANCE * (kid.project ? 1.85 : agents.get(parentId)?.project ? .82 : 1),
+      })
+      placeAround(kid.id)
+    })
+  }
+  for (const a of agents.values()) if (!a.parentId || !agents.has(a.parentId)) placeAround(a.id)
+  const offset = (id:string) => {
+    const before = agents.get(id), after = out.get(id)
+    return before && after ? {dx:after.x-before.x,dy:after.y-before.y} : {dx:0,dy:0}
+  }
+  const toolCalls = new Map<string,ToolCallNode>()
+  for (const [id,t] of state.toolCalls) {
+    const agent = out.get(t.agentId)
+    if (agent) toolCalls.set(id,{...t,...findToolSlot(agent,out,toolCalls,state.currentTime)})
+  }
+  const discoveries = state.discoveries.map(d=>{
+    const {dx,dy}=offset(d.agentId)
+    return {...d,x:d.x+dx,y:d.y+dy,targetX:d.targetX+dx,targetY:d.targetY+dy}
+  })
+  return {...state, agents:out, toolCalls, discoveries}
+}
+
+function findToolSlot(
+  agent: Agent, agents: Map<string, Agent>,
+  toolCalls: Map<string, ToolCallNode>, currentTime: number,
+): { x: number; y: number } {
+  // All agents can have visible messages, including siblings between this call and its parent.
+  const occupied = [...agents.values()].filter(a => a.state!=='complete').map(a=>({
+    x:a.x,y:a.y, bubbles:a.messageBubbles.filter(b=>currentTime-b.time<=BUBBLE_VISIBLE_S).length
+  }))
+  const cards = [...toolCalls.values()].filter(tc => tc.state==='running' ||
+    currentTime-(tc.completeTime ?? 0) < TOOL_MIN_DISPLAY_S)
+  const overlaps = (cx:number,cy:number) => {
+    for (const node of occupied) {
+      const dx = cx-node.x, dy = cy-node.y
+      if (Math.abs(dx)<TOOL_CARD_W/2+45 && Math.abs(dy)<TOOL_CARD_H/2+56) return true
+      if (node.bubbles && dx+TOOL_CARD_W/2>30 && dx-TOOL_CARD_W/2<300 &&
+          dy+TOOL_CARD_H/2 > -30 && dy-TOOL_CARD_H/2 < node.bubbles*60) return true
+    }
+    return cards.some(tc=>Math.abs(cx-tc.x)<TOOL_CARD_W && Math.abs(cy-tc.y)<TOOL_CARD_H)
+  }
+
+  let outAngle = -Math.PI / 2
+  if (agent.parentId) {
+    const parent = agents.get(agent.parentId)
+    if (parent) {
+      outAngle = Math.atan2(agent.y - parent.y, agent.x - parent.x)
+    }
+  }
+
+  for (let ring = 1; ring <= TOOL_SLOT.maxRings; ring++) {
+    const dist = TOOL_SLOT.baseDistance + ring * TOOL_SLOT.ringIncrement
+    const steps = TOOL_SLOT.baseSteps + ring * TOOL_SLOT.stepsPerRing
+    for (let i = 0; i < steps; i++) {
+      const sweep = (i / (steps - 1) - 0.5) * Math.PI
+      const angle = outAngle + sweep
+      const cx = agent.x + Math.cos(angle) * dist
+      const cy = agent.y + Math.sin(angle) * dist
+      if (!overlaps(cx, cy)) return { x: cx, y: cy }
+    }
+  }
+  return { x: agent.x + Math.cos(outAngle) * TOOL_SLOT.fallbackDistance, y: agent.y + Math.sin(outAngle) * TOOL_SLOT.fallbackDistance }
 }

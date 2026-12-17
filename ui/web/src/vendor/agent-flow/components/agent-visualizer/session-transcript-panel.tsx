@@ -42,6 +42,7 @@ export function SessionTranscriptPanel({
         ? conversation.filter(msg => {
             const q = searchQuery.toLowerCase()
             return msg.content.toLowerCase().includes(q)
+              || (msg.speaker || '').toLowerCase().includes(q)
               || (msg.toolName || '').toLowerCase().includes(q)
           })
         : conversation)
@@ -148,7 +149,8 @@ export function SessionTranscriptPanel({
                     ref={(el) => itemMeasureRef(msg.id, el)}
                     style={{ marginBottom: TRANSCRIPT_GAP }}
                   >
-                    <TranscriptMessage message={msg} searchQuery={searchQuery} assistantLabel={runtimeLabel(runtime)} />
+                    {msg.speaker && msg.type !== 'assistant' && <div className="text-[10px]" style={{color:COLORS.textMuted}}>{msg.speaker}</div>}
+                    <TranscriptMessage message={msg} searchQuery={searchQuery} assistantLabel={msg.speaker || runtimeLabel(runtime)} />
                   </div>
                 ))}
               </div>

@@ -17,7 +17,7 @@ export function findAgentAt(
   agents: Map<string, Agent>,
 ): string | null {
   for (const [id, agent] of agents) {
-    const size = agent.isMain ? NODE.radiusMain : NODE.radiusSub
+    const size = agent.project ? 34 : agent.isMain ? NODE.radiusMain : NODE.radiusSub
     const dx = x - agent.x
     const dy = y - agent.y
     if (dx * dx + dy * dy < size * size) return id

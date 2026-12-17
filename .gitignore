@@ -310,8 +310,13 @@ __pycache__/
 .venv/
 /test/
 docs/*
+!docs/hybrid-institution.md
+!docs/adr/
+!docs/adr/*.md
 !docs/architecture.html
 !docs/architecture-map.svg
+!docs/hybrid.html
+!docs/hybrid-map.svg
 !docs/architecture-critique.md
 !docs/research-design.md
 !docs/architecture.es.html
@@ -332,3 +337,7 @@ ui/eva/web/node_modules/
 .config_run_active.yaml
 
 proof_output/
+
+# Local scratch: browser profiles, logs and personal documents
+tmp/
+output/

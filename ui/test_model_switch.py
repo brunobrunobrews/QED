@@ -151,7 +151,8 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
             rows = server.agents_panel.agent_rows(self.root, config=cfg)
         models = {r["role"]: r["model"].split()[0] for r in rows if r["model"]}
         self.assertEqual(models["detail_prover"], "gpt-test")
-        self.assertEqual(models["loose_prover"], "gpt-test")
+        self.assertNotIn("loose_prover", models)
+        self.assertEqual(models["key_prover"], "gpt-test")
         self.assertEqual(models["loose_verifier"], "gpt-pinned")
 
     async def test_limit_reported_during_handoff(self):
@@ -249,7 +250,8 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["id"] for r in controls["roles"]], ["orchestrator", "strategist", "architect", "worker", "librarian"])
         cfg["loose"]["prover"] = {"tier": "worker"}
         agents = {r["id"]: r for r in server._quick_controls(cfg)["agents"]}
-        self.assertEqual(agents["loose_prover"]["source"], "Worker")
+        self.assertNotIn("loose_prover", agents)
+        self.assertEqual(agents["key_prover"]["source"], "Worker")
 
     async def test_loose_winner_supersedes_revision_pause(self):
         import hitl

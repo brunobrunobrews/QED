@@ -1,8 +1,11 @@
+import { BoardThread } from '../../../../../web/src/lib/components/ResearchView';
+import { institutionalAction } from '../../../../../web/src/lib/components/Institution';
 import { useBoard } from '../../../../../web/src/Workspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api, deliveryNotice } from '../api';
 import { chamberRing, magiDisplayText } from '../magi';
+import { BoardActions } from '../../../../../web/src/lib/components/BoardActions';
 import { BoardMessage } from '../../../../../web/src/lib/components/BoardMessage';
 import { QueuedAsks } from '../../../../../web/src/lib/components/QueuedAsks';
 import { Switch } from '../../../../../web/src/lib/components/Switch';
@@ -73,7 +76,7 @@ export function BoardView({
 
   const queued = activity?.queued_asks ?? [];
   const live = Boolean(activity?.can_ask_now);
-  const askLabel = live ? 'Send message' : 'Send on Continue';
+  const askLabel = project?.controls?.institution?.human?.joined ? 'Post on Board' : live ? 'Send message' : 'Send on Continue';
   const rawMessages: any[] = activity?.messages ?? [];
   const pendingReplies: { id: number; role: string; started: number }[] = activity?.pending_replies ?? [];
   const rawAgents: AgentEntry[] = activity?.agents ?? [];
@@ -193,13 +196,30 @@ export function BoardView({
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
+  const [threadProject, setThreadProject] = useState('');
+  const newThread = threadProject === projectId && !replyTo;
+  useEffect(() => { if (replyTo) setThreadProject(''); }, [replyTo]);
+  const [intent, setIntent] = useState('contribute');
+  const participating = project?.controls?.institution?.human?.joined;
   const sendMessage = async (mode: 'ask' | 'queue') => {
     const text = draft.trim();
     if (!text || sending !== 'none') return;
     setSending(mode);
     try {
       const to = [target];
-      if (mode === 'ask') {
+      if (newThread) {
+        await institutionalAction(projectId, participating ? intent : 'direct', {
+          text, to: target === 'all' ? [] : to, thread: 'discussion',
+        });
+        setChannel('all');
+        setDraft('');
+        setThreadProject('');
+        toast.success('Thread opened', { description: live ? 'Replies will appear on the Board.' : 'Invitations will be delivered on Continue.' });
+      } else if (participating && mode === 'ask' && !/^\/(interview|pollinate|seminar|conference)\b/i.test(text)) {
+        await institutionalAction(projectId, intent, { text, to: target === 'all' ? [] : to, reply_to: replyTo?.id });
+        setDraft(''); setReplyTo(null);
+        toast.success(intent === 'direct' ? 'Direction sent' : 'Contribution posted');
+      } else if (mode === 'ask') {
         const res = await api.askBoard(projectId, text, { to, reply_to: replyTo?.id });
         setDraft('');
         setReplyTo(null);
@@ -390,13 +410,16 @@ export function BoardView({
                         }`}
                       >
                         <i />
-                        {isLive ? 'live reply' : isAuto ? 'agent update' : m.type.replace('_', ' ')}
+                        {m.context?.director ? 'director' : m.context?.contribute ? 'contribution' :
+                          m.context?.decision ? 'decision requested' : m.context?.progress ? 'progress' :
+                          m.context?.verb === 'invite' ? 'invitation' :
+                          isLive ? 'live reply' : isAuto ? 'agent update' : m.type.replace('_', ' ')}
                       </span>
                       {m.reply_to ? <span className="mono dim">re #{m.reply_to}</span> : null}
                       <span className="mono dim" style={{ marginLeft: 'auto' }}>
                         {m.ts}
                       </span>
-                      {!isHuman && m.type !== 'event' ? (
+                      {(!isHuman || m.context?.thread) && m.type !== 'event' ? (
                         <button
                           type="button"
                           className="btn-link"
@@ -408,6 +431,8 @@ export function BoardView({
                       ) : null}
                     </div>
                     {m.text ? <BoardMessage key={[projectId, m.id, m.ts].join(':')} projectId={projectId} message={m} /> : null}
+                    {project?.controls?.institution && (m.reply_to || m.type==='question' || m.context?.thread) &&
+                      <BoardThread id={projectId} message={m.id}/>}
                   </article>
                 );
               })
@@ -432,6 +457,11 @@ export function BoardView({
                 <span className="dim">TO</span>
                 <RecipientPicker options={targetOptions} value={target} onChange={setTarget} display={magiDisplayText} map={map} />
               </div>
+              {project?.controls?.institution && !replyTo &&
+                <button type="button" className="btn-pill" aria-pressed={newThread} disabled={sending!=='none'}
+                  onClick={() => {setThreadProject(newThread?'':projectId); inputRef.current?.focus();}}>
+                  {newThread?'Cancel thread':'+ New thread'}
+                </button>}
               {replyTo ? (
                 <span className="badge accent">
                   Replying to #{replyTo.id} (@{magiDisplayText(publicHandle(replyTo.from))})
@@ -447,13 +477,17 @@ export function BoardView({
               ) : null}
             </div>
 
+            {participating && <select className="institution-intent" aria-label="Board message intent" value={intent} onChange={e => setIntent(e.target.value)}>
+              <option value="contribute">Contribute · as a researcher</option>
+              <option value="direct">Direct · as director</option>
+            </select>}
             <div className="board-compose-row">
               <textarea
                 ref={inputRef}
                 rows={2}
                 value={draft}
                 disabled={sending !== 'none'}
-                placeholder={`Transmit to @${magiDisplayText(publicHandle(target))}… (Ctrl+Enter to ${askLabel})`}
+                placeholder={newThread ? 'Start a discussion. Add @mentions to invite more colleagues…' : `Transmit to @${magiDisplayText(publicHandle(target))}… (Ctrl+Enter to ${askLabel})`}
                 onChange={(e) => setDraft(e.currentTarget.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -462,26 +496,7 @@ export function BoardView({
                   }
                 }}
               />
-              <div className="board-compose-acts">
-                <button
-                  type="button"
-                  className="btn-pill primary"
-                  disabled={!draft.trim() || sending !== 'none'}
-                  onClick={() => void sendMessage('ask')}
-                  title={live ? 'Message current agents or prompt an idle recipient' : 'The agent will reply when you start or continue the project. No quota is used now.'}
-                >
-                  {sending === 'ask' ? 'TRANSMITTING…' : askLabel}
-                </button>
-                <button
-                  type="button"
-                  className="btn-pill"
-                  disabled={!draft.trim() || sending !== 'none' || /^\/(interview|pollinate|seminar|conference)\b/i.test(draft)}
-                  onClick={() => void sendMessage('queue')}
-                  title="Queue on the board for the agent's next pipeline turn"
-                >
-                  {sending === 'queue' ? 'QUEUING…' : 'Brief for Run'}
-                </button>
-              </div>
+              <BoardActions thread={newThread} live={live} askLabel={askLabel} send={sendMessage} eva />
             </div>
           </div>
         </div>

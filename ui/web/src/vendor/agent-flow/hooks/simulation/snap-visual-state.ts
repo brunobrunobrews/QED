@@ -27,14 +27,16 @@ export function snapVisualState(state: SimulationState, targetTime: number): Sim
 
   const newToolCalls = new Map(state.toolCalls)
   for (const [id, tc] of newToolCalls) {
+    if (!newAgents.has(tc.agentId)) { newToolCalls.delete(id); continue }
     const snapped = { ...tc }
     if (tc.state === 'running') {
-      snapped.opacity = (targetTime - tc.startTime) > TOOL_MAX_RUNNING_S ? 0 : 1
+      snapped.opacity = !tc.inputData?.call && (targetTime - tc.startTime) > TOOL_MAX_RUNNING_S ? 0 : 1
     } else {
       const timeSinceComplete = targetTime - (tc.completeTime ?? 0)
       snapped.opacity = timeSinceComplete < TOOL_MIN_DISPLAY_S ? 1 : 0
     }
-    newToolCalls.set(id, snapped)
+    if (snapped.opacity) newToolCalls.set(id, snapped)
+    else newToolCalls.delete(id)
   }
 
   // Filter edges: only keep edges where both endpoints are visible

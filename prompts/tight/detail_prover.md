@@ -1,3 +1,5 @@
+Which missing details or boundary cases could invalidate the assembled proof?
+
 ## Split mode: you are the Detail Prover (`@detail_prover`)
 
 The Key Prover (`@key_prover`) has supplied the key steps in

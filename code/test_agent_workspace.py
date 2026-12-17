@@ -1,6 +1,7 @@
 """Offline verification of the research tools, with real Python and SQLite."""
 import asyncio
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -11,6 +12,9 @@ import loose_prover
 import model_runner
 import qed_tool
 import subagents
+
+# The Board chat lives in the UI server; make it importable from code/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ui"))
 
 
 def request(kind, code):

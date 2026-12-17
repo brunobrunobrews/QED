@@ -5,9 +5,9 @@ export function alphaHex(alpha: number): string {
   return Math.floor(alpha * 255).toString(16).padStart(2, '0')
 }
 
-/** Format a token count for display (e.g. 128500 → '128k') */
+const tokenFormatter = new Intl.NumberFormat('en', {notation:'compact', maximumFractionDigits:1})
 export function formatTokens(tokens: number): string {
-  return `${Math.floor(tokens / 1000)}k`
+  return tokenFormatter.format(tokens).replace('K','k')
 }
 
 /** Truncate a file path to the last N segments (e.g. '/a/b/c/d.ts' → 'b/c/d.ts') */

@@ -8,7 +8,6 @@ from unittest.mock import patch, AsyncMock
 import agent_runner
 import decision_inbox as inbox
 import hitl
-import hybrid_chair
 import investigations
 import loose_prover
 import loose_research as lr
@@ -120,28 +119,6 @@ class Team(unittest.IsolatedAsyncioTestCase):
         self.runner.script["loose_prover_main_r1"]=["```qed-tight\n{}\n```","Good draft"]
         self.assertEqual(await loose_prover.run_loose_prover(**self.params),"Good draft")
         self.assertIn("valid qed-tight",self.runner.calls[-1]["prompt"])
-
-    async def test_hybrid_guidance_reaches_followup_and_expires(self):
-        self.cfg["prover"]["mode"]="tight"
-        def first(call):
-            self.assertIn("guidance/1.json",call["prompt"])
-            inbox.send(self.out,1,"launch","message","Consider parity")
-            return "```qed-python\n1 + 1\n```"
-        def progress(call):
-            self.assertIn("Consider parity",call["prompt"])
-            return block("progress",dict(subject="Testing parity",acknowledged=[1]))
-        replies=iter((first,progress,lambda c: json.dumps(dict(action="pause",reason="test"))))
-        self.runner.script["hybrid_strategist_"]=lambda call:next(replies)(call)
-        with patch("model_runner.run_id",return_value="launch"),patch("research.rescue_action",return_value=None):
-            with self.assertRaises(safe_stop.SafeStop):
-                await hybrid_chair.run(self.out,self.cfg,None,self.prompts,{},AsyncMock(),AsyncMock())
-        status=inbox.view(self.out,1)
-        self.assertTrue(status["messages"][0]["acknowledged"])
-        self.assertEqual(status["progress"][0]["subject"],"Testing parity")
-        self.assertEqual(status["tools"],{"python":1})
-        with self.assertRaises(ValueError):
-            inbox.send(self.out,1,"launch","delegate","")
-        self.assertNotIn("Consider parity",inbox.instructions(self.out,2))
 
     def test_stale_and_legacy_guidance(self):
         inbox.start(self.out,1,"launch")

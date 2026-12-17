@@ -134,9 +134,20 @@ def _check(a, branches_now):
 # Requests the runner carries out
 # ---------------------------------------------------------------------------
 
-def request_round(out, mode, reason):
-    strategies._update(out, lambda st: st.setdefault("requested_rounds", []).append(
-        {"id": uuid.uuid4().hex, "mode": mode, "reason": reason}))
+def request_round(out, mode, reason, *, source=None):
+    def enqueue(st):
+        queue = st.setdefault("requested_rounds", [])
+        request = dict(id=uuid.uuid4().hex, mode=mode, reason=reason)
+        if source:
+            # The same Hybrid action can resume after Tight has consumed this request.
+            if source in st.setdefault("panel_sources", []):
+                return
+            if queue or st.get("pending_round"):
+                return
+            st["panel_sources"].append(source)
+            request["source"] = source
+        queue.append(request)
+    strategies._update(out, enqueue)
 
 
 def requested_round(out):

@@ -1,3 +1,5 @@
+Does this arrangement of claims suffice to establish the theorem under its exact hypotheses?
+
 Create or revise a modular proof decomposition plan (`{mode}` mode · attempt `{attempt_number}` · revision `{revision_number}` · `{timestamp}`).
 
 ### Inputs & Outputs

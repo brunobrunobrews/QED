@@ -1,6 +1,7 @@
 /** Assignment describes this call. The role, Board address and run mode stay independent. */
 const labels = {
   pipeline: 'Pipeline',
+  turn: 'Hybrid turn',
   consultation: 'Consultation',
   research_branch: 'Research Branch',
   investigation: 'Investigation',

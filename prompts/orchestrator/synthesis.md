@@ -1,3 +1,5 @@
+Which distinct proof mechanism is promising, and what could we learn even if it fails?
+
 You are the Orchestrator synthesizing a {count}-strategist brainstorming panel ({mode} mode).
 
 Problem: `{problem_file}`

@@ -318,7 +318,7 @@ def status(out: str) -> str:
             if occupied:
                 beat = heartbeat(out, alive=True)
                 run = beat.get("switch_run")
-                if (run and not beat.get("active") and beat.get("stage") == "proof search"
+                if (run and not beat.get("active") and (beat.get("stage") in ("proof search","hybrid chair") or str(beat.get("stage")).startswith("loose proving"))
                         and not safe_stop.requested(out, run)):
                     slots = branches.names(quick(config(out))["branches"])
                     if all(b in occupied and not subprojects.busy(out, b, run) for b in slots):
@@ -432,8 +432,8 @@ def save_config(out: str, cfg: dict) -> None:
 # The model tiers the chips edit, and the agents that follow each.
 TIERS = {
     "orchestrator": "Directs Hybrid research, synthesizes strategy maps and reviews family decisions.",
-    "strategist": "Strategist seats, Strategy Judge, Loose Prover and Loose Researcher.",
-    "architect": "Decomposer, Cartographer, Key Prover, Regulator, Single Prover and reviewers. "
+    "strategist": "Strategist seats, Strategy Judge, Key Prover and Researcher.",
+    "architect": "Decomposer, Cartographer, Regulator, Single Prover and reviewers. "
                  "An agent with its own effort in the settings (the regulator: high) keeps it.",
     "worker": "Detail Prover, proof assembly and Evidence Extractor.",
     "librarian": "Literature Survey, Proof Summary, Teacher and Connector.",
@@ -590,16 +590,15 @@ AGENTS = {
     "lemma_verifier": ("Lemma Verifier", "architect"),
     "adversarial_reviewer": ("Adversarial Reviewer", "architect"),
     "extractor": ("Evidence Extractor", "worker"),
-    "researcher": ("Loose Researcher", "strategist"),
+    "researcher": ("Researcher", "strategist"),
     "decomposer": ("Decomposer", "architect"),
-    "key_prover": ("Key Prover", "architect"),
+    "key_prover": ("Key Prover", "strategist"),
     "detail_prover": ("Detail Prover", "worker"),
     "single_prover": ("Single Prover", "architect"),
     "regulator": ("Regulator", "architect"),
     "structural_verifier": ("Structural Verifier", "architect"),
     "detailed_verifier": ("Detailed Verifier", "architect"),
     "escalated_verifier": ("Escalation Verifier", "architect"),
-    "loose_prover": ("Loose Prover", "strategist"),
     "loose_verifier": ("Writeup Verifier", "architect"),
     "proof_writeup": ("Proof Writeup", "architect"),
     "proof_summary": ("Proof Summary", "librarian"),
@@ -621,6 +620,23 @@ def agent_settings(cfg, role, create=False):
 def with_orchestrator(cfg):
     """Split the old shared tier once, preserving a project's actual decision model."""
     tiers = cfg.setdefault("tiers", {})
+    import roles
+    key = agent_settings(cfg, "key_prover")
+    if key or (cfg.get("loose") or {}).get("prover"):
+        resolved = roles.raw(cfg, "key_prover")
+        key = agent_settings(cfg, "key_prover", True)
+        legacy = (cfg.get("loose") or {}).pop("prover", None)
+        if legacy and legacy != resolved:
+            cfg.setdefault("legacy_models", {}).setdefault("loose_prover", legacy)
+        if key and key != resolved and legacy == resolved:
+            cfg.setdefault("legacy_models", {}).setdefault("key_prover", dict(key))
+        key.clear()
+        key.update(resolved)
+        pins = cfg.get("agent_pins") or []
+        if "loose_prover" in pins:
+            pins.remove("loose_prover")
+            if "key_prover" not in pins:
+                pins.append("key_prover")
     agent = agent_settings(cfg, "chair", True)
     if "orchestrator" not in tiers:
         inherited = tiers.get(agent.get("tier", "strategist"))
@@ -649,6 +665,9 @@ def with_agent_roles(cfg):
 
 
 def agent_tier(cfg, role):
+    if role == "key_prover":
+        import model_handoff
+        return model_handoff.role_for(cfg, role)
     raw = agent_settings(cfg, role)
     if raw.get("tier"):
         return raw["tier"]
@@ -665,7 +684,7 @@ def agent_config(cfg, role):
     raw = agent_settings(cfg, role)
     tier = agent_tier(cfg, role)
     import roles
-    if role in roles.SPECIALISTS or role == "methodologist":
+    if role in roles.SPECIALISTS or role in ("methodologist", "key_prover"):
         return roles.agent(cfg, role)
     return {**((cfg.get("tiers") or {}).get(tier) or {}), **raw}
 

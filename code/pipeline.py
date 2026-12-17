@@ -56,7 +56,7 @@ def check_prerequisites(config: dict):
     needed: list[dict] = []
     if prover_mode == "loose":
         loose_cfg = config.get("loose") or {}
-        needed.append(role_rules.apply_tier(config, loose_cfg.get("prover") or {"tier": "strategist"}))
+        needed.append(role_rules.agent(config, "key_prover"))
         needed.append(role_rules.apply_tier(config, loose_cfg.get("verifier") or {"tier": "architect"}))
         if loose_cfg.get("brainstorm"):
             needed.append(role_rules.agent(config, "strategist"))
@@ -736,18 +736,14 @@ async def main():
         os.path.join(output_dir, "human_help", "additional_verify_rule_global.md"),
     )
 
-    if settings.research(config)["chair_led"]:
-        import hybrid_chair
-        import decomposition_prover
+    import research_projects
+    await research_projects.teach_transition(output_dir,config,tracker)
+    import hybrid_engine
+    mode = settings.research_mode(config)
 
-        async def survey():
-            if not literature_survey_complete(output_dir):
-                set_stage("literature survey")
-                await run_literature_survey(output_dir, problem_file, claude_opts, prompts_dir,
-                                            config, tracker=tracker)
-                set_stage("hybrid chair")
-
-        async def pipeline_step():
+    async def lead():
+        if mode == "hybrid":
+            import decomposition_prover
             set_stage("proof search")
             try:
                 return await decomposition_prover.run_decomposition_prover(
@@ -755,111 +751,114 @@ async def main():
                     output_dir, config, prompts_dir, claude_opts, tracker=tracker)
             finally:
                 set_stage("hybrid chair")
-
-        set_stage("hybrid chair")
-        verified = await hybrid_chair.run(output_dir, config, tracker, prompts_dir, claude_opts,
-                                          survey, pipeline_step)
-    elif prover_mode == "loose":
-        print("=" * 60)
-        print("STAGE 1: Proof Search  [LOOSE MODE — Unhobbled]")
-        print("  (Persistent tool-empowered frontier session + independent verification gate)")
-        print("=" * 60)
-        from loose_prover import run_loose_prover
-        set_stage("loose proving")
-        verified = await run_loose_prover(
-            problem_file=problem_file,
-            output_dir=output_dir,
-            config=config,
-            prompts_dir=prompts_dir,
-            claude_opts=claude_opts,
-            tracker=tracker,
-        )
-    else:
-        # -------------------------------------------------------
-        # Stage 0: Literature Survey (Tight Mode)
-        # -------------------------------------------------------
-        related_info_dir = os.path.join(output_dir, "related_info")
-        if skip_survey:
+        elif prover_mode == "loose":
             print("=" * 60)
-            print("STAGE 0: Literature Survey  [SKIPPED — already complete]")
+            print("STAGE 1: Proof Search  [LOOSE MODE — Unhobbled]")
+            print("  (Persistent tool-empowered frontier session + independent verification gate)")
             print("=" * 60)
-            print(f"  Using existing survey at: {related_info_dir}")
+            from loose_prover import run_loose_prover
+            set_stage("loose proving")
+            verified = await run_loose_prover(
+                problem_file=problem_file,
+                output_dir=output_dir,
+                config=config,
+                prompts_dir=prompts_dir,
+                claude_opts=claude_opts,
+                tracker=tracker,
+            )
         else:
-            print("=" * 60)
-            print("STAGE 0: Literature Survey")
-            print("=" * 60)
-            set_stage("literature survey")
-            related_info_dir = await run_literature_survey(
-                output_dir, problem_file, claude_opts, prompts_dir,
-                config=config, math_skill="", tracker=tracker,
-            )
-            print(f"  Survey saved to: {related_info_dir}")
-
-        difficulty = _parse_difficulty(output_dir)
-        if difficulty != "unknown":
-            print(f"  Difficulty: {difficulty.upper()}")
-        print()
-
-        # -------------------------------------------------------
-        # Easy short-circuit (ALWAYS gated by independent verification)
-        # -------------------------------------------------------
-        proof_file = os.path.join(output_dir, "proof.md")
-        easy_verified = False
-        if difficulty == "easy" and _file_nonempty(proof_file):
-            import proof_writeup
-            print("=" * 60)
-            print("EASY PATH: Survey agent produced proof directly — verifying independently")
-            print("=" * 60)
-            set_stage("verifying easy proof")
-            import roles
-            ver_role = roles.agent(config, "detailed_verifier")
-            easy_report = os.path.join(related_info_dir, "easy_verification.md")
-            easy_ok, _ = await proof_writeup.run_independent_verifier(
-                output_dir=output_dir,
-                problem_file=problem_file,
-                proof_file=proof_file,
-                report_file=easy_report,
-                prompts_dir=prompts_dir,
-                config=config,
-                claude_opts=claude_opts,
-                role_cfg=ver_role,
-                tracker=tracker,
-                call_name="easy_path_verify",
-            )
-            if easy_ok:
-                easy_verified = True
-                verified = open(proof_file, encoding="utf-8").read()
-                print("  Easy proof PASSED independent verification.")
+            # -------------------------------------------------------
+            # Stage 0: Literature Survey (Tight Mode)
+            # -------------------------------------------------------
+            related_info_dir = os.path.join(output_dir, "related_info")
+            if skip_survey:
+                print("=" * 60)
+                print("STAGE 0: Literature Survey  [SKIPPED — already complete]")
+                print("=" * 60)
+                print(f"  Using existing survey at: {related_info_dir}")
             else:
-                print(f"  Easy proof FAILED independent verification ({easy_report}) — escalating to Stage 1.")
-                rw = os.path.join(related_info_dir, "related_work.md")
-                if not _file_nonempty(rw):
-                    with open(rw, "w", encoding="utf-8") as f:
-                        f.write(f"# Escalated from Easy Path\n\nInitial survey proof failed verification. See `{easy_report}`.\n")
+                print("=" * 60)
+                print("STAGE 0: Literature Survey")
+                print("=" * 60)
+                set_stage("literature survey")
+                related_info_dir = await run_literature_survey(
+                    output_dir, problem_file, claude_opts, prompts_dir,
+                    config=config, math_skill="", tracker=tracker,
+                )
+                print(f"  Survey saved to: {related_info_dir}")
 
-        if not easy_verified:
+            difficulty = _parse_difficulty(output_dir)
+            if difficulty != "unknown":
+                print(f"  Difficulty: {difficulty.upper()}")
+            print()
+
             # -------------------------------------------------------
-            # Stage 1: Decomposition prover (Tight Mode)
+            # Easy short-circuit (ALWAYS gated by independent verification)
             # -------------------------------------------------------
-            print("=" * 60)
-            print("STAGE 1: Proof Search  [TIGHT MODE]")
-            print("  (Structured decomposition-based proving with step-by-step verification)")
-            print("=" * 60)
+            proof_file = os.path.join(output_dir, "proof.md")
+            easy_verified = False
+            if difficulty == "easy" and _file_nonempty(proof_file):
+                import proof_writeup
+                print("=" * 60)
+                print("EASY PATH: Survey agent produced proof directly — verifying independently")
+                print("=" * 60)
+                set_stage("verifying easy proof")
+                import roles
+                ver_role = roles.agent(config, "detailed_verifier")
+                easy_report = os.path.join(related_info_dir, "easy_verification.md")
+                easy_ok, _ = await proof_writeup.run_independent_verifier(
+                    output_dir=output_dir,
+                    problem_file=problem_file,
+                    proof_file=proof_file,
+                    report_file=easy_report,
+                    prompts_dir=prompts_dir,
+                    config=config,
+                    claude_opts=claude_opts,
+                    role_cfg=ver_role,
+                    tracker=tracker,
+                    call_name="easy_path_verify",
+                )
+                if easy_ok:
+                    easy_verified = True
+                    verified = open(proof_file, encoding="utf-8").read()
+                    print("  Easy proof PASSED independent verification.")
+                else:
+                    print(f"  Easy proof FAILED independent verification ({easy_report}) — escalating to Stage 1.")
+                    rw = os.path.join(related_info_dir, "related_work.md")
+                    if not _file_nonempty(rw):
+                        with open(rw, "w", encoding="utf-8") as f:
+                            f.write(f"# Escalated from Easy Path\n\nInitial survey proof failed verification. See `{easy_report}`.\n")
 
-            from decomposition_prover import run_decomposition_prover
-            set_stage("proof search")
+            if not easy_verified:
+                # -------------------------------------------------------
+                # Stage 1: Decomposition prover (Tight Mode)
+                # -------------------------------------------------------
+                print("=" * 60)
+                print("STAGE 1: Proof Search  [TIGHT MODE]")
+                print("  (Structured decomposition-based proving with step-by-step verification)")
+                print("=" * 60)
 
-            related_work_file = os.path.join(related_info_dir, "related_work.md")
-            verified = await run_decomposition_prover(
-                problem_file=problem_file,
-                related_work_file=related_work_file,
-                output_dir=output_dir,
-                config=config,
-                prompts_dir=prompts_dir,
-                claude_opts=claude_opts,
-                logger=PipelineLogger(output_dir, "DecompositionProver"),
-                tracker=tracker,
-            )
+                from decomposition_prover import run_decomposition_prover
+                set_stage("proof search")
+
+                related_work_file = os.path.join(related_info_dir, "related_work.md")
+                verified = await run_decomposition_prover(
+                    problem_file=problem_file,
+                    related_work_file=related_work_file,
+                    output_dir=output_dir,
+                    config=config,
+                    prompts_dir=prompts_dir,
+                    claude_opts=claude_opts,
+                    logger=PipelineLogger(output_dir, "DecompositionProver"),
+                    tracker=tracker,
+                )
+
+        return verified
+
+    if mode == "hybrid":
+        set_stage("hybrid chair")
+    verified = await hybrid_engine.run(output_dir, config, tracker, prompts_dir, claude_opts,
+                                       None, lead)
 
     # The prover returns the proof only when it was verified. proof.md alone is not
     # enough: it is written for every proof attempt, verified or not.
@@ -880,7 +879,7 @@ async def main():
 
     if ok:
         origin = Path(output_dir, "subproject_origin.json")
-        if origin.is_file() and prover_mode == "tight":
+        if origin.is_file():
             import subprojects
             link = subprojects.origin(output_dir)
             if link:

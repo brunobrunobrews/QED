@@ -80,6 +80,11 @@ def write(path, data):
     locks.replace_file(tmp, path)
 
 
+def research_enabled(root, cfg):
+    return (not (Path(root, "subproject_origin.json").exists() and not origin(root))
+            and ((cfg.get("decomposition") or {}).get("subprojects") or {}).get("enabled", True))
+
+
 def enabled(root, cfg):
     if Path(root, "subproject_origin.json").is_file() and not origin(root):
         return False
@@ -317,6 +322,8 @@ def propose(root, cfg, actor, payload, *, expected=None, direct=False, review=Fa
     if expected and (sid, step) != expected:
         raise ValueError("The Orchestrator named a different strategy or step.")
     material, _, attempt, revision = packet(root, sid, step, for_delegation=True)
+    import research_projects
+    selected_mode = research_projects.mode(payload.get("mode", "tight"))
     case = chair_case(payload, step)
     import investigations
     promotion = investigations.promotion(root, payload, sid, step)
@@ -343,7 +350,7 @@ def propose(root, cfg, actor, payload, *, expected=None, direct=False, review=Fa
         needs_review = review or approval["mode"] == "hitl" or any(
             r["strategy"] == sid or r["digest"] == digest for r in existing)
         row = dict(id=uuid.uuid4().hex[:16], actor=actor, created=time.time(), theorem=theorem,
-                   justification=case,
+                   justification=case, mode=selected_mode, owner=actor,
                    parent_digest=lineage(root)[-1], context=context, strategy=sid, step=step, attempt=attempt, revision=revision, branch=branch,
                    state="pending" if needs_review else "deferred" if defer else "queued", digest=digest, direct=direct)
         limit = settings.branches(root, cfg)
@@ -388,8 +395,33 @@ def review_prompt(root, sid, step, config=None):
 def validate_launch(root, row, *, new_child=False):
     if row["digest"] in lineage(root):
         raise ValueError("The requested theorem already occurs in this project chain.")
+    if row.get("research") and row.get("execution"):
+        import hybrid_store
+        action = hybrid_store.job(root, row["execution"])
+        if (action.get("kind") not in ("project", "prove") or action.get("state") not in ("running","child")
+                or row["slot"] != "i" + row["id"] or row.get("parent_digest") != lineage(root)[-1]
+                or row["digest"] != hashlib.sha256(canonical(row["theorem"]).encode()).hexdigest()
+                or canonical(row["theorem"]) != canonical(action["data"].get("question") or action["data"].get("statement",""))):
+            raise ValueError("Research handoff changed or withdrawn.")
+        import family_chair
+        family_chair.authority(root)
+        return
     if row.get("actor") != "strategist":
         raise ValueError("Only the Orchestrator can delegate.")
+    if row.get("research"):
+        import research_projects
+        research_projects.mode(row["mode"])
+        grant = row.get("funding") or {}
+        if (row.get("parent_digest") != lineage(root)[-1]
+                or hashlib.sha256(canonical(row["theorem"]).encode()).hexdigest() != row["digest"]
+                or not grant.get("reason") or not grant.get("stop_if")):
+            raise ValueError("Changed research objective or missing authorization.")
+        if origin(root):
+            import family_chair
+            owner, chain = family_chair.authority(root)
+            if (grant.get("root"), grant.get("request")) != (owner.name, chain[-1]["request"]):
+                raise ValueError("Stale Family Orchestrator authorization.")
+        return
     # In-flight children still need their original handoff checked on return.
     if new_child:
         if origin(root):
@@ -402,6 +434,8 @@ def validate_launch(root, row, *, new_child=False):
         chair_case(row.get("justification") or {}, row["step"])
     material, _, attempt, revision = packet(root, row["strategy"], row["step"], for_delegation=new_child)
     saved = read(Path(root, "subprojects", row["id"] + ".md"))
+    if row.get("investigation"):
+        saved = saved.partition("\n\n## Prior investigation (advisory evidence)")[0].strip()
     if material.strip() != saved or hashlib.sha256(canonical(row["theorem"]).encode()).hexdigest() != row["digest"]:
         raise ValueError("The theorem or supporting evidence changed. Ask the Orchestrator to reassess.")
     if (attempt, revision) != (row["attempt"], row["revision"]):

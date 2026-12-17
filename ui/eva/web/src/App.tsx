@@ -1,3 +1,4 @@
+import { Institution, ResearchStrip, pendingCount } from '../../../web/src/lib/components/ResearchView';
 import { RetryQuota } from '../../../web/src/lib/components/RetryQuota';
 import { Subprojects } from '../../../web/src/lib/components/Subprojects';
 import { StopDialog, type StopTarget } from '../../../web/src/lib/components/StopDialog';
@@ -37,6 +38,7 @@ const LENSES = [
   { id: 'proof', label: 'Proof' },
   { id: 'board', label: 'Board' },
   { id: 'activity', label: 'Activity' },
+  { id: 'research', label: 'Research' },
 ] as const;
 
 
@@ -97,6 +99,8 @@ export default function App({session}: {session: HarnessSession}) {
 
   const searchRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<ComposerDockHandle | null>(null);
+  const institution = project?.controls?.institution;
+  const showResearch = !!institution;
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
   const filterPillRef = useSlidingPill(filter);
 
@@ -162,7 +166,7 @@ export default function App({session}: {session: HarnessSession}) {
           searchRef.current?.focus();
           searchRef.current?.select();
         });
-      } else if (activeIdRef.current && e.key >= '1' && e.key <= String(LENSES.length)) {
+      } else if (activeIdRef.current && e.key >= '1' && e.key <= String(LENSES.length - (showResearch ? 0 : 1))) {
         e.preventDefault();
         setScreen('workspace');
         setLens(LENSES[Number(e.key) - 1].id);
@@ -180,7 +184,7 @@ export default function App({session}: {session: HarnessSession}) {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('click', onClick);
     };
-  }, []);
+  }, [showResearch]);
 
   const filteredProjects = useMemo(
     () =>
@@ -314,7 +318,8 @@ export default function App({session}: {session: HarnessSession}) {
                       </span>
                     </div>
                     <div className="prow-meta">
-                      {p.parent ? 'Subproject ' + p.depth + ' \u00b7 ' : ''}{p.status}
+                      {p.parent && (p.ephemeral == null ? 'Subproject' : p.ephemeral ? 'Ephemeral' : 'Permanent')}{p.parent && ' · '}
+                      {p.dismiss_pending ? 'Review dismissal' : p.delegation_state === 'parked' ? 'Parked' : p.delegation_state === 'declined' ? 'Archived' : p.status}
                       {p.ago ? ` · ${p.ago}` : ''}
                     </div>
                   </button>
@@ -406,7 +411,7 @@ export default function App({session}: {session: HarnessSession}) {
             </>
           ) : (
             <>
-              <header className="topbar">
+              <header className={showResearch ? "topbar with-research" : "topbar"}>
                 <div className="panel-switches">
                   <button type="button" aria-expanded={!hideProjects} aria-label="Project sidebar"
                     title={hideProjects?'Show project sidebar':'Hide project sidebar'} onClick={()=>setHideProjects(hidden=>!hidden)}>
@@ -461,7 +466,7 @@ export default function App({session}: {session: HarnessSession}) {
 
                 <nav className="tb-center" aria-label="Workspace views">
                   <div className="seg-track">
-                    {LENSES.map((item, i) => (
+                    {LENSES.map((item, i) => (item.id !== "research" || showResearch) && (
                       <button
                         key={item.id}
                         type="button"
@@ -474,6 +479,8 @@ export default function App({session}: {session: HarnessSession}) {
                         }}
                       >
                         {item.label}
+                        {item.id === 'research' && pendingCount(institution) > 0 &&
+                          <span className="rs-count">{pendingCount(institution)}</span>}
                       </button>
                     ))}
                   </div>
@@ -634,6 +641,9 @@ export default function App({session}: {session: HarnessSession}) {
 
                 <Subprojects project={project} open={openProject} refresh={() => { refreshList(); refreshProject(); }}
  />
+                {institution && screen === 'workspace' && lens !== 'research' &&
+                  <ResearchStrip state={institution} running={project.meta.running} overview={lens === 'overview'}
+                    open={() => setLens('research')} />}
                 {project.controls.gate ? (
                   <div className="banner accent">
                     <div className="eva-banner-row">
@@ -848,6 +858,9 @@ export default function App({session}: {session: HarnessSession}) {
                       fireAlert({ variant: 'danger', word: 'DANGER', jp: '危険', tag: 'PURGE', speed: 0.22, rate: 2.0, duration: 2000 })
                     }
                   />
+                ) : lens === 'research' && institution ? (
+                  <Institution key={project.meta.id} project={project} openProject={openProject}
+                    refresh={() => { refreshList(); refreshProject(); }} onBoard={() => setLens('board')} />
                 ) : lens === 'overview' ? (
                   <OverviewView project={project} onOpenProof={() => setLens('proof')} onOpenMagi={() => setLens('magi')} onSteer={steer} />
                 ) : lens === 'magi' ? (

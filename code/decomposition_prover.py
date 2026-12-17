@@ -40,6 +40,7 @@ import board
 import hitl
 import lemma_bank
 import private_review
+import pipeline_advice
 import knowledge
 import research
 import family_chair
@@ -207,17 +208,19 @@ def agent_instructions(output_dir: str, handle: str, *extra: str | None) -> str:
     """Appended system prompt for an agent: role-specific text plus the board
     section, including the messages addressed to it since its last call."""
     parts = [e for e in extra if e]
+    if handoff := pipeline_advice.instructions(output_dir, handle):
+        parts.append(handoff)
     current = CURRENT_STATE.get()
     if (current and current.output_dir == output_dir and
             handle in ("decomposer", "key_prover", "detail_prover", "single_prover", "regulator")):
         parts.append(lightbulb.instructions(output_dir, current.attempt))
         parts.append(research.instructions(output_dir, current.branch, current.attempt))
     try:
-        unread = board.unread_for(output_dir, handle, cursor=instance(handle))
+        unread = board.unread_for(output_dir, handle, cursor=instance(handle), defer=True)
         # Briefs to this exact assignment (e.g. @key_prover_a8_r3_p1) are stored under that address.
         if current and current.output_dir == output_dir and board.address(addr := _role_call_name(handle, current)):
             seen = {m["id"] for m in unread}
-            unread = sorted(unread + [m for m in board.unread_for(output_dir, addr) if m["id"] not in seen],
+            unread = sorted(unread + [m for m in board.unread_for(output_dir, addr, defer=True) if m["id"] not in seen],
                             key=lambda m: m["id"])
         parts.append(board.agent_instructions(output_dir, handle, unread=unread))
     except Exception as exc:  # the board must never break a run
@@ -438,6 +441,8 @@ async def _collect_strategy_map(state, mode, tag, problem_file, related_work_fil
         prompt += await knowledge.map_event(out, config, tracker, "before-" + tag,
             dict(brief=read_file(os.path.join(out, "human_help", "strategist_brief.md")),
                  survey=read_file(related_work_file) if related_work_file else ""))
+        if mode == "REFRAME":
+            prompt += await pipeline_advice.challenge(out, config, tracker, tag, problem_file)
         prior = draft + ".prior"
         if not os.path.isfile(prior) and mode == "MAP" and not strategies.map_ready(out):
             prior = strategies.map_file(out)  # incremental draft from an older runner
@@ -518,7 +523,7 @@ def judgment_to_bank(state, sid: str, attempt: int, j: dict) -> None:
             lemma_bank.add(out, "strategy_judge",
                            f"Failed approach ({j['verdict'].lower()}): {sid} {s.get('name', '')}: "
                            f"{s.get('core_idea', '')} Gap: {j['gap'] or 'not stated'}",
-                           attempt, rev, prf, scope="general", kind="failed_approach", status="verified")
+                           attempt, rev, prf, scope="general", kind="failed_approach", status="reported")
         if j["strongest"] and j["strongest"].strip().lower() not in ("none", "none.", "-"):
             lemma_bank.add(out, "strategy_judge", j["strongest"],
                            attempt, rev, prf, scope="strategy", kind="partial")
@@ -1048,7 +1053,7 @@ def _normalize(text: str) -> str:
 def check_key_step_integrity(key_steps_text: str, proof_text: str) -> list[str]:
     """Return the key-step blocks (shortened) missing verbatim from the proof.
 
-    The architect's ``<key-original-step>`` blocks must appear in the worker's
+    The Key Prover's ``<key-original-step>`` blocks must appear in the worker's
     final proof unchanged (whitespace aside). This costs no tokens.
     """
     proof_norm = _normalize(proof_text)
@@ -1316,7 +1321,7 @@ def _find_max_numbered_dir(parent_dir: str, prefix: str) -> int:
     return max(nums) if nums else 0
 
 
-def detect_decomposition_resume(output_dir: str, attempt: int | None = None) -> dict:
+def detect_decomposition_resume(output_dir: str, attempt: int | None = None, *, include_history=True) -> dict:
     """Scan the output directory for decomposition progress from a previous run.
 
     Three-level hierarchy:
@@ -1365,7 +1370,7 @@ def detect_decomposition_resume(output_dir: str, attempt: int | None = None) -> 
     attempt_history = []
     br = branches.branch_of(output_dir, latest_attempt) if attempt is not None else None
     prior = [x for x in branches.attempts_of(output_dir, br) if x < latest_attempt] if br         else range(1, latest_attempt)   # a branch only learns from its own attempts
-    for att_num in prior:
+    for att_num in prior if include_history else ():
         att_dir = os.path.join(decomp_dir, f"attempt_{att_num}")
         last_rev = _find_max_numbered_dir(att_dir, "revision_")
         if last_rev > 0:
@@ -1433,6 +1438,7 @@ def detect_decomposition_resume(output_dir: str, attempt: int | None = None) -> 
         return result
 
     result["proof"] = latest_proof
+    result["saved_cursor"] = (latest_attempt, latest_revision, latest_proof)
     proof_dir = os.path.join(rev_dir, f"proof_{latest_proof}")
 
     # Proof writing was interrupted (the marker is removed only once the
@@ -1734,7 +1740,7 @@ async def run_single_prover(
     previous_proof_file = os.path.join(prev_dir, "proof.md") if prev_dir else ""
     previous_verification_file = _previous_verification_file(prev_dir)
 
-    # The worker gets only the bank lemmas the architect cited (passed in
+    # The worker gets only the bank lemmas the Key Prover cited (passed in
     # extra_instructions), not the search command; both provers may add.
     instructions = [read_file(MATH_SKILL_PATH), extra_instructions,
                     bank_prompt(state, config, role, can_search=(role != "detail_prover"))]
@@ -1822,7 +1828,7 @@ async def run_key_prover(
     tracker=None,
     revise_steps: list[str] | None = None,
 ) -> str:
-    """Architect: prove the plan's key steps into ``key_steps.md``.
+    """Key Prover: prove the plan's key steps into ``key_steps.md``.
 
     CREATE mode proves every key step. REVISE mode (``revise_steps``) starts
     from a copy of the previous attempt's file and rewrites only those steps.
@@ -1895,12 +1901,12 @@ async def run_proof_writers(
     ``decomposition.prover_mode``:
 
     - ``single``: one prover writes the whole proof (original QED).
-    - ``split``: the architect (``key_prover``) proves the key steps, then the
+    - ``split``: the Key Prover proves the key steps, then the
       worker (``detail_prover``) proves the rest and assembles the proof.
 
     On a REVISE_PROOF retry the regulator's ``Failing steps:`` line turns the
     attempt into a targeted patch: failing key steps go back to the
-    architect, failing routine steps to the worker; the rest is kept verbatim.
+    Key Prover, failing routine steps to the worker; the rest is kept verbatim.
     Returns ``{"escalations": [...], "integrity": [...]}``: board escalations
     posted by the provers, and (split mode) key-step blocks still missing
     verbatim from the proof after one repair pass. Either one means the
@@ -1930,7 +1936,7 @@ async def run_proof_writers(
     failing_keys = [f for f in (failing or []) if f in key_ids]
     key_done = os.path.join(state.get_proof_dir(), KEY_DONE_MARKER)
     if os.path.exists(key_done) and read_file(key_file).strip():
-        if decomp_logger:  # resumed after the architect had finished
+        if decomp_logger:  # resumed after the Key Prover had finished
             decomp_logger.log("Key steps already complete for this proof; reusing them")
     elif not prev_dir or not os.path.exists(prev_key_file):
         await run_key_prover(**common)                       # first attempt of this plan
@@ -1943,7 +1949,7 @@ async def run_proof_writers(
 
     escalations = board.escalations_since(state.output_dir, since, senders=["key_prover"])
     if escalations:
-        # The architect says the plan is broken: do not spend the worker on it.
+        # The Key Prover says the plan is broken: do not spend the worker on it.
         return {"escalations": escalations, "integrity": []}
     write_file(key_done, "")
     if read_file(key_file).strip():
@@ -2789,7 +2795,7 @@ async def _run_branches(problem_file, related_work_file, output_dir, config, pro
 
 async def run_requested_round(state, problem_file, related_work_file, prompts_dir, config,
                               claude_opts, decomp_logger=None, tracker=None) -> bool:
-    """Gather the strategist panel the operator asked for, outside caps and the stagnation count."""
+    """Gather a requested strategist panel, outside caps and the stagnation count."""
     out = state.output_dir
     async with _STRATEGY_LOCK:
         req = chair_control.requested_round(out)
@@ -2799,8 +2805,9 @@ async def run_requested_round(state, problem_file, related_work_file, prompts_di
         if pending and pending != (req["mode"], state.attempt):
             return False   # finish the interrupted round through the normal route choice first
         if decomp_logger:
-            decomp_logger.log(f"Operator requested a {req['mode']} round: {req['reason']}")
-            decomp_logger.board_event(f"The operator asked the strategist panel to meet ({req['mode']}). "
+            who = "Hybrid Orchestrator" if req.get("source") else "operator"
+            decomp_logger.log(f"{who} requested a {req['mode']} round: {req['reason']}")
+            decomp_logger.board_event(f"The {who} asked the strategist panel to meet ({req['mode']}). "
                                       f"{req['reason']}", to=["all"], type="info")
         await run_strategist(state, req["mode"], problem_file, related_work_file, prompts_dir,
                              config, claude_opts, decomp_logger, tracker)
@@ -3029,6 +3036,8 @@ async def _run_line(
         verification_feedback = result["feedback"]
 
     if resume_point == "regulator":
+        if branch and chair_control.requested_round(output_dir):
+            await check_switch()
         # Need to call regulator
         proof_file = os.path.join(state.get_proof_dir(), "proof.md")
         decomp_logger.log("RESUMING: Calling regulator after verification failure")
@@ -3039,6 +3048,9 @@ async def _run_line(
         detailed_report = read_file(os.path.join(proof_dir, "detailed_verification.md"))
         if not verification_feedback and (structural_report or detailed_report):
             verification_feedback = f"# Structural Verification\n\n{structural_report}\n\n---\n\n# Detailed Verification\n\n{detailed_report}"
+        import research_landscape
+        research_landscape.review_evidence(output_dir, lemma_bank.proof_tag(state.attempt, state.revision, state.proof),
+                                           verification_feedback, "regulator", state.branch)
         # Infer which phase produced the failure: detailed if its report
         # exists on disk, otherwise structural.
         resume_phase = "detailed" if detailed_report else "structural"
@@ -3343,7 +3355,10 @@ async def _run_line(
 
             await check_switch()
             # === Step 6: Verification failed - consult regulator ===
-            if settings.research(config)["chair_led"] and not subprojects.origin(output_dir):
+            import research_landscape
+            research_landscape.review_evidence(output_dir, lemma_bank.proof_tag(state.attempt, state.revision, state.proof),
+                                               result["feedback"], "regulator", state.branch)
+            if settings.research(config)["chair_led"]:
                 # The saved verification report resumes at Regulator if the Orchestrator elects
                 # to return to Tight. Do not discard the failed proof or advance its head.
                 decomp_logger.log("Returning the saved proof check to the Hybrid Orchestrator.")

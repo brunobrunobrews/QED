@@ -20,7 +20,9 @@ def role_for(config, handle):
     if not handle:
         return None
     import roles
-    if handle in roles.SPECIALISTS:
+    if handle == "loose_prover":
+        handle = "key_prover"
+    if handle in roles.SPECIALISTS or handle == "key_prover":
         agent = roles.raw(config, handle)
         if agent.get("model") or agent.get("provider") and not agent.get("tier"):
             return None

@@ -12,7 +12,7 @@
 
 .qed-agent-flow { color: var(--text); font-family: var(--font-mono); line-height: 1.4; }
 .qed-agent-flow *, .qed-agent-flow *::before, .qed-agent-flow *::after { box-sizing: border-box; }
-.qed-agent-flow button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+@layer base { .qed-agent-flow button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; } }
 
 /* Panels, in QED's card style (upstream: blue glass, web/app/globals.css). */
 .qed-agent-flow .glass-card {
@@ -57,3 +57,36 @@
   opacity: 0; transition: opacity 180ms var(--ease-out, ease-out);
 }
 .qed-agent-flow[data-wheel-hint]::after { opacity: 1; }
+
+/* Harness controls use the current project theme in both embedded and full-screen views. */
+.qed-agent-flow.act-flow-stage { display: flex; flex-direction: column; min-height: 0; }
+.qed-flow-content { flex: 1; min-height: 0; position: relative; }
+.qed-flow-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 6px 10px; border-bottom: 1px solid var(--border); font: 12px var(--font-ui);
+}
+.qed-flow-tools select, .qed-flow-tools button {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 7px;
+  font: inherit; color: var(--text); padding: 4px 8px; max-width: 100%; cursor: pointer;
+}
+.qed-flow-tools select { max-width: min(100%, 28em); margin-right: auto; }
+.qed-flow-tools button:disabled { opacity: .55; cursor: default; }
+.qed-flow-tools button:hover:enabled, .qed-flow-tools select:hover { background: var(--accent-bg); border-color: var(--accent-border); }
+.qed-flow-tools [role=alert] { width: 100%; overflow-wrap: anywhere; }
+.qed-flow-usage { position: absolute; top: 54px; right: 12px; z-index: 55; font-size: 12px;
+  width: min(320px, calc(100% - 24px)); max-height: calc(100% - 70px); overflow: auto; overflow-wrap: anywhere; }
+.qed-flow-row { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.qed-flow-row span { display: block; color: var(--text-dim); }
+.qed-flow-row progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.qed-agent-flow .qed-flow-close { float: right; padding: 0 6px; font-size: 18px; line-height: 1.1; }
+.qed-flow-file { width: min(760px, 90vw); max-height: 75vh; color: var(--text); overflow-wrap: anywhere; }
+.qed-flow-file::backdrop { background: rgb(0 0 0 / .4); }
+.qed-flow-file pre { white-space: pre-wrap; font: 13px/1.5 var(--font-mono); }
+
+.qed-flow-content { container-type: inline-size; }
+@container (max-width: 570px) {
+  .qed-flow-stats { gap: 5px; }
+  .qed-flow-stats > span { display: none; }
+  .qed-flow-controls .glass-card { flex-wrap: wrap; gap: 6px; padding: 6px; }
+  .qed-flow-controls .glass-card > .flex-1 { min-width: 100px; }
+}

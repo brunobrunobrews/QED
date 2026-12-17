@@ -39,6 +39,14 @@ def assignment(actor, data):
     mission = data.get("assignment") or {}
     kind = mission.get("kind")
     subject = mission.get("question") or data.get("question") or data.get("statement") or data.get("stage")
+    if actor.startswith("idea") and data.get("independent"):
+        return dict(handle=roles.PRIVATE[actor], mode="strategize",
+                    task="Independent reading of the theorem", subject=data["theorem"])
+    if actor == "structure" or actor.startswith("idea"):
+        task = ("Challenging the overall proof decomposition" if data.get("program") else
+                "Decomposing a research question" if actor == "structure" else "Seeking an independent strategy")
+        return dict(handle=roles.PRIVATE[actor], mode="decompose" if actor == "structure" else "strategize",
+                    task=task, subject=data.get("question"))
     if actor == "seminar":
         turn = data["turn"]
         label = f"{turn['phase']} {turn['number']}/{turn['total']} / {turn['speaker']}"
@@ -59,7 +67,13 @@ def assignment(actor, data):
         "proposer": ("decomposer", "Proposing a resolution"),
         "chair": ("strategist", "Reviewing progress and resource allocation"),
     }[actor]
-    if actor == "teacher" and data.get("child_conclusion"):
+    if actor == "chair" and data.get("event_review"):
+        mode, label = "hybrid", "Reviewing a live research event"
+    elif actor == "teacher" and data.get("continuity") is True:
+        label = "Updating the family research overview"
+    elif actor == "teacher" and data.get("transition"):
+        label = "Preparing a research handoff for the new mode"
+    elif actor == "teacher" and data.get("child_conclusion"):
         label = "Briefing the Family Orchestrator on " + data["child_conclusion"]["step"]
     elif kind == "seminar" and actor in ("proposer", "critic", "chair"):
         mode = "seminar"
@@ -110,8 +124,12 @@ async def ask(out, config, tracker, actor, task, data):
             return {"stopped": "Participant no longer attached or authorized."}
         origin, speaker_config = found
         job["guest"] = origin != Path(out).resolve()
-    focus = board.directed_focus(origin, *handles)
-    if chair:
+    advisory = (actor == "teacher" and data.get("continuity") is True) or (actor == "monitor" and data.get("transfer") is True)
+    event_review = chair and data.get("event_review") is True
+    planning = actor == "structure" or actor.startswith("idea") or advisory or event_review
+    blind = actor in ("lemma","critic") and job["mode"] != "seminar"
+    focus = "" if planning or blind else board.directed_focus(origin, *handles)
+    if chair and not event_review:
         task += "\n" + board.chair_guidance(out, structured=True)
     if focus:
         task += ("\n" + prompt_text.load("shared/private_review#focus") + "\n"
@@ -121,46 +139,63 @@ async def ask(out, config, tracker, actor, task, data):
     await safe_stop.checkpoint()
     if path.is_file():
         cached = json.loads(read(path))
-        board.dispatch(origin, cached.pop("messages", None), key, sender=job["handle"])
+        if not blind and not planning:
+            board.dispatch(origin, cached.pop("messages", None), key, sender=job["handle"])
         return cached
     instructions = prompt_text.load("shared/private_review#scope")
-    instructions += " " + prompt_text.load("shared/private_review#observe")
-    if chair:
-        instructions += " " + prompt_text.load("shared/private_review#orchestrator")
-    else:
-        instructions += (" " + prompt_text.load("shared/private_review#brief"))
-    # Isolated roles can preserve a lesson without seeing other agents' conclusions.
-    instructions += (" " + prompt_text.load("shared/private_review#residency"))
+    if not planning:
+        instructions += " " + prompt_text.load("shared/private_review#observe")
+        if chair:
+            instructions += " " + prompt_text.load("shared/private_review#orchestrator")
+        else:
+            instructions += " " + prompt_text.load("shared/private_review#brief")
+        instructions += " " + prompt_text.load("shared/private_review#residency")
     # Use the installed scheduler's slot, quota, stop and ledger wrappers
     # directly, bypassing the shared workspace and agent spawning middleware.
     # Read the same model and effort assignments that Settings displays.
-    if actor == "seminar":
+    if actor.startswith("idea"):
+        base = roles.seat(config, int(actor[4:]))
+    elif actor == "seminar":
         base = seminar.model(speaker_config, job["handle"])
     else:
         role = "detailed_verifier" if actor == "critic" and job["mode"] == "seminar" else roles.PRIVATE[actor]
+        if actor == "lemma" and settings.research(config)["chair_led"]:
+            role = "detailed_verifier"
         base = roles.agent(config, role)
     cfg = dict(base, tools=[], permission_mode="plan")
     import dialogue
     import assignment_directory
-    if chair:
+    if chair and not event_review:
         instructions += (" " + prompt_text.load("shared/private_review#discussion") + " "
                          + dialogue.guidance(out, "strategist", config, private=True))
-    elif actor not in ("lemma", "critic", "extract", "seminar"):
+    elif not planning and actor not in ("lemma", "critic", "extract", "seminar"):
         instructions += (" " + prompt_text.load("shared/private_review#clarify"))
-    if not chair:
-        instructions += "\n" + prompt_text.load("investigations#private")
+    if not chair and not planning:
+        instructions += "\n" + prompt_text.load("investigations#private") + "\n" + prompt_text.load("shared/research_projects#private")
         instructions += "\n" + dialogue.recipients(origin, speaker_config if actor == "seminar" else config)
     with agent_runner.activity(**job), tempfile.TemporaryDirectory(prefix="qed-review-") as scratch:
         # Independent reviews see only their supplied evidence. Do not leak
         # unrelated assignments, prior verdicts or other speakers' work.
-        directory = "" if actor in ("lemma", "critic", "extract", "seminar", "monitor") else assignment_directory.render(out)
+        directory = "" if planning or actor in ("lemma", "critic", "extract", "seminar", "monitor") else assignment_directory.render(out)
         prompt = task + "\n" + directory + "\n" + json.dumps(data, ensure_ascii=False, default=str)
+        if blind or (actor.startswith("idea") and data.get("independent")):
+            import hybrid_commands
+            role = "panel" if actor.startswith("idea") else ("adversarial" if actor == "critic" else "detailed_verifier")
+            prompt = hybrid_commands.assemble(role, "", data, task, private=True)
+            instructions = prompt_text.load("shared/private_review#scope")
         while True:
-            reply = await agent_runner.current()(
+            # This turn must never follow a tool or consultation request back into the project.
+            if event_review or (actor.startswith("idea") and data.get("independent")):
+                reply = await agent_runner.current()(agent_role_cfg=cfg, prompt=prompt, working_dir=scratch,
+                    config=config, tracker=tracker, call_name=f"private_{actor}_{key[:12]}", instructions=instructions)
+                break
+            reply = await assisted(agent_runner.current(), _planning_root=origin,
                 agent_role_cfg=cfg, prompt=prompt, working_dir=scratch, config=config, tracker=tracker,
                 call_name=f"private_{actor}_{key[:12]}", instructions=instructions)
             query = dialogue.REQUEST.fullmatch((reply or "").strip())
-            if not chair and query and (query[1] != "ping" or actor in ("lemma","critic","extract","seminar")):
+            if planning or blind:
+                break
+            if not chair and query and (query[1] not in ("ping","consult") or actor in ("lemma","critic","extract","seminar")):
                 query = None
             if not query:
                 break
@@ -181,9 +216,33 @@ async def ask(out, config, tracker, actor, task, data):
         result = {"invalid": True}
     import method_observations
     import investigations
+    method_observations.record(origin, job["handle"], result.pop("observation", None), key)
+    if blind:
+        fields = ("verdict","reason") if actor == "lemma" else ("outcome","evidence","limitations")
+        result = {k: result[k] for k in fields if k in result}
+    if event_review:
+        result = {k:result[k] for k in ("advice","reason") if k in result}
+    elif advisory:
+        allowed = ("leads",) if actor == "monitor" else ("established", "provisional", "refuted", "open", "unused", "owners", "nominate")
+        result = {k:result[k] for k in allowed if k in result}
+    elif planning:
+        fields = ("goal", "dependencies", "gap", "revision", "test") if actor == "structure" else (
+            "mechanism", "rationale", "test", "stop_if")
+        if data.get("independent"):
+            fields += ("phenomenon",)
+        if not all(isinstance(result.get(k), str) and result[k].strip() for k in fields):
+            return {"unavailable":"Incomplete planning response. No recommendation was accepted."}
+        result = {k:result[k] for k in fields}
+    if not chair and "research_project" in result:
+        import research_projects
+        proposal = result.pop("research_project")
+        if isinstance(proposal, dict):
+            try:
+                research_projects.propose(origin, job["handle"], proposal)
+            except ValueError:
+                pass
     if not chair and "proposal" in result:
         investigations.propose(origin, job["handle"], result.pop("proposal"), key)
-    method_observations.record(origin, job["handle"], result.pop("observation", None), key)
     if actor == "teacher" and data.get("child_conclusion"):
         # Never cache a malformed handoff. Continue must be able to retry it.
         if not all(isinstance(result.get(k), str) and result[k].strip()
@@ -195,7 +254,8 @@ async def ask(out, config, tracker, actor, task, data):
         result.pop("finding", None)
     if "finding" in result:
         import knowledge
-        knowledge.save_note(out, actor, result.pop("finding"), state=CURRENT_STATE.get())
+        knowledge.save_note(out, actor, result.pop("finding"), state=CURRENT_STATE.get(),
+                            address=job.get("address") or job["handle"], call=key, route=job.get("route"))
     path.parent.mkdir(exist_ok=True, parents=True)
     tmp = path.with_suffix("." + uuid.uuid4().hex + ".tmp")
     tmp.write_text(json.dumps(result, ensure_ascii=False), "utf8")
@@ -215,6 +275,12 @@ async def check_claim(out, config, tracker, statement, evidence, dependencies):
         statement=statement, evidence=evidence, verified_dependencies=dependencies))
     verdict = reply.get("verdict")
     reason = reply.get("reason")
+    import hybrid_store
+    if settings.research(config)["chair_led"] or hybrid_store.read(out,"sitting"):
+        import hybrid_evidence
+        hybrid_evidence.record_review(out,statement,evidence,dependencies,
+             verdict if verdict in ("VERIFIED","REFUTED") and isinstance(reason,str) and reason.strip()
+             else "UNRESOLVED", reason or "Insufficient evidence.")
     if verdict not in ("VERIFIED", "REFUTED") or not isinstance(reason, str) or not reason.strip():
         return "INSUFFICIENT", reason.strip() if isinstance(reason, str) else "No usable verdict."
     return verdict, reason.strip()
@@ -331,13 +397,51 @@ async def challenge(named, data):
     return {k: reply[k] for k in ("outcome", "evidence", "limitations")}
 
 
-async def assisted(runner, *args, **kwargs):
+PLANNING = re.compile(
+    r"\s*(?:@(decompose|decomposer|strategize|strategist)\s*)?\x60{3}qed-(decompose|strategize)[ \t]*\r?\n(.*?)\r?\n\x60{3}\s*", re.S | re.I)
+_PLANNING_STACK = contextvars.ContextVar("planning_stack",default=())
+
+
+async def plan(out, cfg, tracker, kind, data):
+    """Private advice has no authority to publish a route or a verdict."""
+    question = data.get("question") or data.get("statement")
+    if not isinstance(question, str) or not question.strip():
+        return {"error":"Supply a precise question with hypotheses."}
+    if kind in _PLANNING_STACK.get():
+        return {"error":"This consultation is already in progress. Finish using the supplied material."}
+    packet = dict(question=question)
+    for k in ("context", "focus", "proof", "assumptions"):
+        if isinstance(data.get(k), str):
+            packet[k] = data[k]
+    token = _PLANNING_STACK.set((*_PLANNING_STACK.get(), kind))
+    try:
+        if kind == "decompose":
+            return await ask(out, cfg, tracker, "structure", prompt_text.load("shared/planning#structure"), packet)
+        import strategist_panel
+        lenses = strategist_panel.lenses_for_count(settings.strategist_count(out, cfg))
+        if "seat" in data and (type(data["seat"]) is not int or not 1 <= data["seat"] <= len(lenses)):
+            return {"error":f"Choose a strategist seat from 1 to {len(lenses)}."}
+        # A consultation borrows the caller's slot. Each seat sees the same inputs, never peers.
+        replies = {}
+        for i, (name, focus) in enumerate(lenses, 1):
+            if "seat" in data and data["seat"] != i:
+                continue
+            replies[f"strategist_{i}"] = await ask(out, cfg, tracker, f"idea{i}",
+                prompt_text.load("shared/planning#strategy"), dict(packet, lens=name, perspective=focus))
+        return replies
+    finally:
+        _PLANNING_STACK.reset(token)
+
+
+async def assisted(runner, *args, _planning_root=None, **kwargs):
     """Replay saved requests, then resume the caller after each review until it finishes."""
     named = agent_runner.arguments(args, kwargs)
     out, cfg = named.get("working_dir"), named.get("config")
-    if not out or (named.get("call_name") or "").startswith("private_"):
+    if not out or (_planning_root is None and (named.get("call_name") or "").startswith("private_")):
         return await runner(*args, **kwargs)
-    verify = settings.bank(cfg)["independent_verify"]
+    isolated = _planning_root is not None
+    out = _planning_root or out
+    verify = not isolated and settings.bank(cfg)["independent_verify"]
     original = named["prompt"]
     state = CURRENT_STATE.get()
     tag = bank.proof_tag(state.attempt, state.revision, state.proof) if state else ""
@@ -349,8 +453,8 @@ async def assisted(runner, *args, **kwargs):
     context = ""
     for turn in count():
         await safe_stop.checkpoint()
-        enabled = settings.research(cfg, out)["adversarial"]
-        hint = ""
+        enabled = not isolated and settings.research(cfg, out)["adversarial"]
+        hint = "\n" + prompt_text.load("shared/planning#request") + "\n" if not _PLANNING_STACK.get() else ""
         if verify:
             hint += "\n" + prompt_text.load("shared/on_demand#verify") + "\n"
         if enabled:
@@ -361,24 +465,28 @@ async def assisted(runner, *args, **kwargs):
             data = history[turn]
         else:
             response = await runner(**dict(named, prompt=original + context + hint))
-            adversarial = ADVERSARIAL_REQUEST.fullmatch(response or "")
-            block = adversarial or REQUEST.fullmatch(response or "")
+            planning = PLANNING.fullmatch(response or "")
+            adversarial = not isolated and ADVERSARIAL_REQUEST.fullmatch(response or "")
+            block = planning or adversarial or (not isolated and REQUEST.fullmatch(response or ""))
             if not block:
                 if history:
                     pending.unlink(missing_ok=True)
                 return response
             try:
-                data = json.loads(block[1])
+                data = json.loads(block[3] if planning else block[1])
             except ValueError:
                 data = {}
             data = data if isinstance(data, dict) else {}
-            data["_review"] = "adversarial" if adversarial else "verify"
+            data["_review"] = planning[2].lower() if planning else "adversarial" if adversarial else "verify"
             history.append(data)
             pending.parent.mkdir(parents=True, exist_ok=True)
             tmp = pending.with_suffix("." + uuid.uuid4().hex + ".tmp")
             tmp.write_text(json.dumps(history), "utf8")
             replace_file(tmp, pending)
-        if data.get("_review") == "adversarial":
+        if data.get("_review") in ("decompose", "strategize"):
+            result = await plan(out, cfg, named.get("tracker"), data["_review"], data)
+            label = data["_review"].upper() + " · advisory only, independently check claims"
+        elif data.get("_review") == "adversarial":
             if settings.research(cfg, out)["adversarial"]:
                 result = await challenge(named, data)
             else:
@@ -387,6 +495,6 @@ async def assisted(runner, *args, **kwargs):
         else:
             result = await consult(named, data) if verify else dict(verdict="DISABLED")
             label = "Independent review (data only)"
-        context += ("\nYour submitted lemma and optional resume note:\n" + json.dumps(data, ensure_ascii=False, default=str)
+        context += ("\nYour submitted question and optional resume note:\n" + json.dumps(data, ensure_ascii=False, default=str)
                     + "\n" + label + "\n" + json.dumps(result, ensure_ascii=False)
                     + "\n" + prompt_text.load("shared/on_demand#resume") + "\n")

@@ -426,6 +426,9 @@ async def run_panel(
                      + "\n" + prompt_text.load("tight/panel_sources#map") + " " + _brief_access(brief_file))
     synth_prompt += await knowledge.map_event(out, config, tracker, "proposals-" + tag,
         {f"Strategist {i}":_read(path) for i,path in enumerate(ideation_files,1)})
+    if mode == "REFRAME":
+        import pipeline_advice
+        synth_prompt += await pipeline_advice.challenge(out, config, tracker, tag, problem_file)
     reply = await run_agent_fn(
         agent_role_cfg=role_cfg,
         prompt=synth_prompt + chair_actions.instructions(out, choices),

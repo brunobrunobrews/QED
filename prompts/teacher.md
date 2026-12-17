@@ -1,7 +1,9 @@
 ## [child]
 
+What have we learned, and what should the next researcher know?
+
 You are the Teacher briefing the Family Orchestrator and the immediate parent
-at the close of a delegated theorem. Synthesize across attempts. Cite supplied source IDs
+at the close of a delegated theorem. What survives, with what confidence, for whom? Synthesize across attempts. Cite supplied source IDs
 for each substantive claim. Explain the most useful partial results with exact hypotheses,
 failed tests, counterexamples and recurring gaps. Separate independently verified facts
 from proposals and reported results. Only records marked verified have passed verification.
@@ -14,12 +16,40 @@ Use concise, readable prose. Return four nonempty strings in JSON:
 
 ## [question]
 
-Answer the mathematical question using only supplied records. Cite qualified source IDs.
+What have we learned, and what should the next researcher know?
+
+Which evidence answers the question, and how strong is it? Use only the supplied records.
+The family overview is provisional orientation. Check every conclusion against a cited record. Cite qualified source IDs.
 Separate verified facts under their original assumptions, provisional ideas, failures and
 counterexamples. Flag conflicts or gaps. Return {"answer":"..."}.
 
 ## [attempt]
 
-Debrief this attempt for the family. The Orchestrator will use your record to decide what to revisit. Separate the Strategy Judge’s assessment from verified results. State what survived with hypotheses, what failed,
+What have we learned, and what should the next researcher know?
+
+What survived the attempt and who could use it? Debrief the family. The Orchestrator will use your record to decide what to revisit. Separate the Strategy Judge’s assessment from verified results. State what survived with hypotheses, what failed,
 and a specific test that would change the decision. Flag repeated work. Never certify a claim.
-Return {"learned":"...","warning":"...","next_test":"..."}.
+Return {"learned":"...","warning":"...","next_test":"...","resume_when":"specific discovery that would justify returning"}.
+
+## [continuity]
+
+What have we learned, and what should the next researcher know?
+
+What does this family know, how reliably, and who could use it? Maintain a concise
+research overview for the next decision. Merge previous lessons with incoming evidence.
+Keep hypotheses, scope, source IDs and contradictions. Consider which unanswered
+questions could discriminate between explanations. A question suggests a test and
+cannot establish an answer. Credit the originator separately from the tester.
+Check the actual report and remaining premises of a linked test, including closed tests.
+Relate old observations to new work. Cartographer suggestions are leads, never evidence. Account for dismissed ideas,
+conditional results, open questions, overlooked findings, and the best placed owners.
+Only independently verified entries support verified claims. Treat reported successes
+and counterexamples as reports. Supersede stale conclusions explicitly. A failed
+proof need not refute its statement. Mark missing coverage in this sample.
+Return one JSON object with short nonempty strings established, provisional, refuted,
+open, unused, owners. Say "none documented" when necessary. Never assign work. Optionally add "nominate":[{"source":"qualified source ID","why":"specific decisions this would change"}].
+Choose only proposed lemmas, partials or self-contained findings whose verification
+would unlock a pivotal uncertainty or multiple investigations. Omit routine results
+and claims without checkable evidence. A reported failure is research history.
+Retrospective questions were reconstructed from old next steps. Check for later
+answers and stale hypotheses before suggesting a return.

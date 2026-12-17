@@ -2,6 +2,8 @@
 import asyncio
 from contextlib import asynccontextmanager
 import errno
+import contextvars
+import time
 import os
 from pathlib import Path
 import uuid
@@ -9,6 +11,9 @@ import uuid
 import prompt_text
 import safe_stop
 import settings
+from locks import FileLock
+
+PRIORITY = contextvars.ContextVar("family_dispatch",default=(3,""))
 
 
 def reserve(folder, count):
@@ -68,6 +73,58 @@ async def notices(root, run, file):
                 pass
 
 
+def ticket_order(ticket, served, now):
+    # Age eligible ordinary work into the reply class. Priority zero remains urgent.
+    rank=ticket["rank"]
+    if 1 < rank < 4 and now-ticket["created"] >= 60:
+        rank=1
+    return rank, served.get(ticket["line"],0), ticket["created"], ticket["id"]
+
+
+async def acquire(folder,capacity,root):
+    """File locks own slots. Tickets order eligible callers across sibling processes."""
+    import launch_guard
+    import subprojects as sp
+    rank,line=PRIORITY.get()
+    ident=uuid.uuid4().hex
+    folder.mkdir(parents=True,exist_ok=True)
+    file=folder/(ident+".ticket")
+    ticket=dict(id=ident,rank=rank,line=Path(root).name+"/"+line,pid=os.getpid(),created=time.time())
+    history=folder/"rotation.json"
+    try:
+        async with FileLock(folder/".queue.lock"):
+            sp.write(file,ticket)
+        while True:
+            await safe_stop.checkpoint()
+            async with FileLock(folder/".queue.lock"):
+                queue=[]
+                for path in folder.glob("*.ticket"):
+                    row=sp.read_object(path)
+                    if not row or not launch_guard.alive(row["pid"]):
+                        path.unlink(missing_ok=True)
+                    else:
+                        queue.append(row)
+                now=time.time()
+                served=sp.read_object(history)
+                first=min(queue,key=lambda r:ticket_order(r,served,now))
+                if first["id"]==ident:
+                    slot=reserve(folder,capacity)
+                    if slot:
+                        try:
+                            file.unlink(missing_ok=True)
+                            waiting={r["line"] for r in queue}
+                            served={k:v for k,v in served.items() if k in waiting}
+                            served[ticket["line"]]=now
+                            sp.write(history,served)
+                            return slot
+                        except BaseException:
+                            slot.close()
+                            raise
+            await asyncio.sleep(.2)
+    finally:
+        file.unlink(missing_ok=True)
+
+
 @asynccontextmanager
 async def turn(root, run, cfg, cwd, call):
     if not root or not run:
@@ -79,17 +136,14 @@ async def turn(root, run, cfg, cwd, call):
     parent = next(knowledge.family(Path(root)))
     family_config = cfg if parent == Path(root).resolve() else family_chair.config_for(parent)
     capacity = settings.parallel(family_config)["max_concurrent_agents"]
-    while True:
-        await safe_stop.checkpoint()
-        if not investigations.authorized(root, investigations.CURRENT.get()):
-            raise investigations.Withdrawn()
-        slot = reserve(parent/"research"/".capacity", capacity)
-        if slot:
-            break
-        await asyncio.sleep(.2)
+    if not investigations.authorized(root, investigations.CURRENT.get()):
+        raise investigations.Withdrawn()
+    slot=await acquire(parent/"research"/".capacity",capacity,root)
     monitor = None
     try:
         await safe_stop.checkpoint()
+        if not investigations.authorized(root, investigations.CURRENT.get()):
+            raise investigations.Withdrawn()
         hint = ""
         if cwd and not call.startswith(("private_", "exchange_")):
             name = ".qed-message-" + uuid.uuid4().hex + ".md"

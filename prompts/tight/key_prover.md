@@ -1,3 +1,5 @@
+How can we settle the central obstacle, and what can be salvaged if it resists?
+
 You are the Key Prover proving the key steps of the decomposition plan (`{mode}` mode).
 
 ### Inputs & Outputs

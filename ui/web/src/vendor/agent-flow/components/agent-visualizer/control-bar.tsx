@@ -10,6 +10,7 @@ interface ControlBarProps {
   currentTime: number
   totalDuration: number
   onPlayPause: () => void
+  recording?: boolean
   onRestart: () => void
   onSpeedChange: (speed: number) => void
   onSeek?: (time: number) => void
@@ -56,7 +57,7 @@ const EventMarkers = memo(function EventMarkers({ events, totalDuration, classNa
   // Position dots relative to the last event so they always span the full bar,
   // rather than compressing into a fraction when currentTime runs ahead of events
   const lastEventTime = events.length > 0 ? events[events.length - 1].timestamp : 0
-  const effectiveDuration = lastEventTime > 0 ? lastEventTime : totalDuration
+  const effectiveDuration = totalDuration || lastEventTime
   return (
     <>
       {visible.map((event) => {
@@ -107,7 +108,7 @@ function LiveControlBar({
 
   return (
     <div
-      className="absolute bottom-4 left-4 right-4 mx-auto"
+      className="qed-flow-controls absolute bottom-4 left-4 right-4 mx-auto"
       style={{ pointerEvents: 'auto', maxWidth: POPUP.controlBarMaxWidth, zIndex: Z.controlBar }}
     >
       <div className="glass-card px-5 py-3 flex items-center gap-3">
@@ -170,7 +171,7 @@ const SPEEDS = [0.5, 1, 2, 4] as const
 function ReviewControlBar({
   isPlaying, speed, currentTime, totalDuration,
   onPlayPause, onRestart, onSpeedChange, onSeek,
-  timelineEvents, isReviewing, onResumeLive,
+  timelineEvents, isReviewing, onResumeLive, recording,
 }: ControlBarProps) {
   const scrubberRef = useRef<HTMLDivElement>(null)
   const [isScrubbing, setIsScrubbing] = useState(false)
@@ -186,24 +187,27 @@ function ReviewControlBar({
 
   useEffect(() => {
     if (!isScrubbing) return
-    const handleMove = (e: MouseEvent) => scrubToClientX(e.clientX)
+    const handleMove = (e: PointerEvent) => scrubToClientX(e.clientX)
     const handleUp = () => setIsScrubbing(false)
-    window.addEventListener('mousemove', handleMove)
-    window.addEventListener('mouseup', handleUp)
+    window.addEventListener('pointermove', handleMove)
+    window.addEventListener('pointerup', handleUp)
+    window.addEventListener('pointercancel', handleUp)
     return () => {
-      window.removeEventListener('mousemove', handleMove)
-      window.removeEventListener('mouseup', handleUp)
+      window.removeEventListener('pointermove', handleMove)
+      window.removeEventListener('pointerup', handleUp)
+      window.removeEventListener('pointercancel', handleUp)
     }
   }, [isScrubbing, scrubToClientX])
 
   return (
     <div
-      className="absolute bottom-4 left-4 right-4 mx-auto"
+      className="qed-flow-controls absolute bottom-4 left-4 right-4 mx-auto"
       style={{ pointerEvents: 'auto', maxWidth: POPUP.controlBarMaxWidth, zIndex: Z.controlBar }}
     >
       <div className="glass-card px-5 py-3 flex items-center gap-3">
         {/* Play/Pause */}
         <button
+          aria-label={isPlaying ? 'Pause replay' : 'Play replay'}
           onClick={onPlayPause}
           className="w-9 h-9 rounded-full flex items-center justify-center transition-all shrink-0 hover:scale-110"
           style={{
@@ -226,7 +230,17 @@ function ReviewControlBar({
         <div
           ref={scrubberRef}
           className="flex-1 relative h-8 flex items-center group cursor-pointer"
-          onMouseDown={(e) => {
+          style={{touchAction:'none'}}
+          role="slider" tabIndex={0} aria-label="Replay position" aria-valuemin={0}
+          aria-valuemax={totalDuration} aria-valuenow={currentTime}
+          onKeyDown={e=>{
+            if (e.key==='ArrowLeft'||e.key==='ArrowRight') {
+              e.preventDefault()
+              e.stopPropagation()
+              onSeek?.(Math.max(0,Math.min(totalDuration,currentTime+(e.key==='ArrowLeft'?-1:1))))
+            }
+          }}
+          onPointerDown={(e) => {
             e.preventDefault()
             setIsScrubbing(true)
             scrubToClientX(e.clientX)
@@ -299,14 +313,14 @@ function ReviewControlBar({
               color: COLORS.liveText,
             }}
           >
-            ▶ LIVE
+            {recording ? 'End' : '▶ LIVE'}
           </button>
         )}
 
         {/* Restart */}
         {isReviewing && (
           <button
-            onClick={onRestart}
+            title="Replay from start" aria-label="Replay from start" onClick={onRestart}
             className="text-sm transition-all shrink-0 hover:scale-110"
             style={{ color: COLORS.textDim }}
           >

@@ -1,3 +1,5 @@
+Which distinct proof mechanism is promising, and what could we learn even if it fails?
+
 You are Strategist #{index} of {count} ({lens_name}) in the peer-critique round of a mathematical brainstorming panel.
 
 Problem: `{problem_file}`

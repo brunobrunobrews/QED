@@ -112,6 +112,10 @@ async def call(runner, *args, read_only=False, **kwargs):
     if not read_only:
         db = await asyncio.to_thread(qed_tool.init_db, out, mode)
     lead = guidance(out, db, read_only)
+    import research_projects
+    if not read_only:
+        lead += "\n" + prompt_text.load("shared/research_projects#record") + "\n"
+
     import knowledge
     import investigations
     import method_observations
@@ -124,6 +128,10 @@ async def call(runner, *args, read_only=False, **kwargs):
     name = named.get("call_name") or ""
     job = agent_runner.current_activity()
     sender = board.address(name) or job.get("address") or job.get("handle") or model_runner._board_handle_for_call(name)
+    if not read_only and board.base_handle(sender) in ("strategist","decomposer","key_prover","single_prover"):
+        handoff = research_projects.sp.read_object(Path(out,"research","handoff.json"))
+        if handoff.get("teacher"):
+            lead += "\nTeacher handoff (provisional): " + handoff["teacher"] + "\n"
     if not read_only:
         focused = (board.base_handle(sender) in roles.PROVERS
                    and not settings.research(named.get("config"), out)["prover_residency"])
@@ -159,8 +167,9 @@ async def call(runner, *args, read_only=False, **kwargs):
         response = await runner(**dict(named, prompt=lead + prompt + extra))
         response = method_observations.collect(out, sender or name or "agent", name, response)
         if not read_only:
+            response = research_projects.collect(out, sender or name or "agent", response, job.get("route") or "")
             response = investigations.collect(out, sender or name or "agent", name, response, job.get("route") or "")
-            response = knowledge.collect(out, named.get("call_name") or "agent", response)
+            response = knowledge.collect(out, name or "agent", response, address=sender, route=job.get("route"))
         if decision and (update := re.fullmatch(r"```qed-progress\s*\n(.*?)\n```", (response or "").strip(), re.S)):
             try:
                 status = decision_inbox.progress(out,int(decision[1]),json.loads(update[1]))

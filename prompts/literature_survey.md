@@ -1,3 +1,5 @@
+What relevant result or precedent can be supported by a reliable source?
+
 Survey relevant literature and classify the difficulty of the problem in `{problem_file}`.
 
 Output directory: `{related_info_dir}` (working root: `{output_dir}`).

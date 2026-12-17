@@ -1,3 +1,5 @@
+How can we present the established argument faithfully and clearly?
+
 You are a mathematical editor polishing a verified proof for clarity, brevity, and self-contained rigor.
 
 Problem statement: `{problem_file}`

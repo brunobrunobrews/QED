@@ -6,12 +6,18 @@ system for proving theorems on open problems, by Chenyang An, Qihao Ye, Minghao
 Pan and Jiayun Zhang ([paper](https://arxiv.org/abs/2604.24021)). Upstream
 remains the reference for the method and its results.
 
-The fork turns one proof attempt into a search: a panel of strategists maps
-the routes to a proof, branches pursue several at once, and a blocking lemma
-can become a subproject of its own. Every step shows up live in a desktop
-interface, where you approve plans, redirect strategies and talk to the agents
-while the run continues. Context isolation and cheap pre-checks spend less
-model time on each step.
+The fork turns one proof attempt into research you can watch, in three modes.
+**Tight** runs a fixed pipeline: a panel of strategists maps the routes to a
+proof, branches pursue several at once, a blocking lemma can become a subproject
+of its own, and every proof passes a verification cascade. **Loose** gives one
+Key Prover a long working session with direct tools and an independent referee.
+**Hybrid** runs the project as a research institution: the agents decide what to
+investigate, ask and invite each other on the Board, and open investigations,
+seminars or child projects. The Harness only verifies results, enforces human
+approvals, holds hard spending limits and keeps verifiers independent. Every
+step shows up live in a desktop interface, where you approve plans, redirect
+work and talk to the agents while the run continues. Context isolation and cheap
+pre-checks spend less model time on each step.
 
 <p align="center"><img src="docs/images/harness-overview.png" alt="The QED Harness Overview: a Four Color Theorem project waiting on a running subproject, its pipeline stages, and the proof map with eight strategies around the theorem" width="100%"></p>
 
@@ -24,6 +30,7 @@ and verify it before anything is accepted.
 
 | Area | What the fork adds |
 | --- | --- |
+| Hybrid Mode | Colleagues working in `qed` command turns; Orchestrator sittings; delivery receipts; watchers that keep the family's knowledge current; one idle wake-up instead of a pause ladder |
 | Running | Safe Stop, Safe Stop Now and Immediate Stop; resumable calls on every provider; one-click Windows launchers |
 | Proof cycle | Strategy map before planning; split key/detail provers; targeted patches; escalation instead of improvising |
 | Loose Mode | One warm frontier session with direct tools, a shared SQLite workspace and an independent referee |
@@ -32,7 +39,7 @@ and verify it before anything is accepted.
 | Scale | Parallel branches; nested subprojects that prove a blocking lemma as a child project |
 | Memory | Message board, pull-based lemma bank, provenance ledger, subagents, a shared research database |
 | People | Auto or HITL approval, live guidance, the Orchestrator's steering, an attention inbox |
-| Interface | React desktop Harness with five views, two themes, live updates |
+| Interface | React desktop Harness with five views, a live Flow view of the agents, sounds and desktop notifications, two themes |
 | Cost | Context isolation, Python pre-checks, a literature digest, slimmer prompts |
 
 [FORK_NOTES](FORK_NOTES.md) explains each change and why it was made. The
@@ -40,11 +47,14 @@ architecture is also loosely based on OpenAI's
 [prompt for its proof of the Cycle Double Cover Conjecture](https://cdn.openai.com/pdf/04d1d1e4-bc75-476a-97cf-49055cd98d31/cdc_prompt.pdf): diverse
 routes explored independently, a registry of approach families, blocked routes
 reopened only with a new mechanism, adversarial verification, and a root agent
-that keeps synthesising and redirecting. Two Anthropic articles also inspired it:
+that keeps synthesising and redirecting. Three Anthropic articles also inspired it:
 [*Safely scaling multi-agent teams with Claude Fable 5.2*](https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/)
 (a lead agent with many helpers sharing one database, and a push not to give up
 early) and [*Evidence from scaling agents at Anthropic*](https://www.anthropic.com/institute/scaling-agents)
-(larger teams reach results faster). The **Flow** view in Activity is based on
+(larger teams reach results faster), and
+[*Unhobbling agent harnesses*](https://claude.dev/blog/unhobbling-agent-harnesses/)
+(remove structure the agents no longer need, keep hard limits and checks of
+finished work; it guides the [Hybrid redesign](docs/hybrid-institution.md)). The **Flow** view in Activity is based on
 [Agent Flow](https://github.com/patoles/agent-flow) by Simon Patole.
 
 ## Quick start
@@ -63,7 +73,7 @@ codex login
 
 Then double-click **`start_ui.cmd`**. The Harness opens on
 <http://localhost:8501>. Choose **New project**, paste the problem in LaTeX,
-pick Tight or Loose mode, and start. A run keeps going when you close the
+choose Tight, Hybrid or Loose, and start. A run keeps going when you close the
 browser; **Continue** resumes it from its last checkpoint.
 
 From a terminal, `.\run_qed.ps1` proves `problem\problem.tex`. The commands
@@ -78,6 +88,8 @@ in [Setup and configuration](docs/setup.md).
 | [Editing agent prompts](prompts/README.md) | Entry points, runtime context, addresses and response formats |
 | [Running proofs](docs/guide.md) | How a run proceeds, steering it, subprojects, resuming, logs and output files |
 | [Architecture guide](docs/architecture.html) ([Spanish](docs/architecture.es.html)) | The whole system with diagrams |
+| [Hybrid institution](docs/hybrid-institution.md) · [Decision records](docs/adr/) | Autonomous starts, shared family capacity, optional human participation and verification |
+| [Hybrid architecture and review](docs/hybrid.html) · [Decision map](docs/hybrid-map.svg) | Research decisions, the Knowledge Bank, independent experiments and recovery |
 | [FORK_NOTES](FORK_NOTES.md) | What the fork changes and why, section by section |
 
 <p align="center"><img src="docs/proof-cycle.svg" alt="The QED proof cycle: literature survey, strategist, selection, composer, provers, pre-checks, verification cascade, verdict, and the regulator's three retry levels" width="100%"></p>
@@ -99,9 +111,10 @@ are theirs. This fork is maintained by
 [brunobrunobrews](https://github.com/brunobrunobrews) and builds on their work.
 Its multi-route architecture also draws loosely on OpenAI's
 [Cycle Double Cover prompt](https://cdn.openai.com/pdf/04d1d1e4-bc75-476a-97cf-49055cd98d31/cdc_prompt.pdf)
-and was inspired by two Anthropic articles,
-[*Safely scaling multi-agent teams with Claude Fable 5.2*](https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/) and
-[*Evidence from scaling agents at Anthropic*](https://www.anthropic.com/institute/scaling-agents). The Activity
+and was inspired by three Anthropic articles,
+[*Safely scaling multi-agent teams with Claude Fable 5.2*](https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/),
+[*Evidence from scaling agents at Anthropic*](https://www.anthropic.com/institute/scaling-agents) and
+[*Unhobbling agent harnesses*](https://claude.dev/blog/unhobbling-agent-harnesses/). The Activity
 **Flow** view is based on [Agent Flow](https://github.com/patoles/agent-flow) by Simon Patole
 (Apache-2.0). See the [credits in FORK_NOTES](FORK_NOTES.md#credits).
 

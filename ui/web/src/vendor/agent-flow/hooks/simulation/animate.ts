@@ -56,7 +56,7 @@ function animateToolCalls(toolCalls: SimulationState['toolCalls'], deltaTime: nu
     let newOpacity = tc.opacity
     if (tc.state === 'running') {
       const runningSince = newTime - tc.startTime
-      if (runningSince > TOOL_MAX_RUNNING_S) {
+      if (!tc.inputData?.call && runningSince > TOOL_MAX_RUNNING_S) {
         newOpacity = Math.max(0, tc.opacity - deltaTime * ANIM_SPEED.toolFadeOut)
       } else {
         newOpacity = Math.min(1, tc.opacity + deltaTime * ANIM_SPEED.toolFadeIn)
@@ -105,7 +105,7 @@ function cleanupFaded(
   // Cleanup faded tool calls (opacity <= 0) and their edges
   const fadedToolIds: string[] = []
   for (const [id, tc] of newToolCalls) {
-    if (tc.opacity <= 0) fadedToolIds.push(id)
+    if ((tc.opacity <= 0 && !(tc.state === 'running' && tc.inputData?.call)) || !newAgents.has(tc.agentId)) fadedToolIds.push(id)
   }
   if (fadedToolIds.length > 0) {
     if (newToolCalls === originalToolCalls) newToolCalls = new Map(originalToolCalls)
@@ -154,15 +154,51 @@ function animateParticles(particles: SimulationState['particles'], deltaTime: nu
   })
 }
 
+// Move a child and its tool cards together, preserving the layout's radial spacing.
+function orbit(agents: SimulationState['agents'], tools: SimulationState['toolCalls'],
+               discoveries: SimulationState['discoveries'], dt: number) {
+  if (typeof document === 'undefined' || document.documentElement.dataset.motion === 'reduced'
+      || !Array.from(agents.values()).some(a => a.project?.active)
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return {agents, tools, discoveries}
+  // Static frames may share these maps with playback checkpoints.
+  agents = new Map(agents)
+  tools = new Map(tools)
+  discoveries = discoveries.map(d => ({...d}))
+  const shifted = new Map<string, {x:number; y:number}>()
+  for (const [id, node] of agents) {
+    if (!node.parentId || node.pinned) continue
+    const parent = agents.get(node.parentId)
+    if (!parent || !(node.project?.active || parent.project?.active)) continue
+    const offset = shifted.get(parent.id)
+    const dx = node.x - parent.x + (offset?.x || 0)
+    const dy = node.y - parent.y + (offset?.y || 0)
+    const angle = Math.min(dt, .05) * (node.project ? .012 : -.024)
+    const x = parent.x + dx * Math.cos(angle) - dy * Math.sin(angle)
+    const y = parent.y + dx * Math.sin(angle) + dy * Math.cos(angle)
+    shifted.set(id, {x:x-node.x, y:y-node.y})
+    agents.set(id, {...node, x, y})
+  }
+  for (const [id, tool] of tools) {
+    const delta = shifted.get(tool.agentId)
+    if (delta) tools.set(id, {...tool, x:tool.x+delta.x, y:tool.y+delta.y})
+  }
+  for (const d of discoveries) {
+    const delta = shifted.get(d.agentId)
+    if (delta) { d.x += delta.x; d.y += delta.y; d.targetX += delta.x; d.targetY += delta.y }
+  }
+  return {agents, tools, discoveries}
+}
+
 export function computeNextFrame(prev: SimulationState, deltaTime: number, newTime: number, maxT: number, currentState: SimulationState, options: AnimateOptions): SimulationState {
       const newAgentsRaw = animateAgents(currentState.agents, deltaTime, currentState.currentTime)
       const newEdgesRaw = animateEdges(currentState.edges, deltaTime)
       const newToolCallsRaw = animateToolCalls(currentState.toolCalls, deltaTime, newTime)
 
-      const { agents: newAgents, toolCalls: newToolCalls, edges: filteredEdges } =
+      const { agents, toolCalls, edges: filteredEdges } =
         cleanupFaded(newAgentsRaw, newToolCallsRaw, newEdgesRaw, currentState.agents, currentState.toolCalls)
 
-      const newDiscoveries = animateDiscoveries(currentState.discoveries, deltaTime, newTime)
+      const {agents: newAgents, tools: newToolCalls, discoveries: newDiscoveries} =
+        orbit(agents, toolCalls, animateDiscoveries(currentState.discoveries, deltaTime, newTime), deltaTime)
       const newParticles = animateParticles(currentState.particles, deltaTime, currentState.speed)
 
       // Stop playback when mock scenario ends (user can restart manually)

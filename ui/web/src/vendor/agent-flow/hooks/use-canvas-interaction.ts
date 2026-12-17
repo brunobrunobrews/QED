@@ -14,8 +14,8 @@ interface InteractionCallbacks {
   onAgentHover: (agentId: string | null) => void
   onAgentDrag: (agentId: string, x: number, y: number) => void
   onContextMenu: (e: React.MouseEvent, type: 'agent' | 'edge' | 'canvas', id?: string) => void
-  onToolCallClick?: (toolCallId: string | null) => void
-  onDiscoveryClick?: (discoveryId: string | null) => void
+  onToolCallClick?: (toolCallId: string | null, point?: {x:number;y:number}) => void
+  onDiscoveryClick?: (discoveryId: string | null, point?: {x:number;y:number}) => void
 }
 
 interface InteractionOptions {
@@ -75,7 +75,11 @@ export function useCanvasInteraction({
 
   // ─── Mouse Handlers ─────────────────────────────────────────────────────
 
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+  const press = useRef({x:0,y:0})
+  const handleMouseDown = useCallback((e: React.PointerEvent) => {
+    if (!e.isPrimary) return
+    press.current = {x:e.clientX,y:e.clientY}
+    if (e.button === 0) e.currentTarget.setPointerCapture(e.pointerId)
     const pos = screenToCanvas(e.clientX, e.clientY)
     const agentId = findAgentAt(pos.x, pos.y)
     if (e.button === 0) {
@@ -90,7 +94,8 @@ export function useCanvasInteraction({
     }
   }, [screenToCanvas, findAgentAt, panVelocityRef])
 
-  const handleMouseMove = useCallback((e: React.MouseEvent) => {
+  const handleMouseMove = useCallback((e: React.PointerEvent) => {
+    if (!e.isPrimary) return
     const pos = screenToCanvas(e.clientX, e.clientY)
     const hoveredId = findAgentAt(pos.x, pos.y)
     if (hoveredId !== lastHoveredIdRef.current) {
@@ -124,7 +129,8 @@ export function useCanvasInteraction({
     }
   }, [screenToCanvas, findAgentAt, drawPropsRef, userHasNavigatedRef, transformRef, panVelocityRef])
 
-  const handleMouseUp = useCallback((e: React.MouseEvent) => {
+  const handleMouseUp = useCallback((e: React.PointerEvent) => {
+    if (!e.isPrimary || !dragTargetRef.current) return
     if (e.button === 2) {
       setIsDragging(false)
       dragTargetRef.current = null
@@ -137,9 +143,7 @@ export function useCanvasInteraction({
         panVelocityRef.current.active = true
       }
     }
-    const screenDist = dt_
-      ? Math.abs(e.clientX - dt_.startX) + Math.abs(e.clientY - dt_.startY)
-      : 0
+    const screenDist = Math.abs(e.clientX - press.current.x) + Math.abs(e.clientY - press.current.y)
     if (screenDist < ANIM.dragThresholdPx) {
       const pos = screenToCanvas(e.clientX, e.clientY)
       const agentId = findAgentAt(pos.x, pos.y)
@@ -151,13 +155,15 @@ export function useCanvasInteraction({
         if (bubbleAgentId) {
           p.onAgentClick(bubbleAgentId)
         } else {
+          const rect = e.currentTarget.getBoundingClientRect()
+          const point = {x:e.clientX-rect.left, y:e.clientY-rect.top}
           const toolId = findToolCallAt(pos.x, pos.y)
           if (toolId) {
-            p.onToolCallClick?.(toolId)
+            p.onToolCallClick?.(toolId, point)
           } else {
             const discId = findDiscoveryAt(pos.x, pos.y)
             if (discId) {
-              p.onDiscoveryClick?.(discId)
+              p.onDiscoveryClick?.(discId, point)
             } else {
               p.onAgentClick(null)
               p.onToolCallClick?.(null)
@@ -274,12 +280,13 @@ export function useCanvasInteraction({
     isDragging,
     dragLerpRef,
     handlers: {
-      onMouseDown: handleMouseDown,
-      onMouseMove: handleMouseMove,
-      onMouseUp: handleMouseUp,
+      onPointerDown: handleMouseDown,
+      onPointerMove: handleMouseMove,
+      onPointerUp: handleMouseUp,
       onDoubleClick: handleDoubleClick,
       onContextMenu: handleContextMenuEvent,
-      onMouseLeave: handleMouseLeave,
+      onPointerLeave: handleMouseLeave,
+      onPointerCancel: handleMouseLeave,
     },
     updateDragLerp,
   }

@@ -1,6 +1,6 @@
 # Editing QED prompts
 
-Start with [Orchestrator](orchestrator.md) for Hybrid decisions. To change what
+Start with [the Hybrid Orchestrator](hybrid/orchestrator.md) and [the handbook](hybrid/handbook.md) for Hybrid. To change what
 the Orchestrator knows about the team, edit [agent specialties](agent_roles.md)
 or [how Tight works](orchestrator/tight_pipeline.md). For addressing and
 communication, start with [dialogue](collaboration/dialogue.md). The
@@ -15,29 +15,35 @@ format](loose/research.md), [assignment context](loose/assignment.md) and
 lets research agents submit process notes. Private JSON calls use the observation field in
 [private reviews](shared/private_review.md). The Methodologist owns source inspection and proposals.
 
-## What a Hybrid decision sees
+For questions arising outside an assignment, edit [Residency](shared/residency.md) and
+[private reviews](shared/private_review.md). The [investigation instructions](investigations.md)
+cover commissioning a test with a source ID. See the [Hybrid map](../docs/hybrid-map.svg).
 
-1. [Workspace tools](shared/workspace.md), [Residency](shared/residency.md),
-   [Teacher access](shared/knowledge.md) and [messaging](collaboration/dialogue.md)
-   are assembled by [agent_workspace.call](../code/agent_workspace.py).
-2. [The agenda and action schema](orchestrator.md) govern the decision.
-   [Live guidance](orchestrator/intervention.md) covers operator requests and focus updates.
-   Optional observations go to a separate [Methodologist](methodologist.md) review.
-   [The Tight guide](orchestrator/tight_pipeline.md) includes the actual prover
-   configuration, enabled specialists and each numbered Strategist's current lens.
-3. [snapshot() in hybrid_chair.py](../code/hybrid_chair.py) supplies live data.
-   The original theorem comes from the root project's `problem.tex`. The payload
-   includes the human Brief, branches, routes, assignment descriptions, recent
-   Teacher and Knowledge Bank records, the last eight Board posts, directed
-   guidance, six recent decisions at most and the latest result.
-4. The Harness adds [on-demand review instructions](shared/on_demand.md) and
-   [helper instructions](shared/subagent.md) when enabled. A tool or consultation
-   can return new evidence before the final decision.
+An optional independent reading uses the isolated [independent Strategist](shared/planning.md)
+section. The Harness builds the input from the theorem and verified local Bank statements.
+The commissioned reader receives no question supplied by the Orchestrator.
 
-A summon or independent branch uses [a bounded assignment](orchestrator/assignments.md)
-and a specialty description. It does not implicitly run that agent's Tight stage.
-A direct [Board question](collaboration/board.md) and a [family spending review](orchestrator/family.md)
-use different prompts and output rules. Neither is a Hybrid decision.
+## What a Hybrid turn sees
+
+Every Hybrid turn, the Orchestrator's included, is one prompt in three parts, built by
+`prompt` and `assemble` in [hybrid_commands.py](../code/hybrid_commands.py):
+
+1. **The question.** The role's standing question from [questions](hybrid/questions.md),
+   the turn's own question and its material: the theorem, the Brief, the inputs, the
+   latest answers, the last four exchanges, recent notebook pages, the 30 latest Board
+   messages to the seat's address or role, the human's availability, the Teacher's
+   account, capacity and recent family results. The Orchestrator also receives the
+   programme snapshot ([hybrid_chair.snapshot](../code/hybrid_chair.py), with Tight's live
+   state from [pipeline_advice](../code/pipeline_advice.py)) and the family's open work.
+2. **What answers it.** The return rules in [questions](hybrid/questions.md): `return`,
+   or `review` for a private check.
+3. **Reference.** The [handbook](hybrid/handbook.md), [human help](hybrid/help.md) when a
+   human is available, the residency or focused-prover note for provers, the seat's
+   address, and the [Orchestrator](hybrid/orchestrator.md) or a [watch](hybrid/watch.md)
+   section by role.
+
+While the turn runs, the `live` section of [help](hybrid/help.md) explains the mailbox.
+Nothing else is appended. Every Hybrid call goes through `hybrid_engine.ask`.
 
 ## Which file to edit
 
@@ -50,7 +56,7 @@ use different prompts and output rules. Neither is a Hybrid decision.
 | Strategy Judge and Decomposer | [Judge](tight/strategy_judge.md), [Decomposer](tight/decomposer.md), [leads](tight/decomposer_context.md), [history](tight/route_history.md), [route exchange](tight/route_exchange.md) |
 | Tight provers | [Mathematical guidance](guides/mathematics.md), [Key Prover](tight/key_prover.md), [Single Prover](tight/single_prover.md), [Detail Prover](tight/detail_prover.md), [repairs](tight/prover_patch.md), [key block integrity](tight/prover_context.md). The Detail Prover also receives the common single-proof format. |
 | Tight review | [Structural](tight/structural_verifier.md), [Detailed](tight/detailed_verifier.md), [Escalation](tight/escalation_verifier.md), [screening](tight/verification.md), [pitfalls](tight/verifier_pitfalls.md), [Regulator](tight/regulator.md), [failure localization](tight/regulator_context.md) |
-| Loose proof loop | [Loose Prover](loose/loose_prover.md), [methods](guides/loose_math.md), [revision](loose/revisions.md), [Safe Stop](loose/loose_prover_context.md), [Loose Verifier](loose/loose_verifier.md). The independent referee is also used for standalone candidates and polished drafts. |
+| Loose proof loop | [Key Prover in Loose mode](loose/loose_prover.md), [methods](guides/loose_math.md), [revision](loose/revisions.md), [Safe Stop](loose/loose_prover_context.md), [Loose Verifier](loose/loose_verifier.md). The independent referee is also used for standalone candidates and polished drafts. |
 | Family knowledge | [Teacher](teacher.md), [Cartographer](cartographer.md), [plan repairs](cartographer_repairs.md), [Connector](connector.md), [bank](shared/bank.md), [Evidence Extractor](evidence_extractor.md) |
 | Private work | [Review rules](shared/private_review.md), [Lemma Verifier](lemma_verifier.md), [Adversarial Reviewer](adversarial_reviewer.md), [Loose Researcher](loose_researcher.md), [research output](shared/research_assignment.md) |
 | Collaboration | [Addresses](collaboration/addresses.md), [Board replies](collaboration/board.md), [live inbox](collaboration/live_mail.md), [messages](collaboration/messages.md), [BRIEF, PING, INTERVIEW and POLLINATE](collaboration/dialogue.md), [SEMINAR](collaboration/seminar.md) |
@@ -79,3 +85,15 @@ The retired Verdict template lives in [archive](archive/). No agent loads it.
   in the QED environment to check the editable sections and rendered assignments.
 
 [Research ownership and Safe Stop Now](investigations.md) contains proposal, authority, team, promotion, review and live message sections. The runner injects them where the corresponding capability is enabled.
+
+## Research delegation
+
+[Shared project instructions](shared/research_projects.md) define proposals, checkpoints,
+funding, transitions and Connector review. In Hybrid, colleagues start
+consultations, investigations and child projects with `qed` commands ([handbook](hybrid/handbook.md)). [Loose execution](loose/loose_prover.md)
+is the Key Prover in a persistent session. Its filename is retained for compatibility.
+
+
+## Hybrid institution
+
+Public Hybrid turns combine the standing question in [questions](hybrid/questions.md), the current evidence and stopping condition, and the [handbook](hybrid/handbook.md). The [Orchestrator](hybrid/orchestrator.md), [watchers](hybrid/watch.md) and [command help](hybrid/help.md) supply role-specific material. Private review gets only the mathematical packet and its answer format. Tight and Loose keep their own prompts.

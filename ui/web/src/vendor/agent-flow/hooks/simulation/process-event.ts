@@ -73,7 +73,7 @@ export function processEvent(event: SimulationEvent, prev: SimulationState, ctx:
       switch (event.type) {
         case 'agent_spawn':       handleAgentSpawn(event.payload, prev.currentTime, state, ctx); break
         case 'agent_complete':    handleAgentComplete(event.payload, prev.currentTime, state, ctx); break
-        case 'agent_idle':        handleAgentIdle(event.payload, state); break
+        case 'agent_idle':        handleAgentIdle(event.payload, state, prev.currentTime, ctx); break
         case 'model_detected':    handleModelDetected(event.payload, state, ctx); break
         case 'tool_call_start':   handleToolCallStart(event.payload, prev.currentTime, state, ctx); break
         case 'tool_call_end':     handleToolCallEnd(event.payload, prev.currentTime, state, ctx); break

@@ -472,12 +472,11 @@ export function SettingsView({
             <div>
               <div className="flbl">Harness mode</div>
               <div className="fhelp">
-                Tight follows the pipeline. Hybrid lets the Orchestrator direct parallel research and call the pipeline as needed. Loose gives one prover direct tools. All three require independent verification.
+                Tight follows the pipeline. Hybrid lets colleagues initiate parallel research, share findings and call Tight when useful. Loose gives one prover direct tools. All three require independent verification.
               </div>
             </div>
             <div className="seg-track" ref={harnessPillRef}>
               {(['tight', 'hybrid', 'loose'] as const).map(choice =>
-                choice === 'hybrid' && mode === 'project' && project?.controls?.subprojects?.origin ? null :
                 <button key={choice} type="button" disabled={mode === 'project' && !!project?.meta?.running}
                   className={harnessMode === choice ? 'on' : undefined} onClick={() => setHarnessMode(choice)}>
                   {choice[0].toUpperCase() + choice.slice(1)}
@@ -567,7 +566,7 @@ export function SettingsView({
             <div className="sw-row sub">
               <div>
                 <div>Split prover (architect + worker)</div>
-                <div className="fhelp">Architect proves key steps; worker finishes routine steps.</div>
+                <div className="fhelp">The Key Prover uses the Strategist category for key steps. The Detail Prover uses Worker for routine steps and assembly.</div>
               </div>
               <Switch
                 checked={(decomp.prover_mode || 'split') === 'split'}
@@ -708,17 +707,17 @@ export function SettingsView({
                 onChange={(e) => mutateDecomp((d) => { d.strategist.count = Math.max(1, Math.min(5, Number(e.currentTarget.value))); })}
               />
             </label>
-            <label className="field">
-              <span className="flbl">Parallel branches</span>
+            {harnessMode!=='loose' && <label className="field">
+              <span className="flbl">{harnessMode==='hybrid'?'Parallel Tight strategies':'Parallel branches'}</span>
               <input
                 type="number"
                 min={1}
                 value={parCfg.branches || 1}
                 onChange={(e) => mutateDecomp((d) => { d.parallel.branches = Math.max(1, Math.trunc(Number(e.currentTarget.value)) || 1); })}
               />
-            </label>
+            </label>}
             <label className="field">
-              <span className="flbl">Max concurrent calls</span>
+              <span className="flbl">Family call limit</span>
               <input
                 type="number"
                 min={1}

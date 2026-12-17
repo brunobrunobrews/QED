@@ -16,6 +16,7 @@ export function handleAgentSpawn(
   ctx: ProcessEventContext,
 ): void {
   const name = asString(payload.name)
+  const project = payload.project as Agent['project']
   const parentId = typeof payload.parent === 'string' ? payload.parent : undefined
   const isMain = asBoolean(payload.isMain)
   const task = typeof payload.task === 'string' ? payload.task : undefined
@@ -28,11 +29,15 @@ export function handleAgentSpawn(
   if (existing) {
     state.agents.set(name, {
       ...existing,
-      state: 'idle',
+      completeTime: undefined,
+      state: project && !project.active ? 'paused' : 'idle',
+      ...(project ? { project } : {}),
       ...(task ? { task } : {}),
       ...(model ? { model, tokensMax: ctx.getContextWindowSize(model) } : {}),
       ...(runtime ? { runtime } : {}),
     })
+    const prior = state.timelineEntries.get(name)
+    if (prior?.endTime != null) state.timelineEntries.set(name, {...prior, endTime: undefined})
     if (model) recordTimelineModel(state, name, model)
     return
   }
@@ -70,13 +75,13 @@ export function handleAgentSpawn(
         angle = bestMid
       }
 
-      x = parent.x + Math.cos(angle) * AGENT_SPAWN_DISTANCE
-      y = parent.y + Math.sin(angle) * AGENT_SPAWN_DISTANCE
+      x = parent.x + Math.cos(angle) * AGENT_SPAWN_DISTANCE * (project ? 1.85 : parent.project ? .82 : 1)
+      y = parent.y + Math.sin(angle) * AGENT_SPAWN_DISTANCE * (project ? 1.85 : parent.project ? .82 : 1)
     }
   }
 
   const agent: Agent = {
-    id: name, name, state: 'idle',
+    id: name, name, project, state: project && !project.active ? 'paused' : 'idle',
     parentId: parentId || null,
     tokensUsed: 0, tokensMax: ctx.getContextWindowSize(model),
     contextBreakdown: emptyContextBreakdown(),
@@ -103,15 +108,15 @@ export function handleAgentSpawn(
     id: `timeline-${name}`,
     agentId: name,
     agentName: name,
-    startTime: currentTime,
-    blocks: [],
+    startTime: state.timelineEntries.get(name)?.startTime ?? currentTime,
+    blocks: state.timelineEntries.get(name)?.blocks.slice() ?? [],
     ...(previousModels ? { models: previousModels } : {}),
   }
   pushTimelineBlock(timelineEntry, currentTime, { type: 'idle', label: 'Starting', color: COLORS.idle }, ctx)
   state.timelineEntries.set(name, timelineEntry)
   if (model) recordTimelineModel(state, name, model)
 
-  state.conversations.set(name, [])
+  if (!state.conversations.has(name)) state.conversations.set(name, [])
 
   if (!ctx.skipForceSync) {
     setTimeout(() => ctx.syncForceSimulation(state.agents, state.edges), 0)
@@ -172,7 +177,7 @@ export function handlePermissionRequested(
 
     const entry = state.timelineEntries.get(agentName)
     if (entry) {
-      pushTimelineBlock(entry, currentTime, { type: 'idle', label: 'Permission', color: COLORS.waiting_permission }, ctx)
+      pushTimelineBlock(entry, currentTime, { type: 'idle', label: asString(payload.message, 'Permission'), color: COLORS.waiting_permission }, ctx)
     }
   }
 }
@@ -180,12 +185,22 @@ export function handlePermissionRequested(
 export function handleAgentIdle(
   payload: Record<string, unknown>,
   state: MutableEventState,
+  currentTime: number,
+  ctx: ProcessEventContext,
 ): void {
   const idleName = asString(payload.name)
   const idleAgent = state.agents.get(idleName)
   // QED: `state: 'idle'` rests an agent between calls; `state: 'paused'` shows a
   // stopped run. Either clears the current tool; the next call wakes the agent.
+  if (idleAgent && payload.state === 'resumed') {
+    const entry = state.timelineEntries.get(idleName)
+    if (entry) pushTimelineBlock(entry, currentTime, {type:'tool_call', label:idleAgent.currentTool || 'Resumed', color:COLORS.tool}, ctx)
+    state.agents.set(idleName, {...idleAgent, state:'tool_calling'})
+    return
+  }
   if (idleAgent && idleAgent.state !== 'complete' && (payload.state === 'idle' || payload.state === 'paused')) {
+    const entry = state.timelineEntries.get(idleName)
+    if (entry) pushTimelineBlock(entry, currentTime, {type:'idle', label:payload.state, color:COLORS.textMuted}, ctx)
     state.agents.set(idleName, { ...idleAgent, state: payload.state, currentTool: undefined })
     return
   }
@@ -205,6 +220,8 @@ export function handleModelDetected(
   if (agent) {
     state.agents.set(agentName, {
       ...agent,
+      ...(payload.runtime === 'codex' || payload.runtime === 'claude' || payload.runtime === 'agy'
+        ? {runtime: payload.runtime} : {}),
       model,
       tokensMax: ctx.getContextWindowSize(model),
     })

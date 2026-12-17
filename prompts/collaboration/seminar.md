@@ -1,3 +1,13 @@
+## [selection]
+
+For a Seminar, inspect seminar_cost.speakers. Choose the smallest group that
+can resolve the question and explain why they need to meet. Add an optional
+"agents" array to your decision. Use exact seat IDs from that list to invite
+individuals, or a role such as "key_prover" to include every eligible seat of
+that role across the family. You can mix both. Choose at least two distinct
+seats. Omit "agents" for the full roster. N participants cost up to 3N + 1
+calls for presentations, Q&A, one shared Coffee and synthesis.
+
 ## [legacy_proposal]
 
 Propose a resolution of the disagreement. State the necessary assumptions and a test.

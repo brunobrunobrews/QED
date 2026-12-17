@@ -21,7 +21,9 @@ export function drawParticles(
   time: number,
 ) {
   for (const particle of particles) {
-    const edge = edgeMap.get(particle.edgeId)
+    const edge: Edge | undefined = particle.transfer
+      ? { ...particle.transfer, type: 'parent-child', id: particle.edgeId, opacity: 1 }
+      : edgeMap.get(particle.edgeId)
     if (!edge) continue
 
     const fromAgent = agents.get(edge.from)

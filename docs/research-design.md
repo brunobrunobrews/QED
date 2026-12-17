@@ -1,13 +1,65 @@
 # Research decisions in QED
 
-[Flowchart, chapter 11](architecture-map.svg#part11) · [Running proofs](guide.md)
+[Hybrid architecture and critique](hybrid.html) · [Hybrid diagram](hybrid-map.svg) · [Flowchart, chapter 11](architecture-map.svg#part11) · [Running proofs](guide.md)
 
 The Orchestrator asks how to prove the theorem first. Its second question is which observation
 would teach us enough to change our next move. The same questions apply to subprojects.
 
+## Independent Strategist
+
+The Hybrid command <code>strategize --independent --seat 2</code>
+uses one configured seat. The mathematical packet excludes even the reason. User
+guidance still applies to the commissioning Orchestrator. The advice is provisional.
+Only a completed answer joins the shared evidence. No new work is launched by the answer.
+
+## Deciding whether to run Tight
+
+[Chapter 15](architecture-map.svg#part15) follows the handoff. Every Hybrid decision
+compares live Tight slots with evidence from research assignments. The snapshot uses
+the same resume detector as the runner. It distinguishes a prover escalation from a
+verifier rejection and shows pending jumps, panel work and child waits. A saved draft
+may be about a different objective. Explain that mismatch before opening a detour.
+
+The Orchestrator sees the teams in the last twelve decision slots, consecutive uses of the same
+team, blocked and untried routes, Teacher synthesis and Connector leads. The counts describe
+participation. They cannot measure independence. Before continuing, identify what changed for the
+original theorem, the strongest alternative and what evidence would change the choice.
+
+At a research checkpoint with substantive evidence and open questions, QED compares linked
+projects using current reciprocal links. Two or more Hybrid reports can trigger a Teacher
+synthesis even without a recorded gap. A changed snapshot can trigger a Teacher synthesis
+and, if enabled, Connector matching. The batch samples up to 24 records across projects and
+kinds, favoring new evidence and reserving up to eight places for recent sibling reports. The Teacher distinguishes established, provisional, refuted,
+open and unused work and its owners. Connector leads need valid source and target IDs,
+transfer conditions and a test. Neither response can launch work or certify a proof.
+The Methodologist compares research organizations and proposes measurable experiments.
+
+The Orchestrator's `pipeline` command runs Tight on the theorem. Its text and `why:`
+reach planning, proof and regulation as provisional evidence, and the handoff survives
+stops and human gates. A saved failure can go to the Regulator. A different question
+can use a specialist (`ask`, `start investigation`) or its own Tight child (`prove`).
+No extra Hybrid panel runs; Tight's own REFRAME rules still apply inside the pipeline.
+
+When a map exists and no panel is pending, `"panel":"REFRAME"` on a pipeline action
+requests the same Tight round used for stagnation. The default stagnation window is
+three judged attempts without improvement over the previous best since the last
+review. A Hybrid assignment does not count as a judged attempt. The request survives
+re-entry and cannot consume a second panel for the same action.
+
+Strategists challenge the proof mechanism and critique each other. A separate Decomposer
+reads the theorem, route ideas, latest judgments and relevant decompositions. It checks
+whether the obligations are necessary or sufficient, including the possibility of a
+weaker bridge to the original theorem. The Board records the advisory report. Synthesis
+receives both perspectives before map publication. A single strategist also receives
+the audit. MAP and EXPAND do not pay for it. Only a completed REFRAME resets the window.
+
+A [private planning request](guide.md#on-demand-planning) can ask either question within
+an assignment in any mode. Each recipient works in isolation. The caller retains control
+and the full pipeline remains available for execution.
+
 ## Who knows what
 
-In [Hybrid mode](guide.md#hybrid-mode) the root Orchestrator owns the agenda.
+In [Hybrid mode](guide.md#hybrid-mode) colleagues initiate work and the root Orchestrator coordinates the family.
 The Harness persists the selected action before dispatch. HITL gates spending actions, and
 the existing Safe Stop, quota and proof checks stay in effect. Conversations save the draw
 and each answer so an interrupted panel can resume with the same participants.
@@ -93,7 +145,20 @@ status, research and judgments, or the current project. A note cannot approve a 
 Residency itself starts no additional agent. A separately commissioned Loose revisit
 of a saved attempt requires the permissions below.
 
-## Spending decisions
+### Research questions
+
+A resident can also use the finding channel to record a surprise before designing a full investigation.
+Supply `question`, `conditions`, `evidence` and `why`. Optional fields are `challenge`, `test`
+and the boolean `interested`. The Harness stamps the author and available assignment context.
+An ordinary finding stays provisional. A question is advisory. Keep process feedback for the Methodologist.
+
+An explicit `authorize` order for a new test can cite the qualified Bank ID in `from_question`.
+A citation never substitutes for scope, both outcomes or a stopping condition. The Harness resolves
+the original note only inside the current project family. The owner receives the available source,
+and the Bank shows the relationship even after the test closes.
+See [a complete example](hybrid.html#questions).
+
+## Tight spending decisions
 
 The top project's Orchestrator is also the **Family Orchestrator**. Each attached project keeps
 its own Orchestrator for proof tactics and route selection. A grandchild consults the same
@@ -178,9 +243,15 @@ one assignment in the current branch slot. HITL asks first.
 
 ### Family seminar
 
-The Harness freezes the roster and shows the cost before approval. Agents with
-new work since the previous family seminar attend, including each numbered
-strategist. Provers from unsuccessfully closed routes or branches speak first.
+The Orchestrator can convene a focused Seminar during Hybrid decisions or Tight
+research reviews. It sees the eligible family seats and full cost. The optional
+`agents` list accepts exact seat IDs and roles, just like the manual picker.
+A role includes every eligible seat of that role. At least two distinct seats
+must match. An invalid list cancels the invitation. Omitting the list invites
+the full roster, as does the automatic fallback before a pause.
+The Harness freezes the selected roster and shows the cost before approval.
+Contributors with new work are eligible, including each numbered strategist.
+Provers from unsuccessfully closed routes or branches speak first.
 A prover’s identity includes project, branch and strategy so a shared model need
 not collapse different failed approaches into a single report. When available,
 the prover gets the saved argument and judgment. These are fresh calls with
@@ -222,45 +293,6 @@ Each specialist inherits its role's model and reasoning effort unless the user
 overrides it in **Settings → Agent models**. SEMINAR honors those assignments.
 The Orchestrator uses its configured strategist model.
 
-## Research ownership
+## Hybrid research coordination
 
-[Flowchart, chapter 13](architecture-map.svg#part13) · [Editable prompts](../prompts/investigations.md)
-
-### One Knowledge Bank, two ways to follow work
-
-The mathematical graph follows statements, assumptions and relationships across revisions. The ownership tree follows who commissioned a test, who owes an answer and whose decision depends on it. A single statement can support several routes. Several investigators can test the statement in different ways. The graph can include contradictory or speculative links. A task has one accountable owner at a time.
-
-The Cartographer keeps the existing eight relations and confidence levels. On new mapping passes QED archives superseded maps in `research/maps/`. Exact statement and assumption text determine a C identifier. If no independent assumptions are supplied, the step inherits the project, attempt and revision as scope. Reusing a STEP number therefore cannot merge unrelated claims. The family projection combines exact matches from reciprocally linked projects. A proposed equivalence is an advisory edge. It never merges proofs. Legacy maps remain readable. An old map that was already overwritten cannot be reconstructed by the index.
-
-The Teacher retrieves these claims, investigation reports, dependencies and existing lemma evidence from the same Bank. The Connector still looks for a concrete bridge to a stalled route. The Family Orchestrator decides what deserves investment. The Methodologist can inspect decision histories for repeated work and failures to integrate results.
-
-### From a question to an accountable assignment
-
-In Hybrid, the Orchestrator follows useful insights for as long as needed.
-The handoff cue is a distinct mathematical question with an owner and a decision
-it could change. A researcher can request that handoff in Activity. The Harness
-records explicit acknowledgements and counts its own tool calls. The Methodologist
-can use this history to identify repeated work. Elapsed time never triggers a handoff.
-
-In standalone Loose, the lead can commission an investigation using the same
-orders. It can also use a single Tight stage or a Tight pass as an input to
-its own round. See [Standalone Loose research](guide.md#standalone-loose-research).
-
-1. During mapped work, a contributor may add a `qed-question` block. Private reviewers have an optional JSON proposal field. Include a quantified claim, assumptions, the test, why it matters, the consequences of success and failure, and an observable stopping condition. This creates a proposed investigation. It spends nothing by itself.
-2. A Hybrid Orchestrator can choose **investigate** or send existing investigations to **branches**. At a Tight repair or route checkpoint the Family Orchestrator can attach orders to **continue**. HITL reviews the order before execution. A scope and reason are required. The discoverer owns the question by default when it is an eligible specialist. A new owner may be a role or an exact agent address.
-3. **Direct** owners work personally. **Delegated** owners may recruit bounded helpers. **Autonomous** owners may also split work among other specialists. A supporting job inherits the same purpose and routes. It must reference its parent, repeat the scope, explain the dependency, and explicitly exclude speculative expansion. The parent must explain what it has learned before splitting. A child may organize further work if granted autonomy. At the configured review interval, inherited authority narrows to delegated. Further expansion can be commissioned in a new decision.
-4. The Harness assigns approved jobs by priority, using the existing specialist models, workspace and Board. A free worker can start another authorized question while unrelated siblings are still busy. Once a team's reports arrive, its owner integrates them. The parent receives the full results. The Orchestrator sees the report at its next decision. A branch can investigate an example, an obstruction or a missing implication without creating a strategy.
-5. An investigation can be proposed, authorized, active, waiting for supporting tasks, under review, blocked, paused, resolved or obsolete. **Resolved** means the investigation ended. Only the independent checking paths can verify a lemma or a proof. An owner may report a conditional reduction, a scoped counterexample or an inconclusive test. Each is useful when it changes a decision.
-6. The Orchestrator may pause, reassign, resolve or retire an investigation. A repeated investment needs an explanation of what changed. Retiring the last explicitly supporting route pauses the work and inherited tasks on reconciliation. A surviving route preserves the shared objective. Claims and evidence remain available. Relevance and the strength of a mathematical implication require judgment. The Harness checks structure and authority.
-
-### Storage, limits and recovery
-
-Each project stores its local decisions, test IDs, owners, scope, reports and execution receipts in `research/investigations.json` under a file lock. The queue is a view of authorized tests. It has no independent service. Exact repeated tests collapse within their scope. Related questions in other projects retain separate ownership and are visible in the family view. Review the family history before commissioning overlapping work.
-
-A waiting owner uses no provider slot. Active Harness provider calls compete for the family root's `max_concurrent_agents` slots, separately from strategy and subproject reservations. The OS releases a slot on process exit. A launch-scoped claim prevents stale results from taking control. Interrupted batches reuse completed reports, including identical completed helpers for that mandate. In mapped Tight and Hybrid runs every helper request must name a distinct test, its purpose, the decision under each outcome and a stopping condition. Ordinary ad hoc assignments retain their configured helper limits. The Knowledge Bank labels reports with outstanding premises as conditional evidence. Owned work can request further rounds with a distinct test and explicit integration of previous evidence. Direct owners and owner integration turns cannot recruit helpers.
-
-Promotion uses the existing Orchestrator subproject request with an optional `investigation` ID. It requires the same stalled claim and route. Its owner, reports and assumptions accompany the parent packet. All previous tests of centrality, branch availability, duplicate delegation, family funding and HITL remain. The child keeps its own local Orchestrator. The existing branch hold and return protocol still applies.
-
-### Example
-
-For ST4, separate the existence of a successful edge from the conditional deduction that such an edge suffices. An owner may ask for a witness or a counterexample to a particular selection rule. Failure of one rule is not a refutation of the existential statement. Make the next decision from the precise returned evidence.
+The [institution notebook](hybrid-institution.md) governs Hybrid. Tight retains its earlier review and delegation policy. The [Hybrid guide](guide.md#hybrid-mode) describes shared capacity, per-action approval and direct research starts. Discussions persist independently of execution. Continuity belongs to a returning colleague and each researcher can revisit the same idea. Historical owner and grant fields remain readable for earlier projects.

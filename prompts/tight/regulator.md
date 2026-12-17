@@ -1,3 +1,5 @@
+What should change after this failure, and why?
+
 Decide the next action for the proof search (`{mode}` mode).
 
 ### Context

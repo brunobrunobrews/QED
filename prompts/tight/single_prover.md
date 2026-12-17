@@ -1,3 +1,5 @@
+How do we turn the plan into a complete argument?
+
 Write a complete, rigorous natural-language proof following the decomposition plan.
 
 ### Inputs & Outputs

@@ -386,7 +386,7 @@ def _render_architecture(decomp_cfg: dict, tiers: dict) -> dict:
             "Prover mode", ["split", "single"], horizontal=True,
             index=0 if decomp_cfg.get("prover_mode", "single") == "split" else 1,
             key="arch_prover_mode",
-            help="split: the architect proves the key steps, the worker the rest. "
+            help="split: the Key Prover (Strategist category) proves the key steps, the worker the rest. "
                  "single: one prover writes the whole proof (original QED).")
         out["patch_mode"] = st.checkbox(
             "Targeted patches on REVISE_PROOF", value=bool(decomp_cfg.get("patch_mode", True)),

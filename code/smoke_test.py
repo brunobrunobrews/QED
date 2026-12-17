@@ -123,7 +123,6 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
 
     # Decomposition & strategist panel prompts
     decomposition_prompt_files = [
-        "orchestrator.md",
         "orchestrator/family.md",
         "orchestrator/tight_pipeline.md",
         "agent_roles.md",

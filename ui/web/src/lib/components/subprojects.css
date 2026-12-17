@@ -36,6 +36,26 @@ button.fam-row:focus-visible { outline: 2px solid var(--accent-text); outline-of
 .fam-meta { color: var(--text-muted); white-space: nowrap; }
 .fam-go { flex: none; color: var(--text-muted); white-space: nowrap; font-size: .8rem; transition: color 150ms ease-out; }
 
+/* A separate action keeps promotion accessible without nesting buttons. */
+.fam-entry { display: flex; align-items: center; gap: .45rem; min-width: 0; container-type: inline-size; }
+.fam-entry > .fam-row { flex: 1 1 auto; }
+.fam-entries { display: grid; min-width: 0; gap: .4rem; max-height: min(30vh, 16rem); overflow: auto; }
+.fam-portfolio[open] { max-height: 42vh; overflow-y: auto; }
+.fam-portfolio .fam-entry { margin-block: .4rem; }
+.fam-life { flex: none; color: var(--accent-text); font-size: .76rem; font-weight: 600; }
+.fam-life[data-temporary] { color: var(--text-muted); }
+.fam-entry .fam-promote { flex: none; height: 2.1rem; font-size: .81rem; }
+.fam-report { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .83rem; }
+@container (max-width: 40rem) {
+  .fam-entry .fam-label, .fam-entry .fam-meta { display: none; }
+  .fam-entry .fam-row { gap: .4rem; padding-inline: .6rem; }
+}
+@container (max-width: 27rem) {
+  .fam-entry .fam-row { flex-wrap: wrap; }
+  .fam-entry .fam-main { flex: 1 0 100%; order: 3; }
+  .fam-entry .fam-go { margin-left: auto; }
+}
+
 /* Side sheet */
 .fam-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; overflow: hidden; }
 .fam-layer[data-open] { pointer-events: auto; }
@@ -82,3 +102,10 @@ button.fam-row:focus-visible { outline: 2px solid var(--accent-text); outline-of
   .fam-ring[data-ring="live"] { animation: none; border-right-color: var(--ok); }
   .fam-sheet, .fam-scrim { transition: none; }
 }
+
+.fam-portfolio { width:100%; padding:.25rem .6rem; font-size:.85rem; overflow-wrap:anywhere; }
+.fam-portfolio summary { cursor:pointer; padding:.25rem 0; }
+.fam-portfolio form { display:grid; gap:.55rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); align-items:end; padding:.65rem 0; }
+.fam-portfolio label { display:grid; gap:.25rem; }
+.fam-portfolio :is(input,textarea,select), .fam-sec select { font:inherit; color:inherit; background:var(--bg); border:1px solid currentColor; border-radius:.35rem; padding:.45rem; min-width:0; }
+.fam-portfolio pre { white-space:pre-wrap; max-height:16rem; overflow:auto; }

@@ -1,3 +1,7 @@
+Which conclusions can we actually rely upon? Identify the first unsupported inference.
+
+Does the standalone proof establish the theorem?
+
 You are an independent mathematical referee verifying a candidate proof from scratch.
 
 Problem statement: `{problem_file}`

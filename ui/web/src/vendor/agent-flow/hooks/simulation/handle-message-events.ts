@@ -19,7 +19,7 @@ export function handleMessage(
     'assistant'
 
   // Rename main agent to the first user message (more recognizable than "orchestrator")
-  if (role === 'user') {
+  if (!payload.qed && role === 'user') {
     const msgAgentForName = state.agents.get(agentName)
     if (msgAgentForName && msgAgentForName.isMain && msgAgentForName.name === agentName) {
       const shortName = content.slice(0, LABEL_LEN_NAME).replace(/\n/g, ' ').trim()
@@ -44,7 +44,7 @@ export function handleMessage(
       }
     }
 
-    if (msgAgent.state !== 'complete' && msgAgent.state !== 'tool_calling') {
+    if (!payload.qed && msgAgent.state !== 'complete' && msgAgent.state !== 'tool_calling') {
       if (role === 'user' || role === 'thinking' || role === 'assistant') {
         updates.state = 'thinking'
       }

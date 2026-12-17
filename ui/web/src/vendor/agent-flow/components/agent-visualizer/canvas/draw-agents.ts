@@ -351,6 +351,45 @@ export function drawAgents(
   time: number,
 ) {
   for (const [id, agent] of agents) {
+    if (agent.project) {
+      const p = agent.project
+      const moving = p.active && document.documentElement.dataset.motion !== 'reduced'
+        && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const r = 34 * agent.scale
+      const color = p.active ? '#64dfcb' : p.state === 'returned' ? '#ffc554' : '#90a2be'
+      ctx.save()
+      ctx.globalAlpha = agent.opacity
+      ctx.translate(agent.x, agent.y)
+      ctx.strokeStyle = id === selectedAgentId || id === hoveredAgentId ? '#ffffff' : color
+      ctx.lineWidth = 2
+      ctx.fillStyle = '#10192e'
+      ctx.shadowColor = color
+      ctx.shadowBlur = moving ? 12 + 6 * Math.sin(time * 2.6) : 3
+      drawHexagon(ctx, 0, 0, r)
+      ctx.fill()
+      if (p.ephemeral) ctx.setLineDash([7, 5])
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.lineWidth = 1
+      drawHexagon(ctx, 0, 0, r * .8)
+      ctx.stroke()
+      ctx.save()
+      if (moving) ctx.rotate(time * .33)
+      drawHexagon(ctx, 0, 0, r * .45)
+      ctx.fillStyle = color + '33'
+      ctx.fill()
+      ctx.stroke()
+      ctx.restore()
+      ctx.shadowBlur = 0
+      ctx.textAlign = 'center'
+      ctx.fillStyle = color
+      ctx.font = 'bold 12px ' + FONT.mono
+      ctx.fillText(p.label, 0, r + 17)
+      ctx.font = '11px ' + FONT.mono
+      ctx.fillText(p.mode + ' · ' + (p.active ? 'live' : p.state === 'started' ? 'suspended' : p.state), 0, r + 32)
+      ctx.restore()
+      continue
+    }
     const radius = agent.isMain ? NODE.radiusMain : NODE.radiusSub
     const color = getStateColor(agent.state)
     const isHovered = id === hoveredAgentId

@@ -38,6 +38,7 @@ export function useCanvasCamera({
   zoomToFitTrigger,
   selectedAgentId,
 }: CameraOptions) {
+  const fitSize = useRef<typeof dimensions | null>(null)
   const transformRef = useRef<Transform>({ x: 0, y: 0, scale: 1 })
   const userHasNavigatedRef = useRef(false)
   const targetTransformRef = useRef<Transform | null>(null)
@@ -50,6 +51,7 @@ export function useCanvasCamera({
     toolCalls: Map<string, ToolCallNode> | null
     discoveries: Discovery[] | null
     selectedAgentId: string | null
+    dimensions?: {width:number;height:number}
     result: Transform | null
   }>({ agents: null, toolCalls: null, discoveries: null, selectedAgentId: null, result: null })
 
@@ -83,7 +85,7 @@ export function useCanvasCamera({
     // Return cached result if inputs haven't changed (reference equality —
     // React creates new Map/array objects on state updates, so same ref = same data)
     const cache = fitCacheRef.current
-    if (cache.agents === agents
+    if (cache.dimensions === dimensions && cache.agents === agents
       && cache.toolCalls === toolCalls
       && cache.discoveries === discoveries
       && cache.selectedAgentId === selectedAgentId) {
@@ -140,21 +142,22 @@ export function useCanvasCamera({
       }
     }
     if (minX === Infinity) {
-      fitCacheRef.current = { agents, toolCalls, discoveries, selectedAgentId, result: null }
+      fitCacheRef.current = { dimensions, agents, toolCalls, discoveries, selectedAgentId, result: null }
       return null
     }
-    const padding = ANIM.viewportPadding
+    const padding = Math.min(ANIM.viewportPadding, 38)
     const boundsW = maxX - minX + padding * 2
     const boundsH = maxY - minY + padding * 2
     const centerX = (minX + maxX) / 2
     const centerY = (minY + maxY) / 2
-    const scale = Math.min(dimensions.width / boundsW, dimensions.height / boundsH, 2)
+    const usableHeight = Math.max(dimensions.height * 0.55, dimensions.height - 126)
+    const scale = Math.min(dimensions.width / boundsW, usableHeight / boundsH, 2)
     const result = {
       x: dimensions.width / 2 - centerX * scale,
-      y: dimensions.height / 2 - centerY * scale,
+      y: dimensions.height / 2 - 14 - centerY * scale,
       scale,
     }
-    fitCacheRef.current = { agents, toolCalls, discoveries, selectedAgentId, result }
+    fitCacheRef.current = { dimensions, agents, toolCalls, discoveries, selectedAgentId, result }
     return result
   }, [getDescendantIds, drawPropsRef, simTimeRef])
 
@@ -214,6 +217,11 @@ export function useCanvasCamera({
     // Smooth lerp toward target
     const target = targetTransformRef.current
     if (target) {
+      if (fitSize.current !== dimensions && dimensions.width > 0 && dimensions.height > 0) {
+        fitSize.current = dimensions
+        transformRef.current = {...target}
+        return
+      }
       const lerpSpeed = ANIM.autoFitLerp
       const t = transformRef.current
       const nx = t.x + (target.x - t.x) * lerpSpeed
@@ -226,7 +234,7 @@ export function useCanvasCamera({
         transformRef.current = { x: nx, y: ny, scale: ns }
       }
     }
-  }, [computeFitTransform])
+  }, [computeFitTransform, dimensions])
 
   return {
     transformRef,

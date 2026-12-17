@@ -24,6 +24,7 @@ import shutil
 import sys
 import threading
 import time
+import urllib.parse
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ for _p in (UI_DIR, CODE_DIR):
 import yaml
 from starlette.applications import Starlette
 from starlette.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route, WebSocketRoute
@@ -57,6 +59,7 @@ import diff_view
 import graphs
 import guidance
 import hitl
+import hybrid_store
 import ledger
 import lemma_bank
 import projects
@@ -90,7 +93,7 @@ BRIEF_FILES = "## Attached files"
 
 MENTION_HANDLES = [
     {"name": "all", "desc": "every agent"},
-    {"name": "architect", "desc": "Orchestrator, Decomposer, Key Prover, Regulator"},
+    {"name": "architect", "desc": "Orchestrator, Decomposer, Regulator"},
     {"name": "provers", "desc": "Key, Detail and Single Prover"},
     {"name": "verifiers", "desc": "Structural and Detailed Verifier"},
     {"name": "worker", "desc": "Detail and Single Prover"},
@@ -103,7 +106,6 @@ MENTION_HANDLES = [
     {"name": "teacher", "desc": "Teacher / family Knowledge Bank"},
     {"name": "cartographer", "desc": "Cartographer / shared dependencies"},
     {"name": "connector", "desc": "Connector / timely links"},
-    {"name": "loose_prover", "desc": "Loose prover"},
     {"name": "loose_verifier", "desc": "Loose verifier"},
     {"name": "proof_writeup", "desc": "Proof writeup"},
     {"name": "strategy_judge", "desc": "Strategy Judge: rules on a strategy after each attempt"},
@@ -119,7 +121,7 @@ MENTION_HANDLES = [
     {"name": "lemma_verifier", "desc": "Lemma Verifier: checks one lemma and its dependencies"},
     {"name": "escalated_verifier", "desc": "Escalated Verifier: rechecks disputed verdicts"},
     {"name": "extractor", "desc": "Extractor: recovers reusable claims from proofs"},
-    {"name": "researcher", "desc": "Researcher: runs bounded side investigations"},
+    {"name": "researcher", "desc": "Researcher: investigates open questions and reports findings"},
     {"name": "proof_summary", "desc": "Proof Summary: writes the final summary"},
     {"name": "harness", "desc": "Harness: QED itself, posts events and routes escalations"},
 ]
@@ -133,7 +135,14 @@ def _mentions(out_dir, cfg):
     count = settings.strategist_count(out_dir, cfg)
     roles = [m for m in MENTION_HANDLES if not re.fullmatch(r"strategist_(\d)", m["name"])
              or int(m["name"][-1]) <= count]
-    return roles + list(_assignment_mentions(out_dir))
+    agents = {m["name"]:m for m in _assignment_mentions(out_dir)}
+    if settings.research(cfg)["chair_led"]:
+        roles = [r for r in roles if r["name"] != "lemma_verifier"]
+    for seat in hybrid_store.rows(out_dir, "roster"):
+        key = seat["address"]
+        if board.address(key):
+            agents[key] = dict(name=key, kind="agent", desc=seat.get("question") or seat["seat"])
+    return roles + list(agents.values())
 
 
 # ---------------------------------------------------------------------------
@@ -333,8 +342,10 @@ def _merge_preserved_secrets(existing: Any, incoming: Any, *, lock_cli_paths: bo
     for k, v in incoming.items():
         if k in _SECRET_KEYS and isinstance(v, str) and v.strip() in ("[redacted]", "***"):
             out[k] = old.get(k, "")
-        elif lock_cli_paths and k == "cli_path" and k in old:
-            out[k] = old[k]
+        elif lock_cli_paths and k == "cli_path":
+            # A section without a cli_path (e.g. a role) must not gain one from a payload.
+            if k in old:
+                out[k] = old[k]
         elif isinstance(v, dict):
             out[k] = _merge_preserved_secrets(old.get(k), v, lock_cli_paths=lock_cli_paths)
         else:
@@ -795,6 +806,50 @@ def _doing(job):
     return task if not mode or task.lower().startswith(mode.lower()) else mode + " / " + task
 
 
+def _flow_family(out_dir):
+    """Follow reciprocal links only. Keep child events separate from parent accounting."""
+    nodes, transfers, seen = [], {}, set()
+    stack = [(str(out_dir), None)]
+    while stack:
+        root, parent = stack.pop()
+        if root in seen:
+            continue
+        seen.add(root)
+        history = board.read_all(root)
+        if parent is not None:
+            node = next(n for n in nodes if n["id"] == Path(root).name)
+            node["messages"] = [dict(id=m.get("id"), at=agents_panel._ts(m), text=_board_text(root, m),
+                                     **{k:m.get(k) for k in ("from", "to", "type")}) for m in history]
+        for msg in history:
+            context = msg.get("context") or {}
+            transfer = context.get("transfer")
+            if (isinstance(transfer, dict) and isinstance(context.get("chair_dispatch"), str)
+                    and all(isinstance(transfer.get(key), str) for key in ("source", "target"))):
+                transfers[context["chair_dispatch"]] = dict(id=context["chair_dispatch"],
+                    at=agents_panel._ts(msg), source=transfer["source"].split("/")[0],
+                    target=transfer["target"].split("/")[0], test=transfer.get("test"))
+        for row in subprojects.requests(root):
+            if row["state"] == "released" or not subproject_manager.linked(row, root):
+                continue
+            path = subproject_manager.child_path(row)
+            child = str(path)
+            if child in seen:
+                continue
+            beat = projects.heartbeat(child) or {}
+            live = row["state"] == "started" and projects.running(child) and not beat.get("ended")
+            if not live or beat.get("state") == "quiet":
+                beat = {**beat, "active": []}
+            events = agents_panel.timeline_lanes(child, beat)["events"]
+            import research_projects
+            nodes.append(dict(id=path.name, projectId=child, parent=parent, label=row["step"], mode=row.get("mode", "tight"),
+                ephemeral=research_projects.ephemeral(row), state=row["state"], active=bool(live),
+                created=row["created"], started=row.get("started"), owner=row.get("owner") or row["actor"],
+                title=row["theorem"], returned=row["state"] == "returned" or (row["state"] == "parked" and bool(row.get("report"))),
+                usage=agents_panel.flow_usage(child), events=events))
+            stack.append((child, path.name))
+    return dict(root=Path(out_dir).name, projects=nodes, transfers=list(transfers.values()))
+
+
 def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
     """Graphical Activity lens: swimlanes, role grid, messages, comm edges, provenance calls."""
     if hb.get("state") == "quiet" or hb.get("ended"):
@@ -903,9 +958,17 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
         rname = agents_panel.NAME.get(role, role)
         active_avatars.append({"initial": rname[:1].upper(), "name": rname, "color": graphs._role_color(role)})
 
-    journal = Path(out_dir, "research", "hybrid")
+    journal = hybrid_store.folder(out_dir)
     try:
         version = str(journal.stat().st_mtime_ns)
+        # A resumed action can finish in place, and branch receipts live one level deeper.
+        latest = max((p for p in journal.glob("*.json") if re.fullmatch(r"[1-9][0-9]{0,8}", p.stem)),
+                     key=lambda p: int(p.stem), default=None)
+        if latest:
+            version += f":{latest.stem}:{latest.stat().st_mtime_ns}"
+        receipts = journal / "branches"
+        if receipts.is_dir():
+            version += f":{receipts.stat().st_mtime_ns}"
     except OSError:
         version = "new" if settings.research(cfg)["chair_led"] else None
 
@@ -916,6 +979,9 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
         "active_avatars": active_avatars,
         "work": work,
         "swimlane": tl,
+        "familyFlow": _flow_family(out_dir),
+        "flowUsage": agents_panel.flow_usage(out_dir),
+        "flowHistory": [{k:m[k] for k in ("id","from","to","type","at","text")} for m in messages[:-160]],
         "agents": rows,
         "messages": list(reversed(messages[-160:])),
         "total_messages": len(raw_msgs),
@@ -1071,6 +1137,11 @@ def build_project_snapshot(out_dir: str) -> dict:
             "failure_analysis": tex.md(read_file(fa_path)) if os.path.isfile(fa_path) else "",
         }
 
+    institution = hybrid_snapshot(out_dir,cfg)
+    stage_flow = _build_stage_flow(out_dir, scan, hb, running, has_map)
+    if institution and harness_mode=="hybrid":
+        import institution_panel
+        stage_flow = institution_panel.stages(institution, stage_flow, running)
     return {
         "meta": {
             "id": os.path.abspath(out_dir),
@@ -1091,7 +1162,7 @@ def build_project_snapshot(out_dir: str) -> dict:
             "live_agents": bool(hb.get("live_agents")),
             "live_timing": bool(hb.get("live_timing") and hb.get("switch_run")),
             "live_branches": bool(hb.get("live_branches")) and (
-                harness_mode == "loose" or bool(((cfg.get("decomposition") or {}).get("strategist") or {}).get("enabled"))),
+                harness_mode != "loose" and bool(((cfg.get("decomposition") or {}).get("strategist") or {}).get("enabled"))),
             "has_map": has_map,
             "harness_mode": harness_mode,
             "statement": _repair_latex_ctrl(
@@ -1100,7 +1171,7 @@ def build_project_snapshot(out_dir: str) -> dict:
             "problem_tex": _repair_latex_ctrl(read_file(os.path.join(out_dir, "problem.tex"))),
             "can_reveal": os.name == "nt",
         },
-        "stage_flow": _build_stage_flow(out_dir, scan, hb, running, has_map),
+        "stage_flow": stage_flow,
         "loose": loose_info,
         "graph": constellation.graph_data(out_dir),
         "routes": _build_routes(out_dir),
@@ -1124,7 +1195,8 @@ def build_project_snapshot(out_dir: str) -> dict:
             "verify_rules": guidance.read(out_dir, "verify"),
             "pause": pause if (pause and not running) else None,
             "give_up": give_up,
-            "gate": gate if (gate and not running) else None,
+            "gate": gate if (gate and (not running or harness_mode=="hybrid")) else None,
+            "institution": institution,
             "crash": crash,
             "resume_options": get_resume_options(out_dir) if started else [],
             "mentions": _mentions(out_dir, cfg),
@@ -1447,11 +1519,26 @@ async def api_put_defaults(request: Request) -> JSONResponse:
     return JSONResponse({"config": redact_config(cfg), "quick": _quick_controls(cfg)})
 
 
+_snapshot_tasks: dict[str, asyncio.Task] = {}
+
+
+async def _project_response(out_dir: str) -> JSONResponse:
+    try:
+        # Keep the event loop free for WebSockets, static assets and stop requests.
+        return await asyncio.to_thread(lambda: JSONResponse(build_project_snapshot(out_dir)))
+    finally:
+        _snapshot_tasks.pop(out_dir, None)
+
+
 async def api_project_snapshot(request: Request) -> JSONResponse:
     out_dir = _resolve_project(request.query_params.get("id"))
     if not out_dir:
         return JSONResponse({"error": "Project not found."}, status_code=404)
-    return JSONResponse(build_project_snapshot(out_dir))
+    task = _snapshot_tasks.get(out_dir)
+    if task is None:
+        task = asyncio.create_task(_project_response(out_dir))
+        _snapshot_tasks[out_dir] = task
+    return await asyncio.shield(task)
 
 
 async def api_diff(request: Request) -> JSONResponse:
@@ -1502,8 +1589,19 @@ async def api_ledger_lookup(request: Request) -> JSONResponse:
     addr = (request.query_params.get("addr") or "").strip()
     made = ledger.who_made(out_dir, addr) if addr else []
     path = ledger.resolve(out_dir, addr) if addr else None
+    rel = None
+    if path and Path(path).resolve().is_relative_to(Path(out_dir).resolve()) and Path(path).is_file():
+        rel = Path(path).resolve().relative_to(Path(out_dir).resolve()).as_posix()
+    else:
+        path = None
+    note = None
+    if made and (match := re.fullmatch(r"qed:board/(\d+)", addr)):
+        note = next((_board_text(out_dir, m) for m in board.read_all(out_dir)
+                     if str(m.get("id")) == match[1]), None)
+    if made and (match := re.fullmatch(r"qed:bank/(L\d+)", addr)):
+        note = (lemma_bank.get(out_dir, match[1]) or {}).get("statement")
     return JSONResponse({
-        "address": addr,
+        "address": addr, "rel": rel, "note": note,
         "makers": [{"author": e["author"], "call": e["call"], "ts": e["ts"]} for e in made],
         "path": os.path.abspath(path) if (path and os.path.exists(path)) else None,
     })
@@ -1764,12 +1862,16 @@ def _save_settings(out_dir, body):
         after = projects.quick(cfg)
         if projects.running(out_dir) and before["chair_led"] != after["chair_led"]:
             raise ValueError("Safe Stop before changing Orchestrator control.")
-        if after["chair_led"] and subprojects.origin(out_dir):
-            raise ValueError("Enable Hybrid Orchestrator in the family root. Linked children retain their own pipeline.")
+        transition = before["harness_mode"] != after["harness_mode"]
+        if transition and (projects.running(out_dir) or subproject_manager.busy_descendant(out_dir)
+                           or hitl.active_gate(out_dir) or projects.usage_limit(out_dir)
+                           or any(r["state"] in subprojects.WAITING for r in subprojects.requests(out_dir))):
+            raise ValueError("Finish pending decisions and Safe Stop before changing execution mode.")
         if projects.running(out_dir) and before["quota_only"] != after["quota_only"]:
             raise ValueError("Stop the project before changing the proof mode or strategy map.")
-        if (not after["quota_only"] or not subprojects.enabled(out_dir, cfg)) and any(
-                row["state"] in subprojects.WAITING for row in subprojects.requests(out_dir)):
+        if any(row["state"] in subprojects.WAITING and (not subprojects.research_enabled(out_dir,cfg)
+               or (not row.get("research") and (not after["quota_only"] or not subprojects.enabled(out_dir,cfg))))
+               for row in subprojects.requests(out_dir)):
             raise ValueError("Resolve pending subprojects before disabling the parent strategy map.")
         if before["branches"] != after["branches"]:
             if after["branches"] < 1:
@@ -1782,7 +1884,7 @@ def _save_settings(out_dir, body):
             if set(strategies.steering(out_dir)) - set(permitted):
                 raise ValueError("Finish the pending strategy change before removing that branch.")
             for row in subprojects.requests(out_dir):
-                if row["state"] in subprojects.WAITING and subprojects.slot(row) not in permitted:
+                if row["state"] in subprojects.WAITING and not row.get("execution") and subprojects.slot(row) not in permitted:
                     return JSONResponse({"error": f"{subprojects.slot(row)} is reserved for "
                                          f"{row['strategy']} {row['step']}. Finish or release the delegation "
                                          "before removing that slot."}, status_code=409)
@@ -1797,6 +1899,10 @@ def _save_settings(out_dir, body):
         effort_roles = [key.removesuffix("_effort") for key in body.get("quick", {})
                         if key.endswith("_effort") and key in after]
         effort_timing = None
+        if transition:
+            import research_projects
+            research_projects.record_transition(out_dir, before["harness_mode"], after["harness_mode"],
+                                                "Operator changed mode at a stopped checkpoint.")
         projects.save_config(out_dir, cfg)
         if effort_roles and projects.running(out_dir):
             try:
@@ -1804,6 +1910,8 @@ def _save_settings(out_dir, body):
             except OSError:
                 projects.save_config(out_dir, existing)
                 return JSONResponse({"error": "Could not send effort settings to the runner."}, status_code=409)
+        if before["hitl_mode"]!=after["hitl_mode"] and after["hitl_mode"]=="auto" and hybrid_store.read(out_dir,"human"):
+            hybrid_store.write(out_dir,"human",dict(joined=False,available=False))
         limits = {k: after[k] for k in (*settings.PLAN_KEYS, "max_strategies_tried")}
         review_changed = reviewed != {k: settings.strategist(cfg)[k] for k in settings.REVIEW_KEYS}
         if review_changed or any(after[k] != before[k] for k in ("branches", "strategist_count", "hitl_mode", "lightbulb", *settings.LIVE_RESEARCH, *limits)):
@@ -1882,7 +1990,7 @@ def _resolve_chat_role_cfg(cfg: dict, target: str, *, review=False) -> dict:
     loose_cfg = cfg.get("loose") or {}
 
     raw: dict | None = None
-    if target in roles.SPECIALISTS:
+    if target in roles.SPECIALISTS or target == "key_prover":
         raw = roles.agent(cfg, target)
     elif re.match(r"^strategist_[1-5]$", target):
         raw = roles.seat(cfg, int(target[-1]))
@@ -2343,7 +2451,14 @@ async def _send_board_message(root, tags, text, reply_to):
     async with _launch_lock(root):
         review = settings.approval(root, projects.config(root))["mode"] == "hitl"
         try:
-            result, chats = board_queue.route(root,tags,text,reply_to,review)
+            if hybrid_store.read(root,"sitting") and settings.research(projects.config(root))["chair_led"]:
+                import hybrid_actions
+                recipients=hybrid_actions.targets(root,projects.config(root),tags)
+                msg=board.post(root,"human",text,to=recipients,type="question",
+                               reply_to=reply_to,parse_mentions=False,context={"director":True,"request":True})
+                result,chats=dict(mode="board" if projects.running(root) else "queued",id=msg["id"],to=recipients),[]
+            else:
+                result, chats = board_queue.route(root,tags,text,reply_to,review)
         except ValueError as exc:
             return JSONResponse({"error":str(exc)},status_code=400)
         for target,file,pid in chats:
@@ -2378,6 +2493,113 @@ async def api_cancel_ask(request: Request) -> JSONResponse:
         return JSONResponse({"error": "Request is no longer queued."}, status_code=409)
     await HUB.broadcast({"type": "changed"})
     return JSONResponse({"ok": True})
+
+
+def hybrid_snapshot(out,cfg):
+    try:
+        overview=hybrid_store.overview(out,cfg)
+        pending={w["id"] for w in overview["work"]}
+        mail=board.read_all(out)
+        answered={m.get("reply_to") for m in mail if m["from"]=="human" and not m["context"].get("progress")}
+        decisions=[dict(id=m["id"],text=m["text"],sender=m["from"]) for m in mail
+                   if m["context"].get("decision") and "human" in m["to"] and m["id"] not in answered
+                   and not hybrid_store.read(out,"cancelled/"+str(m["id"]))]
+        return dict(overview,hitl=family_chair.human_review(out,cfg),decisions=decisions,
+                    invitations=[dict(id=m["id"],sender=board.public_handle(m["from"]),text=m["text"],
+                         canWait=m["context"].get("execution") in pending and m["from"]!="strategist",
+                         waiting=hybrid_store.read(out,"human_waits/"+str(m["id"])).get("active"))
+                         for m in mail if "human" in m["to"] and m["context"].get("request")
+                         and m["id"] not in answered and not hybrid_store.read(out,"cancelled/"+str(m["id"]))],
+                    personal=hybrid_store.rows(out,"personal"))
+    except ValueError:
+        return None  # A detached child is available only as a record.
+
+
+async def api_research(request: Request) -> JSONResponse:
+    import institution_panel as panel
+    args = request.query_params
+    out = _resolve_project(args.get("id"))
+    if not out:
+        return JSONResponse({"error":"Unknown project."}, status_code=404)
+    cfg = projects.config(out)
+    try:
+        if "page" in args:
+            result = panel.read_page(out, args["page"])
+        elif "thread" in args:
+            result = panel.thread(out, args["thread"])
+        else:
+            result = await asyncio.to_thread(panel.details, out, cfg)
+        return JSONResponse(result, headers={"Cache-Control":"no-store"})
+    except (ValueError, OSError) as exc:
+        return JSONResponse({"error":str(exc)}, status_code=409)
+
+
+async def api_institution(request: Request) -> JSONResponse:
+    body=await request.json()
+    out=_resolve_project(body.get("id"))
+    if not out:
+        return JSONResponse({"error":"Unknown project."},status_code=404)
+    cfg=projects.config(out)
+    try:
+        async with _launch_lock(out):
+            if body.get("action")=="generalize":
+                closure=hybrid_store.read(out,"closure")
+                if closure.get("state")!="complete":
+                    raise ValueError("Only closed research can provide an accepted proof.")
+                previous=hybrid_store.job(out,closure["execution"])
+                theorem=Path(out,"problem.tex").read_text("utf8").strip()
+                proof=previous.get("verified")
+                question=str(body.get("text") or "").strip()
+                if not question or not proof or question==theorem:
+                    raise ValueError("Supply a distinct generalization of the theorem.")
+                import subprojects as sp
+                if hybrid_store.read(out,"goal").get("digest")!=sp.lineage(out)[-1]:
+                    raise ValueError("The original theorem has changed.")
+                child=projects.create(question,cfg=cfg)
+                _save_brief(child,f"Earlier project {Path(out).name}. Its proof applies only under the following hypotheses.\n\n{theorem}\n\n{proof}")
+                hybrid_store.write(child,"prior",dict(project=Path(out).name,theorem=theorem,proof=proof,
+                                                      execution=closure["execution"]))
+            elif body.get("action")=="decide":
+                if not family_chair.human_review(out,cfg):
+                    raise ValueError("Review is no longer enabled.")
+                hybrid_store.decisions(out,body.get("choices"))
+            elif body.get("action")=="hold":
+                hybrid_store.hold_conversation(out,cfg,body.get("message"),bool(body.get("active")))
+            elif body.get("action")=="participate":
+                hybrid_store.participant(out,cfg,body)
+            elif body.get("action") in ("contribute","direct","note"):
+                text=str(body.get("text","")).strip()
+                if not text:
+                    raise ValueError("Supply a message.")
+                direct=body["action"]=="direct"
+                if not direct and not hybrid_store.profile(out,cfg)["joined"]:
+                    raise ValueError("Join as a researcher first.")
+                if body["action"]=="note":
+                    import uuid
+                    hybrid_store.write(out,"personal/"+uuid.uuid4().hex,dict(text=text,created=time.time()))
+                else:
+                    import hybrid_actions
+                    names=[*(body.get("to") or []),*board.tags(text)]
+                    targets=hybrid_actions.targets(out,cfg,names)
+                    opening=body.get("thread")=="discussion"
+                    if opening:
+                        if body.get("reply_to") is not None:
+                            raise ValueError("Start a new thread separately from a reply.")
+                        if not targets or "human" in targets:
+                            raise ValueError("Choose at least one colleague to invite.")
+                    if body.get("reply_to") is not None and not any(
+                            m["id"]==body["reply_to"] for m in board.read_all(out)):
+                        raise ValueError("Choose a message from this project.")
+                    board.post(out,"human",text,to=targets,reply_to=body.get("reply_to"),
+                               type="question" if targets else "info",parse_mentions=False,
+                               context=dict(director=direct,contribute=not direct,research=not direct,
+                                            **({"thread":"discussion","request":True} if opening else {})))
+            else:
+                raise ValueError("Unknown institution action.")
+    except (ValueError,TypeError,KeyError) as exc:
+        return JSONResponse({"error":str(exc)},status_code=409)
+    await HUB.broadcast({"type":"changed"})
+    return JSONResponse({"ok":True})
 
 
 async def api_board_post(request: Request) -> JSONResponse:
@@ -2500,11 +2722,28 @@ async def api_subproject(request: Request) -> JSONResponse:
     root = _resolve_project(body.get("id"))
     if not root:
         return JSONResponse({"error": "Project not found."}, status_code=404)
-    if body.get("action") not in ("approve", "decline", "reopen", "release", "restore"):
+    if body.get("action") not in ("approve", "decline", "reopen", "release", "restore", "propose", "park", "promote", "dismiss", "keep", "promote_assignment"):
         return JSONResponse({"error": "Invalid action."}, status_code=400)
     async with _launch_lock(root):
         try:
-            subproject_manager.sync(root, _start_run, request_id=body.get("request"), action=body["action"])
+            if body["action"] == "promote_assignment":
+                child = subproject_manager.promote_assignment(root, body)
+                await HUB.broadcast({"type": "changed"})
+                return JSONResponse({"ok": True, "child": child})
+            if body["action"] == "propose":
+                import research_projects
+                if not subprojects.research_enabled(root,projects.config(root)):
+                    raise ValueError("Subprojects disabled.")
+                proposal = research_projects.propose(root,"human",body)
+                if settings.research(projects.config(root))["chair_led"]:
+                    board.post(root,"human","Please consider this "+proposal["mode"]+" subproject.\n"+
+                               proposal["theorem"]+"\n"+proposal["context"]+"\nSuccess condition · "+proposal["success"],
+                               to=["strategist"],type="question",parse_mentions=False,
+                               context=dict(director=True,request=True,chair_dispatch="proposal/"+proposal["id"]))
+            else:
+                subproject_manager.sync(root, _start_run, request_id=body.get("request"),
+                                        action=body["action"], mode=body.get("mode"),
+                                        confirmed=body.get("confirmed"), review_source=body.get("review_source"))
         except (ValueError, OSError) as exc:
             return JSONResponse({"error": str(exc)}, status_code=409)
     await HUB.broadcast({"type": "changed"})
@@ -2786,7 +3025,7 @@ async def api_reveal(request: Request) -> JSONResponse:
 def _orchestrator_action(out, selected=None):
     """Read the saved action even when a checkpoint preceded its execution."""
     root = Path(out).resolve()
-    folder = root / "research" / "hybrid"
+    folder = hybrid_store.folder(root)
     numbers = sorted((int(p.stem) for p in folder.glob("*.json")
                       if re.fullmatch(r"[1-9][0-9]{0,8}", p.stem)), reverse=True)
     if not numbers:
@@ -2819,6 +3058,17 @@ def _orchestrator_steps(folder, numbers):
             reason = row.get("reason") if isinstance(row.get("reason"), str) else ""
             steps.append({"number": n, "action": row["action"], "done": row.get("done") is True,
                           "reason": reason[:400]})
+            jobs = row.get("jobs")
+            if (row["action"] == "branches" and isinstance(jobs, list) and jobs
+                    and all(isinstance(j, dict) and "investigation" not in j for j in jobs)):
+                if not steps[-1]["done"]:
+                    count = sum(subprojects.read_object(p).get("done") is True
+                                for p in (folder / "branches").glob(f"{n}-*.json"))
+                elif isinstance(row.get("result"), list):
+                    count = len(row["result"])
+                else:
+                    continue
+                steps[-1].update(received=count, expected=len(jobs))
     return steps
 
 
@@ -2831,10 +3081,19 @@ async def api_orchestrator(request: Request) -> JSONResponse:
         data = {} if selected == -1 else await asyncio.to_thread(_orchestrator_action, out, selected)
         if data.get("action"):
             data["guidance"] = decision_inbox.view(out, data["action"]["number"])
-            row = subprojects.read_object(Path(out, "research", "hybrid", str(data["action"]["number"])+".json"))
+            row = subprojects.read_object(hybrid_store.folder(out) / (str(data["action"]["number"])+".json"))
+            if row.get("action") == "independent":
+                data["action"]["result"] = json.dumps(row.get("result"), ensure_ascii=False, indent=2) if row.get("done") else ""
             if row.get("action") in ("investigate","branches"):
                 data["action"]["assignment"] = row.get("orders") or row.get("jobs")
                 data["action"]["reports"] = row.get("result")
+            if row.get("done"):
+                items = row.get("result") if row.get("action") == "branches" else []
+                if row["action"] == "summon" and row.get("agent"):
+                    items = [dict(address=row["agent"], question=row.get("question"), result=row.get("result"))]
+                data["action"]["assignments"] = [dict(address=r["address"], question=r["question"])
+                    for r in items if isinstance(r,dict) and r.get("address") and r.get("question")
+                    and isinstance(r.get("result"),str)] if isinstance(items,list) else []
         data["current"] = decision_inbox.active(out, projects.heartbeat(out) or {}) if projects.running(out) else None
         return JSONResponse(data)
     except (ValueError, OSError) as exc:
@@ -2897,9 +3156,17 @@ async def api_project_knowledge(request: Request) -> JSONResponse:
     if not out:
         return JSONResponse({"error": "Project not found."}, status_code=404)
     # Read the same live family projection as the Teacher, outside the heartbeat poll.
-    items = await asyncio.to_thread(lambda: list(knowledge.records(out)))
+    def bank():
+        links = knowledge.linked_tests(out)
+        entries = list(knowledge.records(out))
+        for entry in entries:
+            if entry["kind"] == "question":
+                entry["tests"] = links.get(entry["id"], [])
+                entry["revisit"] = bool(knowledge.outstanding(entry["tests"]))
+        return entries
+    items = await asyncio.to_thread(bank)
     # Surface cross-attempt lessons before individual ledger entries in large families.
-    items.sort(key=lambda item: "/teacher-child-" not in item["id"])
+    items.sort(key=lambda item: ("/teacher-retrospective-" not in item["id"], "/teacher-child-" not in item["id"]))
     data = {"local": Path(out).resolve().name, "entries": items}
     if request.query_params.get("links") == "1":
         import investigations
@@ -3020,6 +3287,8 @@ routes = [
     Route("/api/project/pause", api_pause_action, methods=["POST"]),
     Route("/api/project/override-give-up", api_override_give_up, methods=["POST"]),
     Route("/api/project/gate", api_gate_action, methods=["POST"]),
+    Route("/api/project/research",api_research,methods=["GET"]),
+    Route("/api/project/institution",api_institution,methods=["POST"]),
     Route("/api/project/resume", api_resume, methods=["POST"]),
     Route("/api/project/fork", api_fork, methods=["POST"]),
     Route("/api/project/reveal", api_reveal, methods=["POST"]),
@@ -3036,13 +3305,41 @@ async def _lifespan(app):
         await _shutdown()
 
 
+_LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+
+class LocalOriginOnly:
+    """Refuse writes and the live socket from other sites' pages.
+
+    CORS does not stop a plain cross-site POST, and request.json() ignores the
+    content type, so any page could otherwise start runs or edit config."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            origin = dict(scope.get("headers") or []).get(b"origin")
+            writes = scope["type"] == "websocket" or scope.get("method") not in ("GET", "HEAD", "OPTIONS")
+            if origin is not None and writes and urllib.parse.urlsplit(origin.decode("latin-1")).hostname not in _LOCAL_HOSTS:
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    await JSONResponse({"error": "Cross-site request refused."}, status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 app = Starlette(routes=routes, lifespan=_lifespan)
+app.add_middleware(LocalOriginOnly)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8501", "http://127.0.0.1:8501"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# DNS rebinding points a foreign name at 127.0.0.1; only local Host names may reach the API.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(_LOCAL_HOSTS))
 
 
 def main(default_theme: str | None = None) -> None:

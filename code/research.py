@@ -4,6 +4,7 @@ from __future__ import annotations
 import prompt_text
 import asyncio
 import json
+import os
 import secrets
 from pathlib import Path
 
@@ -101,7 +102,7 @@ def _needs_approval(out, config, gid):
     return family_chair.human_review(out, config) and not hitl.approved(out, gid)
 
 
-def _release(out, reason):
+def _release(out, reason, *, report=False):
     """Only a completed stop can free the parent's slot. The UI imports the receipt."""
     import model_runner
     run = model_runner.run_id(out)
@@ -109,8 +110,8 @@ def _release(out, reason):
     if not run or not chain or any(r["state"] in sp.WAITING for r in sp.requests(out)):
         _stop(out, "Cannot safely release this project. " + reason)
     sp.write(knowledge.folder(out) / "withdrawal.json", dict(run=run, root=root.name,
-             request=chain[-1]["request"], reason=reason))
-    _note(out, "Family Orchestrator ended this investment without a proof. " + reason)
+             request=chain[-1]["request"], reason=reason, report=report))
+    _note(out, ("Returning provisional evidence. " if report else "Family Orchestrator ended this investment without a proof. ") + reason)
     safe_stop.request(out, run)
     raise safe_stop.SafeStop()
 
@@ -191,12 +192,14 @@ async def _step(state, config, tracker, packet):
         await asyncio.gather(task, return_exceptions=True)
 
 
-def session_plan(out, config, source):
+def session_plan(out, config, source, *, request=None, offered=None):
     """Keep the same roster across HITL, provider interruptions and Continue."""
     path = knowledge.folder(out) / ("agenda-" + private_review.digest(source) + ".json")
-    plan = sp.read_object(path)
-    if not plan:
-        plan = seminar.agenda(out, config)
+    saved = sp.read_object(path)
+    plan = saved or offered or seminar.agenda(out, config)
+    if request and "agents" in request:
+        plan = seminar.select(out, plan, request["agents"])
+    if plan is not saved:
         sp.write(path, plan)
     return plan
 
@@ -331,6 +334,9 @@ async def _experiment(state, config, tracker, assignment, previous, failure, age
             continue
         packet = (seminar.packet(agenda, assignment, steps, source["theorem"]) if agenda
                   else dict(assignment=assignment, source=source, progress=steps))
+        if agenda and agenda.get("human_thread"):
+            packet["human_contributions"]=[m["text"] for m in board.read_all(out)
+                  if m["from"]=="human" and m.get("reply_to")==agenda["human_thread"] and m["context"].get("contribute")]
         step = await _step(state, config, tracker, packet)
         if agenda and packet["turn"]["phase"] == "Q&A" and not step.get("stopped"):
             if not isinstance(step.get("responses"), list) and step.get("pass") is not True:
@@ -425,7 +431,7 @@ async def _challenge(state, config, tracker, previous, failure, key, sid, path, 
         if branch in strategies.steering(out) or family_chair.authority(out)[1] != chain:
             return
         task = review_task(chain) + "\n" + prompt_text.load("investigations#orders")
-        task += "\n" + prompt_text.load("investigations#tight") + "\n" + prompt_text.load("orchestrator/reconsider#review")
+        task += "\n" + prompt_text.load("investigations#tight") + "\n" + prompt_text.load("shared/research_projects#tight") + "\n" + prompt_text.load("orchestrator/reconsider#review")
         if chain:
             task += " " + prompt_text.load("orchestrator/reconsider#delegated")
         decision = await family_chair.consult(out, config, tracker, "pause challenge", task,
@@ -478,6 +484,7 @@ async def checkpoint(state, config, tracker, *, previous=None, failure=None):
     if not previous:
         kinds = [kind for kind in kinds if kind in settings.RESEARCH_MODES]
     import investigations
+    import research_projects as rp
     if not record:
         investigations.reconcile(out)
         trigger = agenda = None
@@ -487,7 +494,8 @@ async def checkpoint(state, config, tracker, *, previous=None, failure=None):
                 agenda = seminar.agenda(out, config)
             if not agenda or len(agenda["speakers"]) < 2:
                 kinds.remove("seminar")
-        packet=dict(key=key, investigations=investigations.portfolio(out), seminar_trigger=trigger, theorem=sp.read(Path(out,"problem.tex")), strategy=sid,
+        await rp.reconnect(out,config,tracker)
+        packet=dict(key=key, projects=rp.portfolio(out), investigations=investigations.portfolio(out), seminar_trigger=trigger, theorem=sp.read(Path(out,"problem.tex")), strategy=sid,
             outcome=strategies.judged(out,sid,previous) if previous else failure,
             teacher=sp.read_object(root/f"teacher-{previous}.json") if previous else {},
             provisional_notes=knowledge.notes(out, previous or state.attempt),
@@ -498,14 +506,20 @@ async def checkpoint(state, config, tracker, *, previous=None, failure=None):
         if "seminar" in kinds:
             packet["seminar_cost"] = seminar.estimate(agenda)
         task = review_task(chain) + "\n" + prompt_text.load("investigations#orders")
-        task += "\n" + prompt_text.load("investigations#tight")
+        task += "\n" + prompt_text.load("investigations#tight") + "\n" + prompt_text.load("shared/research_projects#tight")
         if chain:
             task += "\n" + prompt_text.load("orchestrator/review_options#delegated")
+        if "seminar" in kinds:
+            task += "\n" + prompt_text.load("collaboration/seminar#selection")
         decision=await family_chair.consult(out,config,tracker,
             "route checkpoint" if previous else "repair checkpoint", task, packet)
         record=dict(decision=decision,done=False,offered=kinds,trigger=trigger,owner=owner.name)
         if decision.get("kind") == "seminar" and "seminar" in kinds:
-            record["agenda"] = agenda
+            try:
+                record["agenda"] = (seminar.select(out, agenda, decision["agents"])
+                                    if "agents" in decision else agenda)
+            except ValueError as exc:
+                record["seminar_error"] = str(exc)
         sp.write(path,record)
     # Recheck the live switches after a potentially slow decision or approval.
     offered = ["seminar" if v == "conference" else v for v in record.get("offered", kinds)]
@@ -550,6 +564,9 @@ async def checkpoint(state, config, tracker, *, previous=None, failure=None):
     if action == "rotate":
         recipient = None
     guidance.update(attempt=state.attempt, strategy=sid, recipient=recipient)
+    if action == "experiment" and record.get("seminar_error"):
+        action = "continue"
+        _note(out, f"{branch} | Seminar skipped. " + record["seminar_error"])
     if action == "experiment" and answer.get("kind") not in kinds:
         action = "continue"
         _note(out, f"{branch} | The separate assignment is unavailable. Keep the test in normal work.")
@@ -557,7 +574,10 @@ async def checkpoint(state, config, tracker, *, previous=None, failure=None):
             and not _complete(answer, ("why_separate",))):
         action = "continue"
         _note(out, f"{branch} | No need for a separate call was established. Keep the test in normal work.")
-    if action == "continue" and answer.get("orders"):
+    if action == "continue" and answer.get("project"):
+        guidance["project"] = await rp.commission(out, config, tracker, answer["project"], "tight/"+key,
+                                                  branch or "b1", family_decision=True)
+    elif action == "continue" and answer.get("orders"):
         gid = "investigations-" + private_review.digest([key, answer["orders"]])
         if _needs_approval(out, config, gid):
             if not hitl.active_gate(out):
@@ -575,6 +595,16 @@ async def checkpoint(state, config, tracker, *, previous=None, failure=None):
     if action=="experiment":
         if answer.get("kind") in kinds and _complete(answer,("question","deliverable","decision")):
             mission={k:answer[k] for k in ("kind","question","deliverable","decision","stop_if")}
+            if mission["kind"] in ("residency", "competing") and os.environ.get("QED_HARNESS"):
+                # Legacy switches fund a real Loose child in the originating slot.
+                order = dict(question=mission["question"], context=mission["decision"],
+                             success=mission["deliverable"]+" · "+mission["stop_if"],
+                             mode="loose", owner="key_prover", consumers=[sid], reason=answer["reason"])
+                guidance["project"] = await rp.commission(out,config,tracker,order,"tight/"+key,
+                                                          branch,family_decision=True)
+                sp.write(root/f"next-{branch}.json",guidance)
+                sp.write(path,dict(record,done=True))
+                return
             if mission["kind"] in settings.RESEARCH_MODES:
                 mission["why_separate"] = answer["why_separate"]
             if mission["kind"] == "seminar":

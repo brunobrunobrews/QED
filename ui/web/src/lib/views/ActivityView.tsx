@@ -445,7 +445,7 @@ export function ActivityView({ projectId, activity, onConnect = () => {}, projec
       {rail ? (
         <aside className="act-rail" aria-label="Direction">
           {showOrchestrator && <OrchestratorActivity key={'orchestrator-' + projectId} projectId={projectId}
-            version={activity?.orchestrator ?? ''} calls={calls} now={deciding} formatDuration={fmtDur} />}
+            running={Boolean(project?.meta?.running)} version={activity?.orchestrator ?? ''} calls={calls} now={deciding} formatDuration={fmtDur} />}
           {activity?.methodologist && <MethodologistActivity key={'methodologist-' + projectId} projectId={projectId}
             info={activity.methodologist} />}
         </aside>

@@ -1,3 +1,5 @@
+Is each deduction valid under the available hypotheses?
+
 Perform **detailed verification** of every deduction, calculation, inequality, edge case, and cited theorem hypothesis in the proof below.
 
 ### Problem

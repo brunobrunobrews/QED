@@ -17,6 +17,11 @@ After completing the review you may BRIEF any agent through an optional JSON mes
 ## [residency]
 
 Within this role, choose the most useful line of inquiry. A partial result is valuable. Keep the required decision format. If you learned a reusable fact, add an optional JSON field named finding with string fields claim, conditions, evidence and next. Do not infer verification from a finding.
+If you noticed a consequential open question, the same optional finding object can
+instead contain question, conditions, evidence and why (the decision it could change).
+Optional challenge and test name a premise and the least work needed to distinguish
+two explanations. Optional boolean interested signals willingness to follow up.
+Keep the primary judgment independent. Recording a question commissions nothing.
 
 ## [discussion]
 

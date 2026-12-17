@@ -16,6 +16,9 @@ import safe_stop
 from decomposition_prover import load_prompt
 
 
+AUDIT = '{"goal":"A","dependencies":"B implies A","gap":"missing bridge","revision":"weaken B","test":"minimal case"}'
+
+
 class PanelRecovery(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         # Isolate this scheduler test from separate private research calls.
@@ -140,7 +143,7 @@ class PanelRecovery(unittest.IsolatedAsyncioTestCase):
         self.state.attempt = 3
         for a in (1, 2):
             strategies.record_reward(self.out, "ST1", a, 0.1)
-        agent.side_effect = ["**BLOCKED**", "complete: false\nstrategies: [{id: ST2}]",
+        agent.side_effect = [AUDIT, "**BLOCKED**", "complete: false\nstrategies: [{id: ST2}]",
                              "strategies: [{id: ST2}]"]
         for _ in range(2):
             with self.assertRaises(RuntimeError):
@@ -154,6 +157,9 @@ class PanelRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(strategies._load_status(self.out)["versions"], 1)
         self.assertEqual(set(strategies.statuses(self.out)), {"ST1", "ST2"})
         self.assertEqual(strategies.runs(self.out), [dict(mode="REFRAME", attempt=3, new=1)])
+        self.assertEqual(agent.await_count, 4)
+        self.assertTrue(agent.await_args_list[0].kwargs["call_name"].startswith("private_structure_"))
+        self.assertIn("missing bridge", agent.await_args.kwargs["prompt"])
 
     async def test_legacy_partial_map_never_reaches_hitl_or_branch_launch(self):
         agent = self.configure()
@@ -230,6 +236,7 @@ class PanelRecovery(unittest.IsolatedAsyncioTestCase):
         agent = self.configure(3)
         Path(strategies.map_file(self.out)).write_text("strategies: [{id: ST1}]")
         self.state.attempt = 5
+        dp.chair_control.request_round(self.out, "REFRAME", "audit", source="hybrid/2")
         for a in range(1, 5):
             strategies.record_reward(self.out, "ST1", a, 0.1)
 
@@ -246,12 +253,15 @@ class PanelRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(strategies.stagnating(self.out, 3))
         self.assertFalse(strategies.runs(self.out))
         agent.reset_mock()
-        agent.return_value = "strategies: [{id: ST1}]"
+        agent.side_effect = [AUDIT, "strategies: [{id: ST1}]"]
         await self.review("REFRAME")
-        agent.assert_awaited_once()
+        self.assertEqual(agent.await_count, 2)
+        self.assertTrue(agent.await_args_list[0].kwargs["call_name"].startswith("private_structure_"))
+        self.assertIn("missing bridge", agent.await_args.kwargs["prompt"])
         self.assertEqual(agent.await_args.kwargs["call_name"], "strategist_chair_reframe")
         self.assertFalse(strategies.stagnating(self.out, 3))
         self.assertEqual(strategies.runs(self.out), [dict(mode="REFRAME", attempt=5, new=0)])
+        self.assertIsNone(dp.chair_control.requested_round(self.out))
 
     async def test_solo_incremental_file_kept_separate_until_complete(self):
         agent = self.configure()

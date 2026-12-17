@@ -18,7 +18,8 @@ AGENTS = ("decomposer", "single_prover", "regulator", "structural_verifier", "de
 
 # Board handles and internal review task names are distinct from model settings.
 # In particular, "adversarial" is already the independent feature switch.
-PRIVATE = {"monitor": "connector", "extract": "extractor", "chair": "strategist",
+PRIVATE = {"structure": "decomposer", **{f"idea{i}": f"strategist_{i}" for i in range(1,6)},
+           "monitor": "connector", "extract": "extractor", "chair": "strategist",
            "lemma": "lemma_verifier", "teacher": "teacher", "cartographer": "cartographer",
            "proposer": "decomposer", "critic": "adversarial_reviewer", "researcher": "researcher"}
 SPECIALISTS = ("teacher", "connector", "extractor", "cartographer", "lemma_verifier",
@@ -26,6 +27,8 @@ SPECIALISTS = ("teacher", "connector", "extractor", "cartographer", "lemma_verif
 
 
 def model_role(handle):
+    if handle == "loose_prover":
+        return "key_prover"
     return "adversarial_reviewer" if handle == "adversarial" else handle
 
 
@@ -82,8 +85,21 @@ def apply_tier(config: dict | None, role_cfg: dict | None, default_tier: str | N
 
 def raw(config: dict | None, name: str) -> dict:
     """The unresolved settings of a Tight Mode agent (project, else config.yaml)."""
+    if name == "loose_prover":
+        name = "key_prover"
     own = (((config or {}).get("decomposition") or {}).get("models") or {}).get(name)
+    if name == "key_prover" and config:
+        legacy = (config.get("loose") or {}).get("prover")
+        if legacy and (not own or (settings.harness_mode(config) == "loose"
+                       and legacy != {"tier": "strategist"})):
+            own = legacy
     if own:
+        # Old project files copied the Architect default, sometimes with
+        # an effort override. Keep explicit model pins and effort choices.
+        if (name == "key_prover" and own.get("tier") in (None, "architect")
+                and not own.get("model") and not own.get("provider")
+                and name not in (config.get("agent_pins") or [])):
+            return dict(own, tier="strategist")
         if name == "strategist" and own.get("tier") == "strategist":
             return dict(own, tier="orchestrator")
         return dict(own)

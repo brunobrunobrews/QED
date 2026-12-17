@@ -1,3 +1,5 @@
+Which distinct proof mechanism is promising, and what could we learn even if it fails?
+
 As the Orchestrator, map distinct proof strategies (`{mode}` mode) for the theorem in `{problem_file}`.
 
 ### Inputs & Outputs

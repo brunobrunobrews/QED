@@ -18,6 +18,8 @@ QED shows this view as **Flow** and credits it as "based on Agent Flow".
   `RUNTIME_NAME` and `runtimeLabel`; the transcript, feed and bubble labels and the brand mark
   (`draw-agents.ts`, which writes AGY for lack of a mark) use them. The bridge names the provider on
   each call card and puts the call's mode (Tight, Hybrid, Interview…) at the start of its text.
+- `hooks/use-agent-simulation.ts`: after a history restore, `arrangeRadially` spreads each
+  parent's children evenly around it (replay leaves them in gaps left by agents now gone).
 - `hooks/use-keyboard-shortcuts.ts`: shortcuts only while the pointer or focus is on the visualizer.
 - `hooks/use-canvas-interaction.ts`: the wheel zooms around the pointer, in proportion to the wheel distance,
   once the flow is clicked (until the pointer leaves), in full screen, or with Ctrl/Cmd; otherwise it scrolls
@@ -30,3 +32,23 @@ QED shows this view as **Flow** and credits it as "based on Agent Flow".
   default, no glow on the live dot (`control-bar.tsx`).
 - `agent-flow.css` (new): Tailwind utilities generated from this folder only, without preflight;
   the glass-card rules from upstream `web/app/globals.css`, restyled as QED cards and scoped to `.qed-agent-flow`.
+- Family Flow uses scoped agent identities and double hexagons for linked projects, including
+  parked children. Dispatch, return and knowledge transfers travel along project links.
+  Project selection and zoom share visibility rules with canvas hit testing.
+
+## Harness integration and local logs
+
+- The project selector in RunFlow isolates a family, its root, a linked project or an imported
+  session. JSONL uses Agent Flow visualization events with time, type, payload and optional
+  sessionId. The optional QED usage event carries a provider receipt, separately from context_update.
+  Watch reads only a user-selected local file. It expects append-only newline-delimited events.
+  QED does not install editor hooks, scan CLI histories or start the upstream relay.
+- QED reconciles active heartbeat calls with completed ledger entries. Distinct attempts keep
+  separate tool IDs, including simultaneous retries. Quota waits and resumed work appear on
+  the timeline. Board history and receipt totals include linked work in family scope.
+- Files resolves scoped QED addresses through ledger lookup. Imported recordings have no
+  project access. The native usage overlay shows reported tokens and amounts. Generic logs
+  without QED receipts retain the upstream estimate.
+- Review retains prior messages, queues live arrivals, and keeps the event log on rewind.
+  Popup placement and camera fitting use the embedded canvas bounds. The scrubber supports
+  pointer and keyboard input. The palette resolves translucent EVA theme tokens on the canvas.

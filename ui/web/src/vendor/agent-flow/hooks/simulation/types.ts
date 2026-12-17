@@ -53,6 +53,7 @@ let _msgIdCounter = 0
 export function nextMsgId(): string { return `msg-${_msgIdCounter++}` }
 
 export interface ConversationMessage {
+  speaker?: string
   id: string
   type: 'tool_call' | 'tool_result' | 'assistant' | 'user' | 'thinking'
   content: string
@@ -64,24 +65,18 @@ export interface ConversationMessage {
 /** Max canvas message bubbles kept per agent (oldest are dropped) */
 export const MAX_BUBBLES = 20
 
-/** Max conversation messages kept per agent (oldest are dropped) */
-export const MAX_CONVERSATION_MESSAGES = 200
-
-/** Max events kept in the event log for seeking (oldest are dropped) */
-export const MAX_EVENT_LOG = 5000
-
 /** Append a message to a conversation, creating the array if needed.
  *  Auto-assigns a unique id if not provided.
- *  Caps history at MAX_CONVERSATION_MESSAGES per agent. */
+ *  Keep all recorded messages so Chat and replay agree across assignment returns. */
 export function appendConversation(
   conversations: Map<string, ConversationMessage[]>,
   agentName: string,
   message: Omit<ConversationMessage, 'id'> & { id?: string },
 ): void {
-  const msg: ConversationMessage = { id: message.id ?? nextMsgId(), ...message }
+  const msg: ConversationMessage = { speaker:agentName, id: message.id ?? nextMsgId(), ...message }
   const msgs = conversations.get(agentName) || []
   const updated = [...msgs, msg]
-  conversations.set(agentName, updated.length > MAX_CONVERSATION_MESSAGES ? updated.slice(-MAX_CONVERSATION_MESSAGES) : updated)
+  conversations.set(agentName, updated)
 }
 
 /** Build a deterministic edge ID from two node names */
@@ -107,6 +102,7 @@ export interface ForceNode extends SimulationNodeDatum {
 }
 
 export interface ForceLink extends SimulationLinkDatum<ForceNode> {
+  orbit?: number
   id: string
 }
 

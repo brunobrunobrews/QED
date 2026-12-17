@@ -12,7 +12,8 @@ export function AgentModels({ quick, meta, refresh, dirty, query }: {
   const [requestSwitch, dialog] = useModelSwitch(refresh);
   const [busy, setBusy] = useState(false);
   const locked = !!(meta?.running || meta?.status === 'Usage limit' || meta?.status === 'Waiting for quota');
-  const agents: RoleEntry[] = quick?.agents ?? [];
+  const agents: RoleEntry[] = (quick?.agents ?? []).filter((r:RoleEntry) => !quick.chair_led || r.id !== 'lemma_verifier')
+    .map((r:RoleEntry) => quick.chair_led && r.id==='detailed_verifier' ? {...r,label:'Detailed Verifier · claims and proofs'} : r);
   if (!agents.length) return null;
   const visible = 'agent models categories category roles effort assignments'.includes(query) ? agents : agents.filter(r =>
     [r.label, r.source, r.model, r.inherit].some(v => v?.toLowerCase().includes(query)));

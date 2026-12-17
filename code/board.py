@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import prompt_text
 import argparse
+import contextvars
 import json
 import os
 import re
@@ -48,16 +49,17 @@ ROLES = (
     "strategist_1", "strategist_2", "strategist_3", "strategist_4", "strategist_5",
     "strategy_judge", "decomposer", "key_prover", "detail_prover",
     "single_prover", "regulator", "structural_verifier", "detailed_verifier",
-    "proof_writeup", "proof_summary", "loose_prover", "loose_verifier",
+    "proof_writeup", "proof_summary", "loose_verifier",
 )
 GROUPS = {
-    "architect": ("strategist", "decomposer", "key_prover", "regulator"),
+    "architect": ("strategist", "decomposer", "regulator"),
     "strategists": ("strategist", "strategist_1", "strategist_2", "strategist_3", "strategist_4", "strategist_5"),
     "worker": ("detail_prover", "single_prover"),
     "verifiers": ("structural_verifier", "detailed_verifier"),
-    "provers": ("key_prover", "detail_prover", "single_prover", "loose_prover"),
+    "provers": ("key_prover", "detail_prover", "single_prover",),
 }
 ALIASES = {
+    "loose_prover": "key_prover",
     "conference": "seminar", "survey": "literature_survey", "summary": "proof_summary", "writer": "proof_writeup",
     "manager": "orchestrator", "gerente": "orchestrator", "boss": "orchestrator",
     "harness": "orchestrator", "qed": "orchestrator", "judge": "strategy_judge",
@@ -91,6 +93,8 @@ _INSTANCE = re.compile(r"(.+?)_(?:a[1-9]\d*_r[1-9]\d*_p[1-9]\d*|j[1-9]\d*(?:_b[1
 def base_handle(name):
     """An address may be briefed before its proof or Orchestrator action exists."""
     match = _INSTANCE.fullmatch(name or "")
+    if match and match[1] == "loose_prover":
+        return "key_prover"
     return match[1] if match and match[1] in ROLES and match[1] not in ("human", "orchestrator") else name
 
 
@@ -211,8 +215,14 @@ def post(output_dir: str, sender: str, text: str, to=None, type: str = "info",
             path = folder / f"{msg['id']}.md"
             path.write_text(full_text, encoding="utf-8", newline="\n")
             msg["context"] = {**msg["context"], "has_full_text": True}
-        with open(jsonl, "a", encoding="utf-8") as f:
-            f.write(json.dumps(msg, ensure_ascii=False) + "\n")
+        with open(jsonl, "a+b") as f:
+            # A writer killed mid-line leaves no newline; start fresh so this message survives.
+            end = f.seek(0, os.SEEK_END)
+            if end:
+                f.seek(end - 1)
+                if f.read(1) != b"\n":
+                    f.write(b"\n")
+            f.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
         _render(output_dir, existing + [msg])
     return msg
 
@@ -220,10 +230,12 @@ def post(output_dir: str, sender: str, text: str, to=None, type: str = "info",
 def _addressed(msg: dict, handle: str) -> bool:
     # Transient stop broadcasts are delivered to running calls only, never to the next launch.
     return (not (msg.get("context") or {}).get("wrap_up") and msg.get("from") != handle
-            and (handle in msg.get("to", []) or "all" in msg.get("to", [])))
+            and ((handle == "key_prover" and "loose_prover" in msg.get("to", [])) or handle in msg.get("to", []) or "all" in msg.get("to", [])))
 
 
 def messages_for(output_dir: str, handle: str, since_id: int = 0) -> list[dict]:
+    if handle == "loose_prover":
+        handle = "key_prover"
     return [m for m in read_all(output_dir) if m["id"] > since_id and _addressed(m, handle)]
 
 
@@ -235,15 +247,40 @@ def _cursors(output_dir: str) -> dict:
         return {}
 
 
-def unread_for(output_dir: str, handle: str, mark: bool = True, cursor: str | None = None) -> list[dict]:
+# Reads put into a prompt, waiting for that agent call to succeed (see agent_runner.call).
+_DEFERRED: contextvars.ContextVar[dict | None] = contextvars.ContextVar("board_deferred_reads", default=None)
+
+
+def unread_for(output_dir: str, handle: str, mark: bool = True, cursor: str | None = None,
+               defer: bool = False) -> list[dict]:
     """Messages addressed to ``handle`` since it last read the board.
-    ``cursor``: separate read position for one instance of a role (a branch)."""
+    ``cursor``: separate read position for one instance of a role (a branch).
+    ``defer``: hold the read until ``commit_reads`` so a failed call loses nothing."""
     key = cursor or handle
     cursors = _cursors(output_dir)
     msgs = messages_for(output_dir, handle, cursors.get(key, 0))
     if mark and msgs:
-        mark_read(output_dir, key, msgs[-1]["id"])
+        if defer:
+            pending = _DEFERRED.get()
+            if pending is None:
+                pending = {}
+                _DEFERRED.set(pending)
+            pending[(output_dir, key)] = max(pending.get((output_dir, key), 0), msgs[-1]["id"])
+        else:
+            mark_read(output_dir, key, msgs[-1]["id"])
     return msgs
+
+
+def claim_reads() -> dict:
+    """Take the deferred reads gathered for the call about to run in this context."""
+    pending = _DEFERRED.get() or {}
+    _DEFERRED.set(None)
+    return pending
+
+
+def commit_reads(pending: dict) -> None:
+    for (output_dir, key), through in pending.items():
+        mark_read(output_dir, key, through)
 
 
 def mark_read(output_dir: str, handle: str, through: int | None = None) -> None:

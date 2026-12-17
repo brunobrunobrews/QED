@@ -1,3 +1,5 @@
+What was learned, what remains open, and where is the supporting evidence?
+
 Write a clear, concise summary of this proof run to `{summary_file}`.
 
 - Run directory: `{output_dir}`

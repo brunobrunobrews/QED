@@ -477,7 +477,7 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(board_queue.pending(self.root))
             self.assertEqual(call.await_count, 3, board.read_all(self.root))
             self.assertEqual([m["to"][0] for m in board.read_all(self.root) if m["from"] == "human"],
-                             ["key_prover", "strategist_2", "loose_prover"])
+                             ["key_prover", "strategist_2", "key_prover"])
             self.assertEqual(board.read_all(self.root)[0]["reply_to"], 7)
 
     async def test_stopped_chair_plain_request_is_auto_on_continue(self):

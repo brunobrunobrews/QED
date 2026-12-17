@@ -15,7 +15,7 @@
  * Run time is compressed: gaps between moments are capped, so a long run replays in minutes.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RUNTIME_NAME, type Runtime, type SimulationEvent } from './lib/agent-types';
+import { RUNTIME_NAME, type Runtime, type SimulationEvent, type ProjectOrbit } from './lib/agent-types';
 import type { ConnectionStatus, SessionInfo } from './lib/bridge-types';
 import { roleName } from '../../lib/roles';
 
@@ -37,6 +37,9 @@ export interface VisualizerBridge {
   removeSession: (id: string) => void;
   /** Events before mount: restored without animation. */
   history: readonly SimulationEvent[];
+  recording?: boolean;
+  imported?: boolean;
+  hasActivity?: boolean;
 }
 
 /** Longest stretch of run time one step of the replay may take, in seconds of replay. */
@@ -47,13 +50,15 @@ export const MAIN = 'Orchestrator';
 
 type Moment =
   | { at: number; key: string; kind: 'start' | 'end'; node: Lane; call: Call }
-  | { at: number; key: string; kind: 'message'; message: Message };
+  | { at: number; key: string; kind: 'message'; scope:string; message: Message }
+  | { at: number; key: string; kind: 'usage'; usage: Record<string, unknown> };
 
 interface Call {
+  uid: string; receipt?: string;
   call: string; start: number; end: number; active: boolean; waiting: boolean; ok: boolean;
   mode: string; assignmentLabel?: string; task: string; subject: string; model: string; artifacts: string[];
 }
-interface Lane { id: string; name: string; parent: string | null; role: string; handle: string; branch: string; calls: Call[] }
+interface Lane { project?: ProjectOrbit; id: string; name: string; parent: string | null; role: string; handle: string; branch: string; calls: Call[] }
 interface Message { id: string; at: number; from: string; to: string[]; type: string; text: string }
 
 function shortWhere(handle: string): string {
@@ -75,28 +80,38 @@ export function lanesOf(activity: any): Map<string, Lane> {
     return n;
   };
   lanes.set(MAIN, { id: MAIN, name: MAIN, parent: null, role: 'strategist', handle: 'strategist', branch: 'main', calls: [] });
-  for (const e of activity?.swimlane?.events ?? []) {
+  const family = activity?.familyFlow;
+  for (const item of family?.projects ?? []) {
+    const id = 'project:' + item.id;
+    const {events, messages, usage, projectId, ...project} = item;
+    lanes.set(id, {id, name: unique(item.label + ' · ' + item.id.slice(-7)),
+      parent: item.parent ? 'project:' + item.parent : MAIN, role: 'project', handle: id,
+      branch: item.id, calls: [], project});
+  }
+  const batches = [{events: activity?.swimlane?.events ?? [], id: '', label: ''}, ...(family?.projects ?? [])];
+  for (const batch of batches) for (const e of batch.events ?? []) {
+    const scope = batch.id ? 'project:' + batch.id : MAIN;
     const branch = e.branch || 'main';
     const role = e.role || 'agent';
     let id: string;
     // One Orchestrator: its calls on every branch are the main agent's.
-    if (role === 'strategist') id = MAIN;
+    if (!batch.id && role === 'strategist') id = MAIN;
     else {
-      id = 'agent:' + (e.agent || e.call) + '@' + branch;
+      id = 'agent:' + (batch.id ? batch.id + '/' : '') + (e.agent || e.call) + '@' + branch;
       if (!lanes.has(id)) {
         const handle = e.handle || role;
         const attempt = String(e.agent || '').split('|')[1] || '';
         const where = shortWhere(handle) || (attempt ? 'a' + attempt : '');
         const base = roleName(handle).split(' · ')[0] || e.role_name || role;
         lanes.set(id, {
-          id, name: unique([base, where, branch !== 'main' && branch !== handle ? branch : ''].filter(Boolean).join(' · ')),
-          parent: MAIN, role, handle, branch, calls: [],
+          id, name: unique([base, where, batch.id && batch.label + ' ' + batch.id.slice(-7), branch !== 'main' && branch !== handle ? branch : ''].filter(Boolean).join(' · ')),
+          parent: scope, role, handle, branch, calls: [],
         });
       }
     }
     const act = e.activity || {};
     lanes.get(id)!.calls.push({
-      call: e.call, start: Number(e.start), end: Number(e.end), active: !!e.active, waiting: !!e.waiting,
+      uid: '', receipt:e.receipt, call: e.call, start: Number(e.start), end: Number(e.end), active: !!(e.active || e.waiting), waiting: !!e.waiting,
       ok: e.ok !== false, mode: e.mode || act.mode || '', assignmentLabel: e.assignmentLabel, task: e.task || act.task || '',
       subject: e.subject || act.subject || '', model: e.model || '', artifacts: e.artifacts || [],
     });
@@ -107,21 +122,39 @@ export function lanesOf(activity: any): Map<string, Lane> {
 
 function momentsOf(activity: any, lanes: Map<string, Lane>): Moment[] {
   const out: Moment[] = [];
+  const receipts = new Map<string, {node: Lane; call: Call}[]>();
   for (const node of lanes.values()) {
     for (const call of node.calls) {
-      out.push({ at: call.start, key: `s|${node.id}|${call.call}|${Math.round(call.start)}`, kind: 'start', node, call });
-      if (!call.active) out.push({ at: call.end, key: `e|${node.id}|${call.call}|${Math.round(call.end)}`, kind: 'end', node, call });
+      if (!call.active) {
+        const key = (node.parent || MAIN) + '|' + call.call;
+        if (!receipts.has(key)) receipts.set(key, []);
+        receipts.get(key)!.push({node,call});
+      }
+      out.push({ at: call.start, key: "s|" + call.uid, kind: 'start', node, call });
+      if (!call.active) out.push({ at: call.end, key: "e|" + call.uid, kind: 'end', node, call });
     }
   }
-  for (const m of activity?.messages ?? []) {
+  for (const group of [{id:'', messages:[...(activity?.flowHistory ?? []), ...(activity?.messages ?? [])],
+                        usage:activity?.flowUsage}, ...(activity?.familyFlow?.projects || [])]) {
+    const scope = group.id ? 'project:' + group.id : MAIN;
+    for (const row of group.usage ?? []) {
+      const list = receipts.get(scope + '|' + row.call) ?? [];
+      const match = list.filter(({call}) => Math.abs(call.end-row.at) <= 5)
+        .sort((a,b) => Math.abs(a.call.end-row.at) - Math.abs(b.call.end-row.at))[0];
+      if (match) list.splice(list.indexOf(match), 1);
+      out.push({kind:'usage', at:row.at || 0, key:'usage|' + scope + '|' + row.id,
+        usage:{...row, agent:match?.node.name || group.label || 'Other calls', scope:group.id}});
+    }
+    for (const m of group.messages ?? []) {
     const at = Number(m.at);
     if (!(at > 0)) continue;
     out.push({
-      at, key: 'm|' + m.id, kind: 'message',
+      at, key: 'm|' + scope + '|' + m.id, kind: 'message', scope,
       message: { id: String(m.id), at, from: String(m.from || ''), to: (m.to || []).map(String), type: String(m.type || 'info'), text: String(m.text || '') },
     });
   }
-  const rank = { end: 0, start: 1, message: 2 } as const;
+  }
+  const rank = { start: 0, end: 1, usage: 2, message: 3 } as const;
   return out.sort((a, b) => a.at - b.at || rank[a.kind] - rank[b.kind]);
 }
 
@@ -138,8 +171,13 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…'
  * the canvas and which moments were already sent, so later snapshots only add news.
  */
 export class QedEventStream {
+  private projects = new Map<string, string>();
+  private childNames = new Map<string, string>();
   private sent = new Set<string>();
-  private started = new Map<string, number[]>();
+  private open = new Map<string, {base:string; uid:string; at:number; waiting:boolean; agent:string; tool:string; lane:string}>();
+  private closed = new Map<string,string>();
+  private names = new Map<string,string>();
+  private serial = 0;
   private onCanvas = new Set<string>();
   private simAt = 0;
   private lastAt = 0;
@@ -148,28 +186,119 @@ export class QedEventStream {
 
   /** Events for moments not sent before. `live` events get time 0: shown as they arrive. */
   update(activity: any, live: boolean): SimulationEvent[] {
+    if (!activity || (!this.onCanvas.size && !activity.swimlane?.events?.length &&
+        !activity.familyFlow?.projects?.length && !activity.messages?.length && !activity.flowUsage?.length)) return [];
     const lanes = lanesOf(activity);
     const events: SimulationEvent[] = [];
+    const names = new Set(this.names.values());
+    const waits = new Map<string, boolean>();
+    const current = new Set<string>();
+    for (const node of lanes.values()) {
+      // Snapshot order can change when an older receipt appears. Identity must not.
+      const label = node.name;
+      if (!this.names.has(node.id)) {
+        for (let i=2; names.has(node.name); i++) node.name = label + ' #' + i;
+        this.names.set(node.id, node.name);
+        names.add(node.name);
+      }
+      node.name = this.names.get(node.id)!;
+      const repeats = new Map<string,number>();
+      for (const call of node.calls) {
+        const base = node.id + '|' + call.call;
+        const key = base + '|' + (call.receipt || [call.start,call.end].join('/'));
+        const occurrence = repeats.get(key) ?? 0;
+        repeats.set(key, occurrence+1);
+        const receipt = key + '|' + occurrence;
+
+        if (!call.active && this.closed.has(receipt)) {
+          call.uid = this.closed.get(receipt)!;
+          continue;
+        }
+        // Only reconcile a heartbeat with a ledger receipt. Never merge two finished retries.
+        const running = [...this.open.values()].filter(r => r.base === base && !current.has(r.uid) &&
+          (call.active ? r.at === call.start : Math.abs(r.at-call.start)<30 && call.end >= r.at-1))
+          .sort((a,b) => Math.abs(a.at-call.start)-Math.abs(b.at-call.start))[0];
+        call.uid = running?.uid ?? base + '|' + ++this.serial;
+        if (call.active) {
+          if (running && running.waiting !== call.waiting) waits.set(node.name, call.waiting);
+          current.add(call.uid);
+          this.open.set(call.uid, {base, uid:call.uid, at:call.start, waiting:call.waiting,
+            agent:node.name, tool:RUNTIME_NAME[runtimeOf(call.model)], lane:node.id});
+        } else {
+          this.closed.set(receipt,call.uid);
+          if (running) this.open.delete(running.uid);
+        }
+      }
+    }
     const push = (type: SimulationEvent['type'], payload: Record<string, unknown>) =>
       events.push({ time: live ? 0 : this.simAt, type, payload });
 
+    // A crash or stop may leave no receipt. Retire the animation without inventing usage.
+    for (const [uid,r] of this.open) {
+      if (current.has(uid)) continue;
+      this.open.delete(uid);
+      push('tool_call_end',{agent:r.agent, tool:r.tool, toolUseId:uid, result:'No longer active · no receipt'});
+      if (lanes.has(r.lane) && !lanes.get(r.lane)?.calls.some(c=>c.active)) {
+        if (r.lane === MAIN) push('agent_idle',{name:MAIN,state:'idle'});
+        else if (this.onCanvas.delete(r.lane)) push('agent_complete',{name:r.agent});
+      }
+    }
     if (!this.onCanvas.has(MAIN)) {
       this.onCanvas.add(MAIN);
       const model = lanes.get(MAIN)!.calls[0]?.model;
       push('agent_spawn', { name: MAIN, isMain: true, task: 'Leads the run', model, runtime: runtimeOf(model) });
     }
+    // Family links are real workspace boundaries. They never create billable calls.
+    for (const [id, previous] of this.projects) {
+      if (!lanes.has(id)) {
+        push('agent_complete', { name: JSON.parse(previous).name });
+        this.projects.delete(id);
+        this.onCanvas.delete(id);
+        for (const [key, name] of this.childNames) {
+          if (!key.startsWith('agent:' + id.slice(8) + '/')) continue;
+          if (this.onCanvas.delete(key)) push('agent_complete', {name});
+          this.childNames.delete(key);
+        }
+      }
+    }
+    for (const lane of lanes.values()) {
+      const project = lane.project;
+      if (!project) continue;
+      const parent = lanes.get(lane.parent!)?.name ?? MAIN;
+      const stamp = JSON.stringify({name: lane.name, project});
+      const previous = this.projects.get(lane.id);
+      if (stamp === previous) continue;
+      const prior = previous ? JSON.parse(previous).project : undefined;
+      this.onCanvas.add(lane.id);
+      this.projects.set(lane.id, stamp);
+      push('agent_spawn', {name: lane.name, parent, project,
+        task: [project.ephemeral ? 'Ephemeral' : 'Permanent', project.mode, project.state, project.title].join(' · ')});
+      if (project.active && !prior?.active)
+        push('subagent_dispatch', {parent, child: lane.name, task: project.label});
+      if (project.returned && (!prior?.returned || prior.active && !project.active))
+        push('subagent_return', {parent, child: lane.name, summary: project.state === 'returned' ? 'Proof' : 'Report', projectReturn: true});
+    }
+    const family = activity?.familyFlow;
+    for (const t of family?.transfers ?? []) {
+      const agent = (id: string) => id === family.root ? MAIN : lanes.get('project:' + id)?.name;
+      const from = agent(t.source), to = agent(t.target);
+      if (!from || !to || from === to || this.sent.has('transfer:' + t.id)) continue;
+      this.sent.add('transfer:' + t.id);
+      push('subagent_dispatch', {parent: from, child: to, task: 'Connector', transfer: true});
+    }
     const ensure = (lane: Lane, task: string, model: string) => {
       if (this.onCanvas.has(lane.id)) return false;
       this.onCanvas.add(lane.id);
+      if (lane.parent?.startsWith('project:')) this.childNames.set(lane.id, lane.name);
       push('agent_spawn', { name: lane.name, parent: lanes.get(lane.parent ?? MAIN)?.name ?? MAIN, task, model, runtime: runtimeOf(model) });
       return true;
     };
-    const resolve = (handle: string): Lane | null => {
+    const resolve = (handle: string, scope: string, at: number): Lane | null => {
       const h = handle.replace(/^@/, '');
-      if (h === 'orchestrator' || h === 'strategist') return lanes.get(MAIN)!;
+      if (h === 'orchestrator' || (h === 'strategist' && scope === MAIN)) return lanes.get(scope)!;
       let best: Lane | null = null;
       for (const lane of lanes.values()) {
-        if (!this.onCanvas.has(lane.id)) continue;
+        if (lane.parent !== scope || lane.project || !lane.calls.some(c => c.start <= at)) continue;
         if (lane.handle === h && lane.handle !== lane.role) return lane;
         if (lane.role === h && (!best || (lane.calls.at(-1)?.start ?? 0) > (best.calls.at(-1)?.start ?? 0))) best = lane;
       }
@@ -178,33 +307,30 @@ export class QedEventStream {
 
     for (const m of momentsOf(activity, lanes)) {
       if (this.sent.has(m.key)) continue;
-      if (m.kind === 'start') {
-        // A running call reappears from the ledger once it ends, with a slightly different start.
-        const base = `${m.node.id}|${m.call.call}`;
-        const seen = this.started.get(base) ?? [];
-        if (seen.some((t) => Math.abs(t - m.call.start) < 30)) { this.sent.add(m.key); continue; }
-        seen.push(m.call.start);
-        this.started.set(base, seen);
-      }
       this.sent.add(m.key);
       if (!live) {
         this.simAt += this.lastAt ? Math.min(MAX_GAP, Math.max(0.15, m.at - this.lastAt)) : 0.5;
         this.lastAt = m.at;
       }
 
+      if (m.kind === 'usage') {
+        push('usage',m.usage);
+        continue;
+      }
       if (m.kind === 'message') {
         const msg = m.message;
+        const home = lanes.get(m.scope)!;
         if (msg.from === 'human') {
-          push('message', { agent: MAIN, role: 'user', content: (msg.to.length ? msg.to.map((t) => '@' + t).join(' ') + ' ' : '') + msg.text });
+          push('message', { agent: home.name, qed:true, role: 'user', content: (msg.to.length ? msg.to.map((t) => '@' + t).join(' ') + ' ' : '') + msg.text });
           continue;
         }
-        const lane = resolve(msg.from);
+        const lane = resolve(msg.from, m.scope, m.at);
         const harness = msg.from === 'orchestrator';
-        const speaker = lane ?? lanes.get(MAIN)!;
+        const speaker = lane ?? home;
         const prefix = harness ? 'Harness: ' : !lane ? roleName(msg.from) + ': ' : '';
         const to = msg.to.filter((t) => t !== 'board' && t !== 'all');
         push('message', {
-          agent: speaker.name,
+          agent: speaker.name, qed:true,
           role: msg.type === 'event' ? 'thinking' : 'assistant',
           content: prefix + (to.length ? '→ ' + to.map((t) => '@' + t).join(' ') + ' ' : '') + msg.text,
         });
@@ -212,18 +338,20 @@ export class QedEventStream {
       }
 
       const { node, call } = m;
-      // The card names who runs the call (Claude Code, Codex or Agy); the mode leads its text.
+      // The card names who runs the call (Claude Code, Codex or Agy) and leads with this
+      // call's own task, so sibling agents' cards don't all read "Research Branch · …".
       const tool = RUNTIME_NAME[runtimeOf(call.model)];
-      const what = call.task.replace(new RegExp('^' + call.mode + '\\s*[/·]\\s*', 'i'), '') || call.call;
-      const args = clip([call.assignmentLabel || modeName(call.mode), what].filter(Boolean).join(' · '), 80);
-      const toolUseId = `${node.id}|${call.call}|${Math.round(call.start)}`;
+      const what = call.task.replace(/^([^/·]+)\s*[/·]\s*/, (prefix, mode) =>
+        mode.trim().toLowerCase() === call.mode.toLowerCase() ? '' : prefix) || call.call;
+      const args = clip([what, call.assignmentLabel || modeName(call.mode)].filter(Boolean).join(' · '), 80);
+      const toolUseId = call.uid;
       const parent = node.parent ? lanes.get(node.parent)! : null;
       if (m.kind === 'start') {
         if (parent) {
           ensure(node, call.task || call.call, call.model);
           push('subagent_dispatch', { parent: parent.name, child: node.name, task: clip(call.task || call.call, 60) });
         }
-        if (call.model) push('model_detected', { agent: node.name, model: call.model });
+        if (call.model) push('model_detected', { agent: node.name, model: call.model, runtime: runtimeOf(call.model) });
         push('tool_call_start', {
           agent: node.name, tool, args, toolUseId,
           inputData: { call: call.call, task: call.task, subject: call.subject, model: call.model },
@@ -238,7 +366,7 @@ export class QedEventStream {
         });
         for (const [i, path] of call.artifacts.entries()) {
           const id = `${toolUseId}|w${i}`;
-          push('tool_call_start', { agent: node.name, tool: 'Write', args: path, toolUseId: id, inputData: { file_path: path } });
+          push('tool_call_start', { agent: node.name, tool: 'Write', args: path, toolUseId: id, inputData: { file_path: parent?.project ? parent.project.id + '/' + path : path } });
           push('tool_call_end', { agent: node.name, tool: 'Write', toolUseId: id, result: 'Recorded' });
         }
         // The Orchestrator rests between its calls instead of looking busy.
@@ -247,23 +375,29 @@ export class QedEventStream {
         }
         if (parent) {
           push('subagent_return', { parent: parent.name, child: node.name, summary: clip(result, 60) });
-          const next = node.calls.find((c) => c.start >= call.end - 1 && c !== call);
-          if (node.id.startsWith('agent:') && (!next || next.start - call.end > COMPLETE_AFTER) && !node.calls.some((c) => c.active)) {
+          const next = node.calls[node.calls.indexOf(call)+1];
+          const busy = node.calls.some(c => c !== call && c.start <= call.end && (c.active || c.end > call.end));
+          if (node.id.startsWith('agent:') && (!next || next.start - call.end > COMPLETE_AFTER) && !busy) {
             push('agent_complete', { name: node.name });
             this.onCanvas.delete(node.id);
           }
         }
       }
     }
+    for (const [agent, waiting] of waits) {
+      if (waiting) push('permission_requested',{agent,message:'Waiting for quota'});
+      else push('agent_idle',{name:agent,state:'resumed'});
+    }
     // A run that is not running shows as stopped: agents leave, the Orchestrator dims.
     const beat = String(activity?.heartbeat?.state ?? '');
-    const stopped = beat === 'ended' || beat === 'none';
+    const stopped = beat === 'ended' || beat === 'none' || Boolean(activity?.heartbeat?.ended);
     if (beat && stopped !== this.stopped) {
       this.stopped = stopped;
       if (stopped && this.onCanvas.has(MAIN)) {
         for (const id of [...this.onCanvas]) {
-          if (id === MAIN) continue;
+          if (id === MAIN || id.startsWith('project:')) continue;
           const lane = lanes.get(id);
+          if (lane?.parent?.startsWith('project:') && lane.calls.some(c => c.active)) continue;
           if (lane) push('agent_complete', { name: lane.name });
           this.onCanvas.delete(id);
         }
@@ -275,7 +409,7 @@ export class QedEventStream {
 }
 
 /** Bridge hook: one session (this project), history on mount, news as snapshots arrive. */
-export function useQedBridge(projectId: string, label: string, activity: any): VisualizerBridge {
+export function useQedBridge(projectId: string, label: string, activity: any, imported?: SimulationEvent[]): VisualizerBridge {
   const stream = useRef<QedEventStream | null>(null);
   const log = useRef<SimulationEvent[]>([]);
   const pending = useRef<SimulationEvent[]>([]);
@@ -285,19 +419,25 @@ export function useQedBridge(projectId: string, label: string, activity: any): V
 
   if (!stream.current) {
     stream.current = new QedEventStream();
-    log.current = stream.current.update(activity, false);
+    log.current = imported ?? stream.current.update(activity, false);
     history.current = log.current;
   }
 
   useEffect(() => {
-    const news = stream.current!.update(activity, true);
+    const news = imported ? imported.slice(log.current.length).map(e => ({...e,time:0})) :
+      stream.current!.update(activity, true);
     if (!news.length) return;
     log.current = log.current.concat(news);
     pending.current = pending.current.concat(news);
     bump((n) => n + 1);
-  }, [activity]);
+  }, [activity,imported]);
 
-  const consumeEvents = useCallback(() => { pending.current = []; }, []);
+  const batch = pending.current;
+  const consumeEvents = useCallback(() => {
+    if (!batch.length || pending.current[0] !== batch[0]) return;
+    pending.current = pending.current.slice(batch.length);
+    bump(n => n + 1);
+  }, [batch]);
   const flushSessionEvents = useCallback((_id: string, fromIndex = 0) => {
     pending.current = log.current.slice(fromIndex);
     if (pending.current.length) bump((n) => n + 1);
@@ -305,7 +445,8 @@ export function useQedBridge(projectId: string, label: string, activity: any): V
   const getSessionEventCount = useCallback(() => log.current.length, []);
   const t0 = Number(activity?.swimlane?.t0) || 0;
   const t1 = Number(activity?.swimlane?.t1) || t0;
-  const running = (activity?.agents ?? []).some((a: any) => a.active?.length);
+  const running = (activity?.agents ?? []).some((a: any) => a.active?.length)
+    || (activity?.familyFlow?.projects ?? []).some((p: ProjectOrbit) => p.active);
   const sessions = useMemo<SessionInfo[]>(() => [{
     id: projectId, label, status: running ? 'active' : 'completed', startTime: t0 * 1000, lastActivityTime: t1 * 1000,
   }], [projectId, label, running, t0, t1]);
@@ -327,5 +468,6 @@ export function useQedBridge(projectId: string, label: string, activity: any): V
     sessionsWithActivity: new Set(),
     removeSession: () => {},
     history: history.current,
+    hasActivity: Boolean(activity?.swimlane?.events?.length || activity?.familyFlow?.projects?.length || activity?.messages?.length),
   };
 }

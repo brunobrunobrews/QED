@@ -10,7 +10,7 @@ Each subagent sees only its task and context, not this prompt. You will then be 
 ## [assignment]
 
 You are a subagent working for the {parent} agent of a mathematical proof search.
-Do only this task and report the result concisely and precisely. State clearly what you verified and what you could not.
+What evidence will let the requester act on your result? Do only this task and report the result concisely and precisely. State clearly what you verified and what you could not.
 
 ## Task
 {task}

@@ -39,6 +39,15 @@ class StrategyBankTest(unittest.TestCase):
                 next="test boundary", reopen_if=""))
         strategies.assign(self.out, 4, keep="ST2")
 
+    def test_unreadable_bank_is_never_overwritten(self):
+        self.add("first lemma")
+        lemmas = Path(bank._path(self.out, "lemmas.json"))
+        damaged = lemmas.read_text(encoding="utf-8")[:-5]
+        lemmas.write_text(damaged, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.add("second lemma")
+        self.assertEqual(lemmas.read_text(encoding="utf-8"), damaged)
+
     def test_switch_on_one_branch_then_resume_on_another(self):
         self.add("private draft")
         self.add("delayed", status="verified")

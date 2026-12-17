@@ -230,6 +230,11 @@ def harness_mode(config: dict | None) -> str:
     return "loose" if raw == "loose" else "tight"
 
 
+def research_mode(config):
+    """Public leadership policy. Hybrid uses the Tight prover configuration underneath."""
+    return "hybrid" if research(config)["chair_led"] else harness_mode(config)
+
+
 def hitl(config: dict | None) -> dict:
     """Saved approval settings: Auto by default; HITL turns both gates on unless set."""
     raw = section(config, "decomposition", "hitl")

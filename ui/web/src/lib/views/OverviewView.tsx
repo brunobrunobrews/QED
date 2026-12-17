@@ -114,15 +114,17 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
                   {quotaWaiting
                     ? `Waiting for quota reset${quota.until_hm ? ` (${quota.until_hm})` : ''}`
                     : running
-                      ? 'Mapping proof space…'
+                      ? project.meta?.harness_mode === 'hybrid' ? 'Research in progress' : 'Mapping proof space…'
                       : stt === 'Failed'
                         ? 'Run halted with an error'
                         : started
                           ? 'No routes mapped yet'
-                          : 'Ready to map'}
+                          : project.meta?.harness_mode === 'hybrid' ? 'Ready for research' : 'Ready to map'}
                 </div>
                 <div className="eh-sub">
-                  {quotaWaiting ? (
+                  {project.meta?.harness_mode === 'hybrid' && !quotaWaiting && stt!=='Failed' ? (
+                    <>Open Research for current questions, colleagues and the Teacher’s account. A strategy map is optional in Hybrid.</>
+                  ) : quotaWaiting ? (
                     <>
                       Agents are paused until <strong>{quota.until_hm || 'quota refills'}</strong> and will resume
                       automatically to populate candidate routes.

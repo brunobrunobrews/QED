@@ -1644,7 +1644,7 @@ def _board_handle_for_call(call_name: str) -> str:
     if "summary" in cn:
         return "proof_summary"
     if "loose_prover" in cn:
-        return "loose_prover"
+        return "key_prover"
     if "loose_verif" in cn:
         return "loose_verifier"
     return ""
@@ -1670,7 +1670,8 @@ def _ingest_board_from_call(working_dir: str, call_name: str, response: str) -> 
             return
     if "qed-" in (response or "").lower():
         import private_review
-        if private_review.REQUEST.fullmatch(response) or private_review.ADVERSARIAL_REQUEST.fullmatch(response):
+        if (private_review.REQUEST.fullmatch(response) or private_review.ADVERSARIAL_REQUEST.fullmatch(response)
+                or private_review.PLANNING.fullmatch(response)):
             return
     # Orchestrator actions publish once under their exact address in hybrid_chair.
     # Never echo a private exchange under a prover role inferred from its name.

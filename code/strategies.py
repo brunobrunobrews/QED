@@ -219,6 +219,11 @@ def snapshot(out: str, mode: str, attempt: int) -> None:
             st["versions"] = st.get("versions", 0) + 1
             shutil.copy(map_file(out), os.path.join(_dir(out), f"strategies_v{st['versions']}.yaml"))
         st["pending_round"] = [mode, attempt]
+        # Bind the request to the durable panel so recovery through _run_branches
+        # consumes the same request, even if the requesting call never returns.
+        queue = st.get("requested_rounds") or []
+        if queue and queue[0]["mode"] == mode:
+            st["pending_request"] = queue[0]["id"]
         _save_status(out, st)
 
 
@@ -249,6 +254,8 @@ def note_run(out: str, mode: str, attempt: int, new: int) -> None:
                 or json.loads(result.read_text(encoding="utf8"))["map"] != Path(map_file(out)).read_text(encoding="utf8")):
             raise RuntimeError("Cannot commit before this round's validated map is published")
         st.pop("pending_round")
+        if request := st.pop("pending_request", None):
+            st["requested_rounds"] = [q for q in st.get("requested_rounds", []) if q["id"] != request]
         if mode == "REFRAME":
             st["last_reframe_at"] = len(st.get("progress", []))
         record = {"mode": mode, "attempt": attempt, "new": new}

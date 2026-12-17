@@ -12,14 +12,19 @@ let probe: CanvasRenderingContext2D | null = null;
 
 /** Any CSS colour → its RGB, through the canvas colour parser. */
 function rgb(color: string, fallback: string): RGB {
-  probe ??= document.createElement('canvas').getContext('2d');
+  probe ??= document.createElement('canvas').getContext('2d', {willReadFrequently:true});
   if (!probe) return [128, 128, 128];
   probe.fillStyle = fallback;
   if (color) probe.fillStyle = color;
-  const v = String(probe.fillStyle);
-  if (v.startsWith('#')) return [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16)) as RGB;
-  const [r, g, b] = (v.match(/[\d.]+/g) ?? ['128', '128', '128']).map(Number);
-  return [r, g, b];
+  // EVA borders and surfaces include alpha. Resolve them over the theme background
+  // before using them as opaque fills or appending another alpha on canvas.
+  const fill = probe.fillStyle;
+  probe.fillStyle = fallback;
+  probe.fillRect(0,0,1,1);
+  probe.fillStyle = fill;
+  probe.fillRect(0,0,1,1);
+  const [r,g,b] = probe.getImageData(0,0,1,1).data;
+  return [r,g,b];
 }
 
 const hex = (c: RGB) => '#' + c.map((n) => Math.round(n).toString(16).padStart(2, '0')).join('');
@@ -94,7 +99,7 @@ export function applyQedTheme(el: Element = document.documentElement) {
     holoBorder12: hex(border),
 
     panelBg: a(surface, 0.96),
-    panelSeparator: hex(borderSubtle),
+    panelSeparator: a(text, 0.045),
 
     toggleActive: hex(accentBg),
     toggleInactive: a(text, 0.04),

@@ -2,6 +2,9 @@
 
 import { useState, useCallback, useMemo, useEffect, useLayoutEffect, useRef } from "react"
 import { useAgentSimulation } from "../../hooks/use-agent-simulation"
+import { formatTokens } from "../../lib/utils"
+import { totals } from "../../qed-recording"
+import { UsagePanel } from "./usage-panel"
 import type { VisualizerBridge } from "../../qed-bridge"
 import { createEmptyState } from "../../hooks/simulation/types"
 import { useSelectionState } from "../../hooks/use-selection-state"
@@ -32,8 +35,9 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
 
+  const [isReviewing, setIsReviewing] = useState(!!bridge.recording)
   const {
-    frameRef,
+    frameRef, eventLog, eventIndex,
     agents,
     toolCalls,
     particles,
@@ -56,7 +60,7 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
     restoreSnapshot,
   } = useAgentSimulation({
     useMockData: bridge.useMockData,
-    externalEvents: bridge.pendingEvents,
+    externalEvents: isReviewing ? undefined : bridge.pendingEvents,
     onExternalEventsConsumed: bridge.consumeEvents,
     sessionFilter: bridge.selectedSessionId,
     // Pass the ref that's updated synchronously in session-started handler,
@@ -82,14 +86,14 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
   }, [])
   const [zoomToFitTrigger, setZoomToFitTrigger] = useState(0)
 
-  const [isReviewing, setIsReviewing] = useState(false)
   const { isMuted, seekingRef, handleToggleMute } = useAudioEffects(agents, toolCalls, isReviewing)
 
   // Auto-play on mount
   useEffect(() => {
+    if (bridge.recording || isReviewing) return
     const timer = setTimeout(() => play(), TIMING.autoPlayDelayMs)
     return () => clearTimeout(timer)
-  }, [play])
+  }, [play, bridge.recording, isReviewing])
 
   // Per-session state cache: save/restore simulation state on tab switch
   // so sessions stay up to date and switching is instant.
@@ -106,7 +110,7 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
     }
     if (bridge.selectedSessionId && bridge.selectedSessionId !== prevSelectedRef.current) {
       // Review/scrub state is per-component, not per-session: the incoming tab is restored live
-      setIsReviewing(false)
+      setIsReviewing(!!bridge.recording)
       // Save outgoing session state (if any)
       if (prevSelectedRef.current !== null) {
         sessionCacheRef.current.set(prevSelectedRef.current, {
@@ -132,6 +136,7 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
         bridge.flushSessionEvents(bridge.selectedSessionId)
       }
 
+      if (bridge.recording) pause()
       prevSelectedRef.current = bridge.selectedSessionId
     }
   }, [bridge.selectedSessionId, restart, bridge.flushSessionEvents, saveSnapshot, restoreSnapshot, bridge.getSessionEventCount])
@@ -167,6 +172,17 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
     return cache.events
   }, [conversations])
 
+  const usage = useMemo(() => totals(eventLog,eventIndex), [eventLog,eventIndex])
+  const usageLabels = useMemo(() => {
+    const byAgent = new Map<string,number>()
+    for (const row of usage.rows) byAgent.set(row.agent,(byAgent.get(row.agent) ?? 0)+row.input+row.output)
+    return new Map([...byAgent].map(([id,n]) => [id,formatTokens(n)+' tokens']))
+  },[usage])
+  const nativeUsage = useMemo(() => !bridge.imported || eventLog.some(e=>e.type==='usage'), [bridge.imported, eventLog])
+  useEffect(() => {
+    if (isReviewing && isPlaying && eventIndex === eventLog.length) pause()
+  }, [isReviewing,isPlaying,eventIndex,eventLog,pause])
+
   // Review mode: when in live mode and user pauses to scrub through history
 
   const handlePlayPause = useCallback(() => {
@@ -174,9 +190,10 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
       pause()
       setIsReviewing(true)
     } else {
+      if (isReviewing && eventIndex === eventLog.length) seekToTime(0)
       play()
     }
-  }, [isPlaying, play, pause])
+  }, [isPlaying, play, pause,isReviewing,eventIndex,eventLog,seekToTime])
 
   const handleEnterReview = useCallback(() => {
     pause()
@@ -185,18 +202,22 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
 
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const handleResumeLive = useCallback(() => {
+    if (bridge.recording) { seekToTime(maxTimeReached); return }
     setIsReviewing(false)
     seekToTime(maxTimeReached)
     setZoomToFitTrigger(n => n + 1)
     if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current)
     resumeTimerRef.current = setTimeout(() => { resumeTimerRef.current = null; play() }, TIMING.resumeLiveDelayMs)
-  }, [seekToTime, maxTimeReached, play])
+  }, [seekToTime, maxTimeReached, play, bridge.recording])
   useEffect(() => () => { if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current) }, [])
 
   const handleRestart = useCallback(() => {
-    setIsReviewing(false)
-    restart(true)
-  }, [restart])
+    if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current)
+    seekingRef.current = false
+    setIsReviewing(true)
+    seekToTime(0)
+    play()
+  }, [seekToTime,play])
 
   // Keyboard shortcuts
   const keyboardActions = useMemo(() => ({
@@ -253,7 +274,7 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
       { label: '📊  Toggle Stats', onClick: () => setShowStats(prev => !prev) },
       { label: '⬡  Toggle Grid', onClick: () => setShowHexGrid(prev => !prev) },
       { label: '', onClick: () => {}, separator: true },
-      { label: '⟲  Restart', onClick: restart },
+      { label: '⟲  Restart', onClick: handleRestart },
     ]
   ) : []
 
@@ -272,7 +293,7 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
     bridge.bridgeOpenFile(filePath, line)
   }, [bridge])
 
-  const isEmpty = agents.size === 0 && !bridge.useMockData
+  const isEmpty = !bridge.imported && !bridge.hasActivity && agents.size <= 1
 
   return (
     <OpenFileProvider value={bridge.isVSCode ? openFile : null}>
@@ -305,6 +326,7 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
         onDiscoveryClick={selection.handleDiscoveryClick}
         selectedDiscoveryId={selection.selectedDiscoveryId}
         showCostOverlay={showCostOverlay}
+        usageLabels={nativeUsage ? usageLabels : undefined}
       />
 
       {/* Message feed panel (top-left) */}
@@ -329,7 +351,7 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
       {selection.selectedToolData && selection.selectedToolScreenPos && (
         <div {...stopPropagationHandlers}>
           <ToolDetailPopup
-            tool={selection.selectedToolData}
+            tool={toolCalls.get(selection.selectedToolData.id) ?? selection.selectedToolData}
             position={selection.selectedToolScreenPos}
             onClose={selection.clearTool}
           />
@@ -376,6 +398,7 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
           : Math.max(maxTimeReached, currentTime)
         }
         onPlayPause={handlePlayPause}
+        recording={bridge.recording}
         onRestart={handleRestart}
         onSpeedChange={setSpeed}
         onSeek={(time) => {
@@ -393,12 +416,13 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
         onResumeLive={handleResumeLive}
       />
 
+      {nativeUsage && showCostOverlay && <UsagePanel data={usage} close={()=>setShowCostOverlay(false)} />}
       {/* File attention panel (slide-in from right) */}
       <FileAttentionPanel
         visible={showFileAttention}
         fileAttention={fileAttention}
         onClose={() => setShowFileAttention(false)}
-        onOpenFile={bridge.isVSCode ? openFile : undefined}
+        onOpenFile={bridge.imported ? undefined : openFile}
       />
 
       {/* Session transcript panel (slide-in from right) */}
@@ -426,8 +450,9 @@ export function AgentVisualizer({ bridge, emptyTitle, emptyHint }: {
         onCloseSession={handleCloseSession}
         isVSCode={bridge.isVSCode}
         connectionStatus={bridge.connectionStatus}
-        agentCount={agents.size}
-        totalTokens={totalTokens}
+        agentCount={[...agents.values()].filter(a=>!a.project && a.state!=='complete').length}
+        totalTokens={nativeUsage ? usage.tokens : totalTokens}
+        usage={nativeUsage ? usage : undefined}
         showFileAttention={showFileAttention}
         showTranscript={showTranscript}
         showCostOverlay={showCostOverlay}

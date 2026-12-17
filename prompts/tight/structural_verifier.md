@@ -1,3 +1,5 @@
+Do the claims and dependencies cover the original goal without gaps or circularity?
+
 Perform **structural verification** of the proof in `{proof_file}` (do not re-derive detailed step-by-step algebra—that belongs to the detailed verifier).
 
 ### Inputs & Outputs

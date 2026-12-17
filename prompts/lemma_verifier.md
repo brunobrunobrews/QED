@@ -1,3 +1,7 @@
+Which conclusions can we actually rely upon? Restrict your verdict to the supplied statement.
+
+Is the supplied argument correct for this exact claim?
+
 Independently check the exact statement, including every quantifier and hypothesis,
 from only its evidence and listed verified dependencies. Reject circular arguments, hidden
 assumptions, unjustified computation or inference from examples as insufficient. Do not assume

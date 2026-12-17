@@ -84,8 +84,7 @@ loose:
   brainstorm: false           # optional: seed Loose Mode with 3-strategist IDEAS.md inspiration (costs 2N+1 calls)
   max_verify_rounds: 5        # max independent verifier -> warm --resume cycles before stopping
   max_cost_usd: 0             # optional hard USD budget ceiling (0 = unlimited)
-  prover:
-    tier: "strategist"
+  # The lead uses decomposition.models.key_prover in every mode.
   verifier:
     tier: "architect"         # Tip: use a different model family from prover to eliminate correlated blind spots
 
@@ -231,13 +230,13 @@ decomposition:
     confirm_passes: 1
 
   # "single": one prover writes the whole proof (original QED).
-  # "split": the architect (key_prover) proves the key steps, the worker
+  # "split": the Key Prover (Strategist category) proves the key steps, the worker
   # (detail_prover) proves the rest and assembles the proof, inserting the key
   # steps verbatim (checked in Python). Either prover can escalate on the
   # agent board (decomposition/../board/BOARD.md) instead of improvising.
   prover_mode: "split"
   # On REVISE_PROOF, rewrite only the steps the regulator lists as failing
-  # (key steps go back to the architect, routine steps to the worker).
+  # (key steps go back to the Key Prover, routine steps to the worker).
   patch_mode: true
 
   # Lemma bank (<output>/lemmas/LEMMAS.md): intermediate results worth reusing.
@@ -336,7 +335,7 @@ decomposition:
     decomposer:
       tier: "architect"            # creates/revises proof decomposition plan
     key_prover:
-      tier: "architect"            # split mode: proves the key steps
+      tier: "strategist"           # split mode: proves the key steps
     detail_prover:
       tier: "worker"               # split mode: routine steps + assembly
     single_prover:

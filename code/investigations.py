@@ -195,7 +195,7 @@ def _authorize(tasks, order, batch, available, routes):
     op = _text(order, "op")
     row = tasks.get(_text(order, "id"))
     if not row and op == "authorize" and not order.get("id"):
-        owner = _owner(_text(order, "owner"), available)
+        owner = _owner(_text(order, "owner") or ("key_prover" if _text(order,"custom") else ""), available)
         row = _proposal(tasks, order, owner, source=batch)
     if not row:
         raise ValueError("Unknown local investigation.")
@@ -235,7 +235,14 @@ def _authorize(tasks, order, batch, available, routes):
         if (other["id"] != row["id"] and other["state"] in ("active", "authorized", "waiting")
                 and other["claim_id"] == row["claim_id"] and other["test"] == row["test"]):
             raise ValueError("Identical test already funded.")
-    row.update(owner=owner, scope=scope, authority=level, batch=batch,
+    if "custom" in order:
+        specialty = _text(order,"custom")
+        if not specialty or len(specialty) > 4000:
+            raise ValueError("Supply a concise mathematical specialty.")
+        row["custom"] = specialty
+    elif owner != row["owner"]:
+        row.pop("custom",None)
+    row.update(owner=owner, scope=scope, authority=level, batch=batch, requires=order.get("requires", []),
                integrating=False, waiting_for=[], basis=_text(order, "change") or reason, priority=order.get("priority") if
                order.get("priority") in ("high", "normal", "low") else "normal")
     _event(row, "authorized", reason)
@@ -254,7 +261,18 @@ def decide(out, cfg, batch, orders):
             if receipt["digest"] != _key(orders):
                 raise ValueError("Decision changed after commitment.")
             return receipt["ids"]
-        ids = [_authorize(db["tasks"], order, batch, available, routes)["id"] for order in orders]
+        ids = []
+        for order in orders:
+            origin = order.get("from_question") if isinstance(order, dict) else None
+            if isinstance(order, dict) and "from_question" in order:
+                import knowledge
+                if (order.get("op") != "authorize" or order.get("id") or not isinstance(origin, str)
+                        or not any(key == origin for key, _, _ in knowledge.questions(out))):
+                    raise ValueError("A new test must cite an existing question in the attached family.")
+            row = _authorize(db["tasks"], order, batch, available, routes)
+            if origin and origin not in row.setdefault("questions", []):
+                row["questions"].append(origin)
+            ids.append(row["id"])
         db["receipts"][batch] = dict(ids=ids, digest=_key(orders))
         return ids
 
@@ -301,7 +319,7 @@ def _finish(out, row, answer, available, review_every=3):
                                     owner=row["owner"], superseded=not valid))
         if not valid:
             return
-        children = result.get("children")
+        children = [] if result.get("blocked") is True else result.get("children")
         waiting = []
         integration = _text(result, "integration")
         lineage = _lineage(tasks, live)
@@ -369,7 +387,11 @@ async def run(out, cfg, tracker, batch, orders, branch=None):
                     _freeze(db["tasks"], live, "paused", "Owner unavailable.")
             return
         tasks = read(out)["tasks"]
-        packet = dict(theorem=sp.read(Path(out,"problem.tex")), brief=board.brief(out),
+        origins = {}
+        if row.get("questions"):
+            import knowledge
+            origins = {key:note for key, note, _ in knowledge.questions(out) if key in row["questions"]}
+        packet = dict(original_questions=origins, theorem=sp.read(Path(out,"problem.tex")), brief=board.brief(out),
                       assignment={k:v for k,v in row.items() if k not in ("lease", "history", "returns")},
                       previous=[s["report"] for s in row["returns"] if not s["superseded"]],
                       previous_conditions=[s.get("unresolved",[]) for s in row["returns"] if not s["superseded"]],
@@ -379,6 +401,7 @@ async def run(out, cfg, tracker, batch, orders, branch=None):
                                               for s in tasks[q]["returns"] if not s["superseded"]])
                                 for q in row.get("waiting_for", [])],
                       guidance=dialogue.context(out,row["owner"]), specialty=available[role],
+                      custom_specialty=row.get("custom"),
                       available=list(available))
         address = row["owner"]
         token = CURRENT.set(row)
@@ -506,6 +529,8 @@ def links(root):
         claims = chart.get("claims") or {}
 
         def endpoint(name):
+            if "/note-" in name:
+                return name
             if name in claims:
                 return claims[name]["id"]
             if re.fullmatch("C[0-9a-f]{20}", name):
@@ -536,4 +561,16 @@ def graph(out):
                 continue
             for item in (sp.read_object(file).get("claims") or {}).values():
                 nodes.setdefault(item["id"],dict(item, investigations=[]))
+    # Only show note links whose source is still available through a reciprocal project link.
+    ids = {endpoint for e in edges for endpoint in (e["source"], e["target"]) if "/note-" in endpoint}
+    if ids:
+        for root in projects:
+            for path in (root / "research").glob("note-*.json"):
+                key = f"{root.name}/{path.stem}"
+                if key in ids and not path.is_symlink():
+                    note = sp.read_object(path)
+                    if note.get("question") or note.get("claim"):
+                        nodes[key] = dict(claim=note.get("question") or note["claim"],
+                                          assumptions=note.get("conditions", ""), investigations=[])
+        edges = [e for e in edges if all(k not in ids or k in nodes for k in (e["source"], e["target"]))]
     return dict(claims=nodes, edges=edges)

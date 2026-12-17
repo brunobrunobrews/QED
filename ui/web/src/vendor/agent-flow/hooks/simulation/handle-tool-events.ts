@@ -153,6 +153,10 @@ export function handleToolCallEnd(
       }
     }
 
+    // A sibling call or an artifact marker may finish while the same agent still works.
+    const running = Array.from(state.toolCalls.values()).find(tc => tc.agentId === agentName && tc.state === 'running')
+    if (running) state.agents.set(agentName, {...state.agents.get(agentName)!, state:'tool_calling', currentTool:running.toolName})
+
     // Timeline block end
     const entry = state.timelineEntries.get(agentName)
     if (entry) {
@@ -163,7 +167,9 @@ export function handleToolCallEnd(
           lastBlock.label = `${toolName}: FAILED`
         }
       }
-      pushTimelineBlock(entry, currentTime, { type: 'thinking', label: 'Thinking...', color: COLORS.thinking }, ctx)
+      pushTimelineBlock(entry, currentTime, running ?
+        {type:'tool_call',label:running.toolName,color:COLORS.tool} :
+        {type:'thinking',label:'Thinking...',color:COLORS.thinking}, ctx)
     }
 
     // File attention token cost

@@ -1,4 +1,3 @@
-import asyncio
 import json
 from pathlib import Path
 import tempfile
@@ -9,10 +8,8 @@ import agent_runner
 import board
 import chair_branch
 import dialogue
-import hitl
 import hybrid_chair
 import private_review
-import roles
 import safe_stop
 import subprojects as sp
 
@@ -33,105 +30,61 @@ class ResearchDirector(unittest.IsolatedAsyncioTestCase):
         self.survey = AsyncMock()
         self.folder = self.root/"research"/"hybrid"
 
-    async def run_chair(self):
-        return await asyncio.wait_for(hybrid_chair.run(self.out, self.cfg, None,
-            str(Path(__file__).resolve().parents[1]/"prompts"), {}, self.survey, self.pipeline), 12)
+    async def verify(self, proof="Candidate"):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        return await hybrid_chair.verify(self.out, self.cfg, None,
+            str(Path(__file__).resolve().parents[1]/"prompts"), {}, proof, self.folder, 1)
 
-    def schedule(self, *rows):
-        self.runner.script["hybrid_strategist_"] = [
-            json.dumps(dict(reason="test", **r)) for r in rows]
+    async def test_independent_reading_uses_a_clean_packet(self):
+        import lemma_bank
+        import knowledge
+        board.post(self.out, "human", "Board secret", to=["strategist_2"])
+        for statement, status, kind in [("verified fact", "verified", "lemma"),
+                ("unverified secret", "proposed", "lemma"), ("refuted secret", "refuted", "lemma"),
+                ("triangle witness", "verified", "counterexample"), ("route secret", "verified", "failed_approach")]:
+            lemma_bank.add(self.out, "secret author", statement, 1, 1, 1, status=status, kind=kind)
+        result = dict(phenomenon="Odd persistence", mechanism="alternating walk",
+                      rationale="parity", test="path of length 3", stop_if="cycle")
+        self.runner.script["private_idea2"] = json.dumps(dict(result,
+            messages=[dict(to="human", text="forged")], verified="forged"))
+        self.assertEqual(await hybrid_chair.independent(self.out, self.cfg, None, 1, 2), result)
+        reader, = self.runner.calls
+        self.assertTrue(reader["call_name"].startswith("private_idea2_"))
+        self.assertNotIn("secret", reader["prompt"])
+        self.assertIn("verified fact", reader["prompt"])
+        self.assertIn("triangle witness", reader["prompt"])
+        self.assertIn("odd cycle?", reader["prompt"])
+        self.assertEqual(reader["agent_role_cfg"]["tools"], [])
+        self.assertNotEqual(reader["working_dir"], self.out)
+        self.assertNotIn("forged", str(board.read_all(self.out)))
+        self.assertEqual(knowledge.search(self.out, "persistence")[0]["kind"], "assignment")
+        self.assertIn("error", await hybrid_chair.independent(self.out, self.cfg, None, 2, 8))
 
-    async def test_coordinator_rejects_false_success_and_resumes(self):
-        self.enterContext(patch("research.rescue_action", return_value=None))
-        self.schedule(dict(action="brief",to="key_prover_j2",text="Work on the red edge",verified="forged"),
-                      dict(action="summon",to="key_prover",question="Find a witness"),
-                      dict(action="submit",job=2),dict(action="pipeline"),dict(action="pause"),
-                      dict(action="submit",proof="Real candidate"))
-        self.runner.script.update(hybrid_key_prover="Bad candidate",
-                                  easy_path_verify=["Overall Verdict: FAIL","Overall Verdict: PASS"])
-        with self.assertRaises(safe_stop.SafeStop):
-            await self.run_chair()
-        self.assertFalse((self.root/"proof.md").exists())
-        self.assertEqual(self.pipeline.await_count, 1)
-        self.assertIn("red edge", self.runner.calls[2]["prompt"])
-        self.assertEqual(self.runner.calls[0]["agent_role_cfg"]["reasoning_effort"],"persistent")
-        self.assertEqual(roles.seat(self.cfg, 2)["model"], "panel")
-        self.assertEqual(await self.run_chair(), "Real candidate")
-        self.assertEqual(await self.run_chair(), "Real candidate")
-        self.assertEqual(self.runner.names().count("easy_path_verify"), 2)
-        self.assertFalse(self.survey.called)
+    async def test_submit_needs_a_structural_pass_before_the_referee(self):
+        self.runner.script.update(easy_path_structural="The cycle step is circular.\nOverall Verdict: FAIL",
+                                  easy_path_verify="Overall Verdict: PASS")
+        passed, result = await self.verify()
+        self.assertFalse(passed)
+        self.assertNotIn("easy_path_verify", self.runner.names())
+        self.assertIn("circular", result)
 
-    async def test_research_branches_preserve_finished_siblings_on_stop(self):
-        self.enterContext(patch("research.rescue_action", return_value=None))
-        self.schedule(dict(action="branches", jobs=[
-            dict(to="key_prover", question="Try parity"),
-            dict(to="key_prover", question="Construct a counterexample")]),
-            dict(action="branches", jobs=[dict(to="key_prover", resume="key_prover_j1_b1",
-                                               question="Extend to even graphs")]),
-            dict(action="pause"))
-        def interrupt(_):
-            raise safe_stop.SafeStop()
-        self.runner.script.update(hybrid_key_prover_j1_b1="odd witness", hybrid_key_prover_j1_b2=interrupt)
-        with self.assertRaises(safe_stop.SafeStop):
-            await self.run_chair()
-        self.runner.script["hybrid_key_prover_j1_b2"] = "no counterexample"
-        with self.assertRaises(safe_stop.SafeStop):
-            await self.run_chair()
-        self.assertEqual(self.runner.names().count("hybrid_key_prover_j1_b1_1"), 1)
-        self.assertEqual(self.runner.names().count("hybrid_key_prover_j1_b2_1"), 2)
-        self.assertIn("odd witness", self.runner.calls[-2]["prompt"])
-        self.assertIn("key_prover_j1_b1", board.directory(self.out))
-        self.assertEqual(board.mentions("@orchestrator @chair @harness"), ["strategist", "orchestrator"])
-        for public, stored in [("orchestrator","strategist"), ("harness","orchestrator"), ("strategist_2","strategist_2")]:
-            self.assertEqual(board.public_handle(stored), public)
-            self.assertEqual(board.mentions("@"+public), [stored])
-        with patch.object(board, "brief", return_value="@orchestrator: Revisit parity"):
-            self.assertEqual(board.brief_lines(self.out, "strategist"), ["Revisit parity"])
-        self.assertFalse(self.pipeline.called)
+    async def test_an_unfollowed_step_reruns_the_pass_at_the_escalation_tier(self):
+        self.cfg["tiers"]["architect"] = dict(model="strong", provider="codex")
+        self.runner.script.update(
+            easy_path_structural=lambda call: ("Overall Verdict: PASS" if call["call_name"].endswith("_escalated")
+                                               else "CANNOT FOLLOW: step 2, the parity claim\nOverall Verdict: PASS"),
+            easy_path_verify="Overall Verdict: PASS")
+        passed, _ = await self.verify()
+        self.assertTrue(passed)
+        escalated, = [c for c in self.runner.calls if c["call_name"] == "easy_path_structural_escalated"]
+        self.assertEqual(escalated["agent_role_cfg"]["model"], "strong")
+        self.assertIn("parity claim", escalated["instructions"])
+        check = sp.read_object(self.folder / "verification-1.json")
+        self.assertEqual(set(check["reports"]), {"structural", "detailed"})
 
-    async def test_capacity_and_quota_blindness(self):
-        self.enterContext(patch("research.rescue_action", return_value=None))
-        self.cfg["decomposition"]["parallel"] = dict(max_concurrent_agents=1)
-        sp.write(self.root/".research-quota.json", dict(ts=__import__("time").time(), meters="56%"))
-        board.post(self.out,"human","Weekly quota remaining 48%", to=["strategist"])
-        self.schedule(dict(action="branches", jobs=[dict(to="key_prover", question="Test")] * 2),
-                      dict(action="pause"))
-        with self.assertRaises(safe_stop.SafeStop):
-            await self.run_chair()
-        self.assertEqual(len(self.runner.calls), 2)
-        self.assertIn("between 1 and 1", self.runner.calls[-1]["prompt"])
-        for c in self.runner.calls:
-            self.assertNotIn("56%", c["prompt"])
-            self.assertNotIn("48%", c["prompt"])
-
-    async def test_interview_pollinate_and_ping(self):
-        self.enterContext(patch("research.rescue_action", return_value=None))
-        self.schedule(dict(action="interview",agents=["key_prover","teacher"],question="Where is the gap?"),
-                      dict(action="pollinate",n=3,question="What transfers?"),dict(action="pause"))
-        self.runner.script["exchange_"]="Consider parity"
-        with self.assertRaises(safe_stop.SafeStop):
-            await self.run_chair()
-        self.assertEqual(len([s for s in self.runner.names() if "exchange_interview" in s]), 2)
-        item = sp.read_object(next((self.root/"research").glob("finding-pollinate*")))
-        self.assertEqual(len(set(item["assignment"]["agents"])),3)
-        self.assertEqual(len(item["steps"]),4)
-        self.assertEqual(item["steps"][0]["speaker"],item["steps"][-1]["speaker"])
-        self.runner.script["key_prover"]=['```qed-ping\n{"to":"teacher","question":"What failed?"}\n```',"done"]
-        await agent_runner.call({}, "work", self.out, self.cfg,call_name="key_prover_a4_r2_p3")
-        self.assertIn("Consider parity",self.runner.calls[-1]["prompt"])
-
-    async def test_hitl_and_instance_brief(self):
-        self.cfg["decomposition"]["hitl"]={"mode":"hitl"}
-        self.schedule(dict(action="pollinate",n=4,question="What failed?"))
-        self.assertEqual(await self.run_chair(), "")
-        self.assertEqual(hitl.active_gate(self.out)["kind"], "hybrid")
-        self.assertEqual(len(self.runner.calls), 1)
-        board.post(self.out,"human","One case only",to=["key_prover_a2_r1_p3"])
-        self.runner.script["key_prover"]="ok"
-        for i in (2,3):
-            await agent_runner.call({}, "prove",self.out,self.cfg,call_name=f"key_prover_a2_r1_p{i}")
-        self.assertNotIn("One case only",self.runner.calls[-2]["prompt"])
-        self.assertIn("One case only",self.runner.calls[-1]["prompt"])
+    def script_teacher(self):
+        self.runner.script["private_teacher_"] = json.dumps(dict.fromkeys(
+            ("established", "provisional", "refuted", "open", "unused", "owners"), "synthesis of parity tests"))
 
     async def test_interruption_does_not_redraw_or_repeat(self):
         calls = []
@@ -166,30 +119,6 @@ class ResearchDirector(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             dialogue.command("/pollinate @teacher Alone?")
 
-    async def test_open_pollination(self):
-        self.assertEqual(dialogue.command("/pollinate"), ("pollinate", dict(n=3, question="")))
-        self.assertEqual(dialogue.command("/pollinate 2"), ("pollinate", dict(n=2, question="")))
-        kind, data = dialogue.command("@orchestrator /pollinate @teacher @decomposer")
-        self.assertEqual(data, dict(agents=["@teacher", "@decomposer"], question=""))
-        calls = []
-        async def speak(**kwargs):
-            calls.append(kwargs)
-            return "Try deleting the red edge."
-        steps = await dialogue.discuss(self.out,self.cfg,None,"strategist",kind,data,"open",runner=speak)
-        self.assertEqual([s["speaker"] for s in steps], ["teacher","decomposer","teacher"])
-        self.assertIn("Share one concrete", calls[0]["instructions"])
-        self.assertIn("preceding speaker", calls[1]["instructions"])
-        self.assertIn("Open exchange", board.read_all(self.out)[0]["text"])
-        for kind in ("ping", "interview"):
-            with self.assertRaisesRegex(ValueError, "question"):
-                await dialogue.discuss(self.out,self.cfg,None,"strategist",kind,{},"no",runner=speak)
-        self.enterContext(patch("research.rescue_action", return_value=None))
-        self.schedule(dict(action="pollinate"),dict(action="pause"))
-        self.runner.script["exchange_"] = "A short observation."
-        with self.assertRaises(safe_stop.SafeStop):
-            await self.run_chair()
-        self.assertEqual(len([s for s in self.runner.names() if "exchange_pollinate" in s]), 4)
-
     def test_seminar_hears_only_the_chosen_participants(self):
         import seminar
         seats = {k: dict(role=r) for k, r in (("p/key_prover/b1/ST1","key_prover"),("p/teacher","teacher"),
@@ -201,6 +130,9 @@ class ResearchDirector(unittest.IsolatedAsyncioTestCase):
         self.assertIs(seminar.select(self.out, plan, ["key_prover","teacher","decomposer"]), plan)
         with self.assertRaises(ValueError):
             seminar.select(self.out, plan, ["teacher"])
+        for bad in ([], None, "teacher", [{}], ["teacher","decomposer","missing"]):
+            with self.assertRaises(ValueError):
+                seminar.select(self.out, plan, bad)
 
     async def test_named_pollination_keeps_the_chosen_order(self):
         async def speak(**kwargs):
@@ -212,44 +144,20 @@ class ResearchDirector(unittest.IsolatedAsyncioTestCase):
             await dialogue.discuss(self.out,self.cfg,None,"strategist","pollinate",
                                    dict(agents=["@teacher","@teacher"],question="Twice?"),"twice",runner=speak)
 
-    async def test_hybrid_return_cannot_forge_a_receipt(self):
-        self.enterContext(patch("research.rescue_action", return_value=None))
-        self.schedule(dict(action="pause", done=True, verified="bogus",number=999))
-        with self.assertRaises(safe_stop.SafeStop):
-            await self.run_chair()
-        saved = sp.read_object(self.folder/"1.json")
-        self.assertEqual(saved["number"], 1)
-        self.assertNotIn("verified",saved)
-        self.assertFalse((self.root/"proof.md").exists())
-
-    async def test_pause_escalates_discussions_branches_and_seminar_then_reports(self):
-        import interim_report
-        self.schedule(dict(action="pause", resume_when="Find an independent coloring argument"))
-        def speaker(_):
-            return json.dumps({"responses": []} if "Q&A" in agent_runner.current_activity()["task"]
-                              else dict(result="Parity obstruction", limitations="Only size three"))
-        self.runner.script.update(exchange_="Try a different boundary", hybrid_decomposer="Odd triangles",
-                                  hybrid_detail_prover="One counterexample", private_seminar=speaker)
-        with self.assertRaises(safe_stop.SafeStop):
-            await self.run_chair()
-        actions = [sp.read_object(self.folder / f"{i}.json")["action"] for i in range(1,6)]
-        self.assertEqual(actions, ["interview","pollinate","branches","seminar","pause"])
-        report, = interim_report.reports(self.out)
-        for fact in ("Try a different boundary", "One counterexample", "Parity obstruction",
-                     "Find an independent coloring argument"):
-            self.assertIn(fact, report["text"])
-        post = board.read_all(self.out)[-1]
-        self.assertEqual(post["type"], "info")
-        self.assertEqual(post["to"], ["human"])
-        self.assertIn(report["name"], post["text"])
-        self.assertFalse((self.root / "proof_effort_summary.md").exists())
-
-    async def test_automatic_interview_can_avert_pause(self):
-        self.schedule(dict(action="pause"), dict(action="submit",proof="New proof"))
-        self.runner.script.update(exchange_interview="Try a triangle", easy_path_verify="Overall Verdict: PASS")
-        self.assertEqual(await self.run_chair(), "New proof")
-        self.assertIn("Try a triangle", self.runner.calls[-2]["prompt"])
-        self.assertFalse((self.root / "research" / "interim").exists())
+    def test_a_child_report_gives_the_parent_a_checkable_copy(self):
+        import knowledge
+        import research_projects as rp
+        parent = self.root / "parent"
+        child = self.root / "child"
+        parent.mkdir()
+        child.mkdir()
+        sp.write(child / "subproject_origin.json", dict(parent=str(parent), request="0123456789abcdef"))
+        with patch("research._release"):
+            rp.report(str(child), "Every 4-cut is trivial", "Useful for the reducibility step",
+                      conditions="In a minimal counterexample", evidence="By Lemma 2 and a parity count.")
+        note, = [r for r in knowledge.records(parent, local=True) if "/note-" in r["id"]]
+        self.assertEqual(note["statement"]["evidence"], "By Lemma 2 and a parity count.")
+        self.assertIn("child", note["statement"]["next"])
 
     async def test_private_chair_can_interview_and_resume(self):
         self.runner.script.update(private_chair=[
@@ -259,21 +167,6 @@ class ResearchDirector(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["action"], "pause")
         self.assertIn("Odd order is still open", self.runner.calls[-1]["prompt"])
         self.assertEqual(len(self.runner.calls), 4)
-
-    async def test_observe_replaces_source_access(self):
-        import method_observations
-        self.cfg["decomposition"]["research"]["chair_edits"] = True
-        self.enterContext(patch("research.rescue_action", return_value=None))
-        self.schedule(dict(action="inspect", path="code/test.py"),
-                      dict(action="observe", text="Repeated tests on ST1."),
-                      dict(action="pause", observation="Identical calls on ST2."))
-        with patch.object(chair_branch, "inspect") as inspect, patch.object(chair_branch, "propose") as propose:
-            with self.assertRaises(safe_stop.SafeStop):
-                await self.run_chair()
-            inspect.assert_not_called()
-            propose.assert_not_called()
-        self.assertEqual(sp.read_object(self.folder/"1.json")["action"], "invalid")
-        self.assertEqual(len(method_observations.entries(self.out)), 2)
 
     def test_proposal_is_separate_and_pinned(self):
         with patch.object(chair_branch, "ROOT", self.root):

@@ -1,13 +1,13 @@
 ## [nested]
 
-Authorize a further project only as a last resort for a dominant blocker.
-            Require a credible reduction through every ancestor and a concrete stopping condition.
+For a research project weigh usefulness, prior work, mode, dependencies and opportunity cost. A precise test or counterexample may be sufficient. For a blocked strategy delegation require a dominant blocker.
+            Require a concrete stopping condition and explain the value to the family.
             Return {"action":"authorize|decline","reason":"...","stop_if":"..."}.
 
 ## [proposal]
 
 You are the Orchestrator, the top strategist. Consider a subproject ONLY as a last resort for the
-documented BLOCKED step below. Decline if the issue is operational, routine,
+documented BLOCKED step below. Include mode (tight, hybrid or loose) in the proposal. Decline if the issue is operational, routine,
 refuted, speculative, solvable by a normal revision, or the whole parent goal.
 An entire project is expensive. Identify the weakest sufficient statement for the
 parent step and delegate that statement only. Default to preserving the route.
