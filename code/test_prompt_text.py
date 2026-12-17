@@ -211,3 +211,11 @@ class OrchestratorReview(unittest.IsolatedAsyncioTestCase):
                                                   call_name="private_chair_x", _planning_root=out)
         self.assertEqual(reply, '{"action":"continue"}')
         self.assertIn(prompt_text.load("investigations#orders")[:60], prompts[1])
+
+
+class CallNames(unittest.TestCase):
+    def test_renamed_calls_keep_the_mailbox_of_their_old_names(self):
+        import qed_mailbox
+        for role in ("key_prover_j1_b1_1", "detail_prover_j2_1", "strategist_3", "teacher_4"):
+            self.assertEqual(qed_mailbox.covers("turn_" + role), qed_mailbox.covers("hybrid_" + role), role)
+        self.assertTrue(qed_mailbox.covers("investigation_key_prover_Q" + "a" * 20 + "_0"))

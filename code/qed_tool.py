@@ -346,10 +346,17 @@ async def referee(run_dir: str, proof_file: str, config: dict, branch: str = "ma
     run_dir = os.path.abspath(run_dir)
     vdir = os.path.join(run_dir, "loose", "self_checks")
     os.makedirs(vdir, exist_ok=True)
+    # Reserve the report file atomically: concurrent drafts must never share one and read each other's verdict.
     idx = len([f for f in os.listdir(vdir) if f.startswith("verify_") and f.endswith(".md")]) + 1
-    report_file = os.path.join(vdir, f"verify_{idx}.md")
+    while True:
+        report_file = os.path.join(vdir, f"verify_{idx}.md")
+        try:
+            os.close(os.open(report_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            idx += 1
     ver_role = roles.apply_tier(config, (config.get("loose") or {}).get("verifier") or {}, default_tier="architect")
-    claude_opts = make_claude_options(config.get("claude") or {}, cwd=run_dir)
+    claude_opts = make_claude_options(config.get("claude") or {}, run_dir)
     tracker = TokenTracker(run_dir, str(ver_role.get("model") or claude_opts.get("model") or ""))
     passed, report = await proof_writeup.run_independent_verifier(
         output_dir=run_dir, problem_file=os.path.join(run_dir, "problem.tex"), proof_file=proof_file,

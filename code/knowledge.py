@@ -235,7 +235,8 @@ def question_brief(out, limit=6):
 
 
 def bank_entry(out, actor, data, cfg, state=None):
-    """A finding with proof: is a proposed bank lemma; only verification makes it verified."""
+    """A finding with proof: is a proposed bank lemma; only verification makes it verified.
+    Returns the entry, which is the existing one (with its own status) when the claim is already banked."""
     import settings
     policy = settings.bank(cfg)
     if not (isinstance(data.get("proof"), str) and data["proof"].strip()) or not policy["enabled"]:
@@ -244,7 +245,7 @@ def bank_entry(out, actor, data, cfg, state=None):
     return lemma_bank.add(root, actor, data["claim"], *tag, step=data.get("step") or "",
                           scope=data.get("scope") or ("strategy" if state else "general"),
                           max_per_call=policy["max_adds_per_call"], kind=data.get("kind") or "lemma",
-                          depends=(data.get("depends") or "").split(","))["id"]
+                          depends=(data.get("depends") or "").split(","))
 
 
 def save_note(out, actor, data, *, state=None, address=None, call=None, route=None):

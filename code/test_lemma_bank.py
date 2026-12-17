@@ -143,3 +143,13 @@ class StrategyBankTest(unittest.TestCase):
         self.assertIn("**L10**", first)
         self.assertNotIn("**L11**", first)
         self.assertEqual(self.notices(3, "b2"), ["L11"])
+
+
+class FindingReply(unittest.TestCase):
+    def test_a_banked_claim_reports_its_real_status(self):
+        import knowledge
+        with tempfile.TemporaryDirectory() as out:
+            first = knowledge.bank_entry(out, "key_prover", dict(claim="Every cut is even.", proof="Parity."), {})
+            bank.set_status(out, first["id"], "verified")
+            again = knowledge.bank_entry(out, "teacher", dict(claim="Every cut is even.", proof="Again."), {})
+        self.assertEqual((again["id"], again["status"]), (first["id"], "verified"))

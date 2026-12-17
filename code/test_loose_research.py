@@ -133,3 +133,22 @@ class Team(unittest.IsolatedAsyncioTestCase):
         inbox.finish(self.out,1,[2])
         self.assertIsNone(inbox.active(self.out,beat))
         self.assertFalse(inbox.view(self.out,1)["messages"][0]["acknowledged"])
+
+
+class Referee(unittest.IsolatedAsyncioTestCase):
+    async def test_concurrent_drafts_never_share_a_report(self):
+        import asyncio
+        import qed_tool
+        async def verifier(*, report_file, proof_file, **_):
+            await asyncio.sleep(0.05)  # both checks are in flight together
+            Path(report_file).write_text("Overall Verdict: " + Path(proof_file).read_text(), "utf8")
+            return Path(proof_file).read_text() == "PASS", Path(report_file).read_text()
+        with tempfile.TemporaryDirectory() as out:
+            for name in ("good", "bad"):
+                Path(out, name).write_text("PASS" if name == "good" else "FAIL", "utf8")
+            with patch("proof_writeup.run_independent_verifier", verifier), \
+                    patch.object(qed_tool, "record_milestone"):
+                good, bad = await asyncio.gather(qed_tool.referee(out, str(Path(out, "good")), {}, None),
+                                                 qed_tool.referee(out, str(Path(out, "bad")), {}, None))
+        self.assertEqual((good["verdict"], bad["verdict"]), ("PASS", "FAIL"))
+        self.assertNotEqual(good["report_file"], bad["report_file"])

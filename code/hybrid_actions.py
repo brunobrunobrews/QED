@@ -228,7 +228,8 @@ async def execute(out,cfg,row,verb,d,source):
             if verb=="finding" and not all(d.get(k) for k in ("claim","conditions","evidence","next")):
                 raise ValueError("A finding needs claim, conditions, evidence and next.")
             if verb=="finding":
-                d["bank"]=knowledge.bank_entry(out,actor,d,cfg)
+                entry=knowledge.bank_entry(out,actor,d,cfg)
+                d["bank"]=entry and entry["id"]
             page(out,row,d,source)
             if verb!="note":
                 knowledge.save_note(out,actor,d,address=actor,call=source)

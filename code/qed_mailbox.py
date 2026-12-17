@@ -15,7 +15,7 @@ LEADER = ContextVar("mailbox_leader", default=None)
 ACTIVE = ContextVar("mailbox_active", default=False)
 # Working calls. Verifiers, the Regulator, private checks and blind readings stay isolated.
 WORKING = ("loose_prover_", "key_prover", "detail_prover", "single_prover",
-           "decomposer", "strategist", "literature_survey", "investigation_", "hybrid_")
+           "decomposer", "strategist", "literature_survey", "turn_", "investigation_", "hybrid_")
 NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SENDS = {"ask", "invite", "post", "reply", "ack", "note", "finding", "observe", "checkpoint", "python", "sql", "milestone"}
 RECORDS = {"finding", "checkpoint", "observe", "start"}
@@ -148,7 +148,7 @@ def record(params, row, verb, data):
         knowledge.save_note(work, actor, fields, state=state, address=actor, call=call, route=route)
         entry = knowledge.bank_entry(work, actor, fields, params.get("config") or {}, state)
         if entry:
-            return dict(recorded=True, bank=entry, status="proposed")
+            return dict(recorded=True, bank=entry["id"], status=entry["status"])
     elif verb == "checkpoint":
         if not all(fields.get(k) for k in ("established", "obstruction", "next")):
             raise ValueError("A checkpoint needs established:, obstruction: and next:.")
