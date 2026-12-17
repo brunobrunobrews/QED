@@ -22,6 +22,17 @@ import subprojects
 import telemetry
 
 
+
+async def inbox(prompt, text):
+    """The live inbox once it lists text: every working call reads its messages there."""
+    path = Path(re.search(r"`([^`]*qed-turn-[^`/]+)/inbox\.json`",prompt)[1],"inbox.json")
+    for _ in range(50):
+        data = json.loads(path.read_text("utf8")) if path.exists() else {}
+        if text in json.dumps(data.get("new", [])):
+            return data
+        await asyncio.sleep(.1)
+    raise AssertionError(text+" never reached the inbox")
+
 class Routing(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -80,7 +91,8 @@ class Routing(unittest.IsolatedAsyncioTestCase):
                     ready.set()
                 await asyncio.wait_for(ready.wait(), 5)
             else:
-                self.assertIn('"answered": true',kw["prompt"])
+                self.assertIn("inbox.json",kw["prompt"])  # one inbox: the mailbox, not board/live
+                self.assertNotIn("board/live",kw["prompt"])
             work = "```qed-python\n2+2\n```" if first else "Proof text"
             response = self.answer(message["id"]) + "\n" + work
             model_runner._ingest_board_from_call(self.out, name, response)
@@ -227,13 +239,11 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         async def runner(**kwargs):
             prompt = kwargs["prompt"]
             keys.append(model_runner._resume_key(name,prompt,None))
-            file = work/re.search(r"board/live/[a-f0-9]{32}\.json",prompt)[0]
-            self.assertTrue(file.is_file())
+            self.assertNotIn("board/live",prompt)
             self.assertEqual((await self.send("@key_prover New note"))["delivered"],1)
-            self.assertEqual(self.texts(file),["@key_prover New note"])
+            self.assertIn("New note",json.dumps((await inbox(prompt,"New note"))["new"]))
             resumed = model_runner._resume_text(prompt,False,"some-session",None)
-            self.assertIn(file.name,resumed)
-            self.assertIn("New note",resumed)
+            self.assertIn(re.search(r"`([^`]*)/inbox\.json`",prompt)[1],resumed)
             return "Done"
         with agent_runner.use(runner):
             for _ in range(2):
@@ -247,15 +257,16 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         async def runner(**kwargs):
             calls.append(kwargs)
             if len(calls)==1:
-                self.assertIn("board/live/",kwargs["prompt"])
+                self.assertIn("inbox.json",kwargs["prompt"])
                 response = await self.send("@key_prover Count odd cases")
                 self.assertEqual(response["delivered"],1)
                 return "```qed-python\n2+2\n```"
+            calls[-1]["inbox"] = await inbox(kwargs["prompt"],"Count odd cases")
             return "Done"
         with agent_runner.use(runner):
             result = await agent_runner.call({}, "Work",self.out,self.cfg,call_name="key_prover_a1_r1_p1")
         self.assertEqual(result,"Done")
-        self.assertIn("Count odd cases",calls[1]["prompt"])
+        self.assertIn("Count odd cases",json.dumps(calls[1]["inbox"]["new"]))
         self.assertEqual(list(live_mail.active(self.out,self.run)),[])
         self.provider.assert_not_called()
 

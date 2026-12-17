@@ -101,7 +101,7 @@ def _work(root, previous):
             continue
         seat = add(job.get("handle") or _identity(call), call, entry.get("author", "").partition("@")[2],
             job.get("attempt"), task=job.get("task"), subject=job.get("subject"))
-        if seat and (match := re.fullmatch(r"hybrid_(\w+_j\d+(?:_b\d+)?)_(\d+)", call)):
+        if seat and (match := re.fullmatch(r"(?:turn|hybrid)_(\w+_j\d+(?:_b\d+)?)_(\d+)", call)):
             address, n = match.groups()
             name = f"finding-hybrid-{n}" + ("-" + address if "_b" in address else "")
             report = sp.read_object(root / "research" / (name + ".json"))
@@ -140,7 +140,7 @@ def _work(root, previous):
     labels = assignment_directory.describe(root)
     theorem = sp.read(root / "problem.tex")
     for seat in seats.values():
-        match = re.fullmatch(r"hybrid_(\w+_j\d+(?:_b\d+)?)_\d+", seat["call"])
+        match = re.fullmatch(r"(?:turn|hybrid)_(\w+_j\d+(?:_b\d+)?)_\d+", seat["call"])
         address = match[1] if match else seat["call"]
         if board.address(address):
             seat["address"] = address

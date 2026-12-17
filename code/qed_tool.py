@@ -1,18 +1,8 @@
-#!/usr/bin/env python3
-"""Lightweight CLI helpers & shared SQLite workspace database for both Harness modes.
-
-Subcommands:
-  checkpoint <run_dir> <note>          Record a progress milestone for the UI.
-  ask-human  <run_dir> <question>      Post a question to @human on the board.
-  verify     <run_dir> <proof_file>    Run a fresh-context independent verifier.
-  db         <run_dir> <action> ...    Read/write the concurrent SQLite workspace DB
-                                       (init | tables | sql | set | get | post | inbox).
-"""
+"""Milestones, the referee for drafts and the shared SQLite workspace database.
+Agents reach these through their live mailbox (qed_mailbox.py), never through a CLI of their own."""
 
 from __future__ import annotations
 
-import argparse
-import asyncio
 import contextlib
 import json
 import os
@@ -27,8 +17,6 @@ REPO_ROOT = os.path.dirname(CODE_DIR)
 if CODE_DIR not in sys.path:
     sys.path.insert(0, CODE_DIR)
 
-import yaml
-import board
 import locks
 
 
@@ -348,229 +336,26 @@ def db_inspect(run_dir: str, table: str = "", limit: int = 80, search: str = "")
 # Subcommands
 # ---------------------------------------------------------------------------
 
-def _cmd_checkpoint(args) -> int:
-    msg = " ".join(args.message).strip()
-    if not msg:
-        print("Empty checkpoint note.", file=sys.stderr)
-        return 1
-    record_milestone(args.run_dir, "checkpoint", msg, branch=args.branch)
-    board.post(args.run_dir, f"prover@{args.branch}", msg, type="event", parse_mentions=False)
-    print(f"Checkpoint logged: {msg}")
-    return 0
-
-
-def _cmd_ask_human(args) -> int:
-    q = " ".join(args.question).strip()
-    if not q:
-        print("Empty question.", file=sys.stderr)
-        return 1
-    m = board.post(args.run_dir, f"prover@{args.branch}", q, to=["human"], type="question")
-    record_milestone(args.run_dir, "question", "Asked @human", q, branch=args.branch)
-    print(f"Posted question #{m['id']} to @human.")
-    return 0
-
-
-def _load_runtime_config(run_dir: str) -> dict:
-    """Load non-redacted project config if available, falling back to env vars for redacted keys."""
-    for name in ("project_config.yaml", "ui_run_config.yaml", "config_used.yaml"):
-        cand = os.path.join(run_dir, name)
-        if os.path.isfile(cand):
-            with open(cand, encoding="utf-8") as f:
-                cfg = yaml.safe_load(f) or {}
-            # Restore env vars if a redacted file was loaded
-            ak = ((cfg.get("claude") or {}).get("api_key") or {})
-            if isinstance(ak, dict) and ak.get("key") == "[redacted]":
-                ak["key"] = os.environ.get("ANTHROPIC_API_KEY", "")
-            gem = cfg.get("gemini") or {}
-            if isinstance(gem, dict) and gem.get("api_key") == "[redacted]":
-                gem["api_key"] = os.environ.get("GEMINI_API_KEY", "")
-            return cfg
-    fallback = os.path.join(REPO_ROOT, "config.yaml")
-    with open(fallback, encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
-
-
-def _cmd_verify(args) -> int:
-    run_dir = os.path.abspath(args.run_dir)
-    proof_file = os.path.abspath(args.proof_file)
-    if not os.path.isfile(proof_file):
-        print(f"Proof file not found: {proof_file}", file=sys.stderr)
-        return 2
-    problem_file = os.path.join(run_dir, "problem.tex")
-    config = _load_runtime_config(run_dir)
-
+async def referee(run_dir: str, proof_file: str, config: dict, branch: str = "main") -> dict:
+    """A fresh-context independent referee on a draft; the Loose prover asks for it with verify --draft."""
     from model_runner import make_claude_options
     from pipeline import TokenTracker
     import proof_writeup
+    import roles
 
+    run_dir = os.path.abspath(run_dir)
     vdir = os.path.join(run_dir, "loose", "self_checks")
     os.makedirs(vdir, exist_ok=True)
-    existing = [f for f in os.listdir(vdir) if f.startswith("verify_") and f.endswith(".md")]
-    idx = len(existing) + 1
+    idx = len([f for f in os.listdir(vdir) if f.startswith("verify_") and f.endswith(".md")]) + 1
     report_file = os.path.join(vdir, f"verify_{idx}.md")
-
-    import roles
     ver_role = roles.apply_tier(config, (config.get("loose") or {}).get("verifier") or {}, default_tier="architect")
     claude_opts = make_claude_options(config.get("claude") or {}, cwd=run_dir)
     tracker = TokenTracker(run_dir, str(ver_role.get("model") or claude_opts.get("model") or ""))
-    passed, report = asyncio.run(
-        proof_writeup.run_independent_verifier(
-            output_dir=run_dir,
-            problem_file=problem_file,
-            proof_file=proof_file,
-            report_file=report_file,
-            prompts_dir=os.path.join(REPO_ROOT, "prompts"),
-            config=config,
-            claude_opts=claude_opts,
-            role_cfg=ver_role,
-            tracker=tracker,
-            call_name=f"loose_self_verify_{idx}",
-        )
-    )
+    passed, report = await proof_writeup.run_independent_verifier(
+        output_dir=run_dir, problem_file=os.path.join(run_dir, "problem.tex"), proof_file=proof_file,
+        report_file=report_file, prompts_dir=os.path.join(REPO_ROOT, "prompts"), config=config,
+        claude_opts=claude_opts, role_cfg=ver_role, tracker=tracker, call_name=f"loose_self_verify_{idx}")
     verdict = "PASS" if passed else "FAIL"
-    record_milestone(run_dir, "verify_pass" if passed else "verify_fail", f"Self-verify #{idx}: {verdict}", report_file, branch=args.branch)
-    print(f"Verdict: {verdict}\nReport: {report_file}\n\n{report[:4000]}")
-    return 0 if passed else 1
-
-
-def _cmd_db(args) -> int:
-    run_dir = os.path.abspath(args.run_dir)
-    action = args.db_action
-    now = time.strftime("%Y-%m-%d %H:%M:%S")
-    if action == "init":
-        p = init_db(run_dir)
-        print(json.dumps({"ok": True, "path": p}))
-        return 0
-    if action == "tables":
-        init_db(run_dir)
-        with _connect(run_dir) as conn:
-            rows = conn.execute(
-                "SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-            ).fetchall()
-            out = []
-            for r in rows:
-                cnt = conn.execute(f'SELECT COUNT(*) AS c FROM "{r["name"]}"').fetchone()["c"]
-                out.append({"name": r["name"], "rows": int(cnt), "sql": r["sql"]})
-        print(json.dumps(out, indent=2))
-        return 0
-    if action == "sql":
-        query = " ".join(args.rest).strip()
-        if not query:
-            print("Missing SQL query.", file=sys.stderr)
-            return 1
-        print(json.dumps(db_exec(run_dir, query), indent=2, ensure_ascii=False))
-        return 0
-    if action == "set":
-        if len(args.rest) < 2:
-            print("Usage: db <run_dir> set <key> <value>", file=sys.stderr)
-            return 1
-        key, val = args.rest[0], " ".join(args.rest[1:])
-        db_exec(run_dir, "INSERT OR REPLACE INTO kv(key, value, updated_at) VALUES (?, ?, ?)", (key, val, now))
-        print(json.dumps({"ok": True, "key": key}))
-        return 0
-    if action == "get":
-        if not args.rest:
-            print(json.dumps(db_exec(run_dir, "SELECT key, value, updated_at FROM kv ORDER BY key")["rows"], indent=2))
-            return 0
-        rows = db_exec(run_dir, "SELECT key, value, updated_at FROM kv WHERE key = ?", (args.rest[0],))["rows"]
-        print(json.dumps(rows[0] if rows else None, indent=2))
-        return 0
-    if action == "post":
-        if len(args.rest) < 3:
-            print("Usage: db <run_dir> post <sender> <recipient> <body...>", file=sys.stderr)
-            return 1
-        sender, recipient, body = args.rest[0], args.rest[1], " ".join(args.rest[2:])
-        res = db_exec(
-            run_dir,
-            "INSERT INTO messages(ts, sender, recipient, topic, body) VALUES (?, ?, ?, '', ?)",
-            (now, sender, recipient, body),
-        )
-        print(json.dumps({"ok": True, "id": res.get("lastrowid")}))
-        return 0
-    if action == "inbox":
-        who = args.rest[0] if args.rest else "all"
-        if who == "all":
-            rows = db_exec(run_dir, "SELECT * FROM messages ORDER BY id DESC LIMIT 50")["rows"]
-        else:
-            rows = db_exec(
-                run_dir,
-                "SELECT * FROM messages WHERE recipient = ? OR recipient = 'all' ORDER BY id DESC LIMIT 50",
-                (who,),
-            )["rows"]
-        print(json.dumps(list(reversed(rows)), indent=2, ensure_ascii=False))
-        return 0
-    print(f"Unknown db action: {action}", file=sys.stderr)
-    return 1
-
-
-def _cmd_sandbox_run(args) -> int:
-    """Execute a computational command inside Docker/Podman when sandbox.enabled is true."""
-    import shutil
-    import subprocess
-    run_dir = os.path.abspath(args.run_dir)
-    config = _load_runtime_config(run_dir)
-    sb = config.get("sandbox") or {}
-    cmd_args = list(args.command)
-    if cmd_args and cmd_args[0] == "--":
-        cmd_args = cmd_args[1:]
-    if not cmd_args:
-        print("Missing command to execute.", file=sys.stderr)
-        return 1
-    if sb.get("enabled"):
-        runtime = str(sb.get("runtime") or "docker")
-        if not shutil.which(runtime):
-            print(f"Sandbox enabled but '{runtime}' not found on PATH.", file=sys.stderr)
-            return 2
-        image = str(sb.get("image") or "python:3.12-slim")
-        net = str(sb.get("network") or "none")
-        mem = str(sb.get("memory") or "4g")
-        cpus = str(sb.get("cpus") or "2")
-        full_cmd = [
-            runtime, "run", "--rm",
-            f"--network={net}", f"--memory={mem}", f"--cpus={cpus}",
-            "-v", f"{run_dir}:/work", "-w", "/work",
-            image, *cmd_args,
-        ]
-        return subprocess.run(full_cmd).returncode
-    return subprocess.run(cmd_args, cwd=run_dir).returncode
-
-
-def main() -> int:
-    p = argparse.ArgumentParser(description="QED helper CLI & SQLite workspace DB")
-    sub = p.add_subparsers(dest="cmd", required=True)
-
-    p_ck = sub.add_parser("checkpoint")
-    p_ck.add_argument("run_dir")
-    p_ck.add_argument("message", nargs="+")
-    p_ck.add_argument("--branch", default="main")
-    p_ck.set_defaults(fn=_cmd_checkpoint)
-
-    p_ah = sub.add_parser("ask-human")
-    p_ah.add_argument("run_dir")
-    p_ah.add_argument("question", nargs="+")
-    p_ah.add_argument("--branch", default="main")
-    p_ah.set_defaults(fn=_cmd_ask_human)
-
-    p_v = sub.add_parser("verify")
-    p_v.add_argument("run_dir")
-    p_v.add_argument("proof_file")
-    p_v.add_argument("--branch", default="main")
-    p_v.set_defaults(fn=_cmd_verify)
-
-    p_db = sub.add_parser("db")
-    p_db.add_argument("run_dir")
-    p_db.add_argument("db_action", choices=("init", "tables", "sql", "set", "get", "post", "inbox"))
-    p_db.add_argument("rest", nargs="*")
-    p_db.set_defaults(fn=_cmd_db)
-
-    p_sb = sub.add_parser("sandbox-run")
-    p_sb.add_argument("run_dir")
-    p_sb.add_argument("command", nargs=argparse.REMAINDER)
-    p_sb.set_defaults(fn=_cmd_sandbox_run)
-
-    args = p.parse_args()
-    return args.fn(args)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+    record_milestone(run_dir, "verify_pass" if passed else "verify_fail", f"Self-verify #{idx}: {verdict}",
+                     report_file, branch=branch)
+    return dict(verdict=verdict, report_file=report_file, report=report[:4000])

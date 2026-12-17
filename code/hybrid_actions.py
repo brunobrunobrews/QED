@@ -193,6 +193,10 @@ async def execute(out,cfg,row,verb,d,source):
         raise ValueError("The selected pipeline or lead prover controls this project. Send advice on the Board.")
     if verb in db.CONTROL and row["role"]!="strategist":
         raise ValueError("Only the Orchestrator can issue that decision.")
+    if verb=="mail":
+        return cmd.mailbox(out,row,args),True
+    if verb=="context":
+        return cmd.context(out,cfg,row,args),True
     if verb in cmd.READS:
         return cmd.lookup(out,cfg,row["seat"],verb,args),True
     if verb=="thread" and args==["open","seminar"]:
@@ -223,6 +227,8 @@ async def execute(out,cfg,row,verb,d,source):
                 d["index"]=[dict(id=p["id"],revision=p["revision"]) for p in pages if p["created"]>last]
             if verb=="finding" and not all(d.get(k) for k in ("claim","conditions","evidence","next")):
                 raise ValueError("A finding needs claim, conditions, evidence and next.")
+            if verb=="finding":
+                d["bank"]=knowledge.bank_entry(out,actor,d,cfg)
             page(out,row,d,source)
             if verb!="note":
                 knowledge.save_note(out,actor,d,address=actor,call=source)

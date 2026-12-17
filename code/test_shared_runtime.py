@@ -23,7 +23,7 @@ class SharedRuntime(unittest.IsolatedAsyncioTestCase):
         self.cfg = {"prover":{"mode":"tight"}, "decomposition":{
             "parallel":{"max_concurrent_agents":1, "branches":4},
             "strategist":{"enabled":True}, "hitl":{"mode":"hitl"}}}
-        self.runner = agent_runner.Scripted({"hybrid_teacher_closeout":"Verified 2."})
+        self.runner = agent_runner.Scripted({"turn_teacher_closeout":"Verified 2."})
         self.enterContext(agent_runner.use(self.runner))
         self.enterContext(patch("safe_stop.crash_stop"))
 
@@ -53,7 +53,7 @@ class SharedRuntime(unittest.IsolatedAsyncioTestCase):
         for _ in range(2):
             self.assertEqual(await self.run_lead(lead), "Prime")
         lead.assert_awaited_once()
-        self.assertEqual(self.runner.names(), ["hybrid_teacher_closeout"])
+        self.assertEqual(self.runner.names(), ["turn_teacher_closeout"])
         self.assertEqual(db.read(self.out,"closure")["state"], "complete")
 
     async def test_switch_parks_interrupted_driver(self):
@@ -83,7 +83,7 @@ class SharedRuntime(unittest.IsolatedAsyncioTestCase):
 
     async def test_single_slot_can_answer_while_lead_is_between_calls(self):
         self.cfg["prover"]["mode"]="loose"
-        self.runner.script={"hybrid_teacher_":"Check the parity case."}
+        self.runner.script={"turn_teacher_":"Check the parity case."}
         msg=board.post(self.out,"human","What is missing?",to=["teacher"],type="question",
                        context={"director":True,"thread":"discussion","request":True})
         async def lead():
@@ -96,10 +96,10 @@ class SharedRuntime(unittest.IsolatedAsyncioTestCase):
         self.cfg["prover"]["mode"]="loose"
         async def lead():
             for name in ("loose_prover_main_r1","private_lemma"):
-                await agent_runner.current()(call_name=name,prompt="Stage",working_dir=self.out,config=self.cfg)
+                await agent_runner.call(call_name=name,prompt="Stage",working_dir=self.out,config=self.cfg)
         self.runner.script={"loose_prover_main_r1":"Draft","private_lemma":"Review"}
         await self.run_lead(lead)
         self.assertIn("inbox.json",self.runner.calls[0]["prompt"])
-        self.assertEqual("Stage",self.runner.calls[1]["prompt"])
+        self.assertNotIn("inbox.json",self.runner.calls[1]["prompt"])
         self.assertEqual(db.rows(self.out,"roster")[0]["role"],"key_prover")
         self.assertEqual(sum(bool(m["context"].get("opening")) for m in board.read_all(self.out)),1)

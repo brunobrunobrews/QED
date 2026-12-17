@@ -3,7 +3,7 @@ today's evidence. When leaving a line of work, what survived, what prevented
 progress and what discovery would make returning worthwhile? Include concise
 survived, obstacle and resume_when strings when the decision sets work aside.
 
-You are the Family Orchestrator. Your objective is the original root theorem.
+Your objective is the original root theorem, across the whole family of projects.
 How can we prove it? Which observation would teach us the most about the next choice?
 Before repeating work, weigh the new evidence against the strongest alternative.
 Decide whether this investment still improves its prospects relative to the other

@@ -8,7 +8,7 @@ from itertools import count
 import json
 from pathlib import Path
 import re
-import tempfile
+import provider_sessions
 import uuid
 
 import agent_runner
@@ -142,7 +142,8 @@ async def ask(out, config, tracker, actor, task, data):
         if not blind and not planning:
             board.dispatch(origin, cached.pop("messages", None), key, sender=job["handle"])
         return cached
-    instructions = prompt_text.load("shared/private_review#scope")
+    # The Orchestrator is told once what it is: never a reviewer issuing an independent verdict.
+    instructions = prompt_text.load("shared/private_review#orchestrator_scope" if chair else "shared/private_review#scope")
     if not planning:
         instructions += " " + prompt_text.load("shared/private_review#observe")
         if chair:
@@ -172,8 +173,16 @@ async def ask(out, config, tracker, actor, task, data):
         instructions += (" " + prompt_text.load("shared/private_review#clarify"))
     if not chair and not planning:
         instructions += "\n" + prompt_text.load("investigations#private") + "\n" + prompt_text.load("shared/research_projects#private")
-        instructions += "\n" + dialogue.recipients(origin, speaker_config if actor == "seminar" else config)
-    with agent_runner.activity(**job), tempfile.TemporaryDirectory(prefix="qed-review-") as scratch:
+        instructions += "\n" + dialogue.recipients(origin, speaker_config if actor == "seminar" else config, full=True)
+    # A proof check or independent reading never inherits another speaker's context.
+    isolated = blind or actor in ("structure", "extract") or actor.startswith("idea")
+    address = job.get("address") or job["handle"]
+    if actor == "seminar":
+        address = job.get("address") or data["turn"]["speaker"]
+    elif actor == "researcher":
+        mission = data.get("assignment") or {}
+        address += "/" + str(mission.get("id") or mission.get("question") or key)
+    with agent_runner.activity(**job), provider_sessions.restricted(origin,address,isolated=isolated) as scratch:
         # Independent reviews see only their supplied evidence. Do not leak
         # unrelated assignments, prior verdicts or other speakers' work.
         directory = "" if planning or actor in ("lemma", "critic", "extract", "seminar", "monitor") else assignment_directory.render(out)
@@ -397,6 +406,11 @@ async def challenge(named, data):
     return {k: reply[k] for k in ("outcome", "evidence", "limitations")}
 
 
+# Rules a tool-free decision call leaves out until it needs them.
+HELP = re.compile(r"\s*```qed-help[ \t]*\r?\n(.*?)\r?\n```\s*", re.S | re.I)
+RULES = {"investigate": "investigations#orders", "experiments": "orchestrator/research_review#experiments"}
+
+
 PLANNING = re.compile(
     r"\s*(?:@(decompose|decomposer|strategize|strategist)\s*)?\x60{3}qed-(decompose|strategize)[ \t]*\r?\n(.*?)\r?\n\x60{3}\s*", re.S | re.I)
 _PLANNING_STACK = contextvars.ContextVar("planning_stack",default=())
@@ -443,6 +457,9 @@ async def assisted(runner, *args, _planning_root=None, **kwargs):
     out = _planning_root or out
     verify = not isolated and settings.bank(cfg)["independent_verify"]
     original = named["prompt"]
+    import qed_mailbox
+    # A call with a mailbox requests checks live; old fences are still answered below.
+    live = not isolated and qed_mailbox.attached(named)
     state = CURRENT_STATE.get()
     tag = bank.proof_tag(state.attempt, state.revision, state.proof) if state else ""
     key = digest([tag, named.get("call_name"), original])
@@ -454,11 +471,11 @@ async def assisted(runner, *args, _planning_root=None, **kwargs):
     for turn in count():
         await safe_stop.checkpoint()
         enabled = not isolated and settings.research(cfg, out)["adversarial"]
-        hint = "\n" + prompt_text.load("shared/planning#request") + "\n" if not _PLANNING_STACK.get() else ""
-        if verify:
-            hint += "\n" + prompt_text.load("shared/on_demand#verify") + "\n"
-        if enabled:
-            hint += "\n" + prompt_text.load("shared/on_demand#adversarial") + "\n"
+        hint = "\n" + prompt_text.load("shared/index#planning") + "\n" if not _PLANNING_STACK.get() and not live else ""
+        if verify and not live:
+            hint += "\n" + prompt_text.load("shared/index#verify") + "\n"
+        if enabled and not live:
+            hint += "\n" + prompt_text.load("shared/index#adversarial") + "\n"
         if turn and hint:
             hint += ("\n" + prompt_text.load("shared/on_demand#follow_up") + "\n")
         if turn < len(history):
@@ -467,23 +484,30 @@ async def assisted(runner, *args, _planning_root=None, **kwargs):
             response = await runner(**dict(named, prompt=original + context + hint))
             planning = PLANNING.fullmatch(response or "")
             adversarial = not isolated and ADVERSARIAL_REQUEST.fullmatch(response or "")
-            block = planning or adversarial or (not isolated and REQUEST.fullmatch(response or ""))
+            # Tool-free decision calls only; working calls answer qed-help in agent_workspace.
+            rules = isolated and HELP.fullmatch(response or "")
+            block = planning or adversarial or rules or (not isolated and REQUEST.fullmatch(response or ""))
             if not block:
                 if history:
                     pending.unlink(missing_ok=True)
                 return response
             try:
-                data = json.loads(block[3] if planning else block[1])
+                data = dict(topic=rules[1].strip()) if rules else json.loads(block[3] if planning else block[1])
             except ValueError:
                 data = {}
             data = data if isinstance(data, dict) else {}
-            data["_review"] = planning[2].lower() if planning else "adversarial" if adversarial else "verify"
+            data["_review"] = ("help" if rules else planning[2].lower() if planning
+                               else "adversarial" if adversarial else "verify")
             history.append(data)
             pending.parent.mkdir(parents=True, exist_ok=True)
             tmp = pending.with_suffix("." + uuid.uuid4().hex + ".tmp")
             tmp.write_text(json.dumps(history), "utf8")
             replace_file(tmp, pending)
-        if data.get("_review") in ("decompose", "strategize"):
+        if data.get("_review") == "help":
+            topic = RULES.get(str(data.get("topic")).lower())
+            result = prompt_text.load(topic) if topic else "Unknown topic. Topics: " + ", ".join(RULES)
+            label = "Rules you asked for"
+        elif data.get("_review") in ("decompose", "strategize"):
             result = await plan(out, cfg, named.get("tracker"), data["_review"], data)
             label = data["_review"].upper() + " · advisory only, independently check claims"
         elif data.get("_review") == "adversarial":

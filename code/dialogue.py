@@ -40,8 +40,8 @@ def specialties(cfg, out):
     return result
 
 
-def recipients(out, cfg):
-    """Each role on its own line with what it does below, so a sender can tell them apart."""
+def recipients(out, cfg, full=False):
+    """Handles on one line; full lists what each role does, so a sender can tell them apart."""
     roles = eligible(cfg, out)
     jobs = specialties(cfg, out)
     rows = []
@@ -49,16 +49,19 @@ def recipients(out, cfg):
         what = prompt_text.load("collaboration/dialogue#orchestrator") if handle == "strategist" else jobs[handle]
         first = re.split(r"(?<=\.)\s", " ".join(what.split()), maxsplit=1)[0]
         rows.append("- @" + board.public_handle(handle) + "\n  " + first)
+    if not full:
+        return prompt_text.load("shared/index#recipients",
+                                recipients=", ".join("@" + board.public_handle(h) for h in roles))
     return prompt_text.load("collaboration/dialogue#recipients", recipients="\n".join(rows))
 
 
-def guidance(out, sender, cfg=None, *, private=False, hybrid_decision=False):
-    key = "collaboration/dialogue#private" if private else "collaboration/dialogue#guidance"
+def guidance(out, sender, cfg=None, *, private=False, hybrid_decision=False, live=False):
+    key = "collaboration/dialogue#private" if private else "shared/index#messages"
     if hybrid_decision:
         key = "collaboration/dialogue#hybrid"
-    hints = "\n" + prompt_text.load(key) + "\n"
+    hints = "" if live else "\n" + prompt_text.load(key) + "\n"  # the mailbox text covers messages
     if not hybrid_decision:
-        hints += recipients(out, cfg) + "\n"
+        hints += recipients(out, cfg, full=private) + "\n"  # private calls have no help lookup
     if board.base_handle(sender) == "strategist":
         hints += prompt_text.load("collaboration/dialogue#interview") + "\n"
     return hints + "Your address: @" + board.public_handle(sender) + "\n"
@@ -176,9 +179,9 @@ async def discuss(out, cfg, tracker, sender, kind, data, source, runner=None):
                            sources=knowledge.search(out, question, limit=3, evidence=False) if question else [])
             instructions = prompt_text.load("collaboration/dialogue#participant", target=board.public_handle(target), kind=kind, task=task)
             instructions += "\n" + prompt_text.load("shared/observe")
-            import tempfile
+            import provider_sessions
             with agent_runner.activity(handle=role, address=target, mode=kind, task=kind.upper() + " · @" + target,
-                                       subject=subject), tempfile.TemporaryDirectory(prefix="qed-talk-") as tmp:
+                                       subject=subject), provider_sessions.restricted(out,target,prefix="qed-talk-") as tmp:
                 reply = await private_review.assisted(runner or agent_runner.current(), _planning_root=out,
                     agent_role_cfg=dict(seminar.model(cfg, role), tools=[], permission_mode="plan"),
                     config=cfg, tracker=tracker, working_dir=tmp, instructions=instructions,

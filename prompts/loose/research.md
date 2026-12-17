@@ -17,7 +17,7 @@ You decide whether and how to pursue the result. Save the final manuscript at yo
 usual proof path. Your independent Loose referee is still required.
 
 For durable research, use the same fenced request with stage investigate and
-orders as described below. You may commission a specialist as owner. Check the
+orders; `help investigate` in your live inbox gives the order rules. You may commission a specialist as owner. Check the
 current investigation list first. Do not repeat returned work without new evidence.
 Only the lead may request these actions. Never treat a request as a proof.
 

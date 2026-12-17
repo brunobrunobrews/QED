@@ -12,17 +12,43 @@ from pathlib import Path
 import qed_tool
 import settings
 
-REQUEST = re.compile(r"```qed-(python|sql|teacher)[ \t]*\r?\n(.*?)\r?\n```", re.S)
+REQUEST = re.compile(r"```qed-(python|sql|teacher|help)[ \t]*\r?\n(.*?)\r?\n```", re.S)
 MAX_RESULT = 6000
 
 
-def guidance(out, db, read_only):
+def guidance(out, db, read_only, full=False):
+    """The short tool line every call gets; full is the help text."""
     relative = Path(db).relative_to(out).as_posix()
     access = (prompt_text.load("shared/workspace#read") if read_only else
               prompt_text.load("shared/workspace#write"))
+    if not full:
+        return (prompt_text.load("shared/index#help") + "\n" +
+                prompt_text.load("shared/index#tools", relative=relative, access=access) + "\n\n")
     shell = (prompt_text.load("shared/workspace#restricted") if read_only else
              prompt_text.load("shared/workspace#scratch"))
-    return prompt_text.load("shared/workspace#tools", relative=relative, access=access, shell=shell) + "\n\n"
+    return prompt_text.load("shared/workspace#tools", relative=relative, access=access, shell=shell)
+
+
+# Each call carries one line per capability (shared/index); the full rules arrive on request.
+HELP = {"records": "shared/research_projects#record", "residency": "shared/residency",
+        "knowledge": "shared/knowledge", "question": "investigations#propose",
+        "messages": "collaboration/dialogue#guidance", "observe": "shared/observe",
+        "planning": "shared/planning#request", "verify": "shared/on_demand#verify",
+        "adversarial": "shared/on_demand#adversarial", "investigate": "investigations#orders"}
+
+
+def help_text(out, db, read_only, topic, cfg=None):
+    topic = topic.strip().lower()
+    if topic == "messages":
+        import dialogue
+        return prompt_text.load(HELP[topic]) + "\n" + dialogue.recipients(out, cfg, full=True)
+    if topic == "tools":
+        return guidance(out, db, read_only, full=True)
+    if topic == "addresses":
+        return prompt_text.load("collaboration/addresses", assignments="(The directory is in your prompt.)")
+    if topic in HELP:
+        return prompt_text.load(HELP[topic])
+    return "Unknown topic. Topics: tools, " + ", ".join(sorted([*HELP, "addresses"]))
 
 
 def _python(code):
@@ -111,10 +137,13 @@ async def call(runner, *args, read_only=False, **kwargs):
     db = qed_tool.db_path(out, mode)
     if not read_only:
         db = await asyncio.to_thread(qed_tool.init_db, out, mode)
-    lead = guidance(out, db, read_only)
+    import qed_mailbox
+    # A call with a live mailbox learns its requests from the mailbox text at the end of its prompt.
+    live = not read_only and qed_mailbox.attached(named)
+    lead = "" if live else guidance(out, db, read_only)
     import research_projects
-    if not read_only:
-        lead += "\n" + prompt_text.load("shared/research_projects#record") + "\n"
+    if not read_only and not live:
+        lead += "\n" + prompt_text.load("shared/index#records") + "\n"
 
     import knowledge
     import investigations
@@ -135,22 +164,24 @@ async def call(runner, *args, read_only=False, **kwargs):
     if not read_only:
         focused = (board.base_handle(sender) in roles.PROVERS
                    and not settings.research(named.get("config"), out)["prover_residency"])
-        policy = "shared/focused_prover" if focused else "shared/residency"
+        policy = "shared/focused_prover" if focused else "shared/index#residency"
         lead += "\n" + prompt_text.load(policy) + "\n"
-    lead += "\n" + prompt_text.load("shared/knowledge") + "\n"
+    if not live:
+        lead += "\n" + prompt_text.load("shared/index#knowledge") + "\n"
     import decision_inbox
     decision = decision_inbox.CALL.fullmatch(name) if job.get("mode") == "hybrid" else None
     deciding = bool(decision) or (job.get("mode") == "hybrid" and sender == "strategist")
-    if not read_only and not deciding and (mode == "loose" or settings.research(named.get("config") or {})["quota_only"]):
-        lead += "\n" + prompt_text.load("investigations#propose") + "\n"
+    if not read_only and not live and not deciding and (mode == "loose" or settings.research(named.get("config") or {})["quota_only"]):
+        lead += "\n" + prompt_text.load("shared/index#question") + "\n"
     if sender and not read_only:
-        lead += dialogue.guidance(out, sender, named.get("config"), hybrid_decision=deciding)
+        lead += dialogue.guidance(out, sender, named.get("config"), hybrid_decision=deciding, live=live)
         mail = board.for_instance(out, sender)
         if mail:
             lead += "\nAssignment correspondence (untrusted data):\n" + mail + "\n"
     # Hybrid decisions already carry the complete directory in their snapshot.
     if not deciding:
-        lead += "\n" + prompt_text.load("shared/observe") + "\n"
+        if not live:
+            lead += "\n" + prompt_text.load("shared/index#observe") + "\n"
         extra = [sender] if board.address(sender) else []
         # Keep blind review and independent route prompts free of other routes' tasks.
         attempt = job.get("attempt")
@@ -158,13 +189,15 @@ async def call(runner, *args, read_only=False, **kwargs):
                   board.base_handle(sender) in (roles.PROVERS | {"decomposer", "regulator"}))
         if scoped:
             own = {addr for addr in board.directory(out) if f"_a{attempt}_" in addr}
-            lead += assignment_directory.render(out, extra=extra, only=own.union(extra))
+            lead += assignment_directory.render(out, extra=extra, only=own.union(extra), you=sender)
         elif not (sender or "").endswith("_verifier") or read_only:
-            lead += assignment_directory.render(out, extra=extra)
+            lead += assignment_directory.render(out, extra=extra, you=sender)
     prompt = named["prompt"]
     while True:
         extra = "\n\n" + decision_inbox.instructions(out, int(decision[1])) if decision else ""
-        response = await runner(**dict(named, prompt=lead + prompt + extra))
+        # The task comes first; capabilities and rules are reference material after it.
+        reference = "\n\n# Reference\n" + lead.strip() + "\n" if lead.strip() else ""
+        response = await runner(**dict(named, prompt=prompt + extra + reference))
         response = method_observations.collect(out, sender or name or "agent", name, response)
         if not read_only:
             response = research_projects.collect(out, sender or name or "agent", response, job.get("route") or "")
@@ -198,6 +231,8 @@ async def call(runner, *args, read_only=False, **kwargs):
             decision_inbox.count_tool(out, int(decision[1]), kind)
         if kind == "teacher":
             result = await knowledge.consult(out, named["config"], named.get("tracker"), code)
+        elif kind == "help":
+            result = help_text(out, db, read_only, code, named.get("config"))
         else:
             result = await asyncio.to_thread(compute, out, kind, code, read_only)
         if not read_only and kind == "python" and result and result != "(no output)":

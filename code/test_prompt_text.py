@@ -125,7 +125,7 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual("Residency is your default" in runner.calls[-1]["prompt"], value)
 
     def test_hybrid_does_not_duplicate_messages_under_generic_role(self):
-        model_runner._ingest_board_from_call(self.out, "hybrid_key_prover_j2_2", "A reply")
+        model_runner._ingest_board_from_call(self.out, "turn_key_prover_j2_2", "A reply")
         self.assertFalse(board.read_all(self.out))
 
     async def test_any_call_reads_messages_sent_to_its_address(self):
@@ -145,7 +145,10 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
     def test_recipients_list_roles_and_agents_with_descriptions_below(self):
         import dialogue
         import assignment_directory
-        text = dialogue.recipients(self.out, self.cfg)
+        short = dialogue.recipients(self.out, self.cfg)
+        self.assertIn("@literature_survey, @orchestrator", short)
+        self.assertNotIn("Identify relevant results", short)
+        text = dialogue.recipients(self.out, self.cfg, full=True)
         self.assertIn("- @literature_survey\n  Identify relevant results", text)
         self.assertIn("- @strategy_judge\n  Assess one attempted route", text)
         self.assertIn("- @orchestrator\n  The decision maker", text)
@@ -176,7 +179,7 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
         import loose_prover
         text = loose_prover.revision_prompt(
             problem_file="p.tex", proof_file="proof.md", prev_report="r.md", work_dir="w",
-            workspace_db="db", qed_tool_path="q.py", g_note="",
+            workspace_db="db", g_note="",
             context="\nHuman brief (`b.md`):\nUse parity.\n")
         self.assertIn("r.md", text)
         self.assertIn("Use parity.", text)
@@ -190,3 +193,21 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(prompt_text.load("example#a", x="value"), "Updated value")
             with self.assertRaises(ValueError):
                 prompt_text.load("example#missing")
+
+
+class OrchestratorReview(unittest.IsolatedAsyncioTestCase):
+    async def test_rules_follow_the_situation_and_arrive_on_request(self):
+        import research
+        import private_review
+        self.assertNotIn("Only commission an experiment", research.review_task(None))
+        self.assertIn("Only commission an experiment", research.review_task(None, ["adversarial"]))
+        with tempfile.TemporaryDirectory() as out:
+            self.assertIn("qed-help", research.orders(out))
+            prompts = []
+            async def runner(**kw):
+                prompts.append(kw["prompt"])
+                return "```qed-help\ninvestigate\n```" if len(prompts) == 1 else '{"action":"continue"}'
+            reply = await private_review.assisted(runner, prompt="Decide.", working_dir=out, config={},
+                                                  call_name="private_chair_x", _planning_root=out)
+        self.assertEqual(reply, '{"action":"continue"}')
+        self.assertIn(prompt_text.load("investigations#orders")[:60], prompts[1])

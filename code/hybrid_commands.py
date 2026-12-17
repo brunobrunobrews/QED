@@ -16,14 +16,15 @@ import subprojects as sp
 
 BLOCK = re.compile(r"^```qed[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.M | re.S)
 FIELDS = re.compile(r"^(question|statement|proof|context|focus|resume|why|success|stop_if|conditions|"
-                    r"evidence|next|artifacts|obstruction|resume_when|claim|agenda|topic|sketch|facts|signal):[ \t]*", re.M)
+                    r"evidence|next|artifacts|obstruction|resume_when|claim|agenda|topic|sketch|facts|signal|"
+                    r"established|test|failure):[ \t]*", re.M)
 FLAGS = {"decision", "wait", "independent", "progress", "wait-only", "all", "any"}
-OPTIONS = {"n", "seat", "depends", "refs", "await", "mode", "thread", "note", "with"}
-READS = {"help","who","knowledge","graph","projects","history","board","status"}
+OPTIONS = {"n", "seat", "depends", "refs", "await", "mode", "thread", "note", "with", "draft", "kind", "scope", "step"}
+READS = {"mail","context","help","who","knowledge","graph","projects","history","board","status"}
 PRIVATE = {"verify","adversarial","decompose","strategize","literature"}
 RECORD = {"finding","note","checkpoint","observe"}
 PUBLIC = {"post","ask","invite","reply","escalate","cannot-follow","ack","cancel","wait","thread"}
-VERBS = READS | PRIVATE | RECORD | PUBLIC | db.CONTROL | {"start","volunteer","park","resume","python","sql","pipeline","prove"}
+VERBS = READS | PRIVATE | RECORD | PUBLIC | db.CONTROL | {"start","volunteer","park","resume","python","sql","pipeline","prove","milestone"}
 
 
 def parse(text):
@@ -51,7 +52,7 @@ def parse(text):
         else:
             raise ValueError("Unknown option or missing value: " + token)
     fields = {}
-    if verb not in ("python","sql","note","post","reply","ask","invite","observe"):
+    if verb not in ("python","sql","note","post","reply","ask","invite","observe","milestone"):
         markers = list(FIELDS.finditer(body))
         for i, m in enumerate(markers):
             if m[1] in fields:
@@ -66,9 +67,13 @@ def extract(raw):
 
 
 def guide(verb):
+    if verb in ("mail","context"):
+        return prompt_text.load("hybrid/help#lookups")
+    if verb=="orchestrator":
+        return prompt_text.load("hybrid/orchestrator")
     topic = {"verify":"verify","adversarial":"verify","project":"start","investigation":"start",
              "thread":"thread","seminar":"thread","interview":"thread","pollination":"thread",
-             "prove":"consult","start":"start"}
+             "prove":"consult","start":"start","milestone":"records"}
     section = topic.get(verb, "consult" if verb in PRIVATE else "records" if verb in RECORD else "board")
     return prompt_text.load("hybrid/help#" + section) if verb else prompt_text.load("hybrid/handbook")
 
@@ -111,15 +116,47 @@ def lookup(out, cfg, actor, verb, args):
     return posts[-40:]
 
 
-def assemble(role, question, material, reference, private=False):
-    """One renderer for initial turns, isolated readings and restarts."""
+# Compact turns and retries find these markers; edit the prompt files freely, not these.
+QUESTION = "# The question\n"
+ANSWERS = "\n\n# What answers it and when to stop\n"
+
+
+# Delivery bookkeeping, never mathematics: kept out of what an agent reads.
+INTERNAL = {"chair_dispatch", "line", "execution", "delivery", "message", "message_from", "events", "receipt"}
+
+
+def clean(value):
+    if isinstance(value, dict):
+        return {k: clean(v) for k, v in value.items() if k not in INTERNAL and v not in (None, "", [], {})}
+    if isinstance(value, list):
+        return [clean(v) for v in value]
+    return value
+
+
+def sections(material):
+    """Labelled material: text stays text, records stay compact JSON."""
+    parts = []
+    for key, value in clean(material).items():
+        if isinstance(value, list) and value and all(isinstance(v, str) for v in value):
+            value = "\n".join(value)
+        body = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+        parts.append(f"## {key.replace('_', ' ').capitalize()}\n{body}")
+    return "\n\n".join(parts)
+
+
+def assemble(role, question, material, reference, private=False, asker=None):
+    """One renderer for initial turns, isolated readings and restarts.
+    A private packet stays exact JSON; a turn's material is labelled and free of delivery records."""
     header = prompt_text.load("hybrid/questions#" + role)
-    data = json.dumps(material, ensure_ascii=False, default=str)
-    result = (f"# The question\n{header}\n{question}\n{data}\n\n"
-              "# What answers it and when to stop\n" +
-              prompt_text.load("hybrid/questions#" + ("review" if private else "return")) +
-              "\n\n# Reference\n" + reference)
-    return family_chair.without_meters(result)
+    if private:
+        data = json.dumps(material, ensure_ascii=False, default=str)
+        result = f"{QUESTION}{header}\n{question}\n{data}{ANSWERS}" + prompt_text.load("hybrid/questions#review")
+    else:
+        asked = f"{asker}: {question}\n\n" if asker and question else f"{question}\n\n" if question else ""
+        answer = "return_orchestrator" if role == "orchestrator" else "return"
+        result = (f"{QUESTION}{asked}Your standing question: {header}\n\n{sections(material)}{ANSWERS}"
+                  + prompt_text.load("hybrid/questions#" + answer))
+    return family_chair.without_meters(result + "\n\n# Reference\n" + reference)
 
 
 def role_key(role):
@@ -139,45 +176,159 @@ def settings_view(out,cfg):
                           question=r["data"].get("question")) for r in db.current_jobs(out,cfg) if r["state"] not in db.FINAL])
 
 
+def mailbox(out, row, args=(), since=None):
+    """Newest page plus an exclusive ID cursor. New arrivals cannot shift an older page.
+    With since, every later message is listed under new, so a burst cannot bury one."""
+    before=None
+    if args:
+        if len(args)!=2 or args[0]!="before" or not re.fullmatch(r"M?[1-9]\d*",args[1]):
+            raise ValueError("Expected mail or mail before M123.")
+        before=int(args[1].lstrip("M"))
+    posts=[m for m in board.read_all(out) if (before is None or m["id"]<before)
+           and (row["target"] in m["to"] or row["role"] in m["to"])]
+    fresh=[m for m in posts if since is not None and m["id"]>since]
+    posts=posts[:len(posts)-len(fresh)]
+    page=posts[-30:]
+    result=dict(mail=page, earlier=len(posts)-len(page),
+                older=f"mail before M{page[0]['id']}" if len(posts)>len(page) else None)
+    if since is not None:
+        import hybrid_dispatch as dispatch
+        # pending/delivered/acknowledged/answered: an updated file is not a read or a reply.
+        result["new"]=[dict(m,receipt=db.read(out,dispatch.receipt(m["id"],row["target"])).get("state"))
+                       for m in fresh]
+    return result
+
+
 def mail(out, row):
-    """The latest Board messages to this seat's address or role: its prompt mail and live inbox."""
-    return [m for m in board.read_all(out) if row["target"] in m["to"] or row["role"] in m["to"]][-30:]
+    return mailbox(out,row)["mail"]
+
+
+def context(out, cfg, row, args):
+    """Public reference material for this seat. Private reviews bypass this interface."""
+    if list(args)==["teacher"]:
+        return db.read(db.root(out),"account")
+    if list(args)==["recent"]:
+        return knowledge.recent(out,4)
+    if row["role"]!="strategist":
+        raise ValueError("Available here: context teacher, context recent.")
+    if list(args)==["family"]:
+        return [dict(project=p.name, **{k:v for k,v in db.overview(p,cfg,include_profile=False).items()
+                     if k in ("work","capacity","colleagues")}) for p in knowledge.family(out)
+                     if p==Path(out).resolve() or db.root(out)==Path(out).resolve()]
+    import hybrid_chair
+    programme=dict(hybrid_chair.snapshot(out,cfg,db.folder(out),row["number"]))
+    programme.pop("resources",None)
+    programme["child_briefs"]=programme.pop("teacher",[])
+    if not args:
+        return sorted(set(programme) | {"family","teacher","recent"})
+    if len(args)!=1 or args[0] not in programme:
+        raise ValueError("Use context for the programme index.")
+    return programme[args[0]]
 
 
 def prompt(out, cfg, row):
-    role = row["role"]
-    seat = row["seat"]
-    data = row["data"]
-    question = data.get("question") or data.get("body") or sp.read(Path(out,"problem.tex"))
-    address = row["target"]
-    material = dict(theorem=sp.read(Path(out,"problem.tex")), brief=board.brief(out),
-                    inputs=data, latest=row.get("answers",[]), continuation=row.get("continuation"), prior=row.get("conversation",[])[-4:],
-                    notebook=lookup(out,cfg,seat,"history",[])[-4:],
-                    mail=board.format_messages(mail(out, row)), project=Path(out).name,
-                    human=db.profile(out,cfg), teacher=db.read(db.root(out),"account"),
-                    capacity=settings_view(out,cfg),recent=knowledge.recent(out,4))
-    reference = prompt_text.load("hybrid/handbook")
-    if material["human"].get("available"):
-        reference += "\n" + prompt_text.load("hybrid/help#human")
     import roles, settings
+    role=row["role"]
+    data=row["data"]
+    theorem=sp.read(Path(out,"problem.tex"))
+    question=data.get("question") or data.get("body") or ""
+    inputs={k:v for k,v in data.items() if k not in ("question","delivery","args")
+            and not (k=="body" and (v==question or parse_fields(v,data)))}
+    inbox=mailbox(out,row)
+    profile=db.profile(out,cfg)
+    material=dict(theorem=theorem,brief=board.brief(out),inputs=inputs,
+                  latest=row.get("answers"),continuation=row.get("continuation"),
+                  project=Path(out).name,human=profile)
+    if inbox["mail"]:
+        material["mail"]=dict(latest=inbox["mail"][-1]["id"],count=len(inbox["mail"])+inbox["earlier"])
+    # Include a direct human instruction even when the caller has no shell.
+    human=next((m for m in reversed(board.read_all(out)) if m["from"]=="human" and
+              (row["target"] in m["to"] or role in m["to"]) and not m["context"].get("wrap_up")
+              and not m["context"].get("contribute") and m["type"]!="event"),None)
+    if human and human["text"]!=question and not any(e.get("message")==human for e in data.get("events",[])):
+        material["last_director_post"]=dict(id=human["id"],text=human["text"])
+    prior=row.get("conversation",[])[-4:]
+    if prior:
+        # A lookup result is already present under latest on its first return.
+        material["prior"]=[dict(item) for item in prior]
+        if material["latest"] and material["prior"][-1].get("effects")==material["latest"]:
+            material["prior"][-1].pop("effects")
     mode=settings.research_mode(cfg)
+    reference=[prompt_text.load("hybrid/opening#colleague",address=board.public_handle(row["target"]),
+                                seat=row["seat"],mode=mode.title(),workspace=out)]
+    if profile.get("available"):
+        reference.append(prompt_text.load("hybrid/help#human"))
     if mode!="hybrid":
-        reference+="\n"+prompt_text.load("hybrid/help#leadership",leader="the Tight pipeline" if mode=="tight" else "one Loose Key Prover")
+        reference.append(prompt_text.load("hybrid/help#leadership",leader="the Tight pipeline" if mode=="tight" else "one Loose Key Prover"))
     if role in roles.PROVERS:
         focused=not settings.research(cfg,out)["prover_residency"]
-        reference += "\n" + prompt_text.load("shared/focused_prover" if focused else "shared/residency")
-    reference += f"\nAddress @{board.public_handle(address)}, colleague {seat}. Workspace {out}."
-    if role == "strategist":
-        import hybrid_chair
-        material["programme"] = hybrid_chair.snapshot(out,cfg,db.folder(out),row["number"])
-        material["programme"].pop("resources",None)
-        material["family"] = [dict(project=p.name, **{k:v for k,v in db.overview(p,cfg,include_profile=False).items()
-                              if k in ("work","capacity","colleagues")}) for p in knowledge.family(out)
-                              if p == Path(out).resolve() or db.root(out) == Path(out).resolve()]
-        reference += "\n" + prompt_text.load("hybrid/orchestrator")
+        reference.append(prompt_text.load("hybrid/opening#focused" if focused else "hybrid/opening#residency"))
+    if role=="strategist":
+        # Tight's state is a lookup (context tight); a blocked pipeline or a result arrives as an event.
+        # What changed is enough to start; the work list and records are lookups (status, context).
+        material["changed"]=changes(out,row)
+        material["action_number"]=row["number"]
+        material["teacher_account"]=teacher_change(out,row)
+        reference.append(prompt_text.load("hybrid/opening#orchestrator"))
     elif row.get("watch"):
-        reference += "\n" + prompt_text.load("hybrid/watch#" + row["watch"])
-    return assemble(role_key(role),question,material,reference)
+        reference.append(prompt_text.load("hybrid/watch#"+row["watch"]))
+        if row["watch"]=="teacher":
+            material["previous_account"]=db.read(db.root(out),"account")
+    asker=None
+    if data.get("message_from") and data.get("message"):
+        asker=f"@{board.public_handle(data['message_from'])} asks (M{data['message']})"
+    return assemble(role_key(role),question if question!=theorem else "",
+                    {k:v for k,v in material.items() if v}, "\n".join(reference), asker=asker)
+
+
+def previous_sitting(out,row):
+    return max((r.get("started") or 0 for r in db.rows(out) if r.get("target")=="strategist"
+                and r["id"]!=row.get("id") and r.get("started")),default=0)
+
+
+def changes(out,row,limit=12):
+    """One line per new result, question waiting on the Orchestrator and @human message since its last sitting."""
+    from datetime import datetime
+    last=previous_sitting(out,row)
+    posts=[m for m in board.read_all(out) if datetime.strptime(m["ts"],"%Y-%m-%d %H:%M:%S").timestamp()>=last
+           and m["type"]!="event"]
+    answered={m.get("reply_to") for m in board.read_all(out) if m["from"]=="strategist"}
+    lines=[]
+    for m in posts:
+        text=" ".join(m["text"].split())
+        text=text[:140]+("…" if len(text)>140 else "")
+        mine="strategist" in m["to"]
+        if m["from"]=="human" and mine:
+            lines.append(f"M{m['id']} @human: {text}")
+        elif mine and m["type"]=="question" and m["id"] not in answered:
+            lines.append(f"M{m['id']} @{board.public_handle(m['from'])} waits on you: {text}")
+        elif m["type"]=="answer" or m["context"].get("research") or m["context"].get("record"):
+            lines.append(f"M{m['id']} @{board.public_handle(m['from'])} reported: {text}")
+    if len(lines)>limit:
+        lines=lines[-limit:]+[f"…{len(lines)-limit} earlier: mail or board"]
+    return lines
+
+
+def teacher_change(out,row):
+    """The Teacher's account only when it changed since the previous sitting or may be stale."""
+    account=db.read(db.root(out),"account")
+    last=previous_sitting(out,row)
+    if not account or not account.get("stale") and account.get("created",0)<=last:
+        return None
+    text=account.get("statement","")
+    return dict(stale=bool(account.get("stale")),updated=account.get("created"),
+                sources=len(account.get("sources",[])),inspect="context teacher",
+                summary=text[:600]+("…" if len(text)>600 else ""),
+                **({"warning":"A Bank entry it relied on was refuted or changed."} if account.get("stale") else {}))
+
+
+def parse_fields(body, data):
+    """Only suppress a raw command body if every line is represented in its parsed fields."""
+    if not isinstance(body,str) or not FIELDS.match(body):
+        return False
+    fields=list(FIELDS.finditer(body))
+    return all(data.get(m[1])==body[m.end():fields[i+1].start() if i+1<len(fields) else None].strip()
+               for i,m in enumerate(fields))
 
 
 def legacy(raw, role):

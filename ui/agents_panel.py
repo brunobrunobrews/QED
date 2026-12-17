@@ -276,8 +276,9 @@ def agent_rows(out: str, hb: dict | None = None, config: dict | None = None) -> 
                             "elapsed": now - c.get("started", now)})
         r["model"] = " ".join(x for x in (c.get("model"), c.get("effort")) if x) or r["model"]
     enabled = set(roles.active_specialists(cfg))
-    enabled.update(("researcher", "extractor", "teacher", "cartographer", "connector"))
+    enabled.update(("extractor", "teacher", "cartographer", "connector"))
     if settings.research(cfg)["chair_led"]:
+        enabled.add("researcher")
         enabled.discard("lemma_verifier")
     for role, r in rows.items():
         r["agents"] = len(r.pop("ids"))

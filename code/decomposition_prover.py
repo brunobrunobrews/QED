@@ -149,7 +149,8 @@ def load_prompt(prompts_dir: str, name: str, **kwargs) -> str:
     path = os.path.join(prompts_dir, name)
     with open(path, encoding="utf-8") as f:
         template = f.read()
-    return template.format(**kwargs)
+    # A listed input with no file this time (e.g. no previous proof yet) is left out, not shown empty.
+    return re.sub(r"(?m)^- [^\n`]*: ``[^\n]*\n", "", template.format(**kwargs))
 
 
 _VERDICT_WORD = re.compile(r"\b(PASS|FAIL|UNCERTAIN|UNABLE_TO_VERIFY)\b")

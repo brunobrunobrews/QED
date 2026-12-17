@@ -11,7 +11,7 @@ Write a complete, rigorous natural-language proof following the decomposition pl
 - Previous verification report (if revising): `{previous_verification_file}`
 - Scratchpad (optional working notes, not read by verifiers): `{scratchpad_file}`
 - Output proof file: `{output_file}`
-- Working root (use `{output_dir}/tmp/` for Python/SymPy/Z3 scripts): `{output_dir}`
+- Working root (use `{output_dir}/tmp/` for scratch files): `{output_dir}`
 
 ### Proof Structure & Mechanical Contracts
 Write `{output_file}` with:

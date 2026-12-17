@@ -234,6 +234,19 @@ def question_brief(out, limit=6):
                 still_open=len(revisit), revisit=revisit[:limit])
 
 
+def bank_entry(out, actor, data, cfg, state=None):
+    """A finding with proof: is a proposed bank lemma; only verification makes it verified."""
+    import settings
+    policy = settings.bank(cfg)
+    if not (isinstance(data.get("proof"), str) and data["proof"].strip()) or not policy["enabled"]:
+        return None
+    root, tag = (state.output_dir, (state.attempt, state.revision, state.proof)) if state else (out, (0, 0, 0))
+    return lemma_bank.add(root, actor, data["claim"], *tag, step=data.get("step") or "",
+                          scope=data.get("scope") or ("strategy" if state else "general"),
+                          max_per_call=policy["max_adds_per_call"], kind=data.get("kind") or "lemma",
+                          depends=(data.get("depends") or "").split(","))["id"]
+
+
 def save_note(out, actor, data, *, state=None, address=None, call=None, route=None):
     """Only the harness sets identity, scope and status. A note grants no authority."""
     if not isinstance(data, dict):

@@ -8,7 +8,8 @@ import locks
 import prompt_text
 import subprojects as sp
 
-CALL = re.compile(r"hybrid_strategist_([1-9][0-9]{0,8})")
+# Call names say who and what, never the mode; hybrid_ is the name older runs used.
+CALL = re.compile(r"(?:turn|hybrid)_strategist_([1-9][0-9]{0,8})")
 KINDS = ("message", "decision", "delegate")
 
 

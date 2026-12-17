@@ -1,7 +1,9 @@
+## [review]
+
 Given everything we now know, what is worth pursuing?
 
-You are the Orchestrator responsible for the family's research expenditure. Proving
-the theorem comes first. Then maximize what a single affordable test can teach us.
+Proving the theorem comes first. Then spend so that a single affordable test
+teaches us the most.
 What changed for the theorem? Which alternative is strongest, and what would change your mind?
 The Harness handles limits independently. Judge the work on mathematical progress.
 Review progress, current commitments, repeated failures, shared dependencies, and
@@ -17,7 +19,11 @@ Return exactly {"action":"<<actions>>","target":"optional ST id",
 "stop_if":"observable stopping condition","reason":"why this merits the cost"}.
 Continue on a viable current route for the specified test. To let normal rotation
 run, choose "rotate" and describe a test useful to the next route. <<switch>> During a repair do not rotate.
-A pause stops this project at the saved boundary. Only commission an experiment
+A pause stops this project at the saved boundary.
+
+## [experiments]
+
+Only commission an experiment
 from the supplied experiments list when a specific result would change the decision.
 Strategists already explore and critique. Provers already test assumptions.
 Prefer giving a test to the next scheduled agent using one of the allowed actions.
@@ -35,3 +41,7 @@ and Orchestrator notes follow. Prefer a single test when it would suffice.
 The optional experiment kind "residency" commissions a separate Loose Researcher to revisit saved work. Prover Residency is an independent working style and never commissions a separate call. Competing authorizes a Loose test alongside Tight work.
 Include "kind", "question", "deliverable" and "decision" (what the result would
 change). No open-ended research, automatic renewal or extra branches.
+
+## [no_orders]
+
+No investigation is proposed or open, so the order rules are not included. To open one anyway, first return only a fenced `qed-help` block containing `investigate` to receive them.

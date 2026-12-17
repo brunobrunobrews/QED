@@ -130,7 +130,7 @@ async def _run_one(runner, named: dict, item: dict, parent: str, out: str, cfg: 
         focus = board.directed_focus(out, "subagent") if out else ""
         if focus:
             prompt += "\n" + prompt_text.load("shared/subagent#focus") + "\n" + focus
-        with agent_runner.activity(**dict(agent_runner.current_activity(), subject=item["task"], task="Delegated task")):
+        with agent_runner.activity(**dict(agent_runner.current_activity(), subject=item["task"], task="Delegated task", helper_id=receipt)):
             result = await runner(agent_role_cfg=role, prompt=prompt, working_dir=named.get("working_dir"),
                                   config=named.get("config"), claude_opts=named.get("claude_opts"),
                                   tracker=named.get("tracker"), call_name=f"{parent}_subagent")

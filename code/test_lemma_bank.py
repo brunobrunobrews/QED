@@ -112,8 +112,7 @@ class StrategyBankTest(unittest.TestCase):
                      bank.cited_section(self.out, proof, "verifier", attempt=2)]:
             self.assertNotIn("private pentagon", text)
         self.assertIn("unavailable", prechecks.run(proof, "", {}, self.out, attempt=2)["report"])
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(bank._main(["--dir", self.out, "show", "L1", "--attempt", "2"]), 1)
+        self.assertNotIn("L1", bank.lookup(self.out, 2))
         bank.bump_round(self.out)
         bank.bump_round(self.out)
         self.reviewed_pair()

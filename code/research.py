@@ -364,13 +364,24 @@ async def _experiment(state, config, tracker, assignment, previous, failure, age
         _note(out,f"{state.branch} | {label} | Unverified finding. {result['result']}\nLimitations: {result['limitations']}")
 
 
-def review_task(chain):
+def review_task(chain, experiments=()):
+    """The decision rules that apply now: experiment rules only when experiments are offered."""
     options = "orchestrator/review_options#"
     actions = "child_actions" if chain else "root_actions"
     switch = "child_switch" if chain else "root_switch"
-    return prompt_text.load("orchestrator/research_review",
+    text = prompt_text.load("orchestrator/research_review#review",
                             actions=prompt_text.load(options + actions),
                             switch=prompt_text.load(options + switch))
+    return text + ("\n" + prompt_text.load("orchestrator/research_review#experiments") if experiments else "")
+
+
+def orders(out):
+    """Investigation order rules only when a proposal or an open question could be funded."""
+    import investigations
+    brief = knowledge.question_brief(out)
+    if investigations.portfolio(out) or brief["unassigned"] or brief["still_open"]:
+        return prompt_text.load("investigations#orders")
+    return prompt_text.load("orchestrator/research_review#no_orders")
 
 
 def instructions(out, branch, attempt):
@@ -430,7 +441,8 @@ async def _challenge(state, config, tracker, previous, failure, key, sid, path, 
         await safe_stop.checkpoint()
         if branch in strategies.steering(out) or family_chair.authority(out)[1] != chain:
             return
-        task = review_task(chain) + "\n" + prompt_text.load("investigations#orders")
+        offered = [k for k in record.get("offered", []) if k != "seminar"]
+        task = review_task(chain, offered) + "\n" + orders(out)
         task += "\n" + prompt_text.load("investigations#tight") + "\n" + prompt_text.load("shared/research_projects#tight") + "\n" + prompt_text.load("orchestrator/reconsider#review")
         if chain:
             task += " " + prompt_text.load("orchestrator/reconsider#delegated")
@@ -505,7 +517,7 @@ async def checkpoint(state, config, tracker, *, previous=None, failure=None):
             experiments=kinds, current=routes.get(sid,{}).get("status"))
         if "seminar" in kinds:
             packet["seminar_cost"] = seminar.estimate(agenda)
-        task = review_task(chain) + "\n" + prompt_text.load("investigations#orders")
+        task = review_task(chain, kinds) + "\n" + orders(out)
         task += "\n" + prompt_text.load("investigations#tight") + "\n" + prompt_text.load("shared/research_projects#tight")
         if chain:
             task += "\n" + prompt_text.load("orchestrator/review_options#delegated")

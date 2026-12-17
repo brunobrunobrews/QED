@@ -28,6 +28,17 @@ All modes use the same dispatcher, Board, notebooks, family Knowledge Bank, call
 
 A switch while stopped preserves the research history. Unfinished work from another mode stays parked until you return. Older parallel Loose runs resume the main session or the first branch (b1). Other drafts stay on disk. Parallel strategy slots apply to Tight work. The family call limit applies to all modes.
 
+### Provider conversations
+
+Tight, Hybrid and Loose reuse a recurring agent’s provider conversation across successful turns and ordinary Continue. An idle agent holds no model call. A new question reaches the saved conversation with current instructions and the current mailbox. On a compatible Hybrid turn, unchanged orientation and exchanges already in the conversation can stay out of the prompt.
+
+- Hybrid identifies a colleague by project and address. Different Key Provers have separate conversations.
+- Tight keeps the same prover through revisions of an attempt. Other branches, attempts and panel seats have their own histories. Loose keeps the lead’s session through revisions and referee feedback.
+- Standalone Board replies and restricted consultations have separate histories from work with project tools. A Seminar speaker can continue their own discussion through the rounds. A guest belongs to their home project.
+- Independent proof, lemma and adversarial checks, Strategy Judge assessments and isolated planning readings receive fresh contexts. A checker never resumes the prover’s conversation.
+
+A model or provider change, a different tool boundary, a manual rewind, a fork or a changed theorem starts a fresh conversation. If the CLI rejects a saved session, QED retries with the full current prompt and saved work. Provider retention and context limits still apply. The project files, Board and notebooks remain the durable record. A quota error follows the normal brake and retry policy.
+
 **Board → New thread** opens a discussion in either theme. Choose a recipient, add any other colleagues with @mentions, write the opening question and select **Open thread**. Directors can do this without joining the research team. Joined researchers can choose **Contribute** or **Direct**. A stopped project saves the discussion and delivers invitations on Start or Continue. Expand **Discussion** under a message to see the replies.
 
 ## Hybrid mode
@@ -117,8 +128,7 @@ for Run** for future guidance without prompting anyone.
 
 The **To** picker lists Roles, Agents (with route, step and task) and Groups. **Select on map** opens the strategy map from Discuss: click a route, then the agent
 to message. You can also start your message with an exact address. For example, `@key_prover_a8_r3_p1` means attempt 8, revision 3, proof 1.
-`@key_prover_j12` is the Key Prover the Orchestrator called in action 12 (`_b2` adds branch 2). A ping to a past assignment uses its saved
-correspondence and the role's configured model. It does not restore a provider's private session.
+`@key_prover_j12` is the Key Prover the Orchestrator called in action 12 (`_b2` adds branch 2). A ping uses the role’s configured model. A standalone Board reply can resume earlier Board replies at that address. It cannot inherit a private verification session.
 
 The Orchestrator can invite specific contributors, whole roles or the full family
 roster to a Seminar. In HITL you see the participants and estimated call count before

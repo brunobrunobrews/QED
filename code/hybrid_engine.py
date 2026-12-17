@@ -103,7 +103,7 @@ async def turn(out,cfg,tracker,row):
     if not cached:
         await safe_stop.checkpoint()
         await asyncio.to_thread(qed_tool.init_db,out,settings.harness_mode(cfg))
-        answer=await ask(out,cfg,tracker,row["role"],f"hybrid_{row['target']}_{row['number']}",
+        answer=await ask(out,cfg,tracker,row["role"],f"turn_{row['target']}_{row['number']}",
                          commands.prompt(out,cfg,row),data.get("question") or row.get("watch") or row["kind"],
                          row=row,address=row["target"],assignment=row["kind"])
         cached=dict(text=answer or "")
@@ -207,9 +207,12 @@ async def turn(out,cfg,tracker,row):
 async def perform(out,cfg,tracker,prompts,opts,row,pipeline):
     kind,d,n=row["kind"],row["data"],row["number"]
     if kind in ("tight","loose"):
-        import hybrid_tool
-        with agent_runner.use(hybrid_tool.guided(out,cfg,row,agent_runner.current())):
+        import qed_mailbox
+        token=qed_mailbox.LEADER.set((out,cfg,row))
+        try:
             proof=await pipeline()
+        finally:
+            qed_mailbox.LEADER.reset(token)
         if hitl.active_gate(out) or strategies.paused(out):
             row.update(state="pipeline_wait",result="Awaiting a pipeline decision.")
         elif proof and proof.strip():
@@ -245,22 +248,8 @@ async def perform(out,cfg,tracker,prompts,opts,row,pipeline):
         projects.report(out,d.get("claim") or d["body"],d.get("why") or d["body"],
                         conditions=d.get("conditions"),evidence=d["evidence"])
         result="Reported to parent."
-    elif kind=="verify":
-        result=await evidence.verify(out,cfg,tracker,d)
-    elif kind=="adversarial":
-        if not settings.research(cfg,out)["adversarial"]:
-            raise ValueError("Adversarial review disabled.")
-        result=await private_review.challenge(dict(working_dir=out,config=cfg,tracker=tracker),d)
-    elif kind=="strategize" and d.get("independent"):
-        result=await chair.independent(out,cfg,tracker,n,d.get("seat",1))
-    elif kind in ("strategize","decompose"):
-        result=await private_review.plan(out,cfg,tracker,kind,d)
-    elif kind=="literature":
-        if not d.get("question"):
-            raise ValueError("Supply question: and context:.")
-        role="literature_survey"
-        result=await ask(out,cfg,tracker,role,f"hybrid_literature_survey_{n}",
-                         commands.assemble(role,d["question"],d,prompt_text.load("hybrid/questions#sources")),d["question"])
+    elif kind in commands.PRIVATE:
+        result=await private(out,cfg,tracker,n,kind,d)
     elif kind=="seminar":
         spec={}
         peers=d.get("with",[])
@@ -278,6 +267,25 @@ async def perform(out,cfg,tracker,prompts,opts,row,pipeline):
     else:
         raise ValueError("Unknown execution kind "+kind)
     row.update(result=result,state="done")
+
+
+async def private(out,cfg,tracker,n,kind,d):
+    """A private check, queued by a final fence or requested live through the mailbox."""
+    if kind=="verify":
+        return await evidence.verify(out,cfg,tracker,d)
+    if kind=="adversarial":
+        if not settings.research(cfg,out)["adversarial"]:
+            raise ValueError("Adversarial review disabled.")
+        return await private_review.challenge(dict(working_dir=out,config=cfg,tracker=tracker),d)
+    if kind=="strategize" and d.get("independent"):
+        return await chair.independent(out,cfg,tracker,n,d.get("seat",1))
+    if kind in ("strategize","decompose"):
+        return await private_review.plan(out,cfg,tracker,kind,d)
+    if not d.get("question"):
+        raise ValueError("Supply question: and context:.")
+    role="literature_survey"
+    return await ask(out,cfg,tracker,role,f"turn_literature_survey_{n}",
+                     commands.assemble(role,d["question"],d,prompt_text.load("hybrid/questions#sources")),d["question"])
 
 
 async def run_one(out,cfg,tracker,prompts,opts,pipeline,row):
@@ -337,7 +345,7 @@ async def close(out,cfg,tracker,row):
     report_path=Path(out,"research","final-report.md")
     if not report_path.exists():
         await safe_stop.checkpoint()
-        report=await ask(out,cfg,tracker,"teacher","hybrid_teacher_closeout",
+        report=await ask(out,cfg,tracker,"teacher","turn_teacher_closeout",
             commands.assemble("teacher",prompt_text.load("hybrid/watch#close"),
                 dict(proof=proof,account=db.read(db.root(out),"account"),recent=knowledge.recent(out,12),
                      outstanding=[r["data"] for r in db.rows(out) if r["state"]=="withdrawn"]),
@@ -434,8 +442,8 @@ async def ask(out,cfg,tracker,role,call_name,prompt,task,*,row=None,**activity):
                 tracker=tracker,call_name=call_name,instructions=None)
     with agent_runner.activity(handle=role,mode=settings.research_mode(cfg),task=task,**activity):
         if row:
-            import hybrid_tool
-            return await hybrid_tool.call(out,cfg,row,params,agent_runner.current())
+            import qed_mailbox
+            return await qed_mailbox.call(out,cfg,row,params,agent_runner.current())
         return await agent_runner.current()(**params)
 
 

@@ -12,10 +12,10 @@ Perform **detailed mathematical verification** of every deduction in `{proof_fil
 - Additional verification rules (if non-empty, enforce strictly): `{additional_verify_rule_global_file}`
 - Output report: `{output_file}`
 - Error log (only if a tool/file error blocks verification): `{error_file}`
-- Working root (use `{output_dir}/tmp/` for Python/SymPy/Z3 spot checks): `{output_dir}`
+- Working root (use `{output_dir}/tmp/` for scratch files): `{output_dir}`
 
 ### Verification Standard
-1. Check every logical step, algebraic manipulation, inequality, quantifier scope, edge case, and external citation hypothesis. Use Python/SymPy/Z3 via Bash whenever helpful to test identities or search for counterexamples.
+1. Check every logical step, algebraic manipulation, inequality, quantifier scope, edge case, and external citation hypothesis. Where you have a shell, use Python whenever helpful to test identities or search for counterexamples.
 2. Classify every defect strictly as:
    - **Critical Error:** A false claim, invalid deduction, counterexample, or broken hypothesis.
    - **Justification Gap:** A plausible or likely true claim lacking sufficient proof.

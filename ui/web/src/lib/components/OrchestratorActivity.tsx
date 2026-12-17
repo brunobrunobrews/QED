@@ -196,7 +196,7 @@ export function OrchestratorActivity({ projectId, version, calls, now, running, 
           </div>
         </li>}
         {steps.map(step => <Decision key={step.number} projectId={projectId} version={version} step={step} running={running}
-          call={calls.find(c => c.call === 'hybrid_strategist_' + step.number)} formatDuration={formatDuration}
+          call={calls.find(c => c.call === 'turn_strategist_' + step.number || c.call === 'hybrid_strategist_' + step.number)} formatDuration={formatDuration}
           open={open === step.number} toggle={() => setOpen(open === step.number ? null : step.number)} />)}
         {!now && !steps.length && <li className="muted">No saved decisions yet.</li>}
       </ol>}

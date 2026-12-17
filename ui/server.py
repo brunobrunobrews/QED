@@ -1219,7 +1219,8 @@ def fork_project(out_dir: str, option: dict) -> str:
         dest,
         ignore=shutil.ignore_patterns(".ui_pid", "heartbeat.json", USAGE_LIMIT_FILE,
                                      ".qed-stop", ".qed-stop-state", ".qed-stop.lock", ".qed-parallel.json",
-                                     "methodology", "subprojects", "subproject_origin.json", "subproject_result.json"),
+                                     "methodology", "provider-sessions", "resumable_calls.json",
+                                     "subprojects", "subproject_origin.json", "subproject_result.json"),
     )
     prepare_resume(dest, option)
     # The attachment index uses absolute paths. Rebuild it for this copy.

@@ -628,7 +628,7 @@ or jump to <a href="#memory">the Knowledge Bank and Brief</a> and <a href="#semi
 <tr><td>Records</td><td><code>note</code> <code>finding</code> <code>checkpoint</code> <code>observe</code> <code>python</code> <code>sql</code></td><td>A notebook page, a scoped claim, a handoff, a note for the Methodologist, or a computation.</td></tr>
 <tr><td>Orchestrator only</td><td><code>prioritize</code> <code>redirect</code> <code>submit</code> <code>report</code> <code>pause</code> <code>end-sitting</code></td><td>Programme decisions. <code>submit</code> sends a complete proof to independent structural and detailed checks.</td></tr>
 </tbody></table></div>
-<p>Each prompt has three parts: the question with its material, what answers it, and a reference section with the handbook. The material includes the 30 latest Board messages to the colleague's address or role, its notebook and recent family results. While a turn runs, a colleague with a shell can read new mail and send nonblocking messages through its live mailbox (<code>inbox.json</code>). The effect of every command is saved under its own receipt, so Continue never repeats it. A reply without <code>qed</code> blocks is read with the older <code>board-post</code> protocol.</p>
+<p>Each prompt has three parts: the question with its material, what answers it, and a reference section with the handbook. The material counts the Board messages to the colleague's address or role (<code>mail</code> pages through them 30 at a time), with its notebook and recent family results. The Orchestrator also sees the running work and, only when it changed since the previous sitting or may be stale, the Teacher's account; Tight's state is a lookup (<code>context tight</code>). While a turn runs, a colleague with a shell can read new mail and send nonblocking messages through its live mailbox (<code>inbox.json</code>). It lists every message that arrived during the turn with its delivery receipt, and the prompt asks the agent to check it at the start, regularly while working and before replying. Tight and Loose agents that Hybrid runs read only this mailbox. The effect of every command is saved under its own receipt, so Continue never repeats it. A reply without <code>qed</code> blocks is read with the older <code>board-post</code> protocol.</p>
 <h2 id="hybrid-delivery">How a message reaches a colleague</h2>
 <p>The dispatcher reads new Board messages in order from a saved cursor. For each addressed colleague it keeps one delivery receipt: <i>pending</i>, then <i>delivered</i> when a turn starts with it, then <i>acknowledged</i> or <i>answered</i>. Withdrawing a request cancels its receipt, but an answered receipt stays answered.</p>
 <ul>
@@ -694,7 +694,7 @@ Methodologist can compare reported work and tool requests across turns.</p>
   <rect class="box" x="165" y="188" width="380" height="78" rx="12" style="stroke:#7aa2ff"/>
   <text class="zt" x="181" y="210">DIRECT TOOLS + CONCURRENT SQLITE DB</text>
   <text class="sm" x="181" y="230">Bash (Python/SymPy/Z3/Sage) · WebSearch · Files</text>
-  <text class="sm" x="181" y="248">qed_tool.py db (WAL workspace.db) · verify · ask-human · checkpoint</text>
+  <text class="sm" x="181" y="248">live inbox: sql (WAL workspace.db) · verify --draft · finding · checkpoint</text>
 
   <path class="ar" d="M220 68 L258 68" marker-end="url(#al)" style="stroke-dasharray:4 4"/>
   <path class="ar" d="M530 68 L573 68" marker-end="url(#al)"/>
@@ -1244,7 +1244,7 @@ So it is handled apart from ordinary errors, which are retried (30 s, 60 s, 120 
   <tr><td><code>hybrid_dispatch.py</code></td><td>Board routing from a saved cursor, delivery receipts (<code>receipt</code>, <code>advance</code>), seats, wake events and continuation scheduling.</td></tr>
   <tr><td><code>hybrid_store.py</code></td><td>Execution records in <code>research/hybrid/</code>: jobs, approvals, human participation and the overview the interface shows.</td></tr>
   <tr><td><code>hybrid_commands.py</code> · <code>hybrid_actions.py</code></td><td>The <code>qed</code> command grammar, the three-part prompt, lookups and seat mail; command effects with authority checks and replayable receipts.</td></tr>
-  <tr><td><code>hybrid_tool.py</code> · <code>hybrid_evidence.py</code></td><td>The live mailbox during a turn; versioned evidence records and the watchers (extractor, Cartographer, Connector, Teacher, Strategists).</td></tr>
+  <tr><td><code>qed_mailbox.py</code> · <code>hybrid_evidence.py</code></td><td>The live mailbox of every working call, in every mode: requests written into the turn folder are answered in <code>inbox.json</code> during the turn; versioned evidence records and the watchers (extractor, Cartographer, Connector, Teacher, Strategists).</td></tr>
   <tr><td><code>hybrid_chair.py</code> · <code>migrate_hybrid.py</code></td><td>Programme snapshot, single consultations, independent readings and proof acceptance; offline preview and migration of older Hybrid records.</td></tr>
   <tr><td><code>family_chair.py</code> · <code>family_capacity.py</code></td><td>Family authority and HITL review across a project tree; shared provider slots and per-call wrap-up messages.</td></tr>
   <tr><td><code>live_mail.py</code> · <code>decision_inbox.py</code> · <code>launch_guard.py</code></td><td>Tight and Loose live inboxes in <code>board/live/</code>; human guidance for one Orchestrator decision; Board delivery before a launch.</td></tr>
@@ -1255,8 +1255,9 @@ So it is handled apart from ordinary errors, which are retried (30 s, 60 s, 120 
   <tr><td><code>live_branches.py</code> · <code>model_handoff.py</code> · <code>repair_comparison.py</code> · <code>prompt_text.py</code></td><td>The pool of concurrent proof lines for Tight and Loose; notes after a model switch; comparisons of successive plans; editable prompts read on use.</td></tr>
   <tr><td><code>research_landscape.py</code> · <code>research_projects.py</code></td><td>Evidence selection, family review, research children, assignment promotion and mode handoffs.</td></tr>
   <tr><td><code>loose_research.py</code></td><td>Requests for Tight stages, investigations and subprojects from a Loose session.</td></tr>
-  <tr><td><code>loose_prover.py</code></td><td>Loose Mode orchestrator: optional brainstorm, persistent warm-resumed session(s), independent referee verification loop.</td></tr>
-  <tr><td><code>qed_tool.py</code></td><td>Loose Mode CLI &amp; WAL-mode SQLite workspace DB (<code>db</code>, <code>verify</code>, <code>ask-human</code>, <code>checkpoint</code>).</td></tr>
+  <tr><td><code>provider_sessions.py</code></td><td>Each recurring agent can resume a provider conversation across turns and Continue. Branches, colleagues and restricted discussions have distinct histories. Independent checks start fresh.</td></tr>
+  <tr><td><code>loose_prover.py</code></td><td>One continuing Key Prover, optional brainstorm and an independent referee loop.</td></tr>
+  <tr><td><code>qed_tool.py</code></td><td>The referee behind <code>verify --draft</code> and the milestone recorder; no command line of its own (agents use the live inbox).</td></tr>
   <tr><td><code>proof_writeup.py</code></td><td>Stage 1.5 proof writeup &amp; simplification: archives raw proof, inlines bank lemmas, polishes + exports <code>.tex</code>, runs referee gate.</td></tr>
   <tr><td><code>subprojects.py</code></td><td>Validates Orchestrator requests, saves evidence and reserves the waiting branch.</td></tr>
   <tr><td><code>safe_stop.py</code></td><td>Tracks stop ownership and enforces group cancellation at checkpoints.</td></tr>
@@ -1268,7 +1269,7 @@ So it is handled apart from ordinary errors, which are retried (30 s, 60 s, 120 
   <tr><td><code>attempt_store.py</code> · <code>locks.py</code></td><td>Attempt/revision/proof layout and the locked status record (<code>status.json</code>, rendered to <code>STATUS.md</code>); the run-folder file lock (sync and async) and its declared lock order.</td></tr>
   <tr><td><code>institution.py</code></td><td>Search older family decisions, recover previous next steps and verify selected records.</td></tr>
   <tr><td><code>knowledge.py</code> · <code>research.py</code> · <code>seminar.py</code> · <code>private_review.py</code></td><td>Family Knowledge Bank, Orchestrator reviews, focused research and isolated evidence checks.</td></tr>
-  <tr><td><code>branches.py</code> · <code>lemma_bank.py</code> · <code>board.py</code> · <code>ledger.py</code></td><td>Parallel branch registry, pull-based lemma bank, @mention message board, and <code>qed:</code> provenance ledger.</td></tr>
+  <tr><td><code>branches.py</code> · <code>lemma_bank.py</code> · <code>board.py</code> · <code>ledger.py</code></td><td>Parallel branch registry, pull-based lemma bank (written only by a <code>finding</code> with a proof, as proposed; only a verification makes an entry verified), @mention message board, and <code>qed:</code> provenance ledger.</td></tr>
   <tr><td><code>prechecks.py</code> · <code>model_runner.py</code> · <code>smoke_test.py</code></td><td>Zero-token pre-checks, unified Claude/Codex/Gemini CLI runner (warm <code>--resume</code>, quota wait, heartbeat), and smoke checks.</td></tr>
 </table>
 <h3>ui/ &amp; ui/web/ — the React 19 interface</h3>

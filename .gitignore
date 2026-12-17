@@ -311,6 +311,7 @@ __pycache__/
 /test/
 docs/*
 !docs/hybrid-institution.md
+!docs/agent-prompt-review.md
 !docs/adr/
 !docs/adr/*.md
 !docs/architecture.html

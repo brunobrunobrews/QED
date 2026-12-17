@@ -190,10 +190,13 @@ async def run_turn(runner, call, file, decision):
     root = (file.parents[2] if file and CHAT.get() == file else
             call["working_dir"] if decision else model_runner.run_dir())
     prompt = call["prompt"]
+    import qed_mailbox
+    # The listener still records delivery; a call with a live mailbox reads the same messages there.
+    shown = file and not qed_mailbox.attached(call)
     while True:
         token = CURRENT.set(file)
         try:
-            result = await runner(**dict(call, prompt=prompt + (guidance(file) if file else "")))
+            result = await runner(**dict(call, prompt=prompt + (guidance(file) if shown else "")))
         finally:
             CURRENT.reset(token)
         result, answered = collect(root, file, number, result)

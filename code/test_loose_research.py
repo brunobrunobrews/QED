@@ -87,7 +87,7 @@ class Team(unittest.IsolatedAsyncioTestCase):
         order = dict(self.question,op="authorize",owner="key_prover",reason="stalled",scope="parity",
                      claim="Odd",assumptions="n=3",test="count",success="use",failure="move on")
         self.runner.script["loose_prover_main_r1"] = [block("tight",dict(stage="investigate",orders=[order])),"Final"]
-        self.runner.script["hybrid_key_prover"] = "A witness"
+        self.runner.script["investigation_key_prover"] = "A witness"
         await loose_prover.run_loose_prover(**self.params)
         self.assertEqual(investigations.portfolio(self.out)[0]["latest"],"A witness")
         self.assertIn("A witness",self.runner.calls[-1]["prompt"])

@@ -525,6 +525,38 @@ All of these are deterministic, on by default and switchable
 - **Slim prompts.** The Tight prompts were cut by about 80%, removing shouting,
   caution boosters, unparsed rituals, and the proof-writing manual for agents
   that do not prove.
+- **Capabilities on request.** Every Tight and Loose working call used to carry
+  about 10,000 characters describing everything an agent *could* do (Residency,
+  records, Knowledge Bank, messages, planning, checks, tools, the role list).
+  Each call now gets one line per capability that applies to it, naming the
+  block and its fields (`prompts/shared/index.md`). The full rules and examples
+  come back on request with a `qed-help` block. Calls without tools keep the
+  full text. A Key Prover prompt went from about 15k to 5k characters.
+- **Requests without extra turns.** Every working call in every mode has a live
+  mailbox (`code/qed_mailbox.py`). The agent writes a `qed` command to
+  `requests/NAME.qed` in its turn folder and reads the answer in `inbox.json`
+  while it keeps working; slow checks answer when ready. A calculation, rule
+  lookup or Teacher question used to cost a whole provider call. It works
+  without a shell, since every provider can write and read files.
+- **One command language and four records.** Tight, Loose and Hybrid agents
+  all use Hybrid's `qed` verbs, and record work the same way: `finding`
+  (a claim; with `proof:` it is proposed to the Bank, and only `verify` makes
+  it verified), `checkpoint`, `note` and `observe`. Proposals are `start
+  investigation` and `start project`. The referee is `verify --draft FILE`.
+  The `qed_tool.py` and `lemma_bank.py` command lines are gone.
+- **Prompts lead with the question.** A Tight or Loose prompt starts with the
+  task and ends with reference; a Hybrid turn names who asked, labels its
+  material without internal IDs, and says where the reply goes. Later turns
+  of a provider session skip blocks that are unchanged since the last turn.
+- **Rules that apply now.** The Tight Orchestrator is told once that it
+  decides the run's next step (no reviewer language). Experiment and
+  investigation order rules appear only when something can be commissioned or
+  funded; otherwise it can ask for them with `qed-help`. The Hybrid
+  Orchestrator opens each sitting with one line per new result, waiting
+  question and @human message since its last sitting.
+- **Call names say who and what.** Colleague turns are `turn_<role>_<n>`,
+  funded investigations `investigation_<role>_<id>_<n>`; the mode is shown
+  from the run. Older `hybrid_` names are still read.
 - **Loose Mode** skips planning, split provers and regulator calls entirely.
 - **Measurement.** `TOKEN_USAGE.md` records cache reads and writes, thinking
   tokens, tool turns, web searches and estimated cost per agent, across

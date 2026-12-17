@@ -130,7 +130,10 @@ async def with_tools(runner, args, kwargs, *, read_only=False):
 
     import live_mail
     import decision_inbox
+    import qed_mailbox
     from contextlib import nullcontext
+    if not read_only:
+        runner = qed_mailbox.equip(runner)
 
     async def equipped(*a, **kw):
         named = arguments(a, kw)

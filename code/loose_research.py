@@ -31,6 +31,17 @@ class Gate:
         return hitl.should_pause(root, cfg, self.kind, self.key)
 
 
+def returned(item):
+    """One returned request as labelled text: what was asked, then each part of the result."""
+    request = item["request"]
+    lines = [f"### {request.get('stage', 'request').capitalize()}: {request.get('question', '')}".rstrip(": ")]
+    result = item["result"] if isinstance(item["result"], dict) else dict(result=item["result"])
+    for key, value in result.items():
+        body = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=1)
+        lines.append(f"{key.replace('_', ' ').capitalize()}:\n{body}")
+    return "\n".join(lines)
+
+
 def parse(reply):
     if not reply.startswith("```qed-tight"):
         return None
@@ -97,11 +108,12 @@ class Round:
         return ""
 
     def instructions(self):
-        text = prompt_text.load("loose/research") + "\n" + prompt_text.load("investigations#orders")
+        # The Orchestrator's order rules arrive on request (help investigate), not in every round.
+        text = prompt_text.load("loose/research")
         text += "\n" + json.dumps(dict(investigations=investigations.portfolio(self.root),projects=rp.portfolio(self.root),
                                     questions=knowledge.question_brief(self.root)), ensure_ascii=False)
         if self.data["results"]:
-            text += "\n" + prompt_text.load("loose/research_results") + "\n" + json.dumps(self.data["results"],ensure_ascii=False)
+            text += "\n\n" + prompt_text.load("loose/research_results") + "\n\n" + "\n\n".join(map(returned, self.data["results"]))
         return text
 
     async def execute(self, cfg, prompts, opts, tracker):

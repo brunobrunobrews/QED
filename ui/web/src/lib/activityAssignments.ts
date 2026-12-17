@@ -17,8 +17,9 @@ export function assignmentLabel(entry: Entry): string {
   // Helpers inherit their parent's activity metadata but perform a separate job.
   if (call.endsWith('_subagent')) return '';
   if (job.assignment) return labels[job.assignment] || '';
-  // Old ledgers and runners used the same hybrid_ prefix for three different jobs.
-  if (call.startsWith('hybrid_')) {
+  if (call.startsWith('investigation_')) return labels.investigation;
+  // turn_ names a colleague turn; old ledgers used hybrid_ for three different jobs.
+  if (call.startsWith('turn_') || call.startsWith('hybrid_')) {
     if (/_Q[\da-f]{20}_\d+$/.test(call)) return labels.investigation;
     if (/^Hybrid · @/.test(task)) return labels.consultation;
     if (/^Hybrid branch · /.test(task) || /_j\d+_b\d+_\d+$/.test(call)) return labels.research_branch;

@@ -172,14 +172,13 @@ async def _run_optional_brainstorm(
     return ""
 
 
-def revision_prompt(*, problem_file, proof_file, prev_report, work_dir, workspace_db, qed_tool_path,
+def revision_prompt(*, problem_file, proof_file, prev_report, work_dir, workspace_db,
                     g_note="", context="") -> str:
     """A live provider change can turn any revision into a cold start, so a
     revision repeats the human brief and ideas the first round gave."""
     return prompt_text.load(
         "loose/revisions#revision", problem_file=problem_file, proof_file=proof_file,
-        prev_report=prev_report, work_dir=work_dir, workspace_db=workspace_db,
-        qed_tool_path=qed_tool_path, g_note=g_note) + context
+        prev_report=prev_report, work_dir=work_dir, workspace_db=workspace_db, g_note=g_note) + context
 
 
 async def _run_branch(
@@ -205,7 +204,6 @@ async def _run_branch(
     os.makedirs(work_dir, exist_ok=True)
     workspace_db = qed_tool.init_db(output_dir, "loose")
     proof_file = os.path.join(output_dir, "proof.md") if branch == "main" else os.path.join(work_dir, "proof.md")
-    qed_tool_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qed_tool.py")
     loose_skill = _read(LOOSE_SKILL_PATH)
 
     brief_path = os.path.join(output_dir, "human_help", "strategist_brief.md")
@@ -233,7 +231,7 @@ async def _run_branch(
         bstate["last_completed_round"] = max(0,int(bstate.get("last_completed_round",1))-1)
         bstate["pending_verification"] = bstate["last_completed_round"] + 1
         bstate["verified"] = False
-    session = {key: bstate.get(key) for key in ("session_id", "session_model", "session_started")}
+    session = {key: bstate.get(key) for key in ("session_id", "session_model", "session_started", "session_provider")}
     start_round = max(1, int(bstate.get("last_completed_round", 0)) + 1)
 
     def _persist_branch(**patch: Any) -> None:
@@ -287,7 +285,6 @@ async def _run_branch(
                     proof_file=proof_file,
                     brief_section=brief_section,
                     ideas_section=ideas_section,
-                    qed_tool=qed_tool_path,
                     output_dir=output_dir,
                 )
             else:
@@ -298,7 +295,7 @@ async def _run_branch(
                 prompt = revision_prompt(
                     problem_file=problem_file, proof_file=proof_file,
                     prev_report=prev_report, work_dir=work_dir, workspace_db=workspace_db,
-                    qed_tool_path=qed_tool_path, g_note=g_note,
+                    g_note=g_note,
                     context=brief_section + ideas_section)
 
 

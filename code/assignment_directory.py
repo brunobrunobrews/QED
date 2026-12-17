@@ -66,7 +66,7 @@ def _address(entry):
     return board.address(job.get("address")) or board.address(entry.get("call", ""))
 
 
-def describe(out, *, extra=(), only=None):
+def describe(out, *, extra=(), only=None, you=None):
     """Index exact revisions, Hybrid jobs and messages, including pre-briefed addresses."""
     root = Path(out)
     hb = sp.read_object(root / "heartbeat.json")
@@ -99,7 +99,8 @@ def describe(out, *, extra=(), only=None):
         activity = entry.get("activity") or {}
         task = _label(activity.get("task"))
         # Plain words for the reader: running now, already ran, or briefed before it exists.
-        state = "working now" if addr in active else "earlier work" if entry else "not started"
+        state = ("you, working now" if addr == you else "working now" if addr in active
+                 else "earlier work" if entry else "not started")
         match = re.fullmatch(r".+_a(\d+)_r(\d+)_p(\d+)", addr)
         parts = []
         if match:
@@ -123,14 +124,15 @@ def describe(out, *, extra=(), only=None):
         if not parts:
             continue
         if not parts[-1]:
-            parts[-1] = "no task yet" if state == "not started" else "task details unavailable"
+            parts[-1] = ("this call" if addr == you else "no task yet" if state == "not started"
+                         else "task details unavailable")
         labels[addr] = " · ".join(str(x) for x in [state, *parts] if x)
     return labels
 
 
-def render(out, *, extra=(), only=None):
-    labels = describe(out, extra=extra, only=only)
+def render(out, *, extra=(), only=None, you=None):
+    labels = describe(out, extra=extra, only=only, you=you)
     if not labels:
         return ""
     rows = "\n".join(f"- @{addr}\n  {description}" for addr, description in labels.items())
-    return "\n" + prompt_text.load("collaboration/addresses", assignments=rows) + "\n"
+    return "\n" + prompt_text.load("shared/index#addresses", assignments=rows) + "\n"

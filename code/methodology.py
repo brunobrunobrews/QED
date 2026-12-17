@@ -3,7 +3,7 @@ import asyncio
 import json
 from pathlib import Path
 import re
-import tempfile
+import provider_sessions
 
 import board
 import chair_branch
@@ -74,12 +74,12 @@ class Usage:
                                seconds=round(elapsed, 1), provider=provider, model=model))
 
 
-async def ask(cfg, packet, tracker, number):
+async def ask(cfg, packet, tracker, number, out=None):
     role = roles.agent(cfg, "methodologist")
     provider, opts = model_runner.resolve_agent_provider_config(cfg, role)
     opts.update(tools=[], permission_mode="plan", approval_mode="plan", _methodologist=True,
                 call_timeout_seconds=min(float(opts.get("call_timeout_seconds") or 600), 600))
-    with tempfile.TemporaryDirectory(prefix="qed-methodologist-") as scratch:
+    with provider_sessions.restricted(out or ".", "methodologist", isolated=not out, prefix="qed-methodologist-") as scratch:
         claude = None
         if provider == "claude":
             claude = model_runner.make_claude_options(opts, scratch)
@@ -123,7 +123,8 @@ async def review(out, cfg, notes, edits, guard, tracker, receipt, runner=None):
     for number in range(1, 4):
         guard()
         packet["inspection_turns_left"] = 3 - number if edits else 0
-        row = unpack(await (runner or ask)(cfg, packet, tracker, number))
+        row = unpack(await (runner(cfg, packet, tracker, number) if runner
+                            else ask(cfg, packet, tracker, number, out)))
         if row.get("action") != "inspect":
             break
         paths = row.get("paths")

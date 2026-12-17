@@ -15,6 +15,12 @@ format](loose/research.md), [assignment context](loose/assignment.md) and
 lets research agents submit process notes. Private JSON calls use the observation field in
 [private reviews](shared/private_review.md). The Methodologist owns source inspection and proposals.
 
+Working calls in Tight and Loose get one line per capability from the
+[capability index](shared/index.md). Each line names the block and its fields. The
+full section is returned when an agent sends a `qed-help` block with the topic
+(`code/agent_workspace.py`, `HELP`). Edit the full sections for detailed rules and the
+index for what every call sees. Private calls without tools still receive the full text.
+
 For questions arising outside an assignment, edit [Residency](shared/residency.md) and
 [private reviews](shared/private_review.md). The [investigation instructions](investigations.md)
 cover commissioning a test with a source ID. See the [Hybrid map](../docs/hybrid-map.svg).
@@ -25,25 +31,23 @@ The commissioned reader receives no question supplied by the Orchestrator.
 
 ## What a Hybrid turn sees
 
-Every Hybrid turn, the Orchestrator's included, is one prompt in three parts, built by
-`prompt` and `assemble` in [hybrid_commands.py](../code/hybrid_commands.py):
+Public research turns use `prompt` and `assemble` in [hybrid_commands.py](../code/hybrid_commands.py).
 
-1. **The question.** The role's standing question from [questions](hybrid/questions.md),
-   the turn's own question and its material: the theorem, the Brief, the inputs, the
-   latest answers, the last four exchanges, recent notebook pages, the 30 latest Board
-   messages to the seat's address or role, the human's availability, the Teacher's
-   account, capacity and recent family results. The Orchestrator also receives the
-   programme snapshot ([hybrid_chair.snapshot](../code/hybrid_chair.py), with Tight's live
-   state from [pipeline_advice](../code/pipeline_advice.py)) and the family's open work.
-2. **What answers it.** The return rules in [questions](hybrid/questions.md): `return`,
-   or `review` for a private check.
-3. **Reference.** The [handbook](hybrid/handbook.md), [human help](hybrid/help.md) when a
-   human is available, the residency or focused-prover note for provers, the seat's
-   address, and the [Orchestrator](hybrid/orchestrator.md) or a [watch](hybrid/watch.md)
-   section by role.
+1. **The question.** The role’s standing question from [questions](hybrid/questions.md), the current work, theorem, Brief and relevant inputs. A specific incoming question travels with its turn even when it has left the latest mail page. Continuations include the recent exchange and replies. The Orchestrator also sees current work and Tight’s position.
+2. **What would count as progress?** The `return` section describes possible conclusions. Independent reviews have their own evidence and response format.
+3. **Reference.** [Opening](hybrid/opening.md) introduces capabilities, the seat, leadership and prover latitude. Watchers also receive their [specialty](hybrid/watch.md). The full [handbook](hybrid/handbook.md) is available through `help`. The Orchestrator can use `help orchestrator` and `context` to find detailed records such as `context tight`, `context child_briefs` and `context previous`. All public research colleagues have `context teacher`, `context recent` and `history`.
 
-While the turn runs, the `live` section of [help](hybrid/help.md) explains the mailbox.
-Nothing else is appended. Every Hybrid call goes through `hybrid_engine.ask`.
+### Provider continuity
+
+The runner distinguishes a new question for a returning agent from retrying an interrupted call. [Provider sessions](../code/provider_sessions.py) scopes conversations by project and agent, verifies the model and permissions, and serializes access. For a warm Hybrid conversation, the opening question and new evidence still travel with the current mailbox. The same theorem, Brief, prior exchanges and reference can be omitted. Changing the orientation or losing the session restores the full prompt. Independent checks always receive their own evidence packet.
+
+### Live files and earlier mail
+
+[Hybrid help](hybrid/help.md) describes `inbox.json`, which every working call has in every mode (verifiers, the Regulator and private checks stay isolated). An agent asks by writing one `qed` command to `requests/NAME.qed` in its turn folder; the Harness answers under `answers.NAME` while the call runs, so lookups, calculations and checks cost no extra turn. `new` lists every message since the turn began, with its delivery receipt. Agents are asked to check it at the start, regularly and before replying, but choose when to read it. Such calls get no `qed-python`, `qed-help` or similar fence instructions; old fences are still answered. The inbox line itself is written by `qed_mailbox.py` (`INBOX`), because compact turns and retries look for it. The file goes away after that call. Reading the file does not acknowledge a message or resume a provider session.
+
+Every mode records work with the same four `qed` records: `finding` (with `proof:` it is proposed to the Bank; only `verify` makes it verified), `checkpoint`, `note` and `observe`. Order rules (`investigations#orders`) and experiment rules (`orchestrator/research_review#experiments`) are sent only when they apply; otherwise `help investigate` in the live inbox, or a `qed-help` block in a decision call, returns them.
+
+The latest page contains up to 30 Board posts addressed to the seat or its role. The `earlier` count and `older` lookup lead to older pages, for example `mail before M52`. Each page excludes the given ID, so a new arrival cannot shift the boundary. Earlier pages are available on demand. The Harness does not automatically send another batch. Public research agents without shell access can use the same lookup in a `qed` fence. Native Tight and Loose calls also receive unread guidance through their existing cursors.
 
 ## Which file to edit
 
@@ -96,4 +100,4 @@ is the Key Prover in a persistent session. Its filename is retained for compatib
 
 ## Hybrid institution
 
-Public Hybrid turns combine the standing question in [questions](hybrid/questions.md), the current evidence and stopping condition, and the [handbook](hybrid/handbook.md). The [Orchestrator](hybrid/orchestrator.md), [watchers](hybrid/watch.md) and [command help](hybrid/help.md) supply role-specific material. Private review gets only the mathematical packet and its answer format. Tight and Loose keep their own prompts.
+Public Hybrid turns combine [questions](hybrid/questions.md), current evidence and the short [opening reference](hybrid/opening.md). [Watchers](hybrid/watch.md) also receive their specialty. The [handbook](hybrid/handbook.md), [Orchestrator reference](hybrid/orchestrator.md) and [command help](hybrid/help.md) are available on demand. Private review gets only the mathematical packet and its answer format. Tight and Loose keep their own prompts.

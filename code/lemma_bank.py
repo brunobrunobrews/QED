@@ -21,12 +21,10 @@ Proofs cite a bank lemma as ``[[bank:L3]]``.
 from __future__ import annotations
 
 import prompt_text
-import argparse
 import json
 import math
 import os
 import re
-import sys
 from datetime import datetime
 
 import attempt_store
@@ -515,12 +513,6 @@ def ask(output_dir: str, question: str, attempt: int, k: int = 5) -> str:
 # Prompt sections (each is empty when there is nothing to say)
 # ---------------------------------------------------------------------------
 
-def _cli(output_dir: str) -> str:
-    py = sys.executable.replace("\\", "/")
-    script = os.path.abspath(__file__).replace("\\", "/")
-    return f'"{py}" "{script}" --dir "{os.path.abspath(output_dir).replace(chr(92), "/")}"'
-
-
 def prover_section(output_dir: str, handle: str, attempt: int, revision: int, proof: int,
                    can_search: bool = True, can_add: bool = True, max_adds: int = 2,
                    hide_on_rewrite: bool | None = None) -> str:
@@ -534,7 +526,6 @@ def prover_section(output_dir: str, handle: str, attempt: int, revision: int, pr
             new = _notices(output_dir, handle, attempt, sid, lemmas, True, limit=10)
     if not lemmas and not can_add:
         return ""
-    cli = _cli(output_dir)
     parts = ["## Lemma bank (optional)"]
     if lemmas and can_search:
         n_ver = sum(l["status"] == "verified" for l in lemmas)
@@ -549,11 +540,6 @@ def prover_section(output_dir: str, handle: str, attempt: int, revision: int, pr
         parts += [
             "",
             prompt_text.load("shared/bank#propose", max_adds=max_adds),
-            "```bash",
-            prompt_text.load("shared/bank#command", cli=cli, handle=handle, attempt=attempt, revision=revision, proof=proof, max_adds=max_adds),
-            "<exact statement>",
-            "EOF",
-            "```",
             prompt_text.load("shared/bank#kind"),
             prompt_text.load("shared/bank#scope"),
         ]
@@ -645,72 +631,3 @@ def agent_view(output_dir: str, attempt: int) -> str:
 # ---------------------------------------------------------------------------
 # CLI (used by agents from Bash)
 # ---------------------------------------------------------------------------
-
-def _main(argv=None) -> int:
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, ValueError):
-            pass
-    ap = argparse.ArgumentParser(description="QED lemma bank")
-    ap.add_argument("--dir", required=True)
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    a = sub.add_parser("add")
-    a.add_argument("--from", dest="author", required=True)
-    for k in ("attempt", "revision", "proof"):
-        a.add_argument(f"--{k}", type=int, required=True)
-    a.add_argument("--step", default="")
-    a.add_argument("--scope", default="strategy", choices=SCOPES)
-    a.add_argument("--max", type=int)
-    a.add_argument("--kind", default="lemma", choices=[k for k in KINDS if k != "failed_approach"])
-    a.add_argument("--depends", default="")
-    a.add_argument("statement", nargs="*")
-    q = sub.add_parser("ask")
-    q.add_argument("--attempt", type=int, required=True)
-    q.add_argument("question", nargs="*")
-    s = sub.add_parser("search")
-    s.add_argument("--attempt", type=int, required=True)
-    s.add_argument("query", nargs="*")
-    sh = sub.add_parser("show")
-    sh.add_argument("id")
-    for command in (sh, sub.add_parser("list")):
-        command.add_argument("--attempt", type=int, help="Restrict to results visible to this attempt")
-    args = ap.parse_args(argv)
-
-    if args.cmd == "add":
-        text = " ".join(args.statement) if args.statement else sys.stdin.read()
-        try:
-            lem = add(args.dir, args.author, text, args.attempt, args.revision, args.proof,
-                      args.step, args.scope, args.max, kind=args.kind,
-                      depends=args.depends.split(","))
-        except ValueError as exc:
-            print(f"not added: {exc}", file=sys.stderr)
-            return 2
-        print(f"{lem['id']} ({lem['status']}): {lem['statement']}")
-        return 0
-    if args.cmd == "ask":
-        print(ask(args.dir, " ".join(args.question), args.attempt))
-        return 0
-    if args.cmd == "search":
-        hits = search(args.dir, " ".join(args.query), args.attempt)
-        print("\n".join(_line(l) for l in hits) or "(no matching lemmas)")
-        return 0
-    if args.cmd == "show":
-        lem = lookup(args.dir, args.attempt).get(args.id.upper())
-        if not lem:
-            print("no such lemma")
-            return 1
-        print(_line(lem))
-        src = lem["source"]
-        print(f"Address: qed:bank/{lem['id']}; source: qed:a{src['attempt']}/r{src['revision']}/p{src['proof']}"
-              f"/proof.md#{src['step'] or '?'} (by @{lem['author']})")
-        print(f"Proof: step {src['step'] or '?'} of {source_file(args.dir, lem)}")
-        if lem["note"]:
-            print(f"Note: {lem['note']}")
-        return 0
-    print("\n".join(_line(l) for l in lookup(args.dir, args.attempt).values()) or "(empty bank)")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(_main())

@@ -59,7 +59,10 @@ What was learned, what remains open, and where is the supporting evidence?
 Could QED have organized this research more effectively?
 
 ## [return]
-What did the work establish under which hypotheses? What remains uncertain? A useful stopping point can be a result, an obstruction or a concrete question for a colleague. An Orchestrator returns one or more action fences.
+Your reply text is posted to whoever asked, or to the Board when no one did. Say what the work established under which hypotheses and what remains uncertain. A useful stopping point can be a result, an obstruction or a concrete question for a colleague. Decisions that end or redirect your turn go in `qed` fences after the text.
+
+## [return_orchestrator]
+End the sitting with one or more action fences: start work, wait on a reply, end-sitting while work runs, or pause with reasons. Prose outside the fences is not posted; use post or ask to reach colleagues.
 
 ## [review]
 What does the supplied evidence warrant? Only this packet and the specified review format apply.

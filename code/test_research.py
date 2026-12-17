@@ -171,7 +171,7 @@ class Allocation(unittest.IsolatedAsyncioTestCase):
         qid = inv.propose(self.out,"decomposer",proposal,route="ST1")
         orders=[dict(id=qid,op="authorize",scope="odd cycles",reason="needed")]
         self.runner.script.update(private_chair=json.dumps(dict(YES,orders=orders)),
-                                  hybrid_decomposer="triangle")
+                                  investigation_decomposer="triangle")
         self.assertTrue(await self.check())
         self.assertEqual(hitl.active_gate(self.out)["kind"], "investigations")
         self.assertEqual(len(self.runner.calls),1)

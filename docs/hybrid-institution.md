@@ -353,8 +353,13 @@ For example, a returning Key Prover in 4CT might see this orientation.
 
 The orientation distinguishes reported progress from verified conclusions.
 When the last visit is unknown it identifies the latest available source
-without guessing what the agent has seen. A warm session receives only new
-material. The referee view below governs every route to information, including
+without guessing what the agent has seen. On a compatible Hybrid session,
+the opening reference and unchanged theorem and Brief can be omitted.
+The agent still sees the current question, work state and mailbox. Ordinary
+Continue preserves conversations. Changed models, permission boundaries,
+manual rewinds and unavailable sessions require a fresh orientation.
+Project tools, standalone Board replies and restricted discussion have
+separate conversation histories. The referee view below governs every route to information, including
 lookups, notebooks, feedback, tools and resumed sessions.
 
 #### Finding people, evidence and help
@@ -687,8 +692,8 @@ The assembler puts all initial material into the same three parts.
 1. **The Question** with the relevant claim, Board discussion, human Brief or
    evidence from prior work.
 2. **What answers it and when to stop.**
-3. **The reference**: the handbook, the role's own fields, and the tools this call
-   actually has.
+3. **The reference** includes a short introduction, the role’s own fields and
+   available tools. The full handbook and programme records are available on demand.
 
 One assembler builds these parts for Hybrid: `prompt` and `assemble` in
 `hybrid_commands.py`. Every Hybrid call goes through `hybrid_engine.ask`, which
@@ -708,7 +713,7 @@ independent.
 
 | Where | What it adds |
 | --- | --- |
-| `hybrid_tool.call` | While a turn runs, the `live` (or `guided`) section of the help, which explains the mailbox `inbox.json`. |
+| `qed_mailbox.call` | While a turn runs, the mailbox path `inbox.json` and the `live` (or `guided`) section of the help. The agent writes `qed` commands to `requests/NAME.qed` and reads each answer under `answers.NAME` during the same turn; `new` lists every message since the turn began with its receipt. Every working call in every mode has one, and no second (operator) inbox. |
 | `model_runner` | Removes budget and quota meters from every prompt (ADR 0003). |
 | `model_runner` | After a model switch, "Read problem.tex and the saved proof before continuing" and the model-switch reference. |
 | `model_runner` | For Codex and Gemini, moves the same three parts into the provider's format. |
@@ -743,9 +748,11 @@ one another.
 
 **What is missing today?** The Board preserves history in `board/board.jsonl`
 and renders it in `board/BOARD.md`. Agents with workspace access can read that
-history. A Hybrid prompt includes the 30 latest messages to the seat
-(`hybrid_commands.mail`); in Tight and Loose, `agent_runner.call` supplies
-directed unread messages.
+history. A Hybrid turn carries its own question. The temporary live inbox
+contains the latest 30 messages to the seat or role. Its `older` lookup
+retrieves the previous page by message ID, also available through a `qed`
+fence. Earlier pages are fetched on request. In Tight and Loose,
+`agent_runner.call` supplies directed unread messages.
 A read message can still contain an unsolved problem. A recent excerpt can
 omit the most useful earlier discussion.
 
@@ -1287,7 +1294,9 @@ for delivery before new research on Continue.
 | Records in `research/hybrid/` and the overview the interface shows | `hybrid_store.py` |
 | The `qed` grammar, the three-part prompt, lookups and seat mail | `hybrid_commands.py` |
 | Command effects, authority checks, replayable receipts | `hybrid_actions.py` |
-| The live mailbox during a turn | `hybrid_tool.py` |
+| The live mailbox during a turn | `qed_mailbox.py` |
+| Call names: `turn_<role>_<n>` for colleague turns, `investigation_<role>_<id>_<n>` for funded investigations (older runs: `hybrid_`) | `hybrid_engine.py`, `hybrid_chair.work` |
+| What changed since the Orchestrator's last sitting | `hybrid_commands.changes` |
 | Versioned evidence and the watchers (sections 3 and 8) | `hybrid_evidence.py` |
 | Programme snapshot, independent readings, proof acceptance | `hybrid_chair.py` |
 | Family authority, HITL review and shared slots | `family_chair.py`, `family_capacity.py` |

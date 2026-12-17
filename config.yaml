@@ -91,14 +91,6 @@ loose:
 # Wall-clock timeout per CLI call in seconds (0 = unlimited; 28800 = 8h last-resort guard)
 call_timeout_seconds: 28800
 
-# Optional container sandbox for computational verification scripts (`qed_tool.py sandbox-run`)
-sandbox:
-  enabled: false              # set true when Docker/Podman is available for isolated script execution
-  runtime: "docker"           # "docker" or "podman"
-  image: "python:3.12-slim"
-  network: "none"
-  memory: "4g"
-  cpus: "2"
 
 
 

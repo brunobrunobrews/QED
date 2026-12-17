@@ -1,3 +1,4 @@
+import json
 import asyncio
 import tempfile
 import unittest
@@ -12,6 +13,24 @@ import hybrid_engine as engine
 import hybrid_store as db
 import safe_stop
 
+
+
+def folder(prompt):
+    import re
+    return Path(re.search(r"`([^`]*qed-turn-[^`/]+)/inbox\.json`",prompt)[1])
+
+
+async def requested(prompt,name,text):
+    """Write a request into the turn folder, as an agent with a Write tool does, and await its answer."""
+    path=folder(prompt)
+    (path/"requests"/(name+".qed")).write_text(text,"utf8")
+    for _ in range(80):
+        if (path/"inbox.json").exists():
+            answer=json.loads((path/"inbox.json").read_text("utf8"))["answers"].get(name)
+            if answer:
+                return answer
+        await asyncio.sleep(.1)
+    raise AssertionError("No answer to "+name)
 
 class Institution(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -34,11 +53,11 @@ class Institution(unittest.IsolatedAsyncioTestCase):
         import subprojects as sp
         db.folder(self.out).mkdir(parents=True)
         sp.write(db.folder(self.out)/"1.json",dict(action="summon",to="key_prover",question="Old",number=1))
-        self.runner.script={"hybrid_strategist_":"```qed\npause\nNothing left\n```"}
+        self.runner.script={"turn_strategist_":"```qed\npause\nNothing left\n```"}
         with self.assertRaises(safe_stop.SafeStop):
             await self.drive()
         self.assertTrue(sp.read_object(db.folder(self.out)/"1.json")["done"])
-        self.assertNotIn("hybrid_key_prover_1",self.runner.names())
+        self.assertNotIn("turn_key_prover_1",self.runner.names())
 
     async def test_upgrade_keeps_a_proof_accepted_before_it(self):
         import subprojects as sp
@@ -53,8 +72,8 @@ class Institution(unittest.IsolatedAsyncioTestCase):
         def reply(call):
             seen.append(agent_runner.current_activity())
             return "report"
-        self.runner.script={"hybrid_teacher_closeout":reply}
-        self.assertEqual(await engine.ask(self.out,self.cfg,None,"teacher","hybrid_teacher_closeout",
+        self.runner.script={"turn_teacher_closeout":reply}
+        self.assertEqual(await engine.ask(self.out,self.cfg,None,"teacher","turn_teacher_closeout",
                                           "Question","Closing"),"report")
         call,=self.runner.calls
         self.assertEqual((call["prompt"],call["working_dir"],call["instructions"]),("Question",self.out,None))
@@ -72,8 +91,8 @@ class Institution(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.read(self.out,dispatch.receipt(8,"teacher")),{})
 
     async def test_one_slot_question(self):
-        self.runner.script={"hybrid_strategist_":["```qed\nask @teacher --wait\nPrevious work?\n```",
-                            "```qed\npause\nEvidence exhausted\n```"],"hybrid_teacher":"Parity"}
+        self.runner.script={"turn_strategist_":["```qed\nask @teacher --wait\nPrevious work?\n```",
+                            "```qed\npause\nEvidence exhausted\n```"],"turn_teacher":"Parity"}
         with self.assertRaises(safe_stop.SafeStop):
             await self.drive()
         self.assertEqual(len(self.runner.calls),3,self.runner.names())
@@ -81,9 +100,9 @@ class Institution(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len([m for m in board.read_all(self.out) if m["reply_to"]]),1)
 
     async def test_close(self):
-        self.runner.script={"hybrid_strategist_":"```qed\nsubmit\nproof: No intermediate divisor.\n```",
+        self.runner.script={"turn_strategist_":"```qed\nsubmit\nproof: No intermediate divisor.\n```",
                             "easy_path_structural":"Overall Verdict: PASS","easy_path_verify":"Overall Verdict: PASS",
-                            "hybrid_teacher":"Report"}
+                            "turn_teacher":"Report"}
         self.assertEqual(await self.drive(),"No intermediate divisor.")
         self.assertEqual(await self.drive(),"No intermediate divisor.")
         self.assertEqual(len(self.runner.calls),4)
@@ -169,24 +188,204 @@ class Institution(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             sp.validate_launch(self.out,child)
 
+    async def test_opening_preserves_question_and_retrieves_older_mail(self):
+        import hybrid_actions
+        dispatch.initialize(self.out,self.cfg)
+        first=board.post(self.out,"human","Which parity cases remain?",to=["teacher"],type="question",
+                         context=dict(director=True))
+        for i in range(34):
+            board.post(self.out,"connector",f"Observation {i}",to=["teacher"])
+        dispatch.route(self.out,self.cfg)
+        row=next(r for r in db.rows(self.out) if r["data"].get("message")==first["id"])
+        row.update(number=1)
+        dispatch.seat(self.out,row)
+        prompt=commands.prompt(self.out,self.cfg,row)
+        self.assertEqual(prompt.count(first["text"]),1)
+        self.assertNotIn("Observation 30",prompt)
+        page=commands.mailbox(self.out,row)
+        self.assertEqual((len(page["mail"]),page["earlier"]),(30,5))
+        board.post(self.out,"connector","New arrival",to=["teacher"])
+        board.post(self.out,"connector","Unrelated",to=["key_prover"])
+        verb,parsed=commands.parse(page["older"])
+        older,again=await hybrid_actions.execute(self.out,self.cfg,row,verb,parsed,"read")
+        self.assertTrue(again)
+        self.assertEqual(len(older["mail"]),5)
+        self.assertEqual(older["mail"][0]["id"],first["id"])
+        self.assertIsNone(older["older"])
+        self.assertEqual(len({p["id"] for p in older["mail"]+page["mail"]}),35)
+        with self.assertRaises(ValueError):
+            commands.context(self.out,self.cfg,row,["directed"])
+
+    def test_orchestrator_opens_records_on_request(self):
+        dispatch.initialize(self.out,self.cfg)
+        row=dict(role="strategist",target="strategist",seat="strategist#1",data=dict(question="Opening sitting"),number=1)
+        with patch("hybrid_chair.snapshot",return_value=dict(resources="hidden",last_result="long record",teacher=["brief"])) as snapshot:
+            prompt=commands.prompt(self.out,self.cfg,row)
+            snapshot.assert_not_called()
+            self.assertNotIn("long record",prompt)
+            self.assertIn("context last_result",prompt)
+            self.assertEqual(commands.context(self.out,self.cfg,row,["last_result"]),"long record")
+            self.assertEqual(commands.context(self.out,self.cfg,row,["child_briefs"]),["brief"])
+            self.assertNotIn("resources",commands.context(self.out,self.cfg,row,[]))
+
     async def test_mailbox(self):
-        import hybrid_tool
-        import json
-        import re
+        import qed_mailbox
         dispatch.initialize(self.out,self.cfg)
         row=db.enqueue(self.out,"test","turn","strategist",dict(question="Example"),target="teacher")
         row.update(number=1)
         dispatch.seat(self.out,row)
         async def runner(**params):
-            directory=Path(self.out,re.search("qed-turn-[a-z0-9_]+",params["prompt"])[0])
-            file=directory/("a"*32+".request")
-            file.write_text("ask @key_prover\nWhat survives?")
-            while not file.with_suffix(".result").exists():
-                await asyncio.sleep(.1)
-            return json.loads(file.with_suffix(".result").read_text())["result"]
-        reply=await asyncio.wait_for(hybrid_tool.call(self.out,self.cfg,row,dict(prompt=""),runner),5)
+            return json.dumps(await requested(params["prompt"],"send","ask @key_prover\nWhat survives?"))
+        reply=await asyncio.wait_for(qed_mailbox.call(self.out,self.cfg,row,dict(prompt="",working_dir=self.out),runner),5)
         self.assertIn("M2",reply)
         self.assertEqual(board.read_all(self.out)[-1]["from"],"teacher")
+
+    async def test_live_inbox_lists_every_message_of_a_burst(self):
+        import qed_mailbox
+        dispatch.initialize(self.out,self.cfg)
+        board.post(self.out,"connector","Before the turn",to=["teacher"])
+        row=db.enqueue(self.out,"test","turn","teacher",dict(question="Example"),target="teacher")
+        row.update(number=1)
+        dispatch.seat(self.out,row)
+        async def runner(**params):
+            self.assertIn(qed_mailbox.INBOX,params["prompt"])
+            self.assertIn("Read the inbox at the start of this turn",params["prompt"])
+            board.post(self.out,"human","Correction: n is odd",to=["teacher"])
+            for i in range(34):
+                board.post(self.out,"connector",f"Observation {i}",to=["teacher"])
+            inbox=folder(params["prompt"])/"inbox.json"
+            for _ in range(50):
+                await asyncio.sleep(.1)
+                data=json.loads(inbox.read_text()) if inbox.exists() else {}
+                if len(data.get("new",[]))==35:
+                    return json.dumps(data)
+            return "{}"
+        data=json.loads(await asyncio.wait_for(qed_mailbox.call(self.out,self.cfg,row,dict(prompt="",working_dir=self.out),runner),10))
+        self.assertEqual(data["new"][0]["text"],"Correction: n is odd")
+        self.assertEqual([m["text"] for m in data["mail"]],["Before the turn"])
+
+    def test_turn_names_the_asker_and_hides_delivery_records(self):
+        dispatch.initialize(self.out,self.cfg)
+        row=dict(id="I"+"a"*24,role="teacher",target="teacher",seat="teacher#1",number=3,
+                 data=dict(question="Any examples?",message=2,message_from="strategist",
+                           delivery=["receipt/x"],context=dict(chair_dispatch="d/1",claim="n odd")))
+        text=commands.prompt(self.out,self.cfg,row)
+        body=text.split("# The question\n",1)[1]
+        self.assertTrue(body.startswith("@orchestrator asks (M2): Any examples?"))
+        self.assertIn("Your standing question:",body)
+        self.assertNotIn("chair_dispatch",text)
+        self.assertNotIn("receipt/x",text)
+        self.assertIn("## Inputs",text)
+        self.assertNotIn("action fences",text)
+
+    def test_orchestrator_opens_with_what_changed(self):
+        dispatch.initialize(self.out,self.cfg)
+        row=dict(id="now",role="strategist",target="strategist",seat="strategist#1",data=dict(question="Sitting"),number=2)
+        board.post(self.out,"human","Try parity first",to=["strategist"])
+        board.post(self.out,"teacher","Can I drop planarity?",to=["strategist"],type="question")
+        board.post(self.out,"key_prover","Every cut is even.",to=["human"],type="answer")
+        text=commands.prompt(self.out,self.cfg,row)
+        self.assertIn("\nM2 @human: Try parity first\n",text)
+        self.assertIn("M3 @teacher waits on you: Can I drop planarity?",text)
+        self.assertIn("M4 @key_prover reported: Every cut is even.",text)
+        self.assertNotIn("## Work",text)
+
+    def test_orchestrator_sees_teacher_changes_not_tight_state(self):
+        import time
+        dispatch.initialize(self.out,self.cfg)
+        row=dict(id="now",role="strategist",target="strategist",seat="strategist#1",data=dict(question="Sitting"),number=2)
+        earlier=db.enqueue(self.out,"test","turn","strategist",dict(question="Earlier"),target="strategist")
+        db.save(self.out,dict(earlier,started=time.time()))
+        def material():
+            return commands.prompt(self.out,self.cfg,row)
+        self.assertNotIn('"tight"',material())
+        self.assertNotIn("teacher_account",material())
+        db.write(db.root(self.out),"account",dict(created=time.time()-3600,statement="Old account",sources=[]))
+        self.assertNotIn("teacher_account",material())
+        db.write(db.root(self.out),"account",dict(created=time.time()+1,statement="Parity settled",sources=["L1"]))
+        self.assertIn("Parity settled",material())
+        db.write(db.root(self.out),"account",dict(created=time.time()-3600,statement="Old account",sources=[],stale=True))
+        self.assertIn("refuted or changed",material())
+
+    async def test_working_calls_have_one_inbox(self):
+        import qed_mailbox
+        import live_mail
+        seen=[]
+        async def runner(**params):
+            seen.append(params["prompt"])
+            return "Done"
+        with patch("model_runner.run_dir",return_value=self.out),patch("model_runner.run_id",return_value="r"):
+            call=dict(call_name="key_prover_a1_s1",working_dir=self.out,prompt="Prove it.",config=self.cfg)
+            with live_mail.listen(call,{}) as file:
+                self.assertIsNotNone(file)  # delivery is still recorded for the human's sender
+                await live_mail.run_turn(qed_mailbox.equip(runner),call,file,None)
+        self.assertIn("inbox.json",seen[0])
+        self.assertNotIn("board/live",seen[0])
+        self.assertTrue(qed_mailbox.covers("key_prover_a1_s1"))
+        self.assertFalse(qed_mailbox.covers("detailed_verifier_a1_s1"))
+        token=qed_mailbox.ACTIVE.set(True)
+        try:
+            self.assertFalse(qed_mailbox.covers("key_prover_a1_s1"))
+        finally:
+            qed_mailbox.ACTIVE.reset(token)
+
+    async def test_pipeline_stage_requests_are_answered_during_the_turn(self):
+        import agent_runner
+        import qed_mailbox
+        work=Path(self.out,"attempt_1")
+        work.mkdir()
+        released=asyncio.Event()
+        async def consult(named,data):
+            await released.wait()
+            return dict(verdict="VERIFIED",statement=data["statement"])
+        async def runner(**params):
+            computed=await requested(params["prompt"],"calc","python\nprint(2+3)")
+            help=await requested(params["prompt"],"rules","help planning")
+            pending=await requested(params["prompt"],"check","verify\nstatement: n odd\nproof: given")
+            final=await requested(params["prompt"],"pause","pause\nNothing left.")
+            proposal=await requested(params["prompt"],"start","start investigation\nquestion: Why?")
+            lemma=await requested(params["prompt"],"lemma","finding --kind lemma\nclaim: Every cut is even.\n"
+                                  "conditions: planar\nevidence: parity\nnext: use it\nproof: Count edges.")
+            released.set()
+            for _ in range(50):
+                answers=json.loads((folder(params["prompt"])/"inbox.json").read_text())["answers"]
+                if "result" in answers["check"]:
+                    return json.dumps(dict(computed=computed,help=help,pending=pending,final=final,check=answers["check"],
+                                           proposal=proposal,lemma=lemma))
+                await asyncio.sleep(.1)
+            return "{}"
+        with patch("model_runner.run_dir",return_value=self.out),patch("private_review.consult",consult):
+            with agent_runner.activity(address="key_prover_a1_s1"):
+                data=json.loads(await asyncio.wait_for(qed_mailbox.equip(runner)(
+                    call_name="key_prover_a1_s1",working_dir=str(work),config=self.cfg,prompt="Prove it."),10))
+        self.assertEqual(data["computed"]["result"].strip(),"5")
+        self.assertIn("planning",data["help"]["result"].lower())
+        self.assertEqual(data["pending"],dict(state="running"))
+        self.assertIn("end of this turn",data["final"]["error"])
+        self.assertIn("test:",data["proposal"]["error"])
+        self.assertEqual(data["lemma"]["result"]["status"],"proposed")
+        import lemma_bank
+        self.assertEqual(lemma_bank.get(str(work),data["lemma"]["result"]["bank"])["statement"],"Every cut is even.")
+        self.assertEqual(data["check"]["result"]["verdict"],"VERIFIED")
+        self.assertFalse(list(work.glob("qed-turn-*")))
+
+    async def test_a_check_that_outlives_the_turn_reaches_the_requester(self):
+        import qed_mailbox
+        dispatch.initialize(self.out,self.cfg)
+        row=db.enqueue(self.out,"test","turn","teacher",dict(question="Example"),target="teacher")
+        row.update(number=1)
+        dispatch.seat(self.out,row)
+        async def private(*args):
+            await asyncio.sleep(.3)
+            return dict(verdict="VERIFIED")
+        async def runner(**params):
+            return json.dumps(await requested(params["prompt"],"late","verify\nstatement: s\nproof: p"))
+        with patch("hybrid_engine.private",private):
+            reply=await asyncio.wait_for(qed_mailbox.call(self.out,self.cfg,row,dict(prompt="",working_dir=self.out),runner),5)
+        self.assertEqual(json.loads(reply),dict(state="running"))
+        late=board.read_all(self.out)[-1]
+        self.assertEqual(late["to"],["teacher"])
+        self.assertIn("VERIFIED",late["text"])
 
     async def test_volunteer(self):
         import hybrid_actions
@@ -207,9 +406,9 @@ class Institution(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(Path(self.out,"proof.md").exists())
 
     async def test_progress_is_not_an_answer(self):
-        self.runner.script={"hybrid_strategist_":["```qed\nask @teacher --wait\nAny examples?\n```",
+        self.runner.script={"turn_strategist_":["```qed\nask @teacher --wait\nAny examples?\n```",
                             "```qed\npause\nNo more evidence\n```"],
-                            "hybrid_teacher":["```qed\nreply M2 --progress\nSearching\n```",
+                            "turn_teacher":["```qed\nreply M2 --progress\nSearching\n```",
                                               "```qed\nreply M2\nExample found\n```"]}
         with self.assertRaises(safe_stop.SafeStop):
             await self.drive()

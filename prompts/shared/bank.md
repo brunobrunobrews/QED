@@ -12,11 +12,7 @@ Cite a bank lemma as `[[bank:L3]]`. Only **verified** lemmas may be cited as est
 
 ## [propose]
 
-If you prove an intermediate result of independent interest (useful beyond this proof), you may add it (if shell tools are available), at most <<max_adds>> per call. Its exact statement and full proof must be in your output file; a verifier will judge it.
-
-## [command]
-
-<<cli>> add --from <<handle>> --attempt <<attempt>> --revision <<revision>> --proof <<proof>> --max <<max_adds>> --step STEP_ID --scope <general|strategy> --kind <lemma|partial|counterexample> [--depends L2,L5] <<'EOF'
+If you prove an intermediate result of independent interest (useful beyond this proof), record it as a live `finding` with `claim:` (the exact statement), `proof:`, `conditions:`, `evidence:` and `next:`, at most <<max_adds>> per call. Options: `--kind lemma|partial|counterexample`, `--scope general|strategy`, `--step STEP_ID`, `--depends L2,L5`. It enters the bank as proposed; only an independent check makes it verified. Its exact statement and full proof must also be in your output file; a verifier will judge it.
 
 ## [kind]
 

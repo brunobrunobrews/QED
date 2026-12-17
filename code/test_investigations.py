@@ -48,7 +48,7 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
                     challenge="unique selector", test="remove one twin", interested=True,
                     actor="forged", address="forged", status="verified", owner="teacher")
         block = chr(96)*3 + "qed-finding\n" + json.dumps(note) + "\n" + chr(96)*3
-        self.runner.script["hybrid_key_prover"] = "No proof.\n" + block
+        self.runner.script["(?:investigation|turn)_key_prover"] = "No proof.\n" + block
         for _ in range(2):
             answer = await hybrid_chair.work(self.out, self.cfg, None, "key_prover",
                 "key_prover_j1_b1", 1, "test", "check the selector", assignment="research_branch")
@@ -113,10 +113,10 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
         q=self.propose()
         child=dict(question("check odd path"),owner="detail_prover",support_for=q,
                    dependency="test parity",scope="ST1 selection",speculative=False)
-        self.runner.script["hybrid_key_prover"] = [json.dumps(dict(report="initial finding",
+        self.runner.script["investigation_key_prover"] = [json.dumps(dict(report="initial finding",
             integration="need path",children=[child,dict(child,test="tangent",scope="different")])),
             '{"report":"we can exclude odd cycles"}']
-        self.runner.script["hybrid_detail_prover"] = "odd witness"
+        self.runner.script["investigation_detail_prover"] = "odd witness"
         result=await inv.run(self.out,self.cfg,None,"x",[grant(q,authority="autonomous")])
         self.assertIn("exclude",result[0]["report"])
         self.assertIn("odd witness", self.runner.calls[-1]["prompt"])
@@ -130,13 +130,13 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
         a=self.propose()
         b=self.propose(test="B")
         orders=[grant(a),grant(b,owner="decomposer")]
-        self.runner.script["hybrid_key_prover"]="complete"
+        self.runner.script["investigation_key_prover"]="complete"
         def interrupt(call):
             raise safe_stop.SafeStop()
-        self.runner.script["hybrid_decomposer"]=interrupt
+        self.runner.script["investigation_decomposer"]=interrupt
         with self.assertRaises(safe_stop.SafeStop):
             await inv.run(self.out,self.cfg,None,"x",orders)
-        self.runner.script["hybrid_decomposer"]="done"
+        self.runner.script["investigation_decomposer"]="done"
         await inv.run(self.out,self.cfg,None,"x",orders)
         self.assertEqual(len([n for n in self.runner.names() if "key_prover" in n]),1)
         self.assertTrue(all(t["state"]=="review" for t in inv.portfolio(self.out)))
@@ -179,8 +179,8 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
         def helper(test,integration=""):
             return "\x60\x60\x60qed-subagents\n"+json.dumps([dict(question(),task=test,
                          integration=integration)])+"\n\x60\x60\x60"
-        self.runner.script["hybrid_key_prover.*_subagent"]="a"*7000+"tail"
-        self.runner.script["hybrid_key_prover"]=[helper("odd"), helper("even","odd failed"),
+        self.runner.script["investigation_key_prover.*_subagent"]="a"*7000+"tail"
+        self.runner.script["investigation_key_prover"]=[helper("odd"), helper("even","odd failed"),
                                                 helper("even","duplicate"), "done"]
         await inv.run(self.out,self.cfg,None,"x",[grant(q,authority="delegated")])
         self.assertEqual(len(subagents.records(self.out)),2)
@@ -189,7 +189,7 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
 
     async def test_conditional_report_and_exact_promotion(self):
         q = self.propose()
-        self.runner.script["hybrid_key_prover"] = json.dumps(dict(report="conditional result",
+        self.runner.script["investigation_key_prover"] = json.dumps(dict(report="conditional result",
             unresolved=["odd case"], blocked=True, verified=True))
         await inv.run(self.out, self.cfg, None, "x", [grant(q)])
         claim, = (r for r in knowledge.records(self.out) if r["kind"] == "claim")
@@ -255,7 +255,7 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
         ref = knowledge.question_brief(self.out)["recent"][0]["id"]
         order = dict(question(), op="authorize", from_question=ref, reason="test reduction",
                      scope="two examples", owner="key_prover")
-        self.runner.script["hybrid_key_prover"] = json.dumps(dict(report="conditional",
+        self.runner.script["investigation_key_prover"] = json.dumps(dict(report="conditional",
             unresolved=["boundary parity"], blocked=True))
         await inv.run(self.out, self.cfg, None, "run", [order])
         brief = knowledge.question_brief(self.out)

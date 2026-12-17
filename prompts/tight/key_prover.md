@@ -11,7 +11,7 @@ You are the Key Prover proving the key steps of the decomposition plan (`{mode}`
 - Previous verification feedback (if revising): `{verification_feedback_file}`
 - Optional working scratchpad: `{scratchpad_file}`
 - Output file: `{output_file}`
-- Working root (use `{output_dir}/tmp/` for Python/SymPy/Z3 scripts): `{output_dir}`
+- Working root (use `{output_dir}/tmp/` for scratch files): `{output_dir}`
 
 ### Handoff
 

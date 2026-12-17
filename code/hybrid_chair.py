@@ -80,7 +80,7 @@ def branch_index(folder, n):
 
 
 async def work(out, cfg, tracker, role, address, number, prompt, task, *, assignment=None):
-    name = f"hybrid_{address}_{number}"
+    name = f"{'investigation' if assignment == 'investigation' else 'turn'}_{address}_{number}"
     params = dict(agent_role_cfg=seminar.model(cfg, role), config=cfg, working_dir=out,
                   prompt=prompt, tracker=tracker, call_name=name,
                   instructions=prompt_text.load("orchestrator/assignments#scope"))
