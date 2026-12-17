@@ -448,3 +448,32 @@ class Institution(unittest.IsolatedAsyncioTestCase):
         item,=[r for r in knowledge.records(self.out) if "note-extracted" in r["id"]]
         self.assertEqual(item["statement"]["sources"],["project/M1","project/M2"])
         self.assertEqual(item["status"],"provisional")
+
+
+class DraftReferee(unittest.IsolatedAsyncioTestCase):
+    async def test_a_prover_gets_the_referee_verdict_on_its_draft(self):
+        """The whole verify --draft path; only the verifier model's reply is scripted."""
+        import agent_runner
+        import qed_mailbox
+        with tempfile.TemporaryDirectory() as out:
+            Path(out,"problem.tex").write_text("Is 2 prime?","utf8")
+            work=Path(out,"loose","main")
+            work.mkdir(parents=True)
+            seen={}
+            async def runner(**params):
+                if params["call_name"].startswith("loose_self_verify_"):
+                    seen["verifier"]=params["prompt"]
+                    return "| Step | Verdict |\n| GOAL | PASS |\nOverall Verdict: PASS"
+                (work/"draft.md").write_text("2 has no divisor strictly between 1 and 2.","utf8")
+                await requested(params["prompt"],"ref","verify --draft draft.md")
+                for _ in range(100):  # a check is slow: it is answered "running", then its result
+                    answer=json.loads((folder(params["prompt"])/"inbox.json").read_text("utf8"))["answers"]["ref"]
+                    if "result" in answer or "error" in answer:
+                        return json.dumps(answer)
+                    await asyncio.sleep(.1)
+                return "{}"
+            with patch("model_runner.run_dir",return_value=out), agent_runner.use(runner):
+                answer=json.loads(await asyncio.wait_for(qed_mailbox.equip(runner)(
+                    call_name="loose_prover_main_r1",working_dir=str(work),config={},prompt="Prove it."),20))
+        self.assertEqual(answer["result"]["verdict"],"PASS",answer)
+        self.assertIn("draft.md",seen["verifier"])
