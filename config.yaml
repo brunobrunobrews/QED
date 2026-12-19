@@ -84,22 +84,13 @@ loose:
   brainstorm: false           # optional: seed Loose Mode with 3-strategist IDEAS.md inspiration (costs 2N+1 calls)
   max_verify_rounds: 5        # max independent verifier -> warm --resume cycles before stopping
   max_cost_usd: 0             # optional hard USD budget ceiling (0 = unlimited)
-  prover:
-    tier: "strategist"
+  # The lead uses decomposition.models.key_prover in every mode.
   verifier:
     tier: "architect"         # Tip: use a different model family from prover to eliminate correlated blind spots
 
 # Wall-clock timeout per CLI call in seconds (0 = unlimited; 28800 = 8h last-resort guard)
 call_timeout_seconds: 28800
 
-# Optional container sandbox for computational verification scripts (`qed_tool.py sandbox-run`)
-sandbox:
-  enabled: false              # set true when Docker/Podman is available for isolated script execution
-  runtime: "docker"           # "docker" or "podman"
-  image: "python:3.12-slim"
-  network: "none"
-  memory: "4g"
-  cpus: "2"
 
 
 
@@ -170,6 +161,10 @@ subagents:
   max_rounds: 1       # rounds of subagents before the agent must answer
 
 tiers:
+  orchestrator:
+    provider: "claude"
+    model: "claude-opus-5-5"
+    reasoning_effort: "max"
   # Highest tier: the strategist and the strategy judge decide what the whole
   # run tries. Put your strongest model here (e.g. claude-fable-5-2 if you
   # have access); it must be at least as strong as architect.
@@ -195,7 +190,7 @@ tiers:
 # =============================================================================
 
 decomposition:
-  # Tight Harness only. After a BLOCKED judgment the Chair may request
+  # Tight Harness only. After a BLOCKED judgment the Orchestrator may request
   # a child proof. HITL always requires a separate approval for each child.
   subprojects:
     enabled: true
@@ -203,7 +198,7 @@ decomposition:
   # Retry limits
   # Defaults from the QED paper. Successful runs there used at most
   # 2 plans / 3 revisions / 6 proofs; raise only after reading failure_analysis.md.
-  # Count limits below only apply outside Chair-managed research.
+  # Count limits below only apply outside Orchestrator-managed research.
   max_proof_attempts: 3    # REVISE_PROOF limit: proof attempts per revision
   max_revisions: 2         # REVISE_PLAN limit: total revisions per attempt (including original)
   max_decompositions: 3    # Manual fresh-plan budget
@@ -227,13 +222,13 @@ decomposition:
     confirm_passes: 1
 
   # "single": one prover writes the whole proof (original QED).
-  # "split": the architect (key_prover) proves the key steps, the worker
+  # "split": the Key Prover (Strategist category) proves the key steps, the worker
   # (detail_prover) proves the rest and assembles the proof, inserting the key
   # steps verbatim (checked in Python). Either prover can escalate on the
   # agent board (decomposition/../board/BOARD.md) instead of improvising.
   prover_mode: "split"
   # On REVISE_PROOF, rewrite only the steps the regulator lists as failing
-  # (key steps go back to the architect, routine steps to the worker).
+  # (key steps go back to the Key Prover, routine steps to the worker).
   patch_mode: true
 
   # Lemma bank (<output>/lemmas/LEMMAS.md): intermediate results worth reusing.
@@ -254,7 +249,7 @@ decomposition:
     min_strategies: 6
     max_strategies: 15
     expand_when_exhausted: true  # ask for new strategies once all were tried
-    # Retained for compatibility. The Chair manages mapped work.
+    # Retained for compatibility. The Orchestrator manages mapped work.
     max_expansions: 1            # EXPAND rounds before pausing for the user
     attempts_per_strategy: 2     # plan attempts a strategy gets while the judge says VIABLE
     max_strategies_tried: 0      # strategies to try before pausing (0 = no limit)
@@ -277,18 +272,21 @@ decomposition:
   # pursues its own strategy with its own attempts and plan history; the first
   # verified proof stops the others. Cost grows with the number of branches.
   research:
-    # The Chair reviews all mapped Tight work. Weekly reserves are independent.
+    chair_led: false           # Hybrid Orchestrator chooses each research action
+    methodologist_auto: false  # opt in to retrospective calls while idle
+    # The Orchestrator reviews all mapped Tight work. Weekly reserves are independent.
+    prover_residency: true     # let provers follow useful leads within their assignment, in every mode
     adversarial: true          # challenge a pivotal claim or assumption
-    seminar: true           # brief talks, optional Q&A, one shared Coffee and Chair notes
+    seminar: true           # brief talks, optional Q&A, one shared Coffee and Orchestrator notes
     hybrid: false              # optional Loose revisit of saved work
     competing: false           # allow the assignment alongside another active Tight line
-    seminar_chance: 10    # percent per normal Chair review. Stalls bypass the draw.
-    review_every: 3            # unsuccessful proof checkpoints between Chair reviews
+    seminar_chance: 10    # percent per normal Orchestrator review. Stalls bypass the draw.
+    review_every: 3            # unsuccessful proof checkpoints between Orchestrator reviews
     supervision_seconds: 90    # reassess long-running experiments
   parallel:
     branches: 1                  # >1 runs that many proof lines at once
     max_concurrent_agents: 4     # cap on simultaneous agent calls across branches
-    lightbulb: true              # Connector alerts (Chair checkpoints run independently)
+    lightbulb: true              # Connector alerts (Orchestrator checkpoints run independently)
     cross_pollinate: false       # opt in to broader exchanges between mature routes
 
   lemma_bank:
@@ -306,7 +304,9 @@ decomposition:
   # Unset knobs fall back to the global codex:/gemini:/claude: section.
   models:
     strategist:
-      tier: "strategist"           # maps the possible proof strategies (if strategist.enabled)
+      tier: "orchestrator"         # directs Hybrid and synthesizes strategy maps
+    methodologist:
+      tier: "architect"
     teacher:
       tier: "librarian"
     connector:
@@ -326,7 +326,7 @@ decomposition:
     decomposer:
       tier: "architect"            # creates/revises proof decomposition plan
     key_prover:
-      tier: "architect"            # split mode: proves the key steps
+      tier: "strategist"           # split mode: proves the key steps
     detail_prover:
       tier: "worker"               # split mode: routine steps + assembly
     single_prover:

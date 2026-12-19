@@ -19,7 +19,7 @@ import strategies
 import subprojects as sp
 
 
-PROVERS = {"single_prover", "key_prover", "detail_prover", "loose_prover"}
+PROVERS = roles.PROVERS
 ACTORS = {"monitor": "connector", "extract": "extractor", "lemma": "lemma_verifier",
           "chair": "strategist", "critic": "adversarial", "proposer": "decomposer"}
 CLOSED = {"exhausted", "blocked", "failed", "refuted", "abandoned"}
@@ -99,8 +99,14 @@ def _work(root, previous):
         if (not entry.get("ok", True) or job.get("mode") == "seminar"
                 or call.endswith("_subagent") or call.startswith("private_seminar")):
             continue
-        add(job.get("handle") or _identity(call), call, entry.get("author", "").partition("@")[2],
+        seat = add(job.get("handle") or _identity(call), call, entry.get("author", "").partition("@")[2],
             job.get("attempt"), task=job.get("task"), subject=job.get("subject"))
+        if seat and (match := re.fullmatch(r"(?:turn|hybrid)_(\w+_j\d+(?:_b\d+)?)_(\d+)", call)):
+            address, n = match.groups()
+            name = f"finding-hybrid-{n}" + ("-" + address if "_b" in address else "")
+            report = sp.read_object(root / "research" / (name + ".json"))
+            if report.get("result"):
+                seat["report"] = report["result"]
     for msg in feed:
         call = (msg.get("context") or {}).get("call", "")
         if msg["id"] <= previous.get("board", 0) or not call or call.endswith("_subagent"):
@@ -130,8 +136,16 @@ def _work(root, previous):
                 if (existing.get("attempt") or 0) < attempt:
                     add(role, f"{role}_a{attempt}", branch, attempt, recovered=True)
 
+    import assignment_directory
+    labels = assignment_directory.describe(root)
     theorem = sp.read(root / "problem.tex")
     for seat in seats.values():
+        match = re.fullmatch(r"(?:turn|hybrid)_(\w+_j\d+(?:_b\d+)?)_\d+", seat["call"])
+        address = match[1] if match else seat["call"]
+        if board.address(address):
+            seat["address"] = address
+        if address in labels:
+            seat["assignment"] = labels[address]
         seat["theorem"] = theorem
         review = re.fullmatch(r"private_([a-z]+)_([a-f0-9]{12})", seat["call"])
         if review:
@@ -169,6 +183,40 @@ def agenda(out, config):
                 root=next(knowledge.family(out)).name, host=Path(out).resolve().name)
 
 
+def select(out, plan, picks):
+    """Keep only the chosen participants, in roster order. A pick is a seat id or a
+    role, which selects every seat of that role. Work of seats left out is not marked
+    as presented, so a later seminar can still hear it."""
+    if not isinstance(picks, list) or not picks or not all(isinstance(p, str) and p.strip() for p in picks):
+        raise ValueError("Provide a list of eligible Seminar seat IDs or roles. Omit agents for everyone.")
+    eligible = set(plan["speakers"]) | {s["role"] for s in plan["seats"].values()}
+    chosen = set()
+    for raw in picks:
+        name = raw.strip().removeprefix("@")
+        if "/" not in name:
+            name = "strategist" if name.lower() == "orchestrator" else board.ALIASES.get(name.lower(), name.lower())
+        if name not in eligible:
+            raise ValueError(f"Unknown or unavailable Seminar participant: {raw}. Choose from seminar_cost.speakers.")
+        chosen.add(name)
+    picks = chosen
+    kept = [k for k in plan["speakers"] if k in picks or plan["seats"][k]["role"] in picks]
+    if len(kept) < 2:
+        raise ValueError("Choose at least two participants with work to present.")
+    if len(kept) == len(plan["speakers"]):
+        return plan
+    previous = sp.read_object(index(out)).get("marks", {})
+    return dict(plan, speakers=kept, seats={k: plan["seats"][k] for k in kept},
+                marks={root: previous.get(root, {}) for root in plan["marks"]})
+
+
+def roster(out, config):
+    """Who could speak now: every seat with work to present, closed routes' provers first."""
+    plan = agenda(out, config)
+    return [dict(id=k, role=s["role"], project=s["project"], branch=s.get("branch") or "",
+                 strategy=s.get("strategy") or "", closed=bool(s.get("closed")))
+            for k, s in ((k, plan["seats"][k]) for k in plan["speakers"])]
+
+
 def estimate(plan):
     n = len(plan["speakers"])
     return dict(speakers=plan["speakers"], talks=n, peer_reviews=n,
@@ -204,22 +252,11 @@ def turns(plan):
     yield "Summary", plan["host"] + "/strategist", ""
 
 
-PROMPTS = {
-    "Presentation": "You own this talk. Keep it brief, aiming for 100-150 words total. Focus on one result, "
-                    "one obstacle and one question for the room. Skip background and lengthy derivations. "
-                    "Preserve essential hypotheses. Choose the most useful part of your work. Explain what you tried, "
-                    "what held up, where it broke and what you want the audience to challenge. "
-                    "For a closed route include the precise obstruction. Never invent progress.",
-    "Q&A": 'Privately read all presentations. Address only talks where you have a new, specific question, '
-           'correction, test or useful contribution. Skip your own. No praise, filler or invented objections. '
-           'Send at most one contribution per talk. Identify the talk by its presentation number. '
-           'Return {"responses":[{"talk":1,"text":"your question or contribution"}]}. '
-           'Pass silently on every talk if appropriate by returning {"responses":[]}.',
-    "Coffee": "Keep it brief. Join the one shared discussion after all talks and the Q&A block. Respond to questions or earlier Coffee remarks. "
-              "Connect your work with someone else's, or share something unexpected that interested you. "
-              "Do not force a connection or claim a proof.",
-    "Summary": "As Chair, record lessons from the talks, unresolved questions and interesting links from Coffee. "
-               "Name the cheapest useful follow-up and its owner. Advice only. Do not steer or certify.",
+PHASE_PROMPTS = {
+    "Presentation": "collaboration/seminar#presentation",
+    "Q&A": "collaboration/seminar#questions",
+    "Coffee": "collaboration/seminar#coffee",
+    "Summary": "collaboration/seminar#summary",
 }
 
 
@@ -268,8 +305,13 @@ def packet(plan, mission, steps, theorem):
         visible = public
     turn = dict(phase=phase, speaker=who, target=target, handle=seat["role"], project=seat["project"],
                 number=len(steps)+1, total=estimate(plan)["total_calls"])
+    if seat.get("assignment"):
+        turn["speaker_assignment"] = seat["assignment"]
+    if seat.get("address"):
+        turn["address"] = seat["address"]
+    # Coffee asks each speaker to connect its own work with others', so it needs that work again.
     return dict(assignment=mission, turn=turn, theorem=theorem, progress=visible,
-                own_work=seat if phase == "Presentation" else None)
+                own_work=seat if phase in ("Presentation", "Coffee") else None)
 
 
 def valid(out, config, plan):
@@ -281,5 +323,5 @@ def valid(out, config, plan):
 def description(plan):
     cost = estimate(plan)
     return (f"Up to {cost['total_calls']} calls: {cost['talks']} presentations, {cost['peer_reviews']} peer "
-            f"reviews with optional replies, one shared Coffee with {cost['coffee_turns']} turns and a Chair summary. "
+            f"reviews with optional replies, one shared Coffee with {cost['coffee_turns']} turns and an Orchestrator summary. "
             "Participants: " + ", ".join(cost["speakers"]))

@@ -1,7 +1,9 @@
 """Cooperative stop requests belong to one launch, never to a future Continue."""
+import prompt_text
 import asyncio
 from contextlib import ExitStack
 from contextvars import ContextVar
+import hashlib
 import json
 import time
 from locks import FileLock, read_json, replace_file
@@ -17,41 +19,97 @@ class SafeStop(BaseException):
 current_call = ContextVar("stop_call", default=None)
 
 
+# The launch ID selects the protocol before the first heartbeat. UI and runner
+# agree even after a restart, with no workspace fallback for a missing marker.
+_PRIVATE = "v2-"
+_waiting = set()
+
+
+def launch_id(*, loose=False):
+    return ("" if loose else _PRIVATE) + uuid.uuid4().hex
+
+
+def _control_base():
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "QED" / "control"
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "qed" / "control"
+
+
+def private(run):
+    return isinstance(run, str) and run.startswith(_PRIVATE)
+
+
+def _directory(root, run):
+    if not private(run):
+        return Path(root)  # Legacy launches and the standalone Loose save protocol.
+    project = Path(root).resolve()
+    key = hashlib.sha256(os.fsencode(os.path.normcase(project))).hexdigest()
+    directory = (_control_base() / key).resolve()
+    if directory.is_relative_to(project):
+        raise ValueError("QED control storage must be outside the project.")
+    return directory
+
+
+def _lock(root, run):
+    directory = _directory(root, run)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return FileLock(str(directory / ".qed-stop.lock"))
+
+
 def _write(path, text):
     tmp = path.with_suffix("." + uuid.uuid4().hex + ".tmp")
     tmp.write_text(text, encoding="ascii")
     replace_file(tmp, path)
 
 
-def _state(root, run_id):
+def wrap_message(*, cancelled=False):
+    return prompt_text.load("investigations#continue" if cancelled else "investigations#wrap")
+
+
+def wrap_cancelled(root, run):
+    # Abort removes the launch marker while its last reversible state remains.
+    # A busy/unreadable marker, Immediate Stop or a committed brake cannot lift a stop.
+    state = stop_state(root, run)
+    if not state.get("wrap_up") or not state.get("token"):
+        return False
     try:
-        state = read_json(Path(root) / ".qed-stop-state")
+        (_directory(root, run) / ".qed-stop").stat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def stop_state(root, run_id):
+    try:
+        state = read_json(_directory(root, run_id) / ".qed-stop-state")
         return state if state.get("run") == run_id else {}
     except (OSError, ValueError, AttributeError):
         return {}
 
 
 def request(root, run_id, *, reversible=False):
-    with FileLock(str(Path(root) / ".qed-stop.lock")):
+    with _lock(root, run_id):
         if requested(root, run_id):
             return pending_id(root, run_id)
         token = uuid.uuid4().hex if reversible else None
         state = dict(run=run_id, token=token, until=time.time() + 5 if token else 0)
-        _write(Path(root) / ".qed-stop-state", json.dumps(state))
-        _write(Path(root) / ".qed-stop", run_id)
+        _write(_directory(root, run_id) / ".qed-stop-state", json.dumps(state))
+        _write(_directory(root, run_id) / ".qed-stop", run_id)
         return token
 
 
 def pending_id(root, run_id):
     if requested(root, run_id):
-        state = _state(root, run_id)
+        state = stop_state(root, run_id)
         if not state.get("inherited"):
             return state.get("token")
     return None
 
 
 def direct_request(root, run_id):
-    return requested(root, run_id) and not _state(root, run_id).get("inherited")
+    return requested(root, run_id) and not stop_state(root, run_id).get("inherited")
 
 
 def pending_tree(leader, run, runs):
@@ -59,24 +117,26 @@ def pending_tree(leader, run, runs):
     if not token:
         return None
     count = sum(1 for path, current in runs.items() if current and requested(path, current)
-                and _state(path, current).get("token") == token)
-    return token if count == _state(leader, run).get("members", 1) else None
+                and stop_state(path, current).get("token") == token)
+    return token if count == stop_state(leader, run).get("members", 1) else None
 
 
-def request_tree(leader, runs, *, immediate=False, crash=False):
+def request_tree(leader, runs, *, immediate=False, crash=False, operator=False, wrap_up=False, brake=False):
     """An ancestor owns the entire stop, including any earlier child requests."""
+    ids = {path: beat.get("switch_run") for path, beat in runs.items()}
     with ExitStack() as locks:
-        for path in sorted(runs):
-            locks.enter_context(FileLock(str(Path(path, ".qed-stop.lock"))))
-        ids = {path: beat.get("switch_run") for path, beat in runs.items()}
-        previous = {path: _state(path, run) for path, run in ids.items() if requested(path, run)}
+        for path in sorted(ids):
+            locks.enter_context(_lock(path, ids[path]))
+        previous = {path: stop_state(path, run) for path, run in ids.items() if requested(path, run)}
         if previous.get(leader, {}).get("inherited") and not immediate:
             raise ValueError("An ancestor already controls this Safe Stop.")
-        if not immediate and not crash and previous and pending_tree(leader, ids.get(leader), ids):
+        if (not immediate and not crash and not brake and previous
+                and (not wrap_up or all(s.get("wrap_up") for s in previous.values()))
+                and pending_tree(leader, ids.get(leader), ids)):
             if len(previous) == len(ids) and len(ids) == previous[leader].get("members", 1):
                 return  # Repeated request. Keep the original deadline and abort token.
         # Once any runner commits, no subsequent request can reopen its abort window.
-        reversible = (not immediate and not crash and leader in ids
+        reversible = (not immediate and not crash and not brake and leader in ids
                       and all(b.get("abort_safe_stop") for b in runs.values())
                       and all(state.get("token") for state in previous.values()))
         token = uuid.uuid4().hex if reversible else None
@@ -90,35 +150,45 @@ def request_tree(leader, runs, *, immediate=False, crash=False):
                     continue
                 state = dict(run=run, token=token, until=until, members=len(ids), group=group,
                              inherited=path != leader or bool(previous.get(path, {}).get("inherited")))
-                _write(Path(path, ".qed-stop-state"), json.dumps(state))
+                if not immediate and (wrap_up or brake or previous.get(path, {}).get("wrap_up")):
+                    state["wrap_up"] = True
+                if brake:
+                    state["brake"] = True
+                if operator and path == leader and private(run):
+                    state["operator"] = True
+                _write(_directory(path, run) / ".qed-stop-state", json.dumps(state))
                 written.append(path)
                 if path not in previous:
-                    _write(Path(path, ".qed-stop"), run)
+                    _write(_directory(path, run) / ".qed-stop", run)
         except OSError:
             for path in reversed(written):
                 if path in previous:
-                    _write(Path(path, ".qed-stop-state"), json.dumps(previous[path]))
+                    _write(_directory(path, ids[path]) / ".qed-stop-state", json.dumps(previous[path]))
                 else:
-                    Path(path, ".qed-stop").unlink(missing_ok=True)
+                    (_directory(path, ids[path]) / ".qed-stop").unlink(missing_ok=True)
             raise
 
 
-def abort_tree(leader, run, token, runs):
+def abort_tree(leader, run, token, runs, *, withdrawn=None):
     """The first committed checkpoint closes the abort window for the entire group."""
     if not token or pending_id(leader, run) != token:
         return False
     with ExitStack() as locks:
         for path in sorted(runs):
-            locks.enter_context(FileLock(str(Path(path, ".qed-stop.lock"))))
+            if runs[path]:
+                locks.enter_context(_lock(path, runs[path]))
         # Another Harness process may have adopted this stop while we waited for locks.
         if pending_tree(leader, run, runs) != token:
             return False
         members = [path for path, current in runs.items() if current and requested(path, current)
-                   and _state(path, current).get("token") == token]
-        if leader not in members or len(members) != _state(leader, run).get("members", 1):
+                   and stop_state(path, current).get("token") == token]
+        if leader not in members or len(members) != stop_state(leader, run).get("members", 1):
             return False
         for path in members:
-            Path(path, ".qed-stop").unlink()
+            state = stop_state(path, runs[path])
+            (_directory(path, runs[path]) / ".qed-stop").unlink()
+            if withdrawn is not None and state.get("wrap_up"):
+                withdrawn[path] = state["group"]
         return True
 
 
@@ -128,15 +198,15 @@ def abort(root, run_id, token):
 
 
 def commit(root, run_id, token):
-    with FileLock(str(Path(root) / ".qed-stop.lock")):
+    with _lock(root, run_id):
         if not requested(root, run_id):
             return False
-        state = _state(root, run_id)
+        state = stop_state(root, run_id)
         if state.get("token") != token:
             return False
         if token:
             state["token"] = None
-            _write(Path(root) / ".qed-stop-state", json.dumps(state))
+            _write(_directory(root, run_id) / ".qed-stop-state", json.dumps(state))
         return True
 
 
@@ -144,7 +214,7 @@ def requested(root, run_id):
     if not root or not run_id:
         return False
     try:
-        return (Path(root) / ".qed-stop").read_text("ascii") == run_id
+        return (_directory(root, run_id) / ".qed-stop").read_text("ascii") == run_id
     except (OSError, UnicodeError):
         return False
 
@@ -158,20 +228,22 @@ async def checkpoint():
         if not launch_guard.attached():
             raise SafeStop()
         return
-    own = _ACTIVE.get(current_call.get(), {})
-    own["at_stop"] = True
+    # Active call dictionaries are serialized into the agent-visible heartbeat.
+    own = current_call.get()
+    if own is not None:
+        _waiting.add(own)
     try:
         while requested(root, run_id):
-            state = _state(root, run_id)
+            state = stop_state(root, run_id)
             token = state.get("token")
             if token and (time.time() < state["until"] or any(
-                    not c.get("at_stop") and not c.get("waiting_until") for c in _ACTIVE.values())):
+                    key not in _waiting and not c.get("waiting_until") for key, c in _ACTIVE.items())):
                 await asyncio.sleep(0.2)
                 continue
             if commit(root, run_id, token):
                 raise SafeStop()
     finally:
-        own.pop("at_stop", None)
+        _waiting.discard(own)
 
 
 async def delay(seconds):
@@ -220,14 +292,7 @@ READY = "QED_READY"
 
 def loose_instruction(branch):
     return (
-        f"\n\nOperator stop protocol for branch {branch}: check the project file .qed-stop "
-        "between tool calls, before long computations, and before returning. A stop is active "
-        "only if its contents equal the switch_run value in heartbeat.json. Ignore old requests. "
-        "On Safe Stop, stop exploring immediately. Save partial work in your branch workspace. "
-        "Do not overwrite a complete proof with notes. Return QED_PAUSED on the first line, "
-        "then a concise progress note with results, unverified claims, files, blockers, and "
-        "the next concrete step. If the complete proof is already on disk and ready for "
-        "independent verification, use QED_READY instead. Then stop."
+        "\n\n" + prompt_text.load("loose/loose_prover_context#protocol", branch=branch)
     )
 
 
@@ -238,13 +303,7 @@ async def save_progress(root, branch, rnd, session, config, tracker, reply):
     model = session["session_model"]
     call = f"loose_save_{branch}_r{rnd}"
     prompt = (
-        f"SAFE STOP requested by the operator for branch {branch}, round {rnd}. "
-        "Save your progress and stop now. Do not do more mathematics, start tools, or verify. "
-        "The harness will save your reply in the branch workspace. Return QED_READY on the "
-        "first line only if the proof is complete and ready for review. Otherwise return "
-        "QED_PAUSED. Then summarize verified results, provisional claims, saved files, "
-        "open issues and the next concrete step in at most 400 words. End the turn.\n"
-        "Last response excerpt (context only):\n" + reply[-4000:]
+        prompt_text.load("loose/loose_prover_context#save", branch=branch, rnd=rnd) + "\n" + reply[-4000:]
     )
     _, merged = mr.resolve_agent_provider_config(config, {"provider": provider, "model": model})
     merged["call_timeout_seconds"] = 60

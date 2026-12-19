@@ -187,7 +187,7 @@ if not out and st.session_state.view == "Defaults":
 
 GUIDE_LABEL = "Guidance for the agents"
 MENTION_HANDLES = [
-    ("all", "every agent"), ("architect", "strategist, decomposer, key prover, regulator"),
+    ("all", "every agent"), ("architect", "Orchestrator, decomposer, regulator"),
     ("provers", "key, detail and single prover"), ("verifiers", "structural and detailed verifier"),
     ("worker", "detail and single prover"), ("strategist", "the strategy map"),
     ("strategy_judge", "verdicts on strategies"), ("decomposer", "writes the plans"),

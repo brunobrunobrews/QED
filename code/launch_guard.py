@@ -54,7 +54,14 @@ def attached(chain=None):
                     or (row.get("slot") or row.get("branch") or "b1") != slot):
                 return False
             registry = Path(parent, "decomposition", "branches.json")
-            if registry.exists():
+            if row.get("execution"):
+                folder=Path(parent,"research","hybrid")
+                if (folder/"closure.json").is_file():
+                    return False
+                job=_read(folder/"jobs"/(row["execution"]+".json"))
+                if job.get("state") not in ("running","child"):
+                    return False
+            if registry.exists() and not row.get("research"):
                 branch = _read(registry).get("branches", {}).get(slot, {})
                 if branch.get("status") in ("done", "exhausted"):
                     return False

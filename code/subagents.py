@@ -17,34 +17,20 @@ runs it. ``subagents.enabled: false`` turns it off.
 """
 from __future__ import annotations
 
+import prompt_text
 import asyncio
 import json
 import os
 import re
 import time
 import uuid
+from pathlib import Path
 
+import safe_stop
 from locks import replace_file
 
 BLOCK = re.compile(r"```qed-subagents\s*\n(.*?)\n```", re.DOTALL)
-RESULT_CHARS = 6000
 
-INSTRUCTIONS = (
-    "\n\n## Subagents (optional)\n"
-    "You may delegate up to {n} independent side tasks to subagents, for example checking a special "
-    "case, computing an example, searching for a counterexample or verifying one lemma. Use them only "
-    "when a separate, self-contained piece of work would materially help; each costs a model call. "
-    "To do so, end your answer with exactly one block and nothing after it:\n"
-    "```qed-subagents\n[{{\"task\": \"what to do and what to report\", \"context\": \"facts it needs\"}}]\n```\n"
-    "Each subagent sees only its task and context, not this prompt. You will then be asked again "
-    "with their results and must give your complete final answer."
-)
-
-SUBAGENT_PROMPT = (
-    "You are a subagent working for the {parent} agent of a mathematical proof search.\n"
-    "Do only this task and report the result concisely and precisely. State clearly what you "
-    "verified and what you could not.\n\n## Task\n{task}\n"
-)
 
 
 def folder(out: str) -> str:
@@ -67,8 +53,8 @@ def requests(response: str, limit: int) -> list[dict]:
         if isinstance(item, str):
             item = {"task": item}
         if isinstance(item, dict) and str(item.get("task", "")).strip():
-            tasks.append({"task": str(item["task"]).strip()[:4000],
-                          "context": str(item.get("context", "") or "").strip()[:8000]})
+            tasks.append({k: str(item.get(k) or "").strip() for k in
+                          ("task","context","why","success","failure","stop_if","integration")})
     return tasks[:limit]
 
 
@@ -109,13 +95,33 @@ def _role(named: dict, cfg: dict) -> dict:
 async def _run_one(runner, named: dict, item: dict, parent: str, out: str, cfg: dict) -> str:
     import model_runner
     role = _role(named, cfg)
-    record = {"id": uuid.uuid4().hex[:12], "parent": parent, "branch": model_runner.branch(),
+    import investigations
+    import private_review
+    mandate = investigations.CURRENT.get()
+    if mandate:
+        # A stopped batch can reuse completed siblings. Never share receipts across mandates.
+        receipt = private_review.digest([mandate["id"], mandate["batch"], parent, item])[:32]
+        stored = Path(folder(out), receipt + ".json")
+        if stored.is_file():
+            prior = json.loads(stored.read_text("utf8"))
+            if prior.get("state") == "done":
+                return prior["result"]
+    else:
+        receipt = uuid.uuid4().hex[:12]
+    record = {"id": receipt, "investigation": mandate["id"] if mandate else None, "parent": parent, "branch": model_runner.branch(),
               "task": item["task"], "context": item["context"], "state": "running",
               "provider": role.get("provider", ""), "model": role.get("model", ""),
               "started": time.time(), "ended": None, "result": ""}
+    if item["why"]:
+        record["justification"] = {k:item[k] for k in ("why","success","failure","stop_if","integration")}
     if out:
         _save(out, record)
-    prompt = SUBAGENT_PROMPT.format(parent=parent or "calling", task=item["task"])
+    prompt = (prompt_text.load("shared/subagent#assignment") + "\n").format(parent=parent or "calling", task=item["task"])
+    if mandate:
+        prompt += "\n" + json.dumps(dict(scope=mandate["scope"], claim=mandate["claim"],
+                                assumptions=mandate["assumptions"], request=item),ensure_ascii=False)
+    elif "justification" in record:
+        prompt += "\n" + json.dumps(record["justification"], ensure_ascii=False)
     if item["context"]:
         prompt += "\n## Context\n" + item["context"] + "\n"
     try:
@@ -123,17 +129,17 @@ async def _run_one(runner, named: dict, item: dict, parent: str, out: str, cfg: 
         import board
         focus = board.directed_focus(out, "subagent") if out else ""
         if focus:
-            prompt += "\nGuidance for helpers (within this assignment only):\n" + focus
-        with agent_runner.activity(**dict(agent_runner.current_activity(), subject=item["task"], task="Delegated task")):
+            prompt += "\n" + prompt_text.load("shared/subagent#focus") + "\n" + focus
+        with agent_runner.activity(**dict(agent_runner.current_activity(), subject=item["task"], task="Delegated task", helper_id=receipt)):
             result = await runner(agent_role_cfg=role, prompt=prompt, working_dir=named.get("working_dir"),
                                   config=named.get("config"), claude_opts=named.get("claude_opts"),
                                   tracker=named.get("tracker"), call_name=f"{parent}_subagent")
-        record.update(state="done", result=(result or "")[:RESULT_CHARS])
-    except asyncio.CancelledError:
+        record.update(state="done", result=result or "")
+    except (asyncio.CancelledError, safe_stop.SafeStop, model_runner.UsageLimitError, investigations.Withdrawn):
         record.update(state="cancelled")
         raise
     except Exception as exc:  # a failed helper must not fail its caller
-        record.update(state="failed", result=f"{type(exc).__name__}: {exc}"[:RESULT_CHARS])
+        record.update(state="failed", result=f"{type(exc).__name__}: {exc}")
     finally:
         record["ended"] = time.time()
         if out:
@@ -156,10 +162,20 @@ async def call(runner, args, kwargs) -> str:
     import agent_runner
     import settings
     named = agent_runner.arguments(args, kwargs)
+    import investigations
+    mandate = investigations.CURRENT.get()
+    if mandate and (mandate["authority"] == "direct" or mandate.get("integrating")):
+        return await runner(*args, **kwargs)
     cfg = settings.subagents(named.get("config"))
     if not cfg["enabled"] or "_subagent" in (named.get("call_name") or ""):
         return await runner(*args, **kwargs)
-    hint = INSTRUCTIONS.format(n=cfg["max_per_call"])
+    hint = ("\n\n" + prompt_text.load("shared/subagent#request")).format(n=cfg["max_per_call"])
+    out = named.get("working_dir") or ""
+    # Standalone calls may use the same defaults without a mapped research project.
+    governed = bool(mandate) or (bool(out) and Path(out, "problem.tex").is_file()
+                                 and settings.research(named.get("config"))["quota_only"])
+    if governed:
+        hint += "\n" + prompt_text.load("investigations#helper")
     base = named.get("instructions") or ""
     # A resumed Claude conversation skips system instructions. Put the
     # delegation protocol in the task itself on every Loose prover turn.
@@ -173,23 +189,38 @@ async def call(runner, args, kwargs) -> str:
         return await runner(**dict(named, prompt=prompt, instructions=instructions or None))
 
     response = await ask(named["prompt"], True)
-    out = named.get("working_dir") or ""
+    lead = named["prompt"]
     parent = re.sub(r"_(screen|escalated)$", "", named.get("call_name") or "agent")
-    for round_no in range(cfg["max_rounds"]):
+    seen = set()
+    integrations = set()
+    round_no = 0
+    while mandate or round_no < cfg["max_rounds"]:
         tasks = requests(response, cfg["max_per_call"])
         if not tasks:
             return response
+        if governed:
+            if not investigations.authorized(out, mandate):
+                raise investigations.Withdrawn()
+            keys = {" ".join(t["task"].casefold().split()) for t in tasks}
+            updates = {t["integration"] for t in tasks}
+            if (len(keys) != len(tasks) or seen.intersection(keys) or
+                    not all(t[k] for t in tasks for k in ("why","success","failure","stop_if"))
+                    or (round_no and ("" in updates or updates.intersection(integrations)))):
+                response = await ask(lead + "\n" + prompt_text.load("investigations#declined"),False)
+                break
+            seen.update(keys)
+            integrations.update(updates)
+        round_no += 1
         if out:
             _announce(out, parent, tasks)
-        results = await asyncio.gather(*(_run_one(runner, named, t, parent, out, cfg) for t in tasks))
+        results = await safe_stop.gather(*(_run_one(runner, named, t, parent, out, cfg) for t in tasks))
         report = "\n\n".join(f"### Subagent {i}: {t['task']}\n\n{r}"
                              for i, (t, r) in enumerate(zip(tasks, results), 1))
-        last = round_no == cfg["max_rounds"] - 1
+        last = not mandate and round_no == cfg["max_rounds"]
         # Codex, Gemini and model switches may start a fresh context.
-        lead = named.get("prompt") or ""
-        follow = (f"{lead}\n\n## Your subagents' results\n\n{report}\n\n"
-                  "Using these results, give your complete final answer now, in the format this "
-                  "prompt asks for." + (" Do not request more subagents." if last else ""))
+        follow = (prompt_text.load("shared/subagent#follow_up", lead=lead, report=report) + (" " + prompt_text.load("shared/subagent#last") if last else ""))
+        if governed:
+            lead = follow
         response = await ask(follow, not last)
     # Out of rounds: a stray request block is not part of the answer.
     return BLOCK.sub("", response).rstrip()

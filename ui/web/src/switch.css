@@ -44,7 +44,7 @@ html[data-harness=eva] #app .model-confirm, html[data-harness=eva] #app .model-c
   padding: .8rem 1rem; text-align: left; background: var(--surface);
 }
 #app .stop-dialog > button strong { font-size: 1rem; }
-#app .stop-dialog > button + button strong { color: var(--danger, #dc5643); }
+#app .stop-dialog > button.immediate-stop strong { color: var(--danger, #dc5643); }
 #app .stop-dialog > button span { font-size: .88rem; line-height: 1.4; }
 #app .stop-dialog > button:disabled { cursor: default; opacity: .7; }
 #app .confirm-dialog button.danger { background: var(--danger, #dc5643); border-color: transparent; color: #fff; }

@@ -41,7 +41,7 @@ export function LimitWheel({ looseVerifyRounds, disabled, onPick }: LimitWheelPr
       <div className="mw-head"><span>Referee rounds</span><span>Maximum</span></div>
       <div className="mw-cols">
         <div className="mw-col">
-          <div className="mw-note">How many times the Loose prover can revise a proof after a referee check.</div>
+          <div className="mw-note">How many times the Key Prover in Loose mode can revise a proof after a referee check.</div>
         </div>
         <div className="mw-col">
           {editingCustom ? (

@@ -1,6 +1,7 @@
 """Offline verification of the research tools, with real Python and SQLite."""
 import asyncio
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -11,6 +12,9 @@ import loose_prover
 import model_runner
 import qed_tool
 import subagents
+
+# The Board chat lives in the UI server; make it importable from code/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ui"))
 
 
 def request(kind, code):
@@ -40,6 +44,19 @@ class ResearchTools(unittest.IsolatedAsyncioTestCase):
             self.assertIn("workspace/workspace.db", call["prompt"])
         self.assertFalse(Path(self.root, "loose").exists())
         self.assertTrue(qed_tool.db_summary(self.root)["exists"])
+
+    async def test_full_rules_arrive_on_request(self):
+        runner = agent_runner.Scripted({"key": [request("help", "records"), request("help", "nonsense"), "done"]})
+        with agent_runner.use(runner):
+            answer = await agent_runner.call({"provider": "claude"}, "Solve", self.root, {}, call_name="key")
+        self.assertEqual(answer, "done")
+        first = runner.calls[0]["prompt"]
+        self.assertIn("qed-help", first)
+        self.assertIn("qed-checkpoint", first)
+        self.assertNotIn("Investigate directly when an example", first)
+        self.assertNotIn("Cite reproducible evidence", first)
+        self.assertIn("Cite reproducible evidence", runner.calls[1]["prompt"])
+        self.assertIn("Unknown topic", runner.calls[2]["prompt"])
 
     async def test_python_and_sql_work_when_delegation_is_off(self):
         script = agent_runner.Scripted({"key": [

@@ -9,12 +9,61 @@ from roles import apply_tier, seat
 
 
 class AgentRoles(unittest.TestCase):
+    def test_key_prover_inherits_strategist_and_keeps_overrides(self):
+        import roles
+        import seminar
+        cfg = self.cfg
+        cfg["tiers"].update(strategist=dict(provider="codex", model="gpt-lead", reasoning_effort="high"),
+                            architect=dict(provider="codex", model="gpt-plan", reasoning_effort="medium"))
+        for old in ({}, {"tier": "architect"}):
+            cfg["decomposition"]["models"]["key_prover"] = old
+            self.assertEqual(roles.agent(cfg, "key_prover")["model"], "gpt-lead")
+            self.assertEqual(projects.quick(cfg)["key_prover_effort"], "high")
+            self.assertEqual(model_handoff.role_for(cfg, "key_prover"), "strategist")
+        old["reasoning_effort"] = "persistent"
+        projects.with_orchestrator(cfg)
+        self.assertEqual(old["tier"], "strategist")
+        self.assertEqual(seminar.model(cfg,"key_prover")["reasoning_effort"], "persistent")
+        self.assertEqual(server._resolve_chat_role_cfg(cfg, "key_prover_j3")["model"], "gpt-lead")
+        projects.apply_quick(cfg, key_prover="gpt-custom")
+        projects.apply_quick(cfg, strategist="gpt-new")
+        self.assertEqual(roles.agent(cfg,"key_prover")["model"],"gpt-custom")
+        self.assertIsNone(model_handoff.role_for(cfg,"key_prover"))
+        projects.apply_quick(cfg, key_prover="inherit")
+        self.assertEqual(roles.agent(cfg,"key_prover")["model"],"gpt-new")
+
     def setUp(self):
         self.cfg = projects.with_agent_roles({
             "tiers": {"worker": {"provider": "codex", "model": "gpt-6.3-astra"}},
             "pipeline": {"literature_survey": {"provider": "claude"}},
             "decomposition": {"models": {"strategist": {"tier": "strategist"}}},
         })
+
+    def test_hybrid_pill_and_orchestrator_upgrade(self):
+        import roles
+        self.cfg["tiers"].pop("orchestrator")  # Before the tier split
+        self.cfg["tiers"]["strategist"] = dict(provider="codex", model="gpt-6.3-astra", reasoning_effort="high")
+        self.cfg["decomposition"]["models"]["strategist"] = dict(provider="codex", model="gpt-6.3-astra",
+                                                                 reasoning_effort="persistent")
+        self.cfg["agent_pins"] = ["chair"]
+        for mode in ("hybrid", "loose", "hybrid", "tight"):
+            projects.apply_quick(self.cfg, harness_mode=mode)
+            self.assertEqual(projects.quick(self.cfg)["harness_mode"], mode)
+        self.assertEqual(projects.quick(self.cfg)["orchestrator_effort"], "persistent")
+        projects.apply_quick(self.cfg, orchestrator_effort="medium")
+        self.assertEqual(roles.agent(self.cfg, "strategist")["reasoning_effort"], "medium")
+        self.assertEqual(seat(self.cfg, 1)["reasoning_effort"], "high")
+
+    def test_chair_is_a_separate_model_from_panel_seats(self):
+        import roles
+        self.cfg["tiers"]["strategist"] = dict(provider="codex", model="gpt-6.3-astra", reasoning_effort="high")
+        self.cfg["tiers"]["orchestrator"] = dict(self.cfg["tiers"]["strategist"], reasoning_effort="medium")
+        projects.apply_quick(self.cfg, chair="GPT-6.3 Astra", chair_effort="persistent")
+        self.assertEqual(roles.agent(self.cfg, "strategist")["reasoning_effort"], "persistent")
+        self.assertEqual([seat(self.cfg, n)["reasoning_effort"] for n in range(1, 4)], ["high"] * 3)
+        self.assertEqual(projects.quick(self.cfg)["chair_effort"], "persistent")
+        projects.apply_quick(self.cfg, chair="inherit")
+        self.assertEqual(roles.agent(self.cfg, "strategist")["reasoning_effort"], "medium")
 
     def test_auxiliary_roles_and_pin(self):
         c = projects.apply_quick(self.cfg, librarian="gpt-test")
@@ -33,7 +82,7 @@ class AgentRoles(unittest.TestCase):
         projects.apply_quick(c, strategist_3="gpt-custom", regulator="gpt-custom")
         projects.apply_quick(c, all_agents="gpt-6.3-astra")
         q = server._quick_controls(c)
-        self.assertEqual(len(q["roles"]), 4)
+        self.assertEqual(len(q["roles"]), 5)
         self.assertEqual({r["model_id"] for r in q["agents"]}, {"gpt-6.3-astra"})
 
     def test_activity_distinguishes_panel_seats_from_chair(self):

@@ -16,6 +16,7 @@ Stage 2 Proof Effort Summary:
 
 from __future__ import annotations
 
+import prompt_text
 import agent_runner
 import json
 import os
@@ -121,13 +122,14 @@ async def run_independent_verifier(
     role_cfg: dict,
     tracker=None,
     call_name: str = "independent_verifier",
+    instructions: str | None = None,
 ) -> tuple[bool, str]:
     """Run one fresh-context adversarial verification pass on *proof_file*."""
     verify_rules = os.path.join(output_dir, "human_help", "additional_verify_rule_global.md")
     pitfalls = os.path.join(output_dir, "strategies", "pitfalls.md")
     prompt = _load_prompt(
         prompts_dir,
-        "independent_verify.md",
+        "loose/loose_verifier.md",
         problem_file=problem_file,
         proof_file=proof_file,
         verify_rules_file=verify_rules if os.path.isfile(verify_rules) else "(none)",
@@ -143,6 +145,7 @@ async def run_independent_verifier(
         claude_opts=opts,
         tracker=tracker,
         call_name=call_name,
+        instructions=instructions,
     )
     text = _read(report_file)
     if not text.strip() and (reply or "").strip():
@@ -255,8 +258,7 @@ async def run_proof_writeup(
         if passed:
             break
         repair_note = (
-            f"\nAn independent referee found issues in your previous draft (`{report_file}`). "
-            "Fix every gap while preserving clarity and re-save the polished proof.\n"
+            "\n" + prompt_text.load("proof_writeup_revision", report_file=report_file) + "\n"
         )
 
     proof_out = os.path.join(output_dir, "proof.md")

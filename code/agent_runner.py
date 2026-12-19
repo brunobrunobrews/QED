@@ -65,14 +65,25 @@ async def call(*args, **kwargs) -> str:
     import model_runner
     named = arguments(args, kwargs)
     out = named.get("working_dir")
-    handle = model_runner._board_handle_for_call(named.get("call_name", ""))
+    call_name = named.get("call_name") or ""
+    handle = model_runner._board_handle_for_call(call_name)
+    # The exact assignment this call serves (e.g. @lemma_verifier_j1), if it has one.
+    addr = board.address(call_name) or board.address((current_activity() or {}).get("address") or "")
+    handle = handle or (board.base_handle(addr) if addr else "")
+    if re.fullmatch(r"strategist_1_(map|expand|reframe)", call_name):
+        handle = "strategist"
     if out and handle and handle != "strategist" and settings.strategist(named.get("config") or {})["route_brief"]:
         lines = board.brief_lines(out, handle)
         if lines:
             kwargs["instructions"] = (named.get("instructions") or "") + "\nFrom the human Brief:\n" + "\n".join(lines)
     if out and handle and "## Agent board" not in (named.get("instructions") or ""):
         # Pipeline, Loose and writeup roles do not build the Tight agent prompt.
-        messages = board.unread_for(out, handle, cursor="@".join(filter(None, (handle, model_runner.branch()))))
+        messages = board.unread_for(out, handle, cursor="@".join(filter(None, (handle, model_runner.branch()))),
+                                    defer=True)
+        if addr and addr != handle:
+            seen = {m["id"] for m in messages}
+            messages = sorted(messages + [m for m in board.unread_for(out, addr, defer=True) if m["id"] not in seen],
+                              key=lambda m: m["id"])
         if messages:
             kwargs["instructions"] = (kwargs.get("instructions") or "") + "\n## Directed guidance\n" + board.format_messages(messages)
     if named.get("loose_session") is not None and kwargs.get("instructions") != named.get("instructions"):
@@ -88,9 +99,8 @@ async def call(*args, **kwargs) -> str:
     state = private_review.CURRENT_STATE.get()
     route = strategies.assigned(out, state.attempt) if state and state.output_dir == out else ""
     job = {"task": kwargs.pop("activity_task", "")}
-    call_name = named.get("call_name") or ""
-    if re.fullmatch(r"strategist_1_(map|expand|reframe)", call_name):
-        job["handle"] = "strategist"
+    if handle == "strategist":
+        job["handle"] = handle
     if handle == "strategist" and out and "## Agent board" not in (kwargs.get("instructions") or ""):
         kwargs["instructions"] = (kwargs.get("instructions") or "") + "\n" + board.chair_guidance(out)
     if call_name.endswith("_escalated"):
@@ -99,9 +109,17 @@ async def call(*args, **kwargs) -> str:
             focus = board.directed_focus(out, "escalated_verifier")
             if focus:
                 kwargs["instructions"] = (kwargs.get("instructions") or "") + "\nReview focus:\n" + focus
-    with activity(**job, mode=settings.harness_mode(named.get("config")), route=route,
+    mode = settings.harness_mode(named.get("config"))
+    if mode == "tight" and not call_name.startswith("loose_"):
+        job["assignment"] = "pipeline"
+    # Includes reads gathered while the caller built this prompt (decomposition_prover).
+    reads = board.claim_reads()
+    with activity(**job, mode=mode, route=route,
                   attempt=state.attempt if state else None):
-        return await with_tools(current(), args, kwargs)
+        result = await with_tools(current(), args, kwargs)
+    # Only a call that returned has seen its messages; a failed one gets them again.
+    board.commit_reads(reads)
+    return result
 
 
 async def with_tools(runner, args, kwargs, *, read_only=False):
@@ -110,13 +128,33 @@ async def with_tools(runner, args, kwargs, *, read_only=False):
     import subagents
     import private_review
 
-    async def reviewable(*a, **kw):
-        return await private_review.assisted(runner, *a, **kw)
+    import live_mail
+    import decision_inbox
+    import qed_mailbox
+    from contextlib import nullcontext
+    if not read_only:
+        runner = qed_mailbox.equip(runner)
 
     async def equipped(*a, **kw):
-        return await agent_workspace.call(reviewable, *a, read_only=read_only, **kw)
+        named = arguments(a, kw)
+        # Helpers inherit their owner's activity context, never the owner's inbox.
+        helper = (named.get("call_name") or "").endswith("_subagent")
+        with (live_mail.listen(named, current_activity()) if helper else nullcontext(mail)) as inbox:
+            async def deliver(*x, **y):
+                call = arguments(x, y)
+                decision = (decision_inbox.CALL.fullmatch(call.get("call_name") or "")
+                            if current_activity().get("mode") == "hybrid" else None)
+                if not inbox and not decision:
+                    return await runner(*x, **y)
+                return await live_mail.run_turn(runner, call, inbox, decision)
 
-    return await subagents.call(equipped, args, kwargs)
+            async def reviewable(*x, **y):
+                return await private_review.assisted(deliver, *x, **y)
+
+            return await agent_workspace.call(reviewable, *a, read_only=read_only, **kw)
+
+    with live_mail.listen(arguments(args, kwargs), current_activity()) as mail:
+        return await subagents.call(equipped, args, kwargs)
 
 
 def install(runner: Runner) -> contextvars.Token:

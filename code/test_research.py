@@ -72,14 +72,27 @@ class Allocation(unittest.IsolatedAsyncioTestCase):
         self.assertIn(YES["test"], research.instructions(self.out, "b1", 4))
         self.assertFalse(research.instructions(self.out, "b1", 5))
 
-    async def test_chair_retains_viable_route_then_pauses_on_repeated_test(self):
+    async def test_chair_retains_viable_route_then_rotates_on_repeated_test(self):
         await dp.strategy_for_attempt(self.state, "problem.tex", "", "", self.cfg, {})
         self.assertEqual(strategies.assigned(self.out, 2), "ST1")
         strategies.record_judgment(self.out, "ST1", 2, dict(verdict="VIABLE"))
         self.state.attempt = branches.allocate(self.out, "b1")
-        with self.assertRaises(safe_stop.SafeStop):
-            await dp.strategy_for_attempt(self.state, "problem.tex", "", "", self.cfg, {})
-        self.assertIsNone(strategies.assigned(self.out, 3))
+        await dp.strategy_for_attempt(self.state, "problem.tex", "", "", self.cfg, {})
+        self.assertEqual(strategies.assigned(self.out, 3), "ST2")
+
+    async def test_pause_interviews_then_resumes_a_concrete_test(self):
+        self.runner.script.update(private_chair=[json.dumps(dict(action="pause", reason="The gap remains")),
+                                                 json.dumps(YES)], exchange_interview="Try a triangle")
+        self.cfg["decomposition"]["hitl"] = dict(mode="hitl")
+        with patch.object(strategies, "statuses", return_value={}):
+            self.assertTrue(await self.check())
+            self.assertEqual(len(self.runner.calls), 1)
+            self.assertIn("INTERVIEW", hitl.active_gate(self.out)["summary"])
+            hitl.approve(self.out)
+            await self.check()
+        self.assertIn("Try a triangle", self.runner.calls[-1]["prompt"])
+        self.assertIn(YES["test"], research.instructions(self.out, "b1", 2))
+        self.assertFalse((self.root/"research"/"interim").exists())
 
     async def test_unclear_answer_pauses_until_operator_continue(self):
         self.runner.script["private_chair"] = "go"
@@ -150,6 +163,25 @@ class Allocation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.runner.calls), 1)
         self.assertIn('"missing_usage": 1', self.runner.calls[0]["prompt"])
 
+    async def test_investigations_are_gated_before_tight_branch_execution(self):
+        import investigations as inv
+        self.cfg["decomposition"]["hitl"] = dict(mode="hitl")
+        proposal = dict(claim="Graph has a cycle", assumptions="simple", test="find cycle",
+                        why="need parity", success="reduce", failure="switch", stop_if="found")
+        qid = inv.propose(self.out,"decomposer",proposal,route="ST1")
+        orders=[dict(id=qid,op="authorize",scope="odd cycles",reason="needed")]
+        self.runner.script.update(private_chair=json.dumps(dict(YES,orders=orders)),
+                                  investigation_decomposer="triangle")
+        self.assertTrue(await self.check())
+        self.assertEqual(hitl.active_gate(self.out)["kind"], "investigations")
+        self.assertEqual(len(self.runner.calls),1)
+        hitl.approve(self.out)
+        await self.check()
+        await self.check()
+        self.assertEqual(len(self.runner.calls),2)
+        self.assertIn("triangle",inv.portfolio(self.out)[0]["latest"])
+        self.assertIn("triangle",board.directed_focus(self.out,"decomposer"))
+
     async def test_cartographer_and_teacher(self):
         edge = dict(relation="requires", confidence="medium", why="Odd case", to="cycle")
         edge["from"] = "ST1"
@@ -162,6 +194,66 @@ class Allocation(unittest.IsolatedAsyncioTestCase):
         result = await knowledge.consult(self.out, self.cfg, None, "cycle")
         self.assertIn("parent/graph-plan-1", result)
         self.assertIn("advisory", result)
+
+    async def test_repair_report_reaches_family_orchestrator_once_on_replay(self):
+        import hybrid_chair
+        child, row = self.attach(self.root, "a")
+        folder = child/"decomposition/attempt_1/revision_1"
+        (folder/"proof_1").mkdir(parents=True)
+        sp.write(folder/"decomposition.yaml", dict(steps=[dict(id="STEP5")]))
+        (folder/"proof_1/regulator_decision.md").write_text("Selection gap")
+        work = dict(route="ST1", revision=2, plan=dict(steps=[dict(id="STEP6")]))
+        change = dict(before="STEP5", after="STEP6", assessment="reformulates", confidence="high",
+                      obligation="Every graph admits a choice", remaining="Find a compatible pair",
+                      reusable="One witness works", implication="No uniform construction",
+                      why="Both require the same selector")
+        self.runner.script["private_cartographer"] = json.dumps(dict(repairs=[
+            change, dict(change, before="STEP1"), dict(change, after="STEP5"),
+            dict(change, assessment="verified"), dict(change, confidence="certain")]))
+        for _ in range(2):
+            await knowledge.map_event(str(child), self.cfg, None, "plan-1", work)
+        self.assertEqual(len(self.runner.calls), 1)
+        self.assertIn("Selection gap", self.runner.calls[0]["prompt"])
+        chart = sp.read_object(knowledge.folder(child)/"graph-plan-1.json")
+        self.assertEqual(chart["repairs"][0]["changes"], [change])
+        for project in (str(child), self.out):
+            reports = [m for m in board.read_all(project) if m["from"] == "cartographer"]
+            self.assertEqual(len(reports), 1)
+            self.assertIn("strategist", reports[0]["to"])
+            self.assertIn("human", reports[0]["to"])
+            self.assertIn("STEP5 → STEP6", reports[0]["text"])
+        for i in range(10):
+            board.post(self.out, "cartographer", f"Other advice {i}", to=["strategist"])
+        snap = hybrid_chair.snapshot(self.out, self.cfg, self.root/"research/hybrid", 1)
+        self.assertIn(change["why"], snap["directed"])
+        self.assertNotIn(change["why"], board.directed_focus(self.out, "decomposer"))
+        await self.check()
+        chair = next(c for c in self.runner.calls if c["call_name"].startswith("private_chair"))
+        self.assertIn(change["why"], chair["prompt"])
+        sp.save(self.root, dict(row, state="released"))
+        folder2 = folder.parent/"revision_2"
+        folder2.mkdir()
+        sp.write(folder2/"decomposition.yaml", work["plan"])
+        self.runner.script["private_cartographer"] = json.dumps(dict(repairs=[
+            dict(change, before="STEP6", assessment="resolves", why="Found a construction")]))
+        await knowledge.map_event(str(child), self.cfg, None, "plan-1", dict(work, revision=3))
+        chart = sp.read_object(knowledge.folder(child)/"graph-plan-1.json")
+        self.assertEqual([r["revision"] for r in chart["repairs"]], [2, 3])
+        self.assertNotIn("Found a construction", board.directed_focus(self.out, "strategist"))
+        self.assertIn("Found a construction", board.directed_focus(str(child), "strategist"))
+        self.assertNotIn(change["why"], board.directed_focus(str(child), "strategist"))
+
+    def test_previous_repair_is_scoped_to_route_and_requires_prior_evidence(self):
+        import repair_comparison
+        folder = self.root/"decomposition/attempt_1/revision_2"
+        (folder/"proof_1").mkdir(parents=True)
+        sp.write(folder/"decomposition.yaml", dict(steps=[dict(id="STEP8")]))
+        work = dict(route="ST1", revision=1, plan=dict(steps=[dict(id="STEP2")]))
+        self.assertIsNone(repair_comparison.previous(self.out, "plan-2", work))
+        (folder/"proof_1/regulator_decision.md").write_text("Try again")
+        self.assertIsNone(repair_comparison.previous(self.out, "plan-2", dict(work, route="ST2")))
+        prior = repair_comparison.previous(self.out, "plan-2", work)
+        self.assertEqual((prior["attempt"], prior["revision"]), (1, 2))
 
     def attach(self, parent, letter):
         rid = letter * 16
@@ -280,7 +372,7 @@ class Allocation(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(list(Path(state.output_dir, "reviews", "chair").glob("*.json")))
         self.assertIn(YES["test"], research.instructions(state.output_dir, "b1", 2))
         self.assertFalse(research.instructions(self.out, "b1", 2))
-        self.assertIn("Family Chair", board.read_all(self.out)[-1]["text"])
+        self.assertIn("Family Orchestrator", board.read_all(self.out)[-1]["text"])
 
     async def test_concurrent_family_requests_see_prior_decisions(self):
         state, _ = self.investment()
@@ -362,6 +454,29 @@ class Allocation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(strategies.assigned(self.out, 2), "ST2")
         self.assertEqual(strategies.statuses(self.out)["ST1"]["status"], "viable")
 
+    async def test_hybrid_tight_returns_after_failed_check_without_running_regulator(self):
+        self.policy.update(chair_led=True)
+        self.cfg["decomposition"].update(economy=dict(prechecks=False), lemma_bank=dict(enabled=False))
+        strategies.assign(self.out, 2, preferred="ST2")
+        self.runner.script.update(private_cartographer="{}", private_monitor="{}")
+        async def write(state, **kw):
+            state.save_decomposition({"steps": [{"id": "A"}]})
+            Path(state.get_proof_dir(), "proof.md").write_text("candidate")
+            return {}
+        async def fail(state, **kw):
+            Path(state.get_proof_dir(), "structural_verification.md").write_text("FAIL: missing parity")
+            return dict(verdict="CONTINUE", phase="structural", feedback="missing parity")
+        self.enterContext(patch.object(dp, "run_decomposer", AsyncMock(return_value={"steps": [{"id": "A"}]})))
+        self.enterContext(patch.object(dp, "run_proof_writers", write))
+        self.enterContext(patch.object(dp, "run_verification_cascade", fail))
+        regulator = self.enterContext(patch.object(dp, "run_regulator", AsyncMock(side_effect=AssertionError)))
+        proof = await dp._run_line(str(self.root/"problem.tex"), "", self.out, self.cfg,
+                                   str(Path(__file__).resolve().parents[1]/"prompts"), {}, branch="b1")
+        self.assertEqual(proof, "")
+        regulator.assert_not_awaited()
+        self.assertEqual(branches.current(self.out, "b1"), 2)
+        self.assertEqual(dp.detect_decomposition_resume(self.out, 2)["resume_point"], "regulator")
+
     async def test_no_count_budget_in_chair_prompt_or_real_repair_loop(self):
         self.cfg["decomposition"].update(max_revisions=1, max_proof_attempts=1,
             economy=dict(prechecks=False), lemma_bank=dict(enabled=False),
@@ -412,6 +527,17 @@ class Allocation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.runner.calls), 2)
         self.assertTrue(knowledge.search(self.out, "orbit"))
 
+    async def test_review_can_choose_a_subset_of_seminar_seats(self):
+        self.policy["seminar_chance"] = 100
+        ledger.record(self.out,"key_prover_a1_r1_p1","key_prover@b1","test",[])
+        self.runner.script["private_chair"] = json.dumps(dict(MISSION,kind="seminar",
+            agents=["parent/decomposer","strategy_judge"]))
+        with patch.object(research,"experiment",new_callable=AsyncMock,return_value={}) as run:
+            await self.check()
+        plan = run.await_args.kwargs["agenda"]
+        self.assertCountEqual(plan["speakers"],["parent/decomposer","parent/strategy_judge"])
+        self.assertEqual(run.await_args.args[3]["seminar"]["total_calls"],7)
+
     async def test_seminar_requires_one_approval_and_resumes_critique(self):
         self.policy["seminar_chance"] = 100
         self.cfg["decomposition"]["hitl"] = dict(mode="hitl")
@@ -450,6 +576,22 @@ class Allocation(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Summary 7/7", research.instructions(self.out, "b1", 2))
         self.assertNotIn("Presentation 1/7", research.instructions(self.out, "b1", 2))
         self.assertFalse(seminar.agenda(self.out, self.cfg)["speakers"])
+
+    def test_speakers_see_their_own_work_when_asked_to_connect_it(self):
+        plan = dict(speakers=["p/teacher", "p/cartographer"], host="p",
+                    seats={"p/teacher": dict(role="teacher", project="p", work="Teacher notes", address="teacher_j2"),
+                           "p/cartographer": dict(role="cartographer", project="p", work="Map notes")})
+        talks = [dict(phase="Presentation", speaker=s, result="talk") for s in plan["speakers"]]
+        qa = [dict(phase="Q&A", speaker=s, responses=[]) for s in plan["speakers"]]
+        phases = {}
+        for steps in ([], talks, talks + qa, talks + qa + [dict(phase="Coffee", speaker="p/teacher", result="x")] * 2):
+            packet = seminar.packet(plan, {}, steps, "T")
+            phases[packet["turn"]["phase"]] = packet["own_work"]
+        self.assertEqual(phases["Presentation"]["work"], "Teacher notes")
+        self.assertEqual(seminar.packet(plan, {}, [], "T")["turn"]["address"], "teacher_j2")
+        self.assertIsNone(phases["Q&A"])
+        self.assertEqual(phases["Coffee"]["work"], "Teacher notes")
+        self.assertIsNone(phases["Summary"])
 
     def test_family_talks_and_one_coffee(self):
         child, row = self.attach(self.root, "a")

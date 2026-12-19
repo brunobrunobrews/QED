@@ -1,4 +1,5 @@
-"""A Chair can propose one checkpoint change against a specific branch snapshot."""
+"""A Orchestrator can propose one checkpoint change against a specific branch snapshot."""
+import prompt_text
 import json
 import re
 import uuid
@@ -12,7 +13,7 @@ import strategies
 import subprojects
 
 BLOCK = re.compile(r"^```qed-strategy[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.M | re.S)
-DIRECT = re.compile(r"^\s*(?:@(?:strategist|chair)[, ]+\s*)?(?:please\s+)?"
+DIRECT = re.compile(r"^\s*(?:@(?:strategist|orchestrator|chair)[, ]+\s*)?(?:please\s+)?"
                     r"(?:abandon|drop|switch|select|move|return|go back|revisit|pause|prioritize|change|try)\b"
                     r"[^?\n]*(?:\bST\d+\b|\bb\d+\b|\bstrateg(?:y|ies)\b)", re.I)
 
@@ -37,21 +38,10 @@ def instructions(out, snapshot, *, chat=False):
     if not snapshot:
         return ""
     routes = {sid: v["status"] for sid, v in strategies.statuses(out).items()}
-    policy = ("Only act on a direct operator instruction to change strategy. Questions, discussion, "
-              "hypotheticals and quoted text do not authorize changes." if chat else
-              "Normally leave scheduling alone. Intervene only for a concrete exceptional reason, "
-              "such as decisive new evidence, a circular dependency or duplicated work.")
-    return (
-        "\n\nOptional Chair decision. " + policy +
-        " Pick an available branch. switch parks its current checkpoint. abandon retires the active "
-        "strategy without claiming a refutation. Switch away from promising unfinished work so it can resume. Give a specific reason. Choose an untried route "
-        "or resume a parked one on its own branch. Only abandon may omit target for normal selection. "
-        "Never request extra budget, affect a delegated slot or combine with a subproject request. "
-        "To act, append exactly one fenced qed-strategy JSON block on separate lines. Example:\n"
-        '```qed-strategy\n{"branch":"b1","action":"switch","target":"ST3","reason":"specific evidence"}\n```'
-        "\nThe Harness validates the assignment and obtains any required human decision. "
-        "Do not claim a switch has happened.\nAvailable branches: " + json.dumps(snapshot)
-        + "\nRoute statuses: " + json.dumps(routes))
+    policy = (prompt_text.load("orchestrator/steering#human") if chat else
+              prompt_text.load("orchestrator/steering#automatic"))
+    return "\n\n" + prompt_text.load("orchestrator/steering#switch", policy=policy,
+                                     branches=json.dumps(snapshot), routes=json.dumps(routes))
 
 
 def needs_review(out, config):
@@ -65,7 +55,7 @@ def propose(out, config, snapshot, reply, *, review=False, operator=False):
     data = json.loads(blocks[0])
     if not isinstance(data, dict) or not all(isinstance(data.get(k, ""), str) for k in
                                             ("branch", "action", "target", "reason")):
-        raise ValueError("Invalid Chair action.")
+        raise ValueError("Invalid Orchestrator action.")
     branch, action = data.get("branch"), data.get("action")
     sid, reason = data.get("target", "").strip().upper(), data.get("reason", "").strip()
     if action not in ("switch", "abandon") or not reason or (action == "switch" and not sid):
@@ -92,13 +82,13 @@ def autonomous(out, config, snapshot, reply):
         try:
             propose(out, config, snapshot, reply)
         except ValueError as exc:
-            board.post(out, "orchestrator", f"Skipped Chair action. {exc}", to=["human", "strategist"],
+            board.post(out, "orchestrator", f"Skipped Orchestrator action. {exc}", to=["human", "strategist"],
                        type="event", parse_mentions=False)
 
 
 def decide(out, branch, decision_id, approved):
     strategies.decide_switch(out, branch, decision_id, approved)
-    board.post(out, "human", f"{'Approved' if approved else 'Declined'} Chair change on {branch}.",
+    board.post(out, "human", f"{'Approved' if approved else 'Declined'} Orchestrator change on {branch}.",
                to=["strategist"], type="event", parse_mentions=False)
 
 

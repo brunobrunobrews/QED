@@ -1,236 +1,30 @@
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { api } from '../api';
-import { useBoard } from '../../Workspace';
 import { MathText } from './MathText';
 import './subprojects.css';
 import { useConfirm } from './ConfirmDialog';
 
+/* A project's family: the parent that delegated to it and the children it
+ * delegated. The family ribbon shows live delegations and promoted work.
+ * Other saved children remain available in the sidebar and project history. Each row opens a side sheet with
+ * the chain, the reasoning, the reports and the few actions left to you. The
+ * Orchestrator and the Family Orchestrator handle budgets and retries. */
+
 type Steering = {
-  quota_only?: boolean;
   routes: { id: string; name: string; status: string; owner?: string }[];
   slots: { branch: string; attempt: number; strategy?: string; pending?: string; reserved: boolean;
     chair?: { id: string; pending: boolean; reason: string; action: string; previous?: string } }[];
 };
 
-function StrategyPicker({ project, data, child, refresh }: {
-  project: any; data: Steering; child?: Request; refresh: () => void;
-}) {
-  const [branch, setBranch] = useState('');
-  const [choice, setChoice] = useState('');
-  const [extra, setExtra] = useState('3');
-  const [busy, setBusy] = useState(false);
-  const [ask, dialog] = useConfirm();
-  const slot = data.slots.find(s => s.branch === branch) ?? data.slots[0];
-  if (!slot) return null;
-  const liveGrant = child?.status === 'Running';
-  const routes = data.routes.filter(r => liveGrant ? r.id === slot.strategy :
-    (r.status !== 'active' || (child && r.id === slot.strategy)) && (!r.owner || r.owner === slot.branch));
-  const target = liveGrant && !slot.strategy ? { id: '', status: 'selecting' }
-    : routes.find(r => r.id === choice) ?? (liveGrant ? routes[0] : undefined);
-  const valid = !child || data.quota_only || (Number.isInteger(+extra) && +extra > 0 && +extra <= 50);
-  const locked = busy || project.meta.stopping || project.meta.inherited_stop || project.controls.gate;
-  const launch = project.meta.running;
-  async function submit() {
-    if (!target || !valid) return;
-    const ok = await ask(child && data.quota_only
-      ? { title: 'Retry ' + target.id + ' in ' + child.step + '?', confirm: 'Retry child',
-          body: 'This reserves the parent slot and resumes research under Chair reviews and enabled quota brakes.' }
-      : child
-      ? { title: `Grant ${extra} more plans to ${child.step}?`, confirm: `Grant ${extra} plans`,
-          body: `On ${target.id || 'the strategy map'}. ` + (liveGrant ? 'The child can spend additional model quota.' : launch
-            ? 'The parent will wait for this child on its strategy slot.' : 'The child will wait for you to continue the parent.') }
-      : { title: `Select ${target.id} for ${slot.branch}?`, confirm: `Select ${target.id}`,
-          body: (launch ? 'The current stage will finish first. ' : 'The change will apply on Continue. ') +
-            (target.status === 'paused' ? 'Its saved checkpoint resumes.' : 'This starts a fresh plan and keeps previous work.') });
-    if (!ok) return;
-    setBusy(true);
-    try {
-      await api.steer(project.meta.id, slot.branch, slot.attempt, target.id, child && !data.quota_only ? +extra : 0, child?.id);
-      setChoice('');
-      toast.success(child && data.quota_only ? 'Child retry requested' : child ? 'Additional plans authorized' : launch ? 'Switch queued for the next checkpoint' : 'Switch queued for Continue');
-      refresh();
-    } catch (e: any) { toast.error(e.message); }
-    finally { setBusy(false); }
-  }
-  return <details className="strategy-picker">
-    <summary>{child && data.quota_only ? 'Retry child strategy' : child ? 'Grant child more plans' : 'Steer strategy'} · {slot.branch} · {slot.strategy || (launch ? 'Selecting strategy' : 'Unassigned')}
-      {slot.pending && ' → ' + slot.pending}</summary>
-    {dialog}
-    <div className="subproject-bar">
-      {data.slots.length > 1 && <select aria-label="Strategy branch" value={slot.branch}
-        onChange={e => { setBranch(e.currentTarget.value); setChoice(''); }}>
-        {data.slots.map(s => <option key={s.branch} value={s.branch}>{s.branch} · {s.strategy || 'Unassigned'}</option>)}
-      </select>}
-      {slot.reserved ? <span>This slot is waiting for a child. Switch after its return or release.</span>
-        : slot.pending ? <span>Switch to {slot.pending} queued</span>
-        : <>
-          {!liveGrant && <select aria-label="Target strategy" value={target?.id || ''} onChange={e => setChoice(e.currentTarget.value)}>
-            <option value="">Choose strategy…</option>
-            {routes.map(r => <option key={r.id} value={r.id}>{r.id} · {r.status} · {r.name}</option>)}
-          </select>}
-          {child && !data.quota_only && <label>Extra plans <input type="number" min={1} max={50} value={extra}
-            onChange={e => setExtra(e.currentTarget.value)} /></label>}
-          <button className="btn-pill primary" disabled={!!locked || !target || !valid} onClick={submit}>
-            {child ? liveGrant ? 'Grant plans' : 'Retry child' : launch ? 'Switch at checkpoint' : 'Queue for Continue'}
-          </button>
-        </>}
-    </div>
-    {!child && launch && !project.meta.live_strategy_controls && <p>This older runner will save and reload once to apply the switch.</p>}
-  </details>;
+interface FamilyInfo {
+  ephemeral?: boolean;
+  dismiss_request?: { source: string; reason: string };
 }
 
-/** A running child drawn as the chain it belongs to: the waiting parent route,
- *  the delegated step and the child, with what each outcome does to the parent. */
-function ChildLineage({ project, r, locked, open, release, prioritize, refresh }: {
-  project: any; r: Request; locked: boolean; open: () => void; release: () => void; prioritize: () => void; refresh: () => void;
-}) {
-  const [show, setShow] = useState<'' | 'statement' | 'report'>('');
-  const [granting, setGranting] = useState(false);
-  const [extra, setExtra] = useState('3');
-  const [busy, setBusy] = useState(false);
-  const [ask, dialog] = useConfirm();
-  const slot = r.retry?.slots[0];
-  const routes = r.retry?.routes ?? [];
-  const openRoutes = routes.filter(x => x.status === 'untried' || x.status === 'active').length;
-  const parentState = project.meta.status === 'Waiting' ? 'waiting' : project.meta.running ? 'running' : 'stopped';
-  const resume = r.priority_from ? ` attempt ${r.priority_from}` : '';
-  const valid = Number.isInteger(+extra) && +extra > 0 && +extra <= 50;
-  const toggle = (part: 'statement' | 'report') => setShow(s => (s === part ? '' : part));
-
-  async function grant() {
-    if (!slot || !valid) return;
-    if (!(await ask({ title: `Grant ${extra} more plans to ${r.step}?`, confirm: `Grant ${extra} plans`,
-      body: `The child is working on ${slot.strategy || 'its strategy map'}. More plans let it spend additional model quota.` }))) return;
-    setBusy(true);
-    try {
-      await api.steer(project.meta.id, slot.branch, slot.attempt, slot.strategy || '', +extra, r.id);
-      toast.success('Additional plans authorized');
-      setGranting(false);
-      refresh();
-    } catch (e: any) { toast.error(e.message); }
-    finally { setBusy(false); }
-  }
-
-  return <div className="lin">
-    {dialog}
-    <div className="lin-chain">
-      <div className="lin-node">
-        <span className="lin-kicker">Parent · {parentState}</span>
-        <strong>{r.strategy} on {r.branch}</strong>
-        <span className="lin-sub">{r.attempt ? `attempt ${r.attempt} · ` : ''}paused at {r.step}</span>
-      </div>
-      <div className="lin-wire" aria-hidden="true">
-        <span className="lin-wire-label">slot {r.slot}</span>
-        <span className="lin-pulse" />
-      </div>
-      <div className="lin-node lin-step">
-        <span className="lin-kicker">Delegated step</span>
-        <strong>{r.step}</strong>
-        <span className="lin-sub">{[r.attempt && 'attempt ' + r.attempt, r.revision && 'revision ' + r.revision].filter(Boolean).join(' · ') || r.strategy}</span>
-      </div>
-      <div className="lin-wire" aria-hidden="true"><span className="lin-pulse late" /></div>
-      <button className="lin-node lin-child" onClick={open} title="Open the child project">
-        <span className="lin-kicker"><span className="lin-dot" /> Child · {(r.status || 'unavailable').toLowerCase()}</span>
-        <strong>{slot?.strategy ? `${slot.strategy} · attempt ${slot.attempt}` : 'Choosing a route'}</strong>
-        <span className="lin-sub">{routes.length ? `${openRoutes} of ${routes.length} routes open` : 'Mapping routes'}</span>
-        <span className="lin-open">Open ↗</span>
-      </button>
-    </div>
-
-    <ul className="lin-forks">
-      <li><span className="lin-fork ok" />A verified proof returns: {r.branch} retries {r.strategy} with it first{resume ? `, ahead of${resume}` : ''}.</li>
-      <li><span className="lin-fork" />The child runs out of routes: {r.branch} resumes{resume} with {r.step} unproved.</li>
-      <li><span className="lin-fork warn" />Stopping just the child frees {r.slot}. Safe Stop the whole tree to resume together.</li>
-    </ul>
-    {parentState === 'stopped' && <p className="lin-note">Continue the parent first. This child can run only while its parent slot is reserved.</p>}
-    {parentState === 'running' && <p className="lin-note">{r.slot} waits for {r.step}. Other available slots can continue.</p>}
-
-    <div className="lin-actions">
-      {slot && !r.retry?.quota_only && r.status === 'Running' && (granting
-        ? <div className="lin-grant">
-            <label>Extra plans <input type="number" min={1} max={50} value={extra} onChange={e => setExtra(e.currentTarget.value)} /></label>
-            <button className="btn-pill primary" disabled={locked || busy || !valid} onClick={grant}>Grant {valid ? extra : ''}</button>
-            <button className="btn-pill" onClick={() => setGranting(false)}>Cancel</button>
-          </div>
-        : <button className="btn-pill" onClick={() => setGranting(true)}>Grant more plans</button>)}
-      {r.can_prioritize && !r.priority_from && <button className="btn-pill" disabled={locked}
-        title="Start the parent and wait on this slot. A verified proof takes priority over the current checkpoint."
-        onClick={prioritize}>Wait &amp; prioritize {r.strategy}</button>}
-      <button className="btn-pill" aria-expanded={show === 'statement'} onClick={() => toggle('statement')}>Statement and handoff</button>
-      {r.budget_evidence && <button className="btn-pill" aria-expanded={show === 'report'} onClick={() => toggle('report')}>Progress report</button>}
-      {r.can_release && <button className="btn-pill lin-release" disabled={locked}
-        title="Free the parent slot and archive this child without using its result."
-        onClick={release}>Release child</button>}
-    </div>
-    {r.retry && r.status !== 'Running' && <StrategyPicker project={project} data={r.retry} child={r} refresh={refresh} />}
-    <div className="lin-collapse" data-open={show === 'statement' || undefined}><div><Handoff r={r} /></div></div>
-    <div className="lin-collapse" data-open={show === 'report' || undefined}><div>
-      {r.budget_evidence && <MathText text={r.budget_evidence} block />}
-    </div></div>
-  </div>;
-}
-
-/** The same chain seen from the child: the parent is the node to open, and
- *  this project is the end that is running. */
-function ParentLineage({ project, o, open }: { project: any; o: Origin; open: () => void }) {
-  const slot = project.controls.steering?.slots?.[0];
-  const routes = project.controls.steering?.routes;
-  const resume = o.priority_from ? ` attempt ${o.priority_from}` : '';
-  const state = project.meta.running ? 'running' : (project.meta.status || 'stopped').toLowerCase();
-  return <div className="lin">
-    <div className="lin-chain">
-      <button className="lin-node" onClick={open} title={'Open the parent project: ' + o.parent_name}>
-        <span className="lin-kicker">Parent · {o.parent_status.toLowerCase()}</span>
-        <strong>{o.strategy} on {o.branch}</strong>
-        <span className="lin-sub">{o.attempt ? `attempt ${o.attempt} · ` : ''}{o.state === 'started' ? 'waiting for' : o.state} {o.step}</span>
-        <span className="lin-open">Open ↗</span>
-      </button>
-      <div className="lin-wire" aria-hidden="true">
-        <span className="lin-wire-label">slot {o.slot}</span>
-        {project.meta.running && <span className="lin-pulse" />}
-      </div>
-      <div className="lin-node lin-step">
-        <span className="lin-kicker">Delegated step</span>
-        <strong>{o.step}</strong>
-        <span className="lin-sub">{[o.attempt && 'attempt ' + o.attempt, o.revision && 'revision ' + o.revision].filter(Boolean).join(' · ') || o.strategy}</span>
-      </div>
-      <div className="lin-wire" aria-hidden="true">{project.meta.running && <span className="lin-pulse late" />}</div>
-      <div className="lin-node lin-child lin-here" data-idle={!project.meta.running || undefined}>
-        <span className="lin-kicker"><span className="lin-dot" /> This project · {state}</span>
-        <strong>{slot?.strategy ? `${slot.strategy} · attempt ${slot.attempt}` : 'Choosing a route'}</strong>
-        <span className="lin-sub">{routes?.length ? `${routes.filter((x: any) => x.status === 'untried' || x.status === 'active').length} of ${routes.length} routes open` : `Proving ${o.step} for the parent`}</span>
-      </div>
-    </div>
-    {o.state === 'started' && <ul className="lin-forks">
-      <li><span className="lin-fork ok" />A verified proof here returns to the parent: {o.branch} retries {o.strategy} with it first{resume ? `, ahead of${resume}` : ''}.</li>
-      <li><span className="lin-fork" />This project runs out of routes: {o.branch} resumes{resume} with {o.step} unproved.</li>
-      <li><span className="lin-fork warn" />Stopping this child alone lets {o.slot} move on. This project needs a live parent slot to run.</li>
-    </ul>}
-  </div>;
-}
-
-interface Origin {
-  id: string; state: string; strategy: string; branch: string; step: string; slot: string;
-  attempt?: number; revision?: number; priority_from?: number; parent_status: string; parent_name: string;
-}
-
-function Handoff({ r }: { r: Request }) {
-  return <div className="lin-handoff">
-    {r.justification && <>
-      <strong>Why this theorem matters</strong>
-      <MathText text={r.justification.reduction} block />
-      <strong>What would remain</strong>
-      <MathText text={r.justification.remaining_work} block />
-      <strong>Cheaper alternatives tried</strong>
-      <MathText text={r.justification.alternatives} block />
-    </>}
-    <MathText text={r.theorem} block />
-    <MathText text={r.context} block />
-  </div>;
-}
-
-interface Request {
+interface Request extends FamilyInfo {
+  research?: boolean; mode?: string; owner?: string; creator?: string; execution?: string; success?: string; report?: unknown;
   retry?: Steering;
   id: string;
   actor: string;
@@ -241,11 +35,11 @@ interface Request {
   budget_evidence?: string;
   refutation?: { reason: string };
   resume?: number;
+  funding_ended?: boolean;
   can_revisit?: boolean;
   can_restore?: boolean;
   can_release?: boolean;
   resume_child?: boolean;
-  can_prioritize?: boolean;
   priority_from?: number;
   strategy: string;
   step: string;
@@ -261,159 +55,403 @@ interface Request {
   error?: string;
 }
 
-export function Subprojects({ project, open, refresh, board, showDrafts }: {
-  project: any;
-  open: (id: string) => void;
-  refresh: () => void;
-  board: () => void;
-  showDrafts: boolean;
+interface Origin extends FamilyInfo {
+  research?: boolean; mode?: string;
+  id: string; state: string; strategy: string; branch: string; step: string; slot: string;
+  attempt?: number; revision?: number; priority_from?: number; parent_status: string; parent_name: string;
+}
+
+const LIVE = ['pending', 'deferred', 'queued', 'launching', 'started'];
+/** A delegation still holding (or about to hold) a parent slot. Anything else is closed. */
+export const isLive = (r: { state: string }) => LIVE.includes(r.state);
+
+function openRoutes(r: Request) {
+  const routes = r.retry?.routes ?? [];
+  return routes.length ? `${routes.filter(x => x.status === 'untried' || x.status === 'active').length} of ${routes.length} routes open` : '';
+}
+
+function childLine(r: Request) {
+  if (r.dismiss_request) return 'Dismissal needs your decision';
+  if (r.research && r.state === 'started' && r.status === 'Running') return 'Research in progress';
+  const slot = r.retry?.slots[0];
+  switch (r.state) {
+    case 'pending': return 'Waiting for your approval';
+    case 'parked': return 'Parked · work saved';
+    case 'proposed': return 'Proposal';
+    case 'declined': return r.child ? 'Archived' : 'Declined';
+    case 'deferred': return 'Queued for Continue';
+    case 'queued': return r.waiting_slot ? `Waiting for ${r.slot} to finish its current work` : 'Queued';
+    case 'launching': return 'Starting the child';
+    case 'started':
+      if (r.status !== 'Running') return `Child ${(r.status || 'unavailable').toLowerCase()}`;
+      return slot?.strategy ? `Child on ${slot.strategy}, attempt ${slot.attempt}` : 'Child choosing a route';
+    case 'unproved': return r.funding_ended ? 'Family Orchestrator ended the child without a proof' : 'Child ran out of routes without a proof';
+    case 'refuted': return `Child Orchestrator refuted ${r.strategy} at ${r.step}`;
+    case 'returned': return 'Child returned a verified proof';
+    case 'stopped': return 'Child stopped';
+    case 'released': return 'Released without using the theorem';
+    case 'reopened': return `${r.strategy} reopened for the next free assignment`;
+    default: return `Child ${r.state}`;
+  }
+}
+
+function ringOf(r: Request): 'live' | 'warn' | 'end' | 'ok' | undefined {
+  if (r.state === 'pending' || r.dismiss_request) return 'warn';
+  if (r.state === 'started' && r.status === 'Running') return 'live';
+  if (r.state === 'returned') return 'ok';
+  if (['unproved', 'refuted', 'stopped'].includes(r.state)) return 'end';
+  return undefined;
+}
+
+function Handoff({ r }: { r: Request }) {
+  return <div className="fam-handoff">
+    {r.justification && !r.research && <>
+      <strong>Why this theorem matters</strong>
+      <MathText text={r.justification.reduction} block />
+      <strong>What would remain</strong>
+      <MathText text={r.justification.remaining_work} block />
+      <strong>Cheaper alternatives tried</strong>
+      <MathText text={r.justification.alternatives} block />
+    </>}
+    {r.success && <p>Success · {r.success}</p>}
+    <MathText text={r.theorem} block />
+    <MathText text={r.context} block />
+  </div>;
+}
+
+/** The side sheet. Rendered into <body> so it sits above the workspace. */
+function Sheet({ open, close, label, kicker, title, children, foot }: {
+  open: boolean; close: () => void; label: string; kicker: string; title: string; children: ReactNode; foot: ReactNode;
 }) {
-  const { draft, setDraft, setChannel, setTarget, setReplyTo } = useBoard();
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) close(); };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [open, close]);
+  return createPortal(<div className="fam-layer" data-open={open || undefined}>
+    <div className="fam-scrim" onClick={close} />
+    <aside className="fam-sheet" role="dialog" aria-modal="true" aria-label={label} inert={!open || undefined}>
+      <header className="fam-top">
+        <div>
+          <div className="fam-k">{kicker}</div>
+          <h3>{title}</h3>
+        </div>
+        <button className="fam-x" aria-label="Close" onClick={close}>✕</button>
+      </header>
+      {children}
+      <footer className="fam-foot">{foot}</footer>
+    </aside>
+  </div>, document.body);
+}
+
+function Row({ ring, children, sheet, action }: { action?: ReactNode; ring?: string; children: ReactNode; sheet: (close: () => void, open: boolean) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <div className="fam-entry">
+    <button className="fam-row" onClick={() => setOpen(true)} aria-haspopup="dialog">
+      <span className="fam-ring" data-ring={ring} />
+      {children}
+      <span className="fam-go">Details →</span>
+    </button>
+    {action}
+    </div>
+    {open && sheet(() => setOpen(false), open)}
+  </>;
+}
+
+type Act = 'approve' | 'decline' | 'release' | 'restore' | 'reopen' | 'park' | 'promote' | 'dismiss' | 'keep';
+
+function Lifetime({ info }: { info: FamilyInfo }) {
+  if (info.ephemeral == null) return null;
+  return <span className="fam-life" data-temporary={info.ephemeral || undefined}>
+    {info.ephemeral ? 'Ephemeral' : 'Permanent'}
+  </span>;
+}
+
+function Promote({ locked, promote }: { locked: boolean; promote: () => void }) {
+  return <button type="button" className="btn-pill fam-promote" disabled={locked} onClick={promote}
+    title="Keep this project in the family ribbon when it parks. No restart or extra model call.">Promote</button>;
+}
+
+/** One delegation, as a row that opens its sheet. */
+function Delegation({ project, r, locked, open, decide }: {
+  project: any; r: Request; locked: boolean; open: (id: string) => void; decide: (r: Request, a: Act, mode?: string) => void;
+}) {
+  const [ask, dialog] = useConfirm();
+  const running = !!project.meta.running;
+  const [mode, setMode] = useState(r.mode ?? 'tight');
+  const live = isLive(r);
+  const resume = r.resume ?? r.priority_from;
+  async function release() {
+    if (await ask({ title: `Release ${r.slot} from ${r.step}?`, confirm: 'Release child', danger: true,
+      body: `The child is archived without its result and ${r.branch} goes on with ${r.step} unproved.` })) decide(r, 'release');
+  }
+  const meta = live && r.state === 'started' ? openRoutes(r) : '';
+  return <>
+    {dialog}
+    <Row ring={ringOf(r)} action={r.child && r.ephemeral && !['declined','released'].includes(r.state) &&
+      <Promote locked={locked} promote={() => decide(r, 'promote')} />} sheet={(close, isOpen) => <Sheet open={isOpen} close={close}
+      label={`Subproject ${r.strategy} ${r.step}`} kicker={`${r.strategy} · ${r.branch} · subproject`} title={r.step}
+      foot={<>
+        {r.child && <button className="btn-pill" onClick={() => { close(); open(r.child!); }}>Open child ↗</button>}
+        <span className="fam-grow" />
+        {r.dismiss_request && <button className="btn-pill primary" disabled={locked} onClick={() => decide(r,'keep')}>Keep project</button>}
+        {r.research && ['proposed','parked','stopped','unproved'].includes(r.state) &&
+          <button className="btn-pill danger" disabled={locked} onClick={async () => {
+            if (await ask({ title: 'Dismiss ' + r.step + '?', confirm: 'Dismiss project', danger: true,
+              body: 'Remove this question from consideration. Its saved work and family history will remain accessible.' })) {
+              decide(r,'dismiss');
+            }
+          }}>{r.dismiss_request ? 'Approve dismissal' : 'Dismiss…'}</button>}
+        {r.research && !r.dismiss_request && ['proposed','unproved','stopped'].includes(r.state) &&
+          <button className="btn-pill" disabled={locked} onClick={() => decide(r,'park')}>Park</button>}
+        {(r.state === 'deferred' || r.waiting_slot) && <button className="btn-pill" disabled={locked}
+          onClick={() => decide(r, 'decline')}>Cancel request</button>}
+        {r.can_revisit && <button className="btn-pill" disabled={locked}
+          onClick={() => decide(r, 'reopen')}>Revisit {r.strategy}</button>}
+        {r.can_restore && <button className="btn-pill primary" disabled={locked}
+          title={`Resume the saved child on ${r.slot}. The parent waits for its result.`}
+          onClick={() => decide(r, 'restore')}>{running ? 'Resume' : 'Queue'} {r.step} {running ? 'on' : 'for Continue on'} {r.slot}</button>}
+        {r.can_release && r.state === 'started' && <button className="btn-pill danger" disabled={locked} onClick={release}>Release child</button>}
+        {r.state === 'pending' && <>
+          <button className="btn-pill" disabled={locked} onClick={() => decide(r, 'decline')}>Decline</button>
+          <button className="btn-pill primary" disabled={locked} onClick={() => decide(r, 'approve', mode)}>
+            {running ? 'Approve & start' : 'Approve for Continue'}</button>
+        </>}
+      </>}>
+      {r.dismiss_request && <section className="fam-sec">
+        <strong>Orchestrator requests dismissal</strong>
+        <MathText text={r.dismiss_request.reason} block />
+      </section>}
+      {r.research && <section className="fam-sec">
+        <div className="sub-cap">{r.mode} · {r.creator || r.owner} · {childLine(r)}</div>
+        <Handoff r={r} />
+        {r.reason && <p>{r.reason}</p>}
+        {!!r.report && <details className="fam-more"><summary>Saved report</summary><pre className="fam-report">{JSON.stringify(r.report,null,2)}</pre></details>}
+        {r.child && <p className="fam-text">{r.ephemeral ? 'Ephemeral projects keep their files when parked. Promote to keep this project on the family ribbon.' :
+          'Permanent projects stay on the family ribbon when parked.'} Dismissal follows the current Auto or HITL setting.</p>}
+      </section>}
+      {!r.research && <ol className="fam-track">
+        <li data-done><b>Parent {r.strategy}</b><span>{[r.attempt && 'attempt ' + r.attempt, r.revision && 'revision ' + r.revision, r.branch].filter(Boolean).join(', ')}</span></li>
+        <li data-done={r.state !== 'pending' || undefined}><b>Delegated {r.step}</b>
+          <span>{r.state === 'pending' ? `would use ${r.slot}` : live ? `${r.slot} is lent to the child` : `requested by @${r.actor === 'strategist' ? 'orchestrator' : r.actor}`}</span></li>
+        <li data-ring={ringOf(r)}><b>{childLine(r)}</b>{meta && <span>{meta}</span>}</li>
+        {live
+          ? <li><b>If a proof returns</b><span>{r.branch} retries {r.strategy} with it first{r.priority_from ? `, ahead of attempt ${r.priority_from}` : ''}</span></li>
+          : resume ? <li><b>{r.branch} resumed attempt {resume}</b><span>{r.state === 'returned' ? `with ${r.step} proved` : `${r.step} stays open`}</span></li> : null}
+      </ol>}
+      {r.state === 'pending' && <section className="fam-sec">
+        <div className="sub-cap">The request</div>
+        {!r.retry && <label>Execution mode <select value={mode} disabled={locked} onChange={e => setMode(e.target.value)}>
+          <option value="tight">Tight</option><option value="hybrid">Hybrid</option><option value="loose">Loose</option>
+        </select></label>}
+        <p className="fam-text">{r.reason} The child uses your model quota {r.execution ? "and shares family capacity." : "and occupies parent slot "+r.slot+"."}</p>
+      </section>}
+      {r.state === 'deferred' && !r.resume_child && <p className="fam-text">When you continue this project, QED rechecks the handoff and approval settings before starting a separate run.</p>}
+      {r.resume_child && <p className="fam-text">Continue the parent to resume this saved child. {r.execution ? "The waiting investigation receives the result." : "Slot "+r.slot+" waits for its result."}</p>}
+      {r.state === 'started' && !running && <p className="fam-text">Continue the parent first. This child runs only while its parent slot is reserved.</p>}
+      {r.state === 'started' && <p className="fam-text">Stopping only the child frees {r.slot}. Safe Stop the whole tree to resume together.</p>}
+      {r.review_status && <p className="fam-text" role="status">{r.review_status}</p>}
+      {r.error && <section className="fam-sec">
+        <div className="sub-cap">{r.funding_ended ? "The Family Orchestrator's call" : 'What happened'}</div>
+        <p className="fam-text">{r.error}</p>
+      </section>}
+      {r.state === 'refuted' && r.refutation && <section className="fam-sec">
+        <div className="sub-cap">The refutation</div>
+        <MathText text={r.refutation.reason} block />
+      </section>}
+      {r.budget_evidence && <details className="fam-more"><summary>{r.state === 'unproved' ? 'Child exhaustion report' : 'Child progress report'}</summary>
+        <MathText text={r.budget_evidence} block /></details>}
+      {!r.research && <details className="fam-more" open={r.state === 'pending'}><summary>Statement and handoff</summary><Handoff r={r} /></details>}
+    </Sheet>}>
+      <span className="fam-label">{r.child || live ? 'Subproject' : 'Question'}</span>
+      {r.child && <Lifetime info={r} />}
+      <span className="fam-main"><b>{r.step}</b> · {r.mode ?? "tight"} · {childLine(r)} · {r.research ? r.theorem : r.strategy}</span>
+      {meta && <span className="fam-meta">{meta}</span>}
+    </Row>
+  </>;
+}
+
+/** This project seen from its parent's side. */
+function ParentRow({ project, o, open, locked, promote }: {
+  project: any; o: Origin; open: () => void; locked: boolean; promote: () => void;
+}) {
+  const slot = project.controls.steering?.slots?.[0];
+  const routes = project.controls.steering?.routes;
+  const resume = o.priority_from ? ` attempt ${o.priority_from}` : '';
+  const here = project.meta.running ? 'running' : (project.meta.status || 'stopped').toLowerCase();
+  return <Row ring={project.meta.running ? 'live' : undefined}
+    action={o.ephemeral && o.state !== 'declined' && <Promote locked={locked} promote={promote} />} sheet={(close, isOpen) => <Sheet open={isOpen} close={close}
+    label={`Parent of this project`} kicker={`${o.parent_name}`} title={`${o.step} for ${o.strategy}`}
+    foot={<><span className="fam-grow" /><button className="btn-pill" onClick={() => { close(); open(); }}>Open parent ↗</button></>}>
+    {o.research ? <p className="fam-text">Research for {o.parent_name} · {o.mode} · {o.state}.
+      {o.state === 'started' && ' The parent is lending slot ' + o.slot + '.'}
+      {o.dismiss_request && ' Open the parent to review the dismissal request.'}</p> : <ol className="fam-track">
+      <li data-done><b>Parent {o.strategy}</b><span>{[o.attempt && 'attempt ' + o.attempt, o.branch, o.parent_status.toLowerCase()].filter(Boolean).join(', ')}</span></li>
+      <li data-done><b>Delegated {o.step}</b><span>{o.state === 'started' ? `${o.slot} is lent to this project` : o.state}</span></li>
+      <li data-ring={project.meta.running ? 'live' : undefined}><b>This project · {here}</b>
+        <span>{slot?.strategy ? `${slot.strategy}, attempt ${slot.attempt}` : 'choosing a route'}{routes?.length ? ` · ${routes.filter((x: any) => x.status === 'untried' || x.status === 'active').length} of ${routes.length} routes open` : ''}</span></li>
+      {o.state === 'started' && <li><b>If a proof is found here</b><span>{o.branch} retries {o.strategy} with it first{resume ? `, ahead of${resume}` : ''}</span></li>}
+    </ol>}
+    {!o.research && o.state === 'started' && <p className="fam-text">If this project runs out of routes, {o.branch} resumes{resume} with {o.step} unproved. Stopping this project alone lets {o.slot} move on.</p>}
+  </Sheet>}>
+    <span className="fam-label">Parent</span>
+    <Lifetime info={o} />
+    {o.research ? <span className="fam-main"><b>{o.step}</b> · {o.mode} · {o.dismiss_request ? 'Review dismissal' : o.state} · {o.parent_name}</span> :
+    <span className="fam-main">{o.state === 'started' ? 'Proving' : 'Delegated'} <b>{o.step}</b> for {o.strategy} on {o.branch}
+      {' · '}{o.state === 'started' ? 'parent ' + o.parent_status.toLowerCase() : o.state}</span>}
+  </Row>;
+}
+
+function useDecide(project: any, refresh: () => void) {
   const [busy, setBusy] = useState(false);
-  const data = project.controls.subprojects;
-  if (!data) return null;
-  const items: Request[] = data.items;
-  const targets: string[] = showDrafts ? data.targets.filter((t: string) =>
-    !items.some(r => (['deferred', 'pending', 'queued', 'launching', 'started'].includes(r.state)
-      || r.can_revisit || (r.resume && ['returned', 'stopped'].includes(r.state)))
-      && t === r.strategy + ' ' + r.step)) : [];
-  const steer: Steering | undefined = project.controls.steering;
-  if (!data.parent && !items.length && !targets.length && !steer) return null;
-  const locked = busy || project.meta.inherited_stop || project.meta.stopping;
-  const pending = items.filter(r => r.state === 'pending');
-
-  async function review(slot: Steering['slots'][number], approve: boolean) {
-    if (!slot.chair) return;
+  async function decide(r: Request | Origin, action: Act, mode?: string, root = project.meta.id) {
     setBusy(true);
     try {
-      await api.chairDecision(project.meta.id, slot.branch, slot.chair.id, approve);
-      toast.success(approve ? 'Approved for the next checkpoint' : 'Strategy change declined');
+      await api.subproject(root, r.id, action, mode, r.dismiss_request?.source, action === 'dismiss');
       refresh();
-    } catch (e: any) { toast.error(e.message); }
-    finally { setBusy(false); }
-  }
-
-  function prepare(target: string) {
-    if (draft.trim()) {
-      toast('Send or clear the existing Board draft first.');
-      board();
-      return;
-    }
-    setChannel('strategist');
-    setTarget('strategist');
-    setReplyTo(null);
-    setDraft('/subproject ' + target + '\nOnly delegate if this theorem would nearly finish the strategy and cheaper repairs are exhausted. Otherwise move on and record when to revisit it. Preserve unrelated branches.');
-    board();
-    toast(project.activity.can_ask_now ? 'Draft ready. Sending in Auto can start a separate run using model quota.'
-      : 'Draft ready. Choose Ask on Continue to queue it for the Chair.');
-  }
-
-  async function decide(r: Request, action: 'approve' | 'decline' | 'reopen' | 'release' | 'restore' | 'prioritize') {
-    setBusy(true);
-    try {
-      if (action === 'prioritize') await api.start(project.meta.id, r.id);
-      else await api.subproject(project.meta.id, r.id, action);
-      refresh();
+      if (action === 'promote') toast.success('Permanent family project · work unchanged');
+      if (action === 'dismiss') toast.success('Dismissed · saved work retained');
+      if (action === 'keep') toast.success('Project retained');
       if (action === 'restore') toast.success(project.meta.running ? 'Child resume requested' : 'Child queued for parent Continue');
       if (action === 'reopen') toast.success(r.strategy + ' prioritized for the next free assignment');
+      if (action === 'release') toast.success(`${r.slot} released`);
     } catch (e: any) {
       toast.error(e.message);
     } finally {
       setBusy(false);
     }
   }
+  return { busy, decide };
+}
 
-  return <section className={'banner subprojects' + (pending.length ? ' warn' : '')}>
-    {steer?.slots.map(slot => slot.chair?.pending && <div className="chair-review" key={slot.chair.id}>
-      <strong>Chair requests approval on {slot.branch}</strong>
-      <p>{slot.chair.action === 'abandon' ? 'Abandon' : 'Pause'} {slot.chair.previous || 'normal selection'} and
+/** Live family business, shown above every view. */
+export function Subprojects({ project, open, refresh }: {
+  project: any;
+  open: (id: string) => void;
+  refresh: () => void;
+}) {
+  const { busy, decide } = useDecide(project, refresh);
+  const [reviewing, setReviewing] = useState(false);
+  const data = project.controls.subprojects;
+  const steer: Steering | undefined = project.controls.steering;
+  const chair = steer?.slots.filter(s => s.chair?.pending) ?? [];
+  const visible = (r: Request) => isLive(r) || !!r.dismiss_request ||
+    (r.research && r.child && r.ephemeral === false && !['declined', 'released'].includes(r.state));
+  const items: Request[] = (data?.items ?? []).filter(visible);
+  const dormant: Request[] = (data?.items ?? []).filter((r: Request) => r.research && !visible(r));
+  if (!data) return null;
+  const locked = busy || reviewing || project.meta.inherited_stop || project.meta.stopping;
+
+  async function review(slot: Steering['slots'][number], approve: boolean) {
+    if (!slot.chair) return;
+    setReviewing(true);
+    try {
+      await api.chairDecision(project.meta.id, slot.branch, slot.chair.id, approve);
+      toast.success(approve ? 'Approved for the next checkpoint' : 'Strategy change declined');
+      refresh();
+    } catch (e: any) { toast.error(e.message); }
+    finally { setReviewing(false); }
+  }
+
+  return <section className="fam" aria-label="Project family">
+    <details className="fam-portfolio">
+      <summary>Research questions · {dormant.length} saved · Propose a subproject</summary>
+      <form onSubmit={async e => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const fields: Record<string,string> = {};
+        new FormData(form).forEach((v,k) => {fields[k] = String(v)});
+        try { await api.proposeProject(project.meta.id, fields); form.reset(); refresh(); toast.success("Proposed for Orchestrator review"); }
+        catch (err: any) { toast.error(err.message); }
+      }}>
+        <label>Question and hypotheses<textarea name="question" required /></label>
+        <label>Why it matters<textarea name="context" required /></label>
+        <label>What would settle it<input name="success" required /></label>
+        <label>Suggested mode<select name="mode"><option value="loose">Loose</option><option value="tight">Tight</option><option value="hybrid">Hybrid</option></select></label>
+        <button className="btn-pill" disabled={!!locked}>Save proposal</button>
+        <span className="muted">No model call. The Orchestrator reviews proposals at research checkpoints.</span>
+      </form>
+      {dormant.map(r => <Delegation key={r.id} project={project} r={r} locked={!!locked} open={open} decide={decide} />)}
+    </details>
+    {chair.map(slot => <div className="banner accent fam-chair" key={slot.chair!.id}>
+      <strong>Orchestrator requests approval on {slot.branch}</strong>
+      <p>{slot.chair!.action === 'abandon' ? 'Abandon' : 'Pause'} {slot.chair!.previous || 'normal selection'} and
         {slot.pending === 'normal selection' ? ' let the scheduler choose the next route.' : ' switch to ' + slot.pending + '.'}</p>
-      <MathText text={slot.chair.reason} block />
-      <div className="subproject-bar">
+      <MathText text={slot.chair!.reason} block />
+      <div className="fam-actions">
         <button className="btn-pill primary" disabled={locked} onClick={() => review(slot, true)}>
-          {slot.chair.action === 'abandon' ? 'Approve abandonment' : 'Approve switch'}
+          {slot.chair!.action === 'abandon' ? 'Approve abandonment' : 'Approve switch'}
         </button>
         <button className="btn-pill" disabled={locked} onClick={() => review(slot, false)}>Decline change</button>
       </div>
     </div>)}
-    {!!project.meta.resume_children && <p role="status">Continue will also resume {project.meta.resume_children} attached
+    {!!project.meta.resume_children && <p className="fam-note" role="status">Continue will also resume {project.meta.resume_children} attached
       {project.meta.resume_children === 1 ? ' subproject' : ' subprojects'} from the same Safe Stop.</p>}
-    {project.meta.inherited_stop && <p role="status">An ancestor is stopping this project tree. Wait for the stop to finish before continuing.</p>}
-    {project.meta.launch_blocked && <p role="status">{project.meta.launch_blocked}
-      {data.parent && <> <button className="btn-pill" onClick={() => open(data.parent)}>Open parent</button></>}
+    {project.meta.inherited_stop && <p className="fam-note" role="status">An ancestor is stopping this project tree. Wait for the stop to finish before continuing.</p>}
+    {project.meta.launch_blocked && <p className="fam-note" role="status">{project.meta.launch_blocked}
+      {data?.parent && <> <button className="btn-pill" onClick={() => open(data.parent)}>Open parent</button></>}
     </p>}
-    {data.origin && <div className="subproject-item"><ParentLineage project={project} o={data.origin} open={() => open(data.parent)} /></div>}
-    <div className="subproject-bar">
-      {data.parent && !data.origin && <button className="btn-pill" onClick={() => open(data.parent)}>Open parent project</button>}
-      {steer && <StrategyPicker key={project.meta.id} project={project} data={steer} refresh={refresh} />}
-      {!!(items.length || targets.length || (data.parent && !data.origin)) && <strong>{items.length || targets.length ? 'Subprojects' : 'Delegated theorem'}{pending.length ? ' · ' + pending.length + ' awaiting approval' : ''}</strong>}
-      {targets.map(t => <button key={t} className="btn-pill" onClick={() => prepare(t)}
-        title="Prepare a Board message to the Chair without sending it">
-        Draft {t} for Chair
-      </button>)}
-    </div>
-    {items.map(r => r.state === 'started' && r.child && !r.waiting_slot ? <div className="subproject-item" key={r.id}>
-      <ChildLineage project={project} r={r} locked={!!locked} open={() => open(r.child!)}
-        release={() => decide(r, 'release')} prioritize={() => decide(r, 'prioritize')} refresh={refresh} />
-      {r.review_status && <p role="status">{r.review_status}</p>}
-      {r.error && <p role="alert">{r.error}</p>}
-    </div> : <div className="subproject-item" key={r.id}>
-      <div className="subproject-bar">
-        <span><b>{r.strategy} {r.step}</b> @{r.actor} {r.attempt && ' · attempt ' + r.attempt}
-          {' · '}{r.state === 'started' ? r.status || 'Child unavailable' : r.state === 'deferred' ? 'Queued for Continue' : r.state}</span>
-        {(r.state === 'deferred' || r.waiting_slot) && <button className="btn-pill" disabled={locked}
-          onClick={() => decide(r, 'decline')}>Cancel queued request</button>}
-        {r.child && <button className="btn-pill" onClick={() => open(r.child!)}>Open child</button>}
-        {r.waiting_slot ? <b>Waiting for {r.slot} to finish its current work</b>
-          : ['started', 'launching'].includes(r.state) ? <b>Using parent slot {r.slot}</b>
-          : ['pending', 'queued'].includes(r.state) && <b>{r.resume ? r.branch + ' paused' : r.strategy + ' on hold'}</b>}
-        {r.can_prioritize && !r.priority_from && <button className="btn-pill" disabled={locked}
-          title="Start the parent and wait on this slot. A verified proof takes priority over the current checkpoint."
-          onClick={() => decide(r, 'prioritize')}>Wait &amp; prioritize {r.strategy}</button>}
-        {r.can_release && (r.state === 'started' || (r.state === 'unproved' && r.child)) && <button className="btn-pill" disabled={locked}
-          title="Free the parent slot and archive this child without using its result."
-          onClick={() => decide(r, 'release')}>Release child</button>}
-        {['returned', 'stopped'].includes(r.state) && r.resume && <b>Ready for {r.branch} to resume</b>}
-        {r.can_restore && <button className="btn-pill primary" disabled={locked}
-          title={`Resume the saved child on ${r.slot}. The parent waits for its result. No other attempt is rewound.`}
-          onClick={() => decide(r, 'restore')}>{project.meta.running ? 'Resume' : 'Queue'} {r.step} {project.meta.running ? 'on' : 'for Continue on'} {r.slot}</button>}
-        {r.can_revisit && <button className="btn-pill" disabled={locked}
-          onClick={() => decide(r, 'reopen')}>Revisit {r.strategy}</button>}
-      </div>
-      {r.retry && <StrategyPicker project={project} data={r.retry} child={r} refresh={refresh} />}
-      <details open={r.state === 'pending'}>
-        <summary>Statement and handoff</summary>
-        <Handoff r={r} />
-      </details>
-      {r.resume_child && <p>Continue the parent to resume this saved child. Slot {r.slot} waits for its result.</p>}
-      {r.state === 'deferred' && !r.resume_child && <p>When you continue this project, QED will recheck the handoff and current approval settings before starting a separate run.</p>}
-      {r.state === 'started' && <p>
-        {project.meta.status === 'Waiting'
-          ? `Waiting for ${r.step}. The parent resumes automatically when the slot is released.`
-          : project.meta.running
-            ? `${r.slot} waits for ${r.step}. Other available slots can continue.`
-            : 'Continue the parent first. This child can run only while its parent slot is reserved.'}
-        {r.priority_from && ` A verified proof takes priority for ${r.strategy}. Otherwise the branch resumes attempt ${r.priority_from}.`}
-      </p>}
-      {r.review_status && <p role="status">{r.review_status}</p>}
-      {r.budget_evidence && <details>
-        <summary>{r.state === 'unproved' ? 'Child exhaustion report' : 'Child progress report'}</summary>
-        <MathText text={r.budget_evidence} block />
-      </details>}
-      {r.state === 'refuted' && r.refutation && <details open>
-        <summary>Child Chair refuted {r.strategy} at {r.step}</summary>
-        <MathText text={r.refutation.reason} block />
-      </details>}
-      {r.error && <p role="alert">{r.error}</p>}
-      {r.state === 'pending' && <>
-        <p>{r.reason} The child uses your model quota and occupies parent slot {r.slot}.</p>
-        <div className="subproject-bar">
-          <button className="btn-pill primary" disabled={locked} onClick={() => decide(r, 'approve')}>
-            {project.meta.running ? 'Approve & start' : 'Approve for Continue'}
-          </button>
-          <button className="btn-pill" disabled={locked} onClick={() => decide(r, 'decline')}>Decline</button>
-        </div>
-      </>}
-    </div>)}
+    {data?.origin && <ParentRow project={project} o={data.origin} open={() => open(data.parent)} locked={!!locked}
+      promote={() => decide(data.origin, 'promote', undefined, data.parent)} />}
+    {!!items.length && <div className="fam-entries">
+      {items.map(r => <Delegation key={r.id} project={project} r={r} locked={!!locked} open={open} decide={decide} />)}
+    </div>}
   </section>;
+}
+
+/** The strategies with a delegation, for the route cards: 'live' while it holds a slot. */
+export function routeChildren(project: any): Record<string, 'live' | 'closed'> {
+  const out: Record<string, 'live' | 'closed'> = {};
+  for (const r of project?.controls?.subprojects?.items ?? []) {
+    if (!r.strategy || r.state === 'declined') continue;
+    out[r.strategy] = isLive(r) || out[r.strategy] === 'live' ? 'live' : 'closed';
+  }
+  return out;
+}
+
+/** A route's family in Routes: its closed children, and a blocked step the Orchestrator could delegate. */
+export function RouteFamily({ project, routeId, open, refresh }: {
+  project: any; routeId: string; open: (id: string) => void; refresh: () => void;
+}) {
+  const { busy, decide } = useDecide(project, refresh);
+  const [ask, dialog] = useConfirm();
+  const [asking, setAsking] = useState(false);
+  const data = project?.controls?.subprojects;
+  if (!data) return null;
+  const all: Request[] = data.items.filter((r: Request) => r.strategy === routeId);
+  const closed = all.filter(r => !isLive(r) && r.state !== 'declined');
+  const target: string | undefined = (data.targets as string[]).find(t => t.startsWith(routeId + ' ')
+    && !all.some(r => (isLive(r) || r.can_revisit || (r.resume && ['returned', 'stopped'].includes(r.state)))
+      && t === r.strategy + ' ' + r.step));
+  if (!closed.length && !target) return null;
+  const locked = busy || asking || project.meta.inherited_stop || project.meta.stopping;
+
+  async function delegate(t: string) {
+    const ok = await ask({ title: `Ask the Orchestrator about delegating ${t}?`, confirm: 'Ask the Orchestrator',
+      body: 'The Orchestrator delegates only if this step would nearly finish the route and cheaper repairs are exhausted. '
+        + 'If it agrees, a child project starts and uses model quota.' });
+    if (!ok) return;
+    setAsking(true);
+    try {
+      const res = await api.postBoard(project.meta.id, '/subproject ' + t + '\nOnly delegate if this theorem would nearly finish '
+        + 'the strategy and cheaper repairs are exhausted. Otherwise move on and record when to revisit it. Preserve unrelated branches.',
+        { to: ['strategist'] });
+      toast.success(res.mode === 'queued' ? 'Queued for the Orchestrator on Continue' : 'Sent to the Orchestrator');
+      refresh();
+    } catch (e: any) { toast.error(e.message); }
+    finally { setAsking(false); }
+  }
+
+  return <div className="fam-route">
+    {dialog}
+    <div className="sub-cap">Subprojects</div>
+    {closed.map(r => <Delegation key={r.id} project={project} r={r} locked={!!locked} open={open} decide={decide} />)}
+    {target && <div className="fam-row static">
+      <span className="fam-ring" />
+      <span className="fam-main"><b>{target.split(' ')[1]}</b> is blocked and could become its own project</span>
+      <button className="btn-pill" disabled={!!locked} onClick={() => delegate(target)}>Ask the Orchestrator</button>
+    </div>}
+  </div>;
 }

@@ -5,6 +5,8 @@ import { CopyPill } from '../components/CopyPill';
 import { MathText } from '../components/MathText';
 import { HexHive } from '../components/HexHive';
 import { SelectRoute } from '../components/SelectRoute';
+import { RouteFamily, routeChildren } from '../components/Subprojects';
+import { Discuss } from '../components/Discuss';
 import { useSlidingPill } from '../useSlidingPill';
 import { useSkin } from '../skin';
 
@@ -14,6 +16,8 @@ interface RoutesViewProps {
   /** The project, for the Select route button (branch steering). */
   project?: any;
   refresh?: () => void;
+  /** Opens a parent or child project. */
+  onOpenProject?: (id: string) => void;
 }
 
 function statusTone(st: string) {
@@ -29,7 +33,7 @@ function SeminarRecord({ data }: { data: any }) {
   const summary = steps.find(s => s.phase === 'Summary');
   return <>
     <p className="muted">{data.status} / {data.assignment.seminar.talks} speakers / {data.assignment.seminar.total_calls} planned calls</p>
-    {summary && <div><strong>Chair's notes</strong>
+    {summary && <div><strong>Orchestrator's notes</strong>
       <p><MathText text={summary.result} /></p><p><MathText text={summary.limitations} /></p>
       {summary.next && <p><MathText text={summary.next} /></p>}
     </div>}
@@ -51,20 +55,20 @@ function SeminarRecord({ data }: { data: any }) {
   </>;
 }
 
-function KnowledgeBank({ projectId }: { projectId: string }) {
-  const [bank, setBank] = useState<{ local: string; entries: any[] }>();
+export function KnowledgeBank({ projectId, expanded = false }: { projectId: string; expanded?: boolean }) {
+  const [bank, setBank] = useState<Awaited<ReturnType<typeof api.knowledge>>>();
   const [error, setError] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [limit, setLimit] = useState(25);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(expanded);
   useEffect(() => {
     if (!open || !projectId) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const data = await api.knowledge(projectId);
+        const data = await api.knowledge(projectId, true);
         if (!stopped) { setBank(data); setError(false); }
       } catch {
         if (!stopped) { setBank(undefined); setError(true); }
@@ -77,14 +81,22 @@ function KnowledgeBank({ projectId }: { projectId: string }) {
   const hits = useMemo(() => {
     const words = query.toLowerCase().trim().split(/\s+/);
     return (bank?.entries || []).filter(item => {
+      if (filter === 'reviews' && item.kind !== 'review') return false;
       if (filter === 'verified' && item.status !== 'verified') return false;
       if (filter === 'local' && !item.id.startsWith(bank!.local + '/')) return false;
-      if (filter === 'research' && !['judgment','debrief','dependencies','finding','assignment'].includes(item.kind)) return false;
+      if (filter === 'research' && !['review','judgment','debrief','dependencies','finding','question','assignment','claim','investigation','observation','technique','negative_result','conjecture','decision','closeout','counterexample'].includes(item.kind)) return false;
+      if (filter === 'memory' && !['closeout','decision'].includes(item.kind)) return false;
+      if (filter === 'retrospective' && !item.statement?.retrospective && !item.id.includes('/teacher-retrospective-')) return false;
+      if (filter === 'questions' && item.kind !== 'question') return false;
+      if (filter === 'revisit' && !item.revisit) return false;
+      if (filter === 'unassigned' && (item.kind !== 'question' || item.tests?.length)) return false;
+      if (filter === 'investigations' && item.kind !== 'investigation') return false;
+      if (filter === 'open' && (item.kind !== 'investigation' || ['obsolete','resolved'].includes(item.statement?.state))) return false;
       const text = JSON.stringify(item).toLowerCase();
       return words.every(w => text.includes(w));
     });
   }, [bank, query, filter]);
-  return <details className="card" style={{ padding: 16, marginBottom: 12 }} onToggle={e => setOpen(e.currentTarget.open)}>
+  return <details open={open} className="card" style={{ padding: 16, marginBottom: 12 }} onToggle={e => setOpen(e.currentTarget.open)}>
     <summary style={{ cursor: 'pointer' }}><strong>Knowledge Bank</strong> <span className="muted"> / Project family</span></summary>
     {open && <>
       <p>Search the records available to the Teacher. Check assumptions before reusing another project's result. Lemma IDs apply only in their home project.</p>
@@ -93,19 +105,57 @@ function KnowledgeBank({ projectId }: { projectId: string }) {
           style={{ flex: '1 1 16rem', minWidth: 0 }} onChange={e => { setQuery(e.target.value); setLimit(25); }} />
         <select aria-label="Filter knowledge" value={filter} onChange={e => { setFilter(e.target.value); setLimit(25); }}>
           <option value="all">All records</option><option value="verified">Verified only</option>
+          <option value="reviews">Verification reports</option><option value="memory">Decisions and closeouts</option><option value="retrospective">Retrospective</option>
+          <option value="questions">Research questions</option><option value="unassigned">Questions without a linked test</option>
+          <option value="revisit">Questions with unfinished tests or open premises</option>
+          <option value="open">Open investigations</option><option value="investigations">All investigations</option>
           <option value="research">Research and judgments</option><option value="local">This project</option>
         </select>
         <span role="status">{error ? 'Could not load records. Retrying...' : bank ? hits.length + ' matches' : 'Loading...'}</span>
       </div>
+      {bank?.graph && bank.graph.edges.length > 0 && <details style={{ marginBlock: 12 }}>
+        <summary style={{ cursor: 'pointer' }}>Family dependencies · {bank.graph.edges.length} links across revisions</summary>
+        <p className="muted">Advisory links. Search above by claim, route, step or source.</p>
+        {bank.graph.edges.map((edge, i) => {
+          const g = bank.graph!.claims;
+          const from = g[edge.source], to = g[edge.target];
+          const text = JSON.stringify([edge, from, to]).toLowerCase();
+          if (!query.toLowerCase().trim().split(/\s+/).every(w => text.includes(w))) return null;
+          return <details key={i} style={{ paddingBlock: 6, overflowWrap: 'anywhere' }}>
+            <summary style={{ cursor: 'pointer' }}>
+              <span className="muted">{edge.route} · {edge.scope} </span>
+              {edge.from} <b>{edge.relation}</b> {edge.to} · {edge.confidence} confidence
+            </summary>
+            <MathText text={edge.why} />
+            {[from,to].map((node,j) => node && <div key={j} style={{marginTop:10}}>
+              <strong>{j ? edge.to : edge.from}</strong> · {node.assumptions}
+              <MathText text={node.claim} block />
+              {node.investigations.map((r:any) => <p key={r.project + r.id}>{r.project} · {r.id} · @{r.owner} · {r.state} · {r.test}</p>)}
+            </div>)}
+          </details>;
+        })}
+      </details>}
       {hits.slice(0, limit).map(item => {
         const data = item.statement;
         const seminar = item.kind === "assignment" && data?.assignment?.seminar;
-        const title = typeof data === 'string' ? data : data?.claim || data?.learned || data?.test || data?.assignment?.question;
+        const title = typeof data === 'string' ? data : data?.statement || data?.question || data?.claim || data?.learned || data?.test || data?.assignment?.question || data?.reason || data?.obstacle || data?.survived;
         const details = typeof data === 'object' && data ? data : { ...item, id: undefined, status: undefined, kind: undefined, statement: undefined };
         return <details key={item.id} style={{ paddingBlock: 10, overflowWrap: 'anywhere' }}>
           <summary style={{ cursor: 'pointer' }}>
             <span className={'badge ' + (item.status === 'verified' ? 'ok' : statusTone(item.status))}>{item.status}</span>
+            {item.kind === 'review' && <span className="badge">{data.verdict} · {data.scope}</span>}
             <strong> {seminar ? "SEMINAR" : item.kind} </strong><span className="mono">{item.id}</span>
+            {item.kind === 'question' && <div style={{marginBlock:6}}>
+              <strong>{data.address ? '@' + data.address : data.actor}</strong>
+              {data.retrospective && ' · Recovered next step · Check later work'}
+              {data.interested === true && ' · Available to follow up'}
+              {item.revisit && ' · Revisit'}
+              {item.tests?.length ? ' · ' + item.tests.length + ' linked test(s)' : ' · No linked test'}
+            </div>}
+            {item.kind === 'investigation' && <div style={{marginBlock:6}}>
+              <strong>{data.state}</strong> · @{data.owner} · {data.authority} · {data.routes.join(', ') || 'Project'}
+              <div>{data.test}</div>
+            </div>}
             {title && <div><MathText text={String(title)} /></div>}
           </summary>
           {seminar ? <SeminarRecord data={data} /> : Object.entries(details).map(([key, value]) => value && String(value) ? <div key={key}>
@@ -113,6 +163,13 @@ function KnowledgeBank({ projectId }: { projectId: string }) {
             {typeof value === 'object' ? <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(value, null, 2)}</pre> :
               <p><MathText text={String(value)} /></p>}
           </div> : null)}
+          {item.kind === 'question' && item.tests?.map((test: {id:string; state:string; test?:string; unresolved?:string[]}) =>
+            <div key={test.id} style={{marginBlock:12}}>
+              <strong>{test.state}</strong> · {test.id} <CopyPill value={test.id} />
+              {test.test && <MathText text={test.test} block />}
+              {!!test.unresolved?.length && <><strong>Open premises</strong>
+                <ul>{test.unresolved.map((text,i) => <li key={i}><MathText text={text} /></li>)}</ul></>}
+            </div>)}
           <CopyPill value={item.id} />
         </details>;
       })}
@@ -121,7 +178,7 @@ function KnowledgeBank({ projectId }: { projectId: string }) {
   </details>;
 }
 
-export function RoutesView({ routes, onSteer, project, refresh }: RoutesViewProps) {
+export function RoutesView({ routes, onSteer, project, refresh, onOpenProject }: RoutesViewProps) {
   const [filter, setFilter] = useState<'all' | 'active' | 'paused' | 'closed' | 'untried'>('all');
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [pickedStep, setPickedStep] = useState<any>(null);
@@ -131,6 +188,7 @@ export function RoutesView({ routes, onSteer, project, refresh }: RoutesViewProp
   const { Node: DagNode } = skin.routes.dag;
 
   const cards: any[] = routes?.cards ?? [];
+  const children = routeChildren(project);
   const hasPaused = cards.some(c => c.status === 'paused');
   useEffect(() => {
     if (filter === 'paused' && !hasPaused) setFilter('all');
@@ -226,11 +284,14 @@ export function RoutesView({ routes, onSteer, project, refresh }: RoutesViewProp
   return (
     <div className="routes-page">
       <KnowledgeBank key={project?.meta.id} projectId={project?.meta.id} />
+      {project ? <Discuss key={'dx' + project.meta.id} project={project}
+        route={picked ? { id: picked.id, title: picked.name } : undefined} /> : null}
       {!routes?.has_map ? (
         <div className="empty card">
           <h3>No strategy map yet</h3>
           <p>
-            {skin.copy.mapEmpty} You can steer preferred or forbidden approaches in the bar below first.
+            {project?.meta?.harness_mode === 'hybrid' ? 'A map is optional in Hybrid. Open Research to follow active questions or start a discussion below.' :
+              <>{skin.copy.mapEmpty} You can steer preferred or forbidden approaches in the bar below first.</>}
           </p>
         </div>
       ) : (
@@ -322,6 +383,9 @@ export function RoutesView({ routes, onSteer, project, refresh }: RoutesViewProp
           {c.id}
         </span>
         {current.includes(c.id) ? <span className="badge accent rc-now" title="A branch is working on this route now">current</span> : null}
+        {children[c.id] ? <span className={`badge ${children[c.id] === 'live' ? 'ok' : 'warn'}`}
+          title={children[c.id] === 'live' ? 'A child project is working on a step of this route' : 'A child project worked on a step of this route'}>
+          <i />child</span> : null}
       {c.family ? <span className="rc-fam">{c.family}</span> : null}
         {c.endorsements ? (
           <span className="badge accent" title={c.proposed_by || 'Panel consensus'}>
@@ -386,6 +450,8 @@ export function RoutesView({ routes, onSteer, project, refresh }: RoutesViewProp
                   </button>
                   {project ? <SelectRoute project={project} routeId={picked.id} refresh={refresh} /> : null}
                 </div>
+                {project && onOpenProject ? <RouteFamily project={project} routeId={picked.id} open={onOpenProject}
+                  refresh={refresh ?? (() => undefined)} /> : null}
 
                 {dagLayout ? (
                   <div className="dag-wrap">

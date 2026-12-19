@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, connectWs, type ProjectSummary } from './lib/api';
+import { labelActivity } from './lib/activityAssignments';
+import { toast } from 'sonner';
 import type { Prefs } from './lib/views/SettingsView';
+import { useRunSounds } from './lib/runSounds';
+import { useRunNotices } from './lib/runNotices';
 
-type LensId = 'overview' | 'routes' | 'proof' | 'activity' | 'board' | 'magi';
+type LensId = 'research' | 'overview' | 'routes' | 'proof' | 'activity' | 'board' | 'magi';
 
 // Owned above both themes so a theme change never reconnects the socket or reloads a run.
 export function useHarness() {
@@ -14,6 +18,11 @@ export function useHarness() {
 
   const [screen, setScreen] = useState<'workspace' | 'settings' | 'defaults'>('workspace');
   const [lens, setLens] = useState<LensId>('overview');
+
+  const hybrid = !!project?.controls?.institution;
+  useEffect(() => {
+    if (!hybrid && lens === 'research') setLens('overview');
+  }, [hybrid, lens]);
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'running' | 'open' | 'proved'>('all');
@@ -53,9 +62,14 @@ export function useHarness() {
     [applyPrefs],
   );
 
+  const sequence = useRef(0);
+  const applied = useRef({ list: 0, project: 0 });
   const refreshList = useCallback(async () => {
     try {
+      const order = ++sequence.current;
       const res = await api.listProjects();
+      if (order <= applied.current.list) return;
+      applied.current.list = order;
       setProjectsList(res.projects);
     } catch {
       /* ignore */
@@ -63,6 +77,7 @@ export function useHarness() {
   }, []);
 
   const refreshProject = useCallback(async (id?: string | null) => {
+    const order = ++sequence.current;
     const target = id !== undefined ? id : activeIdRef.current;
     if (!target) {
       setProject(null);
@@ -70,14 +85,21 @@ export function useHarness() {
     }
     try {
       const snap = await api.getProject(target);
-      if (activeIdRef.current === target) {
+      if (activeIdRef.current === target && order > applied.current.project) {
+        applied.current.project = order;
+        toast.dismiss('stale-project');
+        labelActivity(snap.activity);
         setProject(snap);
         if (document.activeElement?.id !== 'inline-title') {
           setTitleDraft(snap.meta.name);
         }
       }
     } catch {
-      /* ignore */
+      if (activeIdRef.current === target && order > applied.current.project) {
+        toast.warning('Connection lost. Activity shows the last known state.', {
+          id: 'stale-project', duration: Infinity, dismissible: false,
+        });
+      }
     }
   }, []);
 
@@ -91,6 +113,8 @@ export function useHarness() {
 
   const openProject = useCallback(
     async (id: string | null) => {
+      toast.dismiss('stale-project');
+      if (activeIdRef.current !== id) setProject(null);
       setActiveId(id);
       activeIdRef.current = id;
       setScreen('workspace');
@@ -109,14 +133,39 @@ export function useHarness() {
   // Initial load + live WebSocket
   useEffect(() => {
     api.getPrefs().then(applyPrefs).catch(() => {});
-    refreshList();
     refreshDefaults();
-    const closeWs = connectWs(() => {
-      refreshList();
-      if (activeIdRef.current) refreshProject(activeIdRef.current);
-    });
-    return () => closeWs();
+    // Bursts of file changes can arrive faster than a large project snapshot.
+    // Keep one background refresh in flight and one trailing update.
+    let busy = false, pending = false, disposed = false;
+    let trailing: number | undefined;
+    const sync = () => {
+      if (disposed || document.hidden) return;
+      if (busy) { pending = true; return; }
+      window.clearTimeout(trailing);
+      pending = false;
+      busy = true;
+      void Promise.all([refreshList(), activeIdRef.current ? refreshProject() : undefined]).finally(() => {
+        busy = false;
+        if (pending && !disposed) trailing = window.setTimeout(sync, 400);
+      });
+    };
+    sync();
+    const closeWs = connectWs(sync);
+    const timer = window.setInterval(sync, 15000);
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      disposed = true;
+      window.clearTimeout(trailing);
+      closeWs();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('focus', sync);
+    };
   }, [applyPrefs, refreshList, refreshDefaults, refreshProject]);
+
+  useRunSounds(projectsList, project, ready && prefs.sounds !== 'off');
+  useRunNotices(projectsList, ready && prefs.notify === 'on', (id) => { void openProject(id); });
 
   return {
     projectsList, activeId, setActiveId, activeIdRef, project, setProject, defaults, prefs, ready,

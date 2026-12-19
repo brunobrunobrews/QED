@@ -34,7 +34,7 @@ export function useModelSwitch(refresh: () => void) {
       }
       const result = await api.switchModel({ ...change, timing });
       if (timing === 'next') {
-        toast.success('Model scheduled', { description: 'Current calls will finish. The next call for this role will use the new model.' });
+        toast.success('Model scheduled', { description: 'Current calls will finish. The next affected call will use the new model.' });
         setChange(null);
         return;
       }
@@ -62,11 +62,11 @@ export function useModelSwitch(refresh: () => void) {
       onCancel={event => { event.preventDefault(); if (!busy) setChange(null); }}>
       <h2 id="model-title">{change.deferred ? 'Save model for next run?' : change.choosing ? 'When should the model change?' : 'Switch immediately?'}</h2>
       <p>{change.label} &middot; {change.fromModel} &rarr; <strong>{change.target}</strong></p>
-      {change.choosing ? <p>Next step lets current calls finish. The new model will take over on the next call for this role.</p>
+      {change.choosing ? <p>Next step lets current calls finish. The new model will take over on the next affected call.</p>
         : change.deferred ? <p>This runner does not support live switching yet. The current run will keep its model. The new selection takes effect on the next start or resume.</p> : <>
       {change.deferred ? <p>This runner does not support live switching yet. The current run will keep its model. The new selection takes effect on the next start or resume.</p> : <>
       <p><strong>Unsaved progress in interrupted calls will be lost.</strong> {change.pid
-        ? 'Only active calls using this role will restart. Other branches keep running.'
+        ? 'Only affected calls will restart. Other branches keep running.'
         : 'The paused run will resume from saved files.'}</p>
       <p aria-live="polite">{busy ? (change.skip ? 'Switching model...' : 'Preparing handoff...')
         : change.skip ? 'The outgoing model could not save a handoff. The run has not been interrupted. Continue without a handoff?'

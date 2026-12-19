@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import settings
 
+PROVERS = frozenset(("single_prover", "key_prover", "detail_prover", "loose_prover"))
+
 # The Tight Mode agents configured under decomposition.models.
 AGENTS = ("decomposer", "single_prover", "regulator", "structural_verifier", "detailed_verifier",
           "key_prover", "detail_prover", "strategist", "strategy_judge")
@@ -16,7 +18,8 @@ AGENTS = ("decomposer", "single_prover", "regulator", "structural_verifier", "de
 
 # Board handles and internal review task names are distinct from model settings.
 # In particular, "adversarial" is already the independent feature switch.
-PRIVATE = {"monitor": "connector", "extract": "extractor", "chair": "strategist",
+PRIVATE = {"structure": "decomposer", **{f"idea{i}": f"strategist_{i}" for i in range(1,6)},
+           "monitor": "connector", "extract": "extractor", "chair": "strategist",
            "lemma": "lemma_verifier", "teacher": "teacher", "cartographer": "cartographer",
            "proposer": "decomposer", "critic": "adversarial_reviewer", "researcher": "researcher"}
 SPECIALISTS = ("teacher", "connector", "extractor", "cartographer", "lemma_verifier",
@@ -24,6 +27,8 @@ SPECIALISTS = ("teacher", "connector", "extractor", "cartographer", "lemma_verif
 
 
 def model_role(handle):
+    if handle == "loose_prover":
+        return "key_prover"
     return "adversarial_reviewer" if handle == "adversarial" else handle
 
 
@@ -55,6 +60,8 @@ def tier(config: dict | None, name: str) -> dict | None:
     own = ((config or {}).get("tiers") or {})
     if name in own:
         return dict(own[name] or {})
+    if name == "orchestrator" and own.get("strategist"):
+        return dict(own["strategist"])
     if name == "librarian" and own.get("worker"):
         return dict(own["worker"])
     base = settings.value({}, "tiers", name, default=None)
@@ -78,8 +85,23 @@ def apply_tier(config: dict | None, role_cfg: dict | None, default_tier: str | N
 
 def raw(config: dict | None, name: str) -> dict:
     """The unresolved settings of a Tight Mode agent (project, else config.yaml)."""
+    if name == "loose_prover":
+        name = "key_prover"
     own = (((config or {}).get("decomposition") or {}).get("models") or {}).get(name)
+    if name == "key_prover" and config:
+        legacy = (config.get("loose") or {}).get("prover")
+        if legacy and (not own or (settings.harness_mode(config) == "loose"
+                       and legacy != {"tier": "strategist"})):
+            own = legacy
     if own:
+        # Old project files copied the Architect default, sometimes with
+        # an effort override. Keep explicit model pins and effort choices.
+        if (name == "key_prover" and own.get("tier") in (None, "architect")
+                and not own.get("model") and not own.get("provider")
+                and name not in (config.get("agent_pins") or [])):
+            return dict(own, tier="strategist")
+        if name == "strategist" and own.get("tier") == "strategist":
+            return dict(own, tier="orchestrator")
         return dict(own)
     base = settings.value({}, "decomposition", "models", name, default=None)
     return dict(base) if isinstance(base, dict) else {"provider": "claude"}
@@ -88,7 +110,9 @@ def raw(config: dict | None, name: str) -> dict:
 def agent(config: dict | None, name: str) -> dict:
     """The resolved settings of a Tight Mode agent; always has a provider."""
     spec = raw(config, name)
-    default = settings.value({}, "decomposition", "models", name, "tier", default=None) if name in SPECIALISTS else None
+    default = None
+    if name in SPECIALISTS or name == "methodologist":
+        default = settings.value({}, "decomposition", "models", name, "tier", default=None)
     role = apply_tier(config, spec, default)
     if not isinstance(role, dict) or "provider" not in role:
         raise ValueError(f"decomposition.models.{name} must name a provider or a tier.")
@@ -105,4 +129,6 @@ def seat(config: dict | None, idx: int) -> dict:
     override = dict(override) if isinstance(override, dict) else {}
     if override.get("tier"):
         return apply_tier(config, override)
-    return {**agent(config, "strategist"), **override}
+    # The Orchestrator has its own agent override. Panelists inherit the tier independently.
+    base = (config or {}).get("tiers", {}).get("strategist") or agent(config, "strategist")
+    return {**base, **override}

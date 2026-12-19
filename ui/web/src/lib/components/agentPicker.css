@@ -1,0 +1,72 @@
+/* AgentPicker: chips, the @ search, and the strategy-map dialog. */
+.apick { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.apick-chip { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .25rem .2rem .3rem; border-radius: 1rem;
+  background: var(--accent-bg); border: 1px solid var(--accent-border); color: var(--accent-text); font-size: .82rem; }
+.apick-chip button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 .3rem; font-size: 1rem; line-height: 1; border-radius: 1rem; }
+.apick-chip button:hover { background: var(--surface-2); }
+.apick-order { display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; border-radius: 50%;
+  background: var(--accent-text); color: var(--surface); font: 700 .68rem var(--font-mono, monospace); }
+
+.apick-search { position: relative; }
+.apick-search input { width: 10.5rem; padding: .38rem .7rem; border-radius: 1rem; border: 1px dashed var(--border);
+  background: transparent; color: var(--text); font: inherit; font-size: .85rem; }
+.apick-search input:focus { outline: none; border-style: solid; border-color: var(--accent-border); }
+.apick-list { position: absolute; left: 0; top: calc(100% + .3rem); z-index: 45; width: min(26rem, 80vw); max-height: 20rem; overflow: auto;
+  padding: .3rem; border-radius: .8rem; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+  display: flex; flex-direction: column; transform-origin: top left; animation: apick-in 140ms cubic-bezier(.23, 1, .32, 1); }
+.apick-list button { flex: none; display: flex; flex-direction: column; gap: .1rem; align-items: flex-start; text-align: left; border: 0; background: none;
+  color: var(--text); font: inherit; font-size: .85rem; padding: .4rem .55rem; border-radius: .5rem; cursor: pointer; }
+.apick-list button.on { background: var(--surface-2); }
+.apick-list .muted { font-size: .74rem; }
+@keyframes apick-in { from { opacity: 0; transform: scale(.97) translateY(-2px); } }
+
+.amap-layer { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; }
+.amap-scrim { position: absolute; inset: 0; background: #0008; animation: amap-fade 200ms ease-out; }
+.amap { position: relative; width: min(64rem, 94vw); max-height: 90vh; display: flex; flex-direction: column; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 1rem; box-shadow: var(--shadow); overflow: hidden; outline: none;
+  animation: amap-pop 220ms cubic-bezier(.23, 1, .32, 1); }
+@keyframes amap-fade { from { opacity: 0; } }
+@keyframes amap-pop { from { opacity: 0; transform: scale(.97); } }
+.amap-head { display: flex; align-items: baseline; gap: .8rem; padding: .85rem 1rem; border-bottom: 1px solid var(--border-subtle); }
+.amap-head .btn-icon { margin-left: auto; }
+.amap-body { display: grid; grid-template-columns: 1fr 18rem; min-height: 0; flex: 1; }
+.amap-map { width: 100%; height: auto; max-height: 64vh; display: block; }
+.amap-spoke { stroke: var(--border); stroke-width: 1; }
+.amap-theorem { fill: var(--text); }
+.amap-label { fill: var(--text-muted); font: 600 11px var(--font-ui); text-anchor: middle; pointer-events: none; }
+.amap-label.strong { fill: var(--text); }
+.amap-hub { cursor: pointer; outline: none; transition: opacity 150ms ease-out; }
+.amap-hub:not(.on) { opacity: .6; }
+.amap-hub:hover, .amap-hub:focus-visible { opacity: 1; }
+.amap-hub circle, .amap-hub rect { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.5; transition: r 200ms cubic-bezier(.23, 1, .32, 1), stroke 150ms ease-out; }
+.amap-hub.ok circle { stroke: var(--ok); } .amap-hub.warn circle { stroke: var(--warn); } .amap-hub.bad circle { stroke: var(--bad); }
+.amap-hub.child circle { stroke-dasharray: 3 3; }
+.amap-hub.on circle, .amap-hub.on rect { fill: var(--accent-bg); stroke-width: 2.5; }
+.amap-hub:focus-visible circle, .amap-hub:focus-visible rect { stroke: var(--accent-text); stroke-width: 3; }
+.amap-count { fill: var(--accent-text); font: 700 10px var(--font-mono, monospace); }
+.amap-dot { cursor: pointer; outline: none; animation: amap-fan 240ms cubic-bezier(.23, 1, .32, 1) both; }
+@keyframes amap-fan { from { opacity: 0; transform: translate(var(--fx), var(--fy)) scale(.4); } }
+.amap-dot line { stroke: var(--border); stroke-dasharray: 2 3; }
+.amap-dot circle { fill: var(--surface); stroke-width: 2; transition: fill 150ms ease-out; }
+.amap-initial { fill: var(--text); font: 700 9.5px var(--font-mono, monospace); text-anchor: middle; pointer-events: none; }
+.amap-dot.on circle { fill: var(--accent-text); }
+.amap-dot.on .amap-initial { fill: var(--surface); font-size: 11px; }
+.amap-dot.hot circle, .amap-dot:focus-visible circle { stroke-width: 3.5; }
+.amap-side { border-left: 1px solid var(--border-subtle); padding: .85rem 1rem; overflow: auto; font-size: .85rem; }
+.amap-route { display: flex; align-items: center; gap: .4rem; }
+.amap-name { margin: .35rem 0 .8rem; color: var(--text-muted); line-height: 1.4; }
+.amap-stage { margin-bottom: .6rem; }
+.amap-stage .sub-cap { margin-bottom: .2rem; }
+.amap-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .5rem; padding: .3rem .35rem; border-radius: .45rem; cursor: pointer; }
+.amap-row.hot { background: var(--surface-2); }
+.amap-row .muted { font-size: .75rem; }
+.amap-foot { display: flex; align-items: center; gap: .8rem; padding: .7rem 1rem; border-top: 1px solid var(--border-subtle); }
+.amap-foot .apick { flex: 1; min-height: 2rem; }
+@media (max-width: 760px) {
+  .amap-body { grid-template-columns: 1fr; }
+  .amap-side { border-left: 0; border-top: 1px solid var(--border-subtle); max-height: 40vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .apick-list, .amap-scrim, .amap, .amap-dot { animation: none; }
+  .amap-hub circle, .amap-hub rect { transition: none; }
+}

@@ -45,7 +45,7 @@ H = {
 STATUS_COLOR = {"verified": H["ok"], "accepted": H["ok"], "succeeded": H["ok"], "failing": H["bad"],
                 "failed": H["bad"], "refuted": H["bad"], "blocked": H["warn"], "active": H["accent"],
                 "proposed": H["violet"], "exhausted": H["dim"],
-                "archived": H["dim"], "untried": H["dim"], "proved by architect": H["warn"]}
+                "archived": H["dim"], "untried": H["dim"], "proved by Key Prover": H["warn"]}
 NODE = ('node [shape=box, style="rounded,filled", fontname="Open Sans", fontsize=11, margin="0.16,0.08", '
         f'penwidth=1.3, color="{H["line"]}", fillcolor="{H["panel2"]}", fontcolor="{H["text"]}"];')
 EDGE = (f'edge [color="{H["dim"]}", penwidth=1.3, arrowsize=0.7, fontname="Open Sans", fontsize=9, '
@@ -82,7 +82,7 @@ def _role_color(agent: str) -> str:
     n = agent.split("@")[0].lower()
     for prefix, color in (("human", H["warn"]), ("strateg", H["violet"]), ("librarian", H["warn"]),
                           ("regulator", H["warn"]), ("decomposer", H["accent"]), ("composer", H["accent"]),
-                          ("key", H["accent"]), ("single", H["accent"]), ("detail_prover", H["teal"]),
+                          ("key", H["violet"]), ("single", H["accent"]), ("detail_prover", H["teal"]),
                           ("literature", H["teal"]), ("screen", H["ok"]), ("confirm", H["ok"]),
                           ("structural", H["ok"]), ("detailed", H["ok"]), ("verdict", H["ok"]),
                           ("accepted", H["ok"])):
@@ -194,7 +194,7 @@ def _plan_nodes(out_dir: str, a: int, r: int, prefix: str = "") -> tuple[list[st
             status = ""
         kind = "Proposition · key" if is_key else "Lemma"
         if is_key and sid in st["key_proved"] and not status:
-            status = "proved by architect"
+            status = "proved by Key Prover"
         color = STATUS_COLOR.get(status) or (H["warn"] if is_key else H["line"])
         fill = _tint(color) if status in ("verified", "failing", "blocked") else H["panel2"]
         width = 2.2 if is_key else 1.3
@@ -385,7 +385,7 @@ def pipeline_dot(out_dir: str, config: dict | None = None) -> str:
     nodes = [("literature_survey", "Literature survey")]
     nodes += [("strategist", "Strategist\n(strategy map)")] if strat else []
     nodes += [("decomposer", "Decomposer\n(plan)")]
-    nodes += ([("key_prover", "Key-step prover\n(architect)"), ("detail_prover", "Detail prover\n(worker)")]
+    nodes += ([("key_prover", "Key Prover\n(strategist)"), ("detail_prover", "Detail prover\n(worker)")]
               if split else [("single_prover", "Single prover")])
     if cascade:
         nodes += [("screen_S", "Screen\nstructural"), ("screen_D", "Screen\ndetailed")]
@@ -495,7 +495,7 @@ def render_proof_graph(out_dir: str, attempts=None, key: str = "proof_graph") ->
     with c2:
         show_bank = st.toggle("Show lemma bank", value=True, key=f"{key}_bank")
     st.graphviz_chart(proof_graph_dot(out_dir, *choice, show_bank=show_bank), width="content")
-    st.caption("Amber outline: key step (architect). Red: failing per the regulator. "
+    st.caption("Amber outline: key step (Key Prover). Red: failing per the regulator. "
                "Amber fill: blocked by an escalation. Green: verified. Notes: lemma bank.")
 
 

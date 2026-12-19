@@ -1,0 +1,250 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="3520" viewBox="0 0 1440 3520" role="img" aria-labelledby="title desc"><title id="title">QED · Hybrid institution</title><desc id="desc">From the Board to autonomous research, shared capacity, verification and return.</desc><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#82baff"/></marker></defs><rect width="1440" height="3520" fill="#091321"/><g font-family="Segoe UI, sans-serif">
+<text x="48" y="63" font-size="20" fill="#6be2c9" font-weight="700">Q.E.D.    /    HYBRID                                      RESEARCH ARCHITECTURE     •     16 DEC 2026</text>
+<text x="45" y="136" font-size="52" fill="#f3f7fd" font-weight="700">An institution of researchers</text>
+<text x="49" y="193" font-size="24" fill="#c4d6ec" font-weight="400">Follow a question across the family. Arrows indicate handoffs. Parallel activities share capacity.</text>
+<g id="part1"><rect x="22" y="248" width="1396" height="563" rx="22" fill="#0f1c30" stroke="#2b4764"/>
+<text x="52" y="298" font-size="21" fill="#65dac8" font-weight="700">01     OPENING</text>
+<text x="334" y="299" font-size="31" fill="#f0f5ff" font-weight="600">Who chooses the first question?</text>
+<rect x="54" y="322" width="415" height="144" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="355" font-size="22" fill="#82baff" font-weight="650">Human Brief</text>
+<text x="72" y="385" font-size="18" fill="#c4d6ec" font-weight="400">The original theorem, constraints and</text>
+<text x="72" y="407" font-size="18" fill="#c4d6ec" font-weight="400">queued guidance reach the Board once.</text>
+<rect x="513" y="322" width="415" height="144" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="355" font-size="22" fill="#67e3cb" font-weight="650">Local Orchestrator</text>
+<text x="531" y="385" font-size="18" fill="#c4d6ec" font-weight="400">A sitting can ask several questions,</text>
+<text x="531" y="407" font-size="18" fill="#c4d6ec" font-weight="400">read sources and choose a way to</text>
+<text x="531" y="429" font-size="18" fill="#c4d6ec" font-weight="400">begin.</text>
+<path d="M474 394h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="972" y="322" width="415" height="144" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="355" font-size="22" fill="#e5bd79" font-weight="650">Shared Board</text>
+<text x="990" y="385" font-size="18" fill="#c4d6ec" font-weight="400">Questions survive answered messages,</text>
+<text x="990" y="407" font-size="18" fill="#c4d6ec" font-weight="400">idle periods and closed discussions.</text>
+<path d="M933 394h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="54" y="480" width="415" height="144" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="513" font-size="22" fill="#82baff" font-weight="650">Returning colleagues</text>
+<text x="72" y="543" font-size="18" fill="#c4d6ec" font-weight="400">An invitation recalls the same</text>
+<text x="72" y="565" font-size="18" fill="#c4d6ec" font-weight="400">notebook across sessions and model</text>
+<text x="72" y="587" font-size="18" fill="#c4d6ec" font-weight="400">changes.</text>
+<rect x="513" y="480" width="415" height="144" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="513" font-size="22" fill="#67e3cb" font-weight="650">Orientation</text>
+<text x="531" y="543" font-size="18" fill="#c4d6ec" font-weight="400">The researcher sees relevant changes,</text>
+<text x="531" y="565" font-size="18" fill="#c4d6ec" font-weight="400">prior work, addresses and available</text>
+<text x="531" y="587" font-size="18" fill="#c4d6ec" font-weight="400">tools.</text>
+<path d="M474 552h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="972" y="480" width="415" height="144" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="513" font-size="22" fill="#e5bd79" font-weight="650">Independent reading</text>
+<text x="990" y="543" font-size="18" fill="#c4d6ec" font-weight="400">A fresh Strategist sees the original</text>
+<text x="990" y="565" font-size="18" fill="#c4d6ec" font-weight="400">problem and admissible facts in</text>
+<text x="990" y="587" font-size="18" fill="#c4d6ec" font-weight="400">isolation.</text>
+<path d="M933 552h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="54" y="638" width="415" height="144" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="671" font-size="22" fill="#82baff" font-weight="650">Private check</text>
+<text x="72" y="701" font-size="18" fill="#c4d6ec" font-weight="400">VERIFY or ADVERSARIAL receives scoped</text>
+<text x="72" y="723" font-size="18" fill="#c4d6ec" font-weight="400">mathematical evidence.</text>
+<rect x="513" y="638" width="415" height="144" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="671" font-size="22" fill="#67e3cb" font-weight="650">Consultation</text>
+<text x="531" y="701" font-size="18" fill="#c4d6ec" font-weight="400">Ask a colleague or request a plan,</text>
+<text x="531" y="723" font-size="18" fill="#c4d6ec" font-weight="400">strategy or literature search.</text>
+<path d="M474 710h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="972" y="638" width="415" height="144" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="671" font-size="22" fill="#e5bd79" font-weight="650">Direct initiative</text>
+<text x="990" y="701" font-size="18" fill="#c4d6ec" font-weight="400">A colleague may start research, a</text>
+<text x="990" y="723" font-size="18" fill="#c4d6ec" font-weight="400">Tight proof, a Seminar or a child.</text>
+<path d="M933 710h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+</g>
+<g id="part2"><rect x="22" y="823" width="1396" height="459" rx="22" fill="#0f1c30" stroke="#2b4764"/>
+<text x="52" y="873" font-size="21" fill="#65dac8" font-weight="700">02     CAPACITY</text>
+<text x="334" y="874" font-size="31" fill="#f0f5ff" font-weight="600">Who gets the next slot?</text>
+<rect x="54" y="897" width="415" height="172" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="930" font-size="22" fill="#82baff" font-weight="650">Auto</text>
+<text x="72" y="960" font-size="18" fill="#c4d6ec" font-weight="400">Any researcher initiates work. A</text>
+<text x="72" y="982" font-size="18" fill="#c4d6ec" font-weight="400">recorded start enters the ready queue.</text>
+<rect x="513" y="897" width="415" height="172" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="930" font-size="22" fill="#67e3cb" font-weight="650">HITL</text>
+<text x="531" y="960" font-size="18" fill="#c4d6ec" font-weight="400">Each gated action has its own decision</text>
+<text x="531" y="982" font-size="18" fill="#c4d6ec" font-weight="400">and revision. Other work can continue.</text>
+<rect x="972" y="897" width="415" height="172" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="930" font-size="22" fill="#e5bd79" font-weight="650">Human controls</text>
+<text x="990" y="960" font-size="18" fill="#c4d6ec" font-weight="400">Approve a selection, revise one item,</text>
+<text x="990" y="982" font-size="18" fill="#c4d6ec" font-weight="400">reject or withdraw. Stale decisions</text>
+<text x="990" y="1004" font-size="18" fill="#c4d6ec" font-weight="400">fail.</text>
+<rect x="54" y="1083" width="415" height="172" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="1116" font-size="22" fill="#82baff" font-weight="650">Shared capacity</text>
+<text x="72" y="1146" font-size="18" fill="#c4d6ec" font-weight="400">Every provider call, including helpers</text>
+<text x="72" y="1168" font-size="18" fill="#c4d6ec" font-weight="400">and children, occupies a family slot.</text>
+<rect x="513" y="1083" width="415" height="172" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="1116" font-size="22" fill="#67e3cb" font-weight="650">Scheduling</text>
+<text x="531" y="1146" font-size="18" fill="#c4d6ec" font-weight="400">Urgent events and unblocking replies</text>
+<text x="531" y="1168" font-size="18" fill="#c4d6ec" font-weight="400">precede prioritized, ordinary and</text>
+<text x="531" y="1190" font-size="18" fill="#c4d6ec" font-weight="400">volunteer work.</text>
+<path d="M474 1169h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="972" y="1083" width="415" height="172" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="1116" font-size="22" fill="#e5bd79" font-weight="650">Yield or park</text>
+<text x="990" y="1146" font-size="18" fill="#c4d6ec" font-weight="400">A checkpoint can release the slot. A</text>
+<text x="990" y="1168" font-size="18" fill="#c4d6ec" font-weight="400">parked line retains its evidence and</text>
+<text x="990" y="1190" font-size="18" fill="#c4d6ec" font-weight="400">continuation.</text>
+<path d="M933 1169h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+</g>
+<g id="part3"><rect x="22" y="1304" width="1396" height="400" rx="22" fill="#0f1c30" stroke="#2b4764"/>
+<text x="52" y="1354" font-size="21" fill="#65dac8" font-weight="700">03     RESEARCH</text>
+<text x="334" y="1355" font-size="31" fill="#f0f5ff" font-weight="600">What can run concurrently?</text>
+<rect x="54" y="1378" width="415" height="142" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="1411" font-size="22" fill="#82baff" font-weight="650">Investigation</text>
+<text x="72" y="1441" font-size="18" fill="#c4d6ec" font-weight="400">Invite an experienced colleague or ask</text>
+<text x="72" y="1463" font-size="18" fill="#c4d6ec" font-weight="400">a fresh researcher to investigate.</text>
+<rect x="513" y="1378" width="415" height="142" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="1411" font-size="22" fill="#67e3cb" font-weight="650">Tight pipeline</text>
+<text x="531" y="1441" font-size="18" fill="#c4d6ec" font-weight="400">Map routes, decompose, prove, regulate</text>
+<text x="531" y="1463" font-size="18" fill="#c4d6ec" font-weight="400">repairs and verify.</text>
+<rect x="972" y="1378" width="415" height="142" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="1411" font-size="22" fill="#e5bd79" font-weight="650">Subproject</text>
+<text x="990" y="1441" font-size="18" fill="#c4d6ec" font-weight="400">Choose Tight, Hybrid or Loose. Link</text>
+<text x="990" y="1463" font-size="18" fill="#c4d6ec" font-weight="400">the source thread and return evidence.</text>
+<rect x="54" y="1534" width="415" height="142" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="1567" font-size="22" fill="#82baff" font-weight="650">Board dialogue</text>
+<text x="72" y="1597" font-size="18" fill="#c4d6ec" font-weight="400">Ask, reply, give progress, invite,</text>
+<text x="72" y="1619" font-size="18" fill="#c4d6ec" font-weight="400">interview or pollinate.</text>
+<rect x="513" y="1534" width="415" height="142" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="1567" font-size="22" fill="#67e3cb" font-weight="650">Suspended conversation</text>
+<text x="531" y="1597" font-size="18" fill="#c4d6ec" font-weight="400">Save the caller and release its slot.</text>
+<text x="531" y="1619" font-size="18" fill="#c4d6ec" font-weight="400">Other questions can reach the same</text>
+<text x="531" y="1641" font-size="18" fill="#c4d6ec" font-weight="400">colleague.</text>
+<path d="M474 1605h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="972" y="1534" width="415" height="142" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="1567" font-size="22" fill="#e5bd79" font-weight="650">Seminar</text>
+<text x="990" y="1597" font-size="18" fill="#c4d6ec" font-weight="400">Brief talks, selective discussion of</text>
+<text x="990" y="1619" font-size="18" fill="#c4d6ec" font-weight="400">peer work and one shared Coffee.</text>
+<path d="M933 1605h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+</g>
+<g id="part4"><rect x="22" y="1724" width="1396" height="428" rx="22" fill="#0f1c30" stroke="#2b4764"/>
+<text x="52" y="1774" font-size="21" fill="#65dac8" font-weight="700">04     MEMORY</text>
+<text x="334" y="1775" font-size="31" fill="#f0f5ff" font-weight="600">How does a discovery travel?</text>
+<rect x="54" y="1798" width="415" height="156" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="1831" font-size="22" fill="#82baff" font-weight="650">Evidence extractor</text>
+<text x="72" y="1861" font-size="18" fill="#c4d6ec" font-weight="400">Record claims, conditions, attempts,</text>
+<text x="72" y="1883" font-size="18" fill="#c4d6ec" font-weight="400">counterexamples and precise gaps.</text>
+<rect x="513" y="1798" width="415" height="156" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="1831" font-size="22" fill="#67e3cb" font-weight="650">Cartographer</text>
+<text x="531" y="1861" font-size="18" fill="#c4d6ec" font-weight="400">Map directed relationships and</text>
+<text x="531" y="1883" font-size="18" fill="#c4d6ec" font-weight="400">confidence. Identify shared</text>
+<text x="531" y="1905" font-size="18" fill="#c4d6ec" font-weight="400">prerequisites.</text>
+<path d="M474 1876h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="972" y="1798" width="415" height="156" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="1831" font-size="22" fill="#e5bd79" font-weight="650">Connector</text>
+<text x="990" y="1861" font-size="18" fill="#c4d6ec" font-weight="400">Match new evidence to earlier</text>
+<text x="990" y="1883" font-size="18" fill="#c4d6ec" font-weight="400">obstacles and cite the original</text>
+<text x="990" y="1905" font-size="18" fill="#c4d6ec" font-weight="400">discussion.</text>
+<path d="M933 1876h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="54" y="1968" width="415" height="156" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="2001" font-size="22" fill="#82baff" font-weight="650">Knowledge Bank</text>
+<text x="72" y="2031" font-size="18" fill="#c4d6ec" font-weight="400">Keep revisions and review scope. A</text>
+<text x="72" y="2053" font-size="18" fill="#c4d6ec" font-weight="400">provisional lead stays provisional.</text>
+<rect x="513" y="1968" width="415" height="156" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="2001" font-size="22" fill="#67e3cb" font-weight="650">Family Teacher</text>
+<text x="531" y="2031" font-size="18" fill="#c4d6ec" font-weight="400">Explain changed understanding. Recall</text>
+<text x="531" y="2053" font-size="18" fill="#c4d6ec" font-weight="400">abandoned questions when evidence</text>
+<text x="531" y="2075" font-size="18" fill="#c4d6ec" font-weight="400">changes.</text>
+<path d="M474 2046h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="972" y="1968" width="415" height="156" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="2001" font-size="22" fill="#e5bd79" font-weight="650">Strategists</text>
+<text x="990" y="2031" font-size="18" fill="#c4d6ec" font-weight="400">Challenge the framing after a changed</text>
+<text x="990" y="2053" font-size="18" fill="#c4d6ec" font-weight="400">premise. No mandatory panel round.</text>
+<path d="M933 2046h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+</g>
+<g id="part5"><rect x="22" y="2174" width="1396" height="398" rx="22" fill="#0f1c30" stroke="#2b4764"/>
+<text x="52" y="2224" font-size="21" fill="#65dac8" font-weight="700">05     AUTHORITY</text>
+<text x="334" y="2225" font-size="31" fill="#f0f5ff" font-weight="600">Who intervenes?</text>
+<rect x="54" y="2248" width="415" height="141" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="2281" font-size="22" fill="#82baff" font-weight="650">Research participant</text>
+<text x="72" y="2311" font-size="18" fill="#c4d6ec" font-weight="400">Join in HITL, share interests, invite</text>
+<text x="72" y="2333" font-size="18" fill="#c4d6ec" font-weight="400">others or decline a request.</text>
+<rect x="513" y="2248" width="415" height="141" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="2281" font-size="22" fill="#67e3cb" font-weight="650">Director</text>
+<text x="531" y="2311" font-size="18" fill="#c4d6ec" font-weight="400">Direct explicitly. Research</text>
+<text x="531" y="2333" font-size="18" fill="#c4d6ec" font-weight="400">contributions do not approve actions</text>
+<text x="531" y="2355" font-size="18" fill="#c4d6ec" font-weight="400">or certify proofs.</text>
+<rect x="972" y="2248" width="415" height="141" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="2281" font-size="22" fill="#e5bd79" font-weight="650">Family Orchestrator</text>
+<text x="990" y="2311" font-size="18" fill="#c4d6ec" font-weight="400">Coordinate competing work and</text>
+<text x="990" y="2333" font-size="18" fill="#c4d6ec" font-weight="400">intervene when a change affects other</text>
+<text x="990" y="2355" font-size="18" fill="#c4d6ec" font-weight="400">projects.</text>
+<rect x="54" y="2403" width="415" height="141" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="2436" font-size="22" fill="#82baff" font-weight="650">Local Orchestrator</text>
+<text x="72" y="2466" font-size="18" fill="#c4d6ec" font-weight="400">Maintain the mathematical programme</text>
+<text x="72" y="2488" font-size="18" fill="#c4d6ec" font-weight="400">and inspect evidence at a sitting.</text>
+<rect x="513" y="2403" width="415" height="141" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="2436" font-size="22" fill="#67e3cb" font-weight="650">Independent referees</text>
+<text x="531" y="2466" font-size="18" fill="#c4d6ec" font-weight="400">Review mathematical content apart from</text>
+<text x="531" y="2488" font-size="18" fill="#c4d6ec" font-weight="400">authorship, hopes and prior verdicts.</text>
+<rect x="972" y="2403" width="415" height="141" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="2436" font-size="22" fill="#e5bd79" font-weight="650">Provider brakes</text>
+<text x="990" y="2466" font-size="18" fill="#c4d6ec" font-weight="400">The human sees actual usage. Quota</text>
+<text x="990" y="2488" font-size="18" fill="#c4d6ec" font-weight="400">brakes trigger Safe Stop Now.</text>
+</g>
+<g id="part6"><rect x="22" y="2594" width="1396" height="908" rx="22" fill="#0f1c30" stroke="#2b4764"/>
+<text x="52" y="2644" font-size="21" fill="#65dac8" font-weight="700">06     OUTCOMES</text>
+<text x="334" y="2645" font-size="31" fill="#f0f5ff" font-weight="600">What survives the run?</text>
+<rect x="54" y="2668" width="415" height="191" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="2701" font-size="22" fill="#82baff" font-weight="650">Candidate proof</text>
+<text x="72" y="2731" font-size="18" fill="#c4d6ec" font-weight="400">A proposed proof reaches the full</text>
+<text x="72" y="2753" font-size="18" fill="#c4d6ec" font-weight="400">acceptance cascade.</text>
+<rect x="513" y="2668" width="415" height="191" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="2701" font-size="22" fill="#67e3cb" font-weight="650">Structural coverage</text>
+<text x="531" y="2731" font-size="18" fill="#c4d6ec" font-weight="400">Does the argument cover the original</text>
+<text x="531" y="2753" font-size="18" fill="#c4d6ec" font-weight="400">theorem without gaps or circularity?</text>
+<path d="M474 2763h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="972" y="2668" width="415" height="191" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="2701" font-size="22" fill="#e5bd79" font-weight="650">Detailed pass</text>
+<text x="990" y="2731" font-size="18" fill="#c4d6ec" font-weight="400">Check every inference, escalate</text>
+<text x="990" y="2753" font-size="18" fill="#c4d6ec" font-weight="400">unclear steps and apply configured</text>
+<text x="990" y="2775" font-size="18" fill="#c4d6ec" font-weight="400">confirmations.</text>
+<path d="M933 2763h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<path d="M1182 2859v10" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="54" y="2873" width="415" height="191" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="2906" font-size="22" fill="#82baff" font-weight="650">Gap or refutation</text>
+<text x="72" y="2936" font-size="18" fill="#c4d6ec" font-weight="400">Preserve the reviewed version and</text>
+<text x="72" y="2958" font-size="18" fill="#c4d6ec" font-weight="400">evidence. Recheck prerequisites.</text>
+<rect x="513" y="2873" width="415" height="191" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="2906" font-size="22" fill="#67e3cb" font-weight="650">Consequential event</text>
+<text x="531" y="2936" font-size="18" fill="#c4d6ec" font-weight="400">Alert affected work and the</text>
+<text x="531" y="2958" font-size="18" fill="#c4d6ec" font-weight="400">Orchestrator. Unrelated calls</text>
+<text x="531" y="2980" font-size="18" fill="#c4d6ec" font-weight="400">continue.</text>
+<path d="M474 2968h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="972" y="2873" width="415" height="191" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="2906" font-size="22" fill="#e5bd79" font-weight="650">Another sitting</text>
+<text x="990" y="2936" font-size="18" fill="#c4d6ec" font-weight="400">Continue, reconsider, await an</text>
+<text x="990" y="2958" font-size="18" fill="#c4d6ec" font-weight="400">identifiable event or explain a pause.</text>
+<path d="M933 2968h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="54" y="3078" width="415" height="191" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="3111" font-size="22" fill="#82baff" font-weight="650">Accepted theorem</text>
+<text x="72" y="3141" font-size="18" fill="#c4d6ec" font-weight="400">Freeze new work, announce acceptance</text>
+<text x="72" y="3163" font-size="18" fill="#c4d6ec" font-weight="400">and preserve unfinished research.</text>
+<rect x="513" y="3078" width="415" height="191" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="3111" font-size="22" fill="#67e3cb" font-weight="650">Teacher closeout</text>
+<text x="531" y="3141" font-size="18" fill="#c4d6ec" font-weight="400">Save the proof, cited research report,</text>
+<text x="531" y="3163" font-size="18" fill="#c4d6ec" font-weight="400">surviving discoveries and open</text>
+<text x="531" y="3185" font-size="18" fill="#c4d6ec" font-weight="400">questions.</text>
+<path d="M474 3173h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="972" y="3078" width="415" height="191" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="3111" font-size="22" fill="#e5bd79" font-weight="650">Parent handoff</text>
+<text x="990" y="3141" font-size="18" fill="#c4d6ec" font-weight="400">A child returns its scoped result. The</text>
+<text x="990" y="3163" font-size="18" fill="#c4d6ec" font-weight="400">parent can reconsider its own</text>
+<text x="990" y="3185" font-size="18" fill="#c4d6ec" font-weight="400">programme.</text>
+<path d="M933 3173h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="54" y="3283" width="415" height="191" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
+<text x="72" y="3316" font-size="22" fill="#82baff" font-weight="650">Safe Stop</text>
+<text x="72" y="3346" font-size="18" fill="#c4d6ec" font-weight="400">Drain active calls. Safe Stop Now also</text>
+<text x="72" y="3368" font-size="18" fill="#c4d6ec" font-weight="400">asks for a wrap-up.</text>
+<rect x="513" y="3283" width="415" height="191" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
+<text x="531" y="3316" font-size="22" fill="#67e3cb" font-weight="650">Continue</text>
+<text x="531" y="3346" font-size="18" fill="#c4d6ec" font-weight="400">Reconcile execution receipts, resumes</text>
+<text x="531" y="3368" font-size="18" fill="#c4d6ec" font-weight="400">and human decisions before replay.</text>
+<path d="M474 3378h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+<rect x="972" y="3283" width="415" height="191" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
+<text x="990" y="3316" font-size="22" fill="#e5bd79" font-weight="650">Methodologist</text>
+<text x="990" y="3346" font-size="18" fill="#c4d6ec" font-weight="400">Inspect handoffs, delays, repeated</text>
+<text x="990" y="3368" font-size="18" fill="#c4d6ec" font-weight="400">work and reuse. These are clues, never</text>
+<text x="990" y="3390" font-size="18" fill="#c4d6ec" font-weight="400">scores.</text>
+<path d="M933 3378h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
+</g>
+</g></svg>

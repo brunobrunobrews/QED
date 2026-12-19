@@ -5,6 +5,7 @@ references to completed judge reports, frozen when a fresh plan is assigned.
 """
 from __future__ import annotations
 
+import prompt_text
 import json
 import re
 
@@ -92,18 +93,15 @@ def section(st, attempt, routes, read_report):
     peers = st.get("exchanges", {}).get(str(attempt), {})
     entry = st["strategies"].get(sid, {})
     lines = ["## Route independence",
-             "Develop this route independently. Use only its own history and the exchanges "
-             "provided here. Do not look up other routes' plans, board discussions or scratch work."]
+             prompt_text.load("tight/route_exchange#independent")]
     if entry.get("transfer") and entry["transfer"].get("attempt") == attempt:
         t = entry["transfer"]
-        lines.append(f"Chair's proposed transfer from {t['source']}: {t['mechanism']}\n"
+        lines.append(f"Orchestrator's proposed transfer from {t['source']}: {t['mechanism']}\n"
                      f"First test: {t['test']}")
     if not peers:
         return "\n".join(lines)
     lines += ["## Cross-pollination after independent review",
-              "These are leads, not established lemmas. Test a specific mechanism against your "
-              "own gap. Check hypotheses and reprove any borrowed claim. Preserve your route's "
-              "distinct approach. Explain in the plan which transfer works or why none does."]
+              prompt_text.load("tight/route_exchange#leads")]
     source = entry.get("transfer", {}).get("source")
     order = sorted(peers, key=lambda key: (key != source,
                    family(routes.get(key, {"id": key})) == family(routes[sid]), -peers[key]))
@@ -148,15 +146,7 @@ def review_prompt(batch, routes, read_report):
                          attempt=j["attempt"], verdict=j["verdict"], result=j["strongest"],
                          gap=j["gap"], reopen_if=j.get("reopen_if")))
     return (
-        "Compare independent proof routes before adding any new strategy. Use only the supplied "
-        "judge reports as evidence. Pick at most one blocked target where a DIFFERENT route's "
-        "concrete result supplies a materially new mechanism for its exact gap. Prefer incompatible "
-        "families. Name the necessary hypotheses and a falsifiable first test. A failed route's "
-        "surviving observation is a lead only. Never import its failed assumption. Do not merely "
-        "retry, invent a strategy ID, write files, or delegate. If no credible transfer exists, "
-        'reply with {}. Otherwise return only JSON {"target":"ST1","source":"ST2",'
-        '"mechanism":"...","test":"..."}. At least one of source or target must have new evidence.'
-        f"\nAllowed targets: {batch['targets']}\nNew evidence: {batch['changed']}\n"
+        prompt_text.load("tight/route_exchange#review", targets=batch['targets'], changed=batch['changed']) + "\n"
         + json.dumps(rows, ensure_ascii=False))
 
 

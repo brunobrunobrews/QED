@@ -9,6 +9,37 @@ import { Accordion } from '../components/Accordion';
 import { CopyPill } from '../components/CopyPill';
 import { Slider } from '../components/Slider';
 import { Switch } from '../components/Switch';
+import { askNotificationPermission, notificationPermission } from '../runNotices';
+
+/** The desktop-notifications switch: turning it on asks the browser first. */
+function NotifyField({ on, change }: { on: boolean; change: (notify: 'on' | 'off') => void }) {
+  const [permission, setPermission] = useState(notificationPermission);
+  const help =
+    permission === 'unsupported'
+      ? 'This browser cannot show notifications.'
+      : permission === 'denied'
+        ? 'The browser blocks notifications for QED. Allow them in the site settings (the icon left of the address), then switch this on.'
+        : 'Only when QED is in the background: a main theorem is proved, a run needs your approval, or a run stops on its own.';
+  return (
+    <div className="field inline-sw">
+      <div>
+        <div className="flbl">Desktop notifications</div>
+        <div className="fhelp">{help}</div>
+      </div>
+      <Switch
+        checked={on && permission === 'granted'}
+        label="Desktop notifications"
+        onChange={async (next) => {
+          if (!next) return change('off');
+          const ok = await askNotificationPermission();
+          setPermission(notificationPermission());
+          if (ok) change('on');
+        }}
+        disabled={permission === 'unsupported'}
+      />
+    </div>
+  );
+}
 import { MathText } from '../components/MathText';
 import { useSlidingPill } from '../useSlidingPill';
 import { api } from '../api';
@@ -18,6 +49,10 @@ export interface Prefs {
   ui_scale: number;
   theme: 'dark' | 'light';
   motion: 'on' | 'off';
+  /** Chime on each stage advance, success sound when a main theorem is proved. */
+  sounds?: 'on' | 'off';
+  /** Desktop notifications for the few moments that need you (off until the browser allows them). */
+  notify?: 'on' | 'off';
 }
 
 interface SettingsViewProps {
@@ -109,7 +144,14 @@ export function SettingsView({
   const mutateDecomp = (fn: (d: any) => void) => mutateCfg((r) => fn(r.decomposition));
 
   const rawProverMode = String(cfg.prover?.mode || 'tight').toLowerCase();
-  const harnessMode = rawProverMode === 'loose' ? 'loose' : 'tight';
+  const harnessMode = rawProverMode === 'loose' ? 'loose'
+    : cfg.decomposition?.research?.chair_led && cfg.decomposition?.strategist?.enabled !== false ? 'hybrid' : 'tight';
+  const setHarnessMode = (choice: 'tight' | 'hybrid' | 'loose') => mutateCfg((r) => {
+    r.prover.mode = choice === 'loose' ? 'loose' : 'tight';
+    r.decomposition.research ||= {};
+    r.decomposition.research.chair_led = choice === 'hybrid';
+    if (choice === 'hybrid') r.decomposition.strategist.enabled = true;
+  });
   const looseCfg = cfg.loose || { brainstorm: true, max_verify_rounds: 5, max_cost_usd: 0 };
   const writeupCfg = cfg.pipeline?.proof_writeup || { enabled: true, verify_polished: true, export_tex: true };
   const decomp = cfg.decomposition || {};
@@ -215,7 +257,7 @@ export function SettingsView({
         meta={mode === 'project' ? project?.meta : undefined} refresh={onRefresh} query={q}
         dirty={JSON.stringify(cfg) !== JSON.stringify((mode === 'project' ? project?.controls : defaults)?.config)} />
 
-      {mode === 'defaults' && hit('interface', 'scale', 'theme', 'eva', 'default', 'dark', 'light', 'motion', 'animation', 'keyboard', 'shortcuts') ? (
+      {mode === 'defaults' && hit('interface', 'scale', 'theme', 'eva', 'default', 'dark', 'light', 'motion', 'animation', 'sound', 'sounds', 'chime', 'audio', 'notifications', 'notify', 'alerts', 'keyboard', 'shortcuts') ? (
         <div className="sec card">
           <h3>Interface</h3>
           <ThemeSwitch />
@@ -254,6 +296,14 @@ export function SettingsView({
                 <Switch checked={prefs.motion === 'off'} label="Reduce motion" onChange={(off) => onPrefChange({ motion: off ? 'off' : 'on' })} />
               )}
             </div>
+            <div className="field inline-sw">
+              <div>
+                <div className="flbl">Sounds</div>
+                <div className="fhelp">A chime when the run moves to its next stage, and a success sound when a main theorem is proved.</div>
+              </div>
+              <Switch checked={prefs.sounds !== 'off'} label="Sounds" onChange={(on) => onPrefChange({ sounds: on ? 'on' : 'off' })} />
+            </div>
+            <NotifyField on={prefs.notify === 'on'} change={(notify) => onPrefChange({ notify })} />
           </div>
 
           <div className="kbd-strip">
@@ -414,7 +464,7 @@ export function SettingsView({
         </>
       ) : null}
 
-      {hit('architecture', 'mode', 'tight', 'loose', 'unhobbled', 'writeup', 'simplification', 'strategist', 'brainstorm', 'automatic', 'hitl', 'approval', 'gate', 'prover', 'patch', 'verification', 'cascade', 'strategy', 'parallel', 'lemma', 'economy', 'fresh plans', 'cover every strategy', 'connector', 'lightbulb', 'chair checkpoint', 'on-demand verifier', 'cross-pollinate', 'cross_pollinate', 'auto_plan_budget', 'max_decompositions', 'max_revisions', 'max_proof_attempts', 'attempts', 'budget', 'revisions') ? (
+      {hit('architecture', 'hybrid', 'orchestrator', 'mode', 'tight', 'loose', 'unhobbled', 'writeup', 'simplification', 'strategist', 'brainstorm', 'automatic', 'hitl', 'approval', 'gate', 'prover', 'patch', 'verification', 'cascade', 'strategy', 'parallel', 'lemma', 'economy', 'fresh plans', 'cover every strategy', 'connector', 'lightbulb', 'chair checkpoint', 'on-demand verifier', 'cross-pollinate', 'cross_pollinate', 'auto_plan_budget', 'max_decompositions', 'max_revisions', 'max_proof_attempts', 'attempts', 'budget', 'revisions') ? (
         <div className="sec card">
           <h3>Execution Mode & Architecture</h3>
 
@@ -422,24 +472,15 @@ export function SettingsView({
             <div>
               <div className="flbl">Harness mode</div>
               <div className="fhelp">
-                Tight runs the structured multi-agent pipeline. Loose gives a persistent frontier session direct proving tools &amp; an independent verification gate.
+                Tight follows the pipeline. Hybrid lets colleagues initiate parallel research, share findings and call Tight when useful. Loose gives one prover direct tools. All three require independent verification.
               </div>
             </div>
             <div className="seg-track" ref={harnessPillRef}>
-              <button
-                type="button"
-                className={harnessMode !== 'loose' ? 'on' : undefined}
-                onClick={() => mutateCfg((r) => { r.prover.mode = 'tight'; })}
-              >
-                Tight Mode
-              </button>
-              <button
-                type="button"
-                className={harnessMode === 'loose' ? 'on' : undefined}
-                onClick={() => mutateCfg((r) => { r.prover.mode = 'loose'; })}
-              >
-                Loose Mode
-              </button>
+              {(['tight', 'hybrid', 'loose'] as const).map(choice =>
+                <button key={choice} type="button" disabled={mode === 'project' && !!project?.meta?.running}
+                  className={harnessMode === choice ? 'on' : undefined} onClick={() => setHarnessMode(choice)}>
+                  {choice[0].toUpperCase() + choice.slice(1)}
+                </button>)}
             </div>
           </div>
 
@@ -525,7 +566,7 @@ export function SettingsView({
             <div className="sw-row sub">
               <div>
                 <div>Split prover (architect + worker)</div>
-                <div className="fhelp">Architect proves key steps; worker finishes routine steps.</div>
+                <div className="fhelp">The Key Prover uses the Strategist category for key steps. The Detail Prover uses Worker for routine steps and assembly.</div>
               </div>
               <Switch
                 checked={(decomp.prover_mode || 'split') === 'split'}
@@ -563,7 +604,7 @@ export function SettingsView({
               <Switch
                 checked={!!stratCfg.enabled}
                 label="Strategy map"
-                onChange={(v) => mutateDecomp((d) => { d.strategist.enabled = v; })}
+                onChange={(v) => mutateDecomp((d) => { d.strategist.enabled = v; if (!v && d.research) d.research.chair_led = false; })}
               />
             </div>
             <div className="sw-row sub">
@@ -666,17 +707,17 @@ export function SettingsView({
                 onChange={(e) => mutateDecomp((d) => { d.strategist.count = Math.max(1, Math.min(5, Number(e.currentTarget.value))); })}
               />
             </label>
-            <label className="field">
-              <span className="flbl">Parallel branches</span>
+            {harnessMode!=='loose' && <label className="field">
+              <span className="flbl">{harnessMode==='hybrid'?'Parallel Tight strategies':'Parallel branches'}</span>
               <input
                 type="number"
                 min={1}
                 value={parCfg.branches || 1}
                 onChange={(e) => mutateDecomp((d) => { d.parallel.branches = Math.max(1, Math.trunc(Number(e.currentTarget.value)) || 1); })}
               />
-            </label>
+            </label>}
             <label className="field">
-              <span className="flbl">Max concurrent calls</span>
+              <span className="flbl">Family call limit</span>
               <input
                 type="number"
                 min={1}

@@ -7,7 +7,7 @@ type Slot = { branch: string; attempt: number; strategy?: string; pending?: stri
 type Steering = { routes: { id: string; status: string; owner?: string }[]; slots: Slot[] };
 
 /** "Select route": make the route shown in Routes the current route of a
- *  branch. Uses the same manual switch as the Steer strategy control: the
+ *  branch. Uses the manual strategy switch (api.steer): the
  *  running branch parks its work at the next checkpoint (or on Continue) and
  *  starts, or resumes, this route. */
 export function SelectRoute({ project, routeId, refresh }: { project: any; routeId: string; refresh?: () => void }) {

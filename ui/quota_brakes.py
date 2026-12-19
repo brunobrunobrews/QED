@@ -174,7 +174,7 @@ def snapshot(cfg, path=None, *, monitor=False):
         threshold = watched.get(key)
         if threshold and meter and meter["remaining"] <= threshold and not hit:
             hit = (f'{label} has {meter["remaining"]:g}% weekly quota remaining '
-                   f'(brake at {threshold}%). Safe Stop applies to the entire project tree.')
+                   f'(brake at {threshold}%). Safe Stop Now applies to the entire project tree.')
         rows.append(dict(key=key, label=label, assigned=key in names, meter=meter,
                          other=other.get(key), threshold=threshold))
     return {"models": rows, "hit": hit}
@@ -182,17 +182,12 @@ def snapshot(cfg, path=None, *, monitor=False):
 
 def reason(path):
     report = snapshot(projects.config(path), path, monitor=True)
-    # The runner never polls providers. Share already observed readings with the Chair.
-    import subprojects
+    # Keep provider readings in the controller. Retire the legacy workspace cache.
+    target = Path(path, ".research-quota.json")
     try:
-        now = time.time()
-        target = Path(path, ".research-quota.json")
-        meters = {row["key"]: dict(threshold=row["threshold"], reading=row.get("meter"))
-                  for row in report.get("models", []) if row["threshold"]}
-        if meters or target.exists():
-            saved = subprojects.read_object(target)
-            if saved.get("meters") != meters or now - saved.get("ts", 0) >= 60:
-                subprojects.write(target, dict(ts=now, meters=meters))
-    except (OSError, ValueError, TypeError):
-        pass  # Diagnostics must never block a brake.
+        if target.is_file() and target.stat().st_size > 3:
+            import subprojects
+            subprojects.write(target, {})
+    except OSError:
+        pass  # A stale cache cannot disable the brake.
     return report.get("hit")

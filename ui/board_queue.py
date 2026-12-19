@@ -9,6 +9,8 @@ import os
 import uuid
 
 import board
+import live_mail
+import decision_inbox
 import locks
 import projects
 import quota_brakes
@@ -146,3 +148,117 @@ def acknowledge(root, item, pid, *, delivered):
             else:
                 items[0].pop("sending", None)
             subprojects.write(_file(root), items)
+
+
+def _groups(tags):
+    """Each explicit tag is one destination. Never wake an entire idle category."""
+    return [group for tag in tags if (group := board.resolve_handles([tag]))]
+
+
+def _matches(group, address):
+    return "all" in group or address in group or board.base_handle(address) in group
+
+
+def _responder(group):
+    # Broadcast-only recipients have no model. Never silently fall back to the Chair.
+    return next((h for h in group if h not in ("human","all","orchestrator")), None)
+
+
+def _covered(group, groups):
+    """When idle, an explicit member answers for the role or group as well."""
+    return any(len(other) == 1 and other != group and _matches(group, other[0])
+               for other in groups)
+
+
+def _decision(root, beat):
+    current = decision_inbox.active(root, beat)
+    if current or not beat.get("decision_guidance") or beat.get("ended") or not beat.get("switch_run"):
+        return current
+    # The activity heartbeat can be empty between provider calls while a
+    # Python tool runs. Only the latest open decision of this launch qualifies.
+    numbers = (int(p.stem) for p in decision_inbox.path(root, 1).parent.glob("*.json")
+               if p.stem.isascii() and p.stem.isdecimal() and 0 < len(p.stem) <= 9)
+    number = max(numbers, default=0)
+    if number:
+        row = subprojects.read_object(decision_inbox.path(root, number))
+        if row.get("open") and row.get("run") == beat["switch_run"]:
+            return {"number": number}
+
+
+def route(root, tags, text, reply_to, review):
+    """Select listeners and reserve at most one idle chat per target under the same lock."""
+    groups = _groups(tags)
+    if not groups:
+        raise ValueError("Choose a valid Board recipient.")
+    with _lock(root):
+        if not active(root) or starting(root):
+            items = pending(root)
+            added = []
+            for group in groups:
+                target = _responder(group)
+                if target in added or (target and _covered(group, groups)):
+                    continue
+                added.append(target)
+                item = dict(key=uuid.uuid4().hex, target=target or group[0], text=text,
+                            to=group, reply_to=reply_to, review=review)
+                if not target:
+                    item["post_type"] = "info"
+                items.append(item)
+            subprojects.write(_file(root), items)
+            return dict(mode="queued",target=added[0] or groups[0][0],id=None,to=board.resolve_handles(tags)), []
+        pid = projects.pid(root)
+        beat = projects.heartbeat(root) or {}
+        run = beat.get("switch_run") or f"pid:{pid}"
+        with live_mail.lock(root):
+            listeners = list(live_mail.active(root,run))
+            decision = _decision(root, beat) if any(_matches(g, "strategist") for g in groups) else None
+            busy = []
+            for call in beat.get("active", []):
+                job = call.get("activity") or {}
+                if job.get("guest"):
+                    continue
+                handle = live_mail.identity(call.get("call",""),job)
+                if handle and board.base_handle(handle) in board.ROLES:
+                    busy.append(handle)
+            delivered, deferred, idle, recipients = {}, [], [], []
+            chair = False
+            for group in groups:
+                matches = {f:row for f,row in listeners if _matches(group,row["address"])}
+                delivered.update(matches)
+                seen = [row["address"] for row in matches.values()]
+                if decision and _matches(group,"strategist"):
+                    chair = True
+                    seen.append("strategist")
+                for handle in busy:
+                    if _matches(group,handle) and handle not in seen:
+                        # A private call or a previous runner has no live file.
+                        # Keep the directed Board note, never create a second instance.
+                        deferred.append(handle)
+                        seen.append(handle)
+                if not seen:
+                    target = _responder(group)
+                    if target and _covered(group, groups):
+                        continue
+                    if target:
+                        idle.append(target)
+                        seen.append(target)
+                    else:
+                        seen = group
+                recipients.extend(seen)
+            recipients = list(dict.fromkeys(recipients))
+            idle = list(dict.fromkeys(idle))
+            msg = board.post(root, "human", text, to=recipients, type="question", reply_to=reply_to,
+                             parse_mentions=False, context={"addressed_as":board.resolve_handles(tags)})
+            for file, row in delivered.items():
+                live_mail.deliver(file,row,msg)
+            if chair:
+                try:
+                    decision_inbox.send(root,decision["number"],run,"message",text,board_id=msg["id"])
+                except ValueError:
+                    deferred.append("strategist")
+                    chair = False
+            chats = [(target,live_mail.register(root,run,target,question=msg["id"]),pid) for target in idle]
+            count = len(delivered) + int(chair)
+            mode = "live" if count else "ask" if idle else "board"
+            return dict(mode=mode, id=msg["id"], target=recipients[0], to=recipients,
+                        delivered=count, prompted=idle, deferred=list(dict.fromkeys(deferred))), chats

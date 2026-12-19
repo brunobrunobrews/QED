@@ -19,6 +19,7 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import prompt_text
 from pipeline import load_prompt
 from model_runner import (DEFAULT_CODEX_MODEL, check_codex_workspace, claude_cli_flags, claude_environment, claude_result_text,
                           codex_reasoning_effort, gemini_model, is_antigravity_cli,
@@ -51,13 +52,7 @@ def check_model_workspace(provider: str, section: dict) -> None:
     with tempfile.TemporaryDirectory(prefix=f"qed-{provider}-smoke-") as work_dir:
         token = secrets.token_hex(16)
         Path(work_dir, "input.txt").write_text(token, encoding="ascii")
-        prompt = (
-            "Workspace check. Read input.txt in the current directory and create output.txt "
-            "in that same directory containing only the exact text from input.txt. "
-            "Use your file tools. Do not access other files or the network. "
-            "After writing the file reply with exactly SMOKE_TEST_OK. "
-            "If you cannot do this, briefly report the error."
-        )
+        prompt = prompt_text.load("shared/workspace_check")
         if provider == "claude":
             check_claude_settings(section.get("provider", "subscription"))
             opts = make_claude_options(section)
@@ -97,7 +92,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     project_base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
     prompts_dir = os.path.join(project_base, "prompts")
-    skill_dir = os.path.join(project_base, "skill")
+    skill_dir = os.path.join(prompts_dir, "guides")
 
     passed = 0
     failed = 0
@@ -117,10 +112,10 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     print("\n=== Test 1: Prompt files ===")
     prompt_files = [
         "literature_survey.md",
-        "proof_effort_summary.md",
-        "loose_prover.md",
+        "proof_summary.md",
+        "loose/loose_prover.md",
         "proof_writeup.md",
-        "independent_verify.md",
+        "loose/loose_verifier.md",
     ]
     for pf in prompt_files:
         exists = os.path.exists(os.path.join(prompts_dir, pf))
@@ -128,16 +123,21 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
 
     # Decomposition & strategist panel prompts
     decomposition_prompt_files = [
-        "decomposition-prover/decomposition.md",
-        "decomposition-prover/single_prover.md",
-        "decomposition-prover/key_prover.md",
-        "decomposition-prover/regulator.md",
-        "decomposition-prover/proof_verify_structural.md",
-        "decomposition-prover/proof_verify_detailed.md",
-        "decomposition-prover/strategist.md",
-        "decomposition-prover/strategist_ideate.md",
-        "decomposition-prover/strategist_critique.md",
-        "decomposition-prover/strategist_synthesize.md",
+        "orchestrator/family.md",
+        "orchestrator/tight_pipeline.md",
+        "agent_roles.md",
+        "tight/decomposer.md",
+        "tight/strategy_judge.md",
+        "tight/detail_prover.md",
+        "tight/single_prover.md",
+        "tight/key_prover.md",
+        "tight/regulator.md",
+        "tight/structural_verifier.md",
+        "tight/detailed_verifier.md",
+        "orchestrator/map.md",
+        "tight/strategist_ideate.md",
+        "tight/strategist_critique.md",
+        "orchestrator/synthesis.md",
     ]
     for pf in decomposition_prompt_files:
         exists = os.path.exists(os.path.join(prompts_dir, pf))
@@ -147,7 +147,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     # Test 2: Skill files exist
     # -------------------------------------------------------
     print("\n=== Test 2: Skill files ===")
-    skill_files = ["super_math_skill.md", "loose_math_skill.md", "strategist_skill.md"]
+    skill_files = ["mathematics.md", "loose_math.md", "strategy.md"]
     for sf in skill_files:
         exists = os.path.exists(os.path.join(skill_dir, sf))
         check(f"Skill {sf} exists", exists)
@@ -171,7 +171,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
 
     try:
         prompt = load_prompt(
-            prompts_dir, "proof_effort_summary.md",
+            prompts_dir, "proof_summary.md",
             output_dir="/tmp/test_output",
             outcome="PASS",
             total_attempts=2,
@@ -180,9 +180,9 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
             summary_file="/tmp/test_output/proof_effort_summary.md",
             error_file="/tmp/test_output/error_proof_effort_summary.md",
         )
-        check("proof_effort_summary.md renders OK", "test_output" in prompt)
+        check("proof_summary.md renders OK", "test_output" in prompt)
     except Exception as e:
-        check("proof_effort_summary.md renders OK", False, str(e))
+        check("proof_summary.md renders OK", False, str(e))
 
     # -------------------------------------------------------
     # Test 3b: Decomposition mode prompt loading
@@ -191,7 +191,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
 
     try:
         prompt = load_prompt(
-            prompts_dir, "decomposition-prover/decomposition.md",
+            prompts_dir, "tight/decomposer.md",
             mode="CREATE",
             problem_file="/tmp/test_problem.tex",
             related_work_file="/tmp/test_related_work.md",
@@ -220,7 +220,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
 
     try:
         prompt = load_prompt(
-            prompts_dir, "decomposition-prover/single_prover.md",
+            prompts_dir, "tight/single_prover.md",
             problem_file="/tmp/test_problem.tex",
             related_work_file="/tmp/test_related_work.md",
             decomposition_file="/tmp/test_decomposition.yaml",
@@ -238,7 +238,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
 
     try:
         prompt = load_prompt(
-            prompts_dir, "decomposition-prover/regulator.md",
+            prompts_dir, "tight/regulator.md",
             mode="DECIDE",
             state_file="attempt: 1\nrevision: 1\nproof: 1",
             decomposition_file="/tmp/test_decomposition.yaml",
@@ -265,7 +265,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     # templates rely on {{...}} escapes intended for str.format).
     try:
         a = load_prompt(
-            prompts_dir, "decomposition-prover/regulator.md",
+            prompts_dir, "tight/regulator.md",
             mode="DECIDE", state_file="x", decomposition_file="x",
             proof_file="x", verification_report="", attempt_history="",
             max_decompositions=4, max_revisions=4, max_proof_attempts=4,
@@ -273,7 +273,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
             verification_phase="structural",
         )
         b = decomp_load_prompt(
-            prompts_dir, "decomposition-prover/regulator.md",
+            prompts_dir, "tight/regulator.md",
             mode="DECIDE", state_file="x", decomposition_file="x",
             proof_file="x", verification_report="", attempt_history="",
             max_decompositions=4, max_revisions=4, max_proof_attempts=4,
@@ -293,7 +293,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     # Test 4: Skill loading
     # -------------------------------------------------------
     print("\n=== Test 4: Skill loading ===")
-    math_skill_path = os.path.join(skill_dir, "super_math_skill.md")
+    math_skill_path = os.path.join(skill_dir, "mathematics.md")
     try:
         with open(math_skill_path, encoding="utf-8") as f:
             math_skill = f.read()

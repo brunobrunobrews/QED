@@ -1,12 +1,17 @@
+import { BoardThread } from '../../../../../web/src/lib/components/ResearchView';
+import { institutionalAction } from '../../../../../web/src/lib/components/Institution';
 import { useBoard } from '../../../../../web/src/Workspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { api } from '../api';
-import { magiDisplayText } from '../magi';
+import { api, deliveryNotice } from '../api';
+import { chamberRing, magiDisplayText } from '../magi';
+import { BoardActions } from '../../../../../web/src/lib/components/BoardActions';
 import { BoardMessage } from '../../../../../web/src/lib/components/BoardMessage';
 import { QueuedAsks } from '../../../../../web/src/lib/components/QueuedAsks';
 import { Switch } from '../../../../../web/src/lib/components/Switch';
-import { handleOf, roleName } from '../../../../../web/src/lib/roles';
+import { roleName, publicHandle } from '../../../../../web/src/lib/roles';
+import { RecipientPicker, recipientOptions, type Mention } from '../../../../../web/src/lib/components/RecipientPicker';
+import { useAgentMap } from '../../../../../web/src/lib/components/AgentPicker';
 
 interface AgentEntry {
   role: string;
@@ -24,8 +29,10 @@ interface AgentEntry {
 interface BoardViewProps {
   projectId: string;
   activity: any;
-  mentions: { name: string; desc: string }[];
+  mentions: (Mention & { strategy?: string })[];
   onRefresh: () => void;
+  /** Routes and agents for the strategy-map selector. */
+  project?: any;
 }
 
 const ROLE_TO_HANDLE: Record<string, string> = {
@@ -39,7 +46,7 @@ const HANDLE_TO_ROLE: Record<string, string> = {
 };
 
 const QUICK_TARGETS = [
-  { handle: 'strategist', label: '@strategist', desc: 'Chair / route planner' },
+  { handle: 'strategist', label: '@orchestrator', desc: 'Orchestrator / route planner' },
   { handle: 'strategist_1', label: '@strategist_1', desc: 'MELCHIOR-1 (Structural & Algebraic)' },
   { handle: 'strategist_2', label: '@strategist_2', desc: 'BALTHASAR-2 (Analytic & Combinatorial)' },
   { handle: 'strategist_3', label: '@strategist_3', desc: 'CASPER-3 (Obstruction & Duality)' },
@@ -59,6 +66,7 @@ export function BoardView({
   activity,
   mentions,
   onRefresh,
+  project,
 }: BoardViewProps) {
   const { channel, setChannel, target, setTarget, showEvents, setShowEvents,
     draft, setDraft, replyTo, setReplyTo, sending, setSending } = useBoard();
@@ -68,7 +76,7 @@ export function BoardView({
 
   const queued = activity?.queued_asks ?? [];
   const live = Boolean(activity?.can_ask_now);
-  const askLabel = live ? 'Ask & Reply Now' : 'Ask on Continue';
+  const askLabel = project?.controls?.institution?.human?.joined ? 'Post on Board' : live ? 'Send message' : 'Send on Continue';
   const rawMessages: any[] = activity?.messages ?? [];
   const pendingReplies: { id: number; role: string; started: number }[] = activity?.pending_replies ?? [];
   const rawAgents: AgentEntry[] = activity?.agents ?? [];
@@ -118,28 +126,37 @@ export function BoardView({
     });
   }, [chronological, showEvents, channelHandle]);
 
+  // Open on the newest message: jump (no animation) when the Board opens or the
+  // channel changes, and hold the bottom while math and fonts finish laying out,
+  // unless the reader scrolls up. Later arrivals still glide into view.
+  const jumpRef = useRef(true);
+  const pinnedRef = useRef(true);
   useEffect(() => {
-    // Leave the reader in place when a new update arrives during expansion.
-    if (feedEndRef.current?.parentElement?.querySelector('.board-expand[aria-expanded="true"]')) return;
-    feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [visibleMessages.length, pendingReplies.length, queued.length]);
+    jumpRef.current = true;
+    pinnedRef.current = true;
+  }, [channelHandle, showEvents]);
 
-  const targetOptions = useMemo(() => {
-    const seen = new Set<string>();
-    const out: { handle: string; label: string; desc: string }[] = [];
-    for (const t of QUICK_TARGETS) {
-      seen.add(t.handle);
-      out.push(t);
+  useEffect(() => {
+    const stream = feedEndRef.current?.parentElement;
+    if (!stream) return;
+    if (jumpRef.current) {
+      if (visibleMessages.length) jumpRef.current = false;
+      const toEnd = () => { if (pinnedRef.current) stream.scrollTop = stream.scrollHeight; };
+      toEnd();
+      const frame = requestAnimationFrame(toEnd);
+      const timers = [150, 400, 1000, 2000].map((ms) => setTimeout(toEnd, ms));
+      return () => {
+        cancelAnimationFrame(frame);
+        timers.forEach(clearTimeout);
+      };
     }
-    for (const m of mentions || []) {
-      const handle = handleOf(m.name);
-      if (!seen.has(handle) && handle !== 'human') {
-        seen.add(handle);
-        out.push({ handle, label: `@${handle}`, desc: m.desc });
-      }
-    }
-    return out;
-  }, [mentions]);
+    // Leave the reader in place when a new update arrives during expansion.
+    if (stream.querySelector('.board-expand[aria-expanded="true"]')) return;
+    feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [visibleMessages.length, pendingReplies.length, queued.length, channelHandle, showEvents]);
+
+  const targetOptions = useMemo(() => recipientOptions(QUICK_TARGETS, mentions), [mentions]);
+  const map = useAgentMap(project, (h) => h === 'human');
 
   const selectedAgent = useMemo(() => {
     if (channel === 'all' || channel === 'human') return null;
@@ -167,28 +184,46 @@ export function BoardView({
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
+  const sender = (m: any) => {
+    const address = m.context?.call;
+    return address?.startsWith(m.from + '_') && targetOptions.some(t => t.handle === address) ? address : m.from;
+  };
+  const assignmentName = (m: any) => roleName(sender(m), mentions?.find(t => t.name === sender(m))?.strategy);
   const handleReplyClick = (msg: any) => {
-    const who = msg.from && msg.from !== 'human' && msg.from !== 'orchestrator' ? msg.from : target;
+    const who = msg.from && msg.from !== 'human' && msg.from !== 'orchestrator' ? sender(msg) : target;
     setTarget(who);
-    setReplyTo({ id: msg.id, from: msg.from });
+    setReplyTo({ id: msg.id, from: sender(msg) });
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
+  const [threadProject, setThreadProject] = useState('');
+  const newThread = threadProject === projectId && !replyTo;
+  useEffect(() => { if (replyTo) setThreadProject(''); }, [replyTo]);
+  const [intent, setIntent] = useState('contribute');
+  const participating = project?.controls?.institution?.human?.joined;
   const sendMessage = async (mode: 'ask' | 'queue') => {
     const text = draft.trim();
     if (!text || sending !== 'none') return;
     setSending(mode);
     try {
       const to = [target];
-      if (mode === 'ask') {
+      if (newThread) {
+        await institutionalAction(projectId, participating ? intent : 'direct', {
+          text, to: target === 'all' ? [] : to, thread: 'discussion',
+        });
+        setChannel('all');
+        setDraft('');
+        setThreadProject('');
+        toast.success('Thread opened', { description: live ? 'Replies will appear on the Board.' : 'Invitations will be delivered on Continue.' });
+      } else if (participating && mode === 'ask' && !/^\/(interview|pollinate|seminar|conference)\b/i.test(text)) {
+        await institutionalAction(projectId, intent, { text, to: target === 'all' ? [] : to, reply_to: replyTo?.id });
+        setDraft(''); setReplyTo(null);
+        toast.success(intent === 'direct' ? 'Direction sent' : 'Contribution posted');
+      } else if (mode === 'ask') {
         const res = await api.askBoard(projectId, text, { to, reply_to: replyTo?.id });
         setDraft('');
         setReplyTo(null);
-        if (res.mode === 'queued') {
-          toast.success('Request queued', { description: 'The agent will reply when you start or continue this project.' });
-        } else {
-          toast.success('Asked @' + magiDisplayText(res.target), { description: 'Waiting for a live reply on the Board.' });
-        }
+        toast.success(deliveryNotice(res));
       } else {
         const res = await api.postBoard(projectId, text, {
           to,
@@ -198,7 +233,7 @@ export function BoardView({
         });
         setDraft('');
         setReplyTo(null);
-        toast.success(`Queued for @${magiDisplayText(target)}`, {
+        toast.success('Brief saved', {
           description: res.mode === 'queued' ? 'Will be posted before proof work starts.' : 'Will be delivered on its next turn.',
         });
       }
@@ -243,7 +278,7 @@ export function BoardView({
 
       <div className="committee-body committee-board-body">
         <div className="chamber">
-          <div className="camera">
+          <div className="camera" style={chamberRing(agents.length)}>
             <div className="table-plane" aria-hidden />
             <div className="orbit" data-paused={paused}>
               {agents.map((a, i) => {
@@ -315,12 +350,12 @@ export function BoardView({
               <strong>
                 {channelHandle === 'all'
                   ? 'AGENT BOARD // ALL DISPATCHES'
-                  : `CHANNEL // @${magiDisplayText(channelHandle)}`}
+                  : `CHANNEL // @${magiDisplayText(publicHandle(channelHandle))}`}
               </strong>
               <div className="cb-sub">
                 {selectedAgent?.now_text
                   ? `${selectedAgent.now_text}${selectedAgent.now_elapsed ? ` (${selectedAgent.now_elapsed})` : ''}`
-                  : 'Ask & Reply Now for immediate response, or Queue for next pipeline turn.'}
+                  : 'Send to active inboxes or ask an idle agent. Brief for Run saves guidance for later.'}
               </div>
             </div>
             <label className="ev-tog">
@@ -329,12 +364,12 @@ export function BoardView({
             </label>
           </div>
 
-          <div className="board-stream committee-board-stream selectable">
+          <div className="board-stream committee-board-stream selectable" onScroll={(e) => { const s = e.currentTarget; pinnedRef.current = s.scrollHeight - s.scrollTop - s.clientHeight < 48; }}>
             {!visibleMessages.length && !pendingReplies.length && !queued.length ? (
               <div className="board-empty">
                 <p className="muted" style={{ margin: 0 }}>
                   No dispatches on this channel yet. Click a monolith or choose a recipient below and press{' '}
-                  <b>{askLabel}</b> to speak directly with an agent, or <b>Queue for Run</b> to steer its next turn.
+                  <b>{askLabel}</b> to message current agents, or <b>Brief for Run</b> to steer its next turn.
                 </p>
               </div>
             ) : (
@@ -355,11 +390,11 @@ export function BoardView({
                     </svg>}
                     <div className="mhead">
                       <strong>
-                        #{m.id} {magiDisplayText(roleName(m.from))}
+                        #{m.id} {magiDisplayText(assignmentName(m))}
                       </strong>
                       <span className="dim">→</span>
                       <span className="mono acc">
-                        {m.to?.length ? m.to.map((x: string) => `@${magiDisplayText(x)}`).join(' ') : 'board'}
+                        {m.to?.length ? m.to.map((x: string) => `@${magiDisplayText(publicHandle(x))}`).join(' ') : 'board'}
                       </span>
                       <span
                         className={`badge ${
@@ -375,13 +410,16 @@ export function BoardView({
                         }`}
                       >
                         <i />
-                        {isLive ? 'live reply' : isAuto ? 'agent update' : m.type.replace('_', ' ')}
+                        {m.context?.director ? 'director' : m.context?.contribute ? 'contribution' :
+                          m.context?.decision ? 'decision requested' : m.context?.progress ? 'progress' :
+                          m.context?.verb === 'invite' ? 'invitation' :
+                          isLive ? 'live reply' : isAuto ? 'agent update' : m.type.replace('_', ' ')}
                       </span>
                       {m.reply_to ? <span className="mono dim">re #{m.reply_to}</span> : null}
                       <span className="mono dim" style={{ marginLeft: 'auto' }}>
                         {m.ts}
                       </span>
-                      {!isHuman && m.type !== 'event' ? (
+                      {(!isHuman || m.context?.thread) && m.type !== 'event' ? (
                         <button
                           type="button"
                           className="btn-link"
@@ -393,6 +431,8 @@ export function BoardView({
                       ) : null}
                     </div>
                     {m.text ? <BoardMessage key={[projectId, m.id, m.ts].join(':')} projectId={projectId} message={m} /> : null}
+                    {project?.controls?.institution && (m.reply_to || m.type==='question' || m.context?.thread) &&
+                      <BoardThread id={projectId} message={m.id}/>}
                   </article>
                 );
               })
@@ -413,23 +453,18 @@ export function BoardView({
 
           <div className="board-compose committee-board-compose">
             <div className="board-compose-bar">
-              <label className="board-to-lbl">
+              <div className="board-to-lbl">
                 <span className="dim">TO</span>
-                <select
-                  aria-label="Recipient agent"
-                  value={target}
-                  onChange={(e) => setTarget(e.currentTarget.value)}
-                >
-                  {targetOptions.map((o) => (
-                    <option key={o.handle} value={o.handle}>
-                      @{magiDisplayText(o.handle)} — {o.desc}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <RecipientPicker options={targetOptions} value={target} onChange={setTarget} display={magiDisplayText} map={map} />
+              </div>
+              {project?.controls?.institution && !replyTo &&
+                <button type="button" className="btn-pill" aria-pressed={newThread} disabled={sending!=='none'}
+                  onClick={() => {setThreadProject(newThread?'':projectId); inputRef.current?.focus();}}>
+                  {newThread?'Cancel thread':'+ New thread'}
+                </button>}
               {replyTo ? (
                 <span className="badge accent">
-                  Replying to #{replyTo.id} (@{magiDisplayText(replyTo.from)})
+                  Replying to #{replyTo.id} (@{magiDisplayText(publicHandle(replyTo.from))})
                   <button
                     type="button"
                     className="btn-link"
@@ -442,13 +477,17 @@ export function BoardView({
               ) : null}
             </div>
 
+            {participating && <select className="institution-intent" aria-label="Board message intent" value={intent} onChange={e => setIntent(e.target.value)}>
+              <option value="contribute">Contribute · as a researcher</option>
+              <option value="direct">Direct · as director</option>
+            </select>}
             <div className="board-compose-row">
               <textarea
                 ref={inputRef}
                 rows={2}
                 value={draft}
                 disabled={sending !== 'none'}
-                placeholder={`Transmit to @${magiDisplayText(target)}… (Ctrl+Enter to ${askLabel})`}
+                placeholder={newThread ? 'Start a discussion. Add @mentions to invite more colleagues…' : `Transmit to @${magiDisplayText(publicHandle(target))}… (Ctrl+Enter to ${askLabel})`}
                 onChange={(e) => setDraft(e.currentTarget.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -457,26 +496,7 @@ export function BoardView({
                   }
                 }}
               />
-              <div className="board-compose-acts">
-                <button
-                  type="button"
-                  className="btn-pill primary"
-                  disabled={!draft.trim() || sending !== 'none'}
-                  onClick={() => void sendMessage('ask')}
-                  title={live ? 'Ask for a live reply' : 'The agent will reply when you start or continue the project. No quota is used now.'}
-                >
-                  {sending === 'ask' ? 'TRANSMITTING…' : askLabel}
-                </button>
-                <button
-                  type="button"
-                  className="btn-pill"
-                  disabled={!draft.trim() || sending !== 'none'}
-                  onClick={() => void sendMessage('queue')}
-                  title="Queue on the board for the agent's next pipeline turn"
-                >
-                  {sending === 'queue' ? 'QUEUING…' : 'Queue for Run'}
-                </button>
-              </div>
+              <BoardActions thread={newThread} live={live} askLabel={askLabel} send={sendMessage} eva />
             </div>
           </div>
         </div>

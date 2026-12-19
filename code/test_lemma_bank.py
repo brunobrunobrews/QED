@@ -39,6 +39,15 @@ class StrategyBankTest(unittest.TestCase):
                 next="test boundary", reopen_if=""))
         strategies.assign(self.out, 4, keep="ST2")
 
+    def test_unreadable_bank_is_never_overwritten(self):
+        self.add("first lemma")
+        lemmas = Path(bank._path(self.out, "lemmas.json"))
+        damaged = lemmas.read_text(encoding="utf-8")[:-5]
+        lemmas.write_text(damaged, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.add("second lemma")
+        self.assertEqual(lemmas.read_text(encoding="utf-8"), damaged)
+
     def test_switch_on_one_branch_then_resume_on_another(self):
         self.add("private draft")
         self.add("delayed", status="verified")
@@ -103,8 +112,7 @@ class StrategyBankTest(unittest.TestCase):
                      bank.cited_section(self.out, proof, "verifier", attempt=2)]:
             self.assertNotIn("private pentagon", text)
         self.assertIn("unavailable", prechecks.run(proof, "", {}, self.out, attempt=2)["report"])
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(bank._main(["--dir", self.out, "show", "L1", "--attempt", "2"]), 1)
+        self.assertNotIn("L1", bank.lookup(self.out, 2))
         bank.bump_round(self.out)
         bank.bump_round(self.out)
         self.reviewed_pair()
@@ -135,3 +143,13 @@ class StrategyBankTest(unittest.TestCase):
         self.assertIn("**L10**", first)
         self.assertNotIn("**L11**", first)
         self.assertEqual(self.notices(3, "b2"), ["L11"])
+
+
+class FindingReply(unittest.TestCase):
+    def test_a_banked_claim_reports_its_real_status(self):
+        import knowledge
+        with tempfile.TemporaryDirectory() as out:
+            first = knowledge.bank_entry(out, "key_prover", dict(claim="Every cut is even.", proof="Parity."), {})
+            bank.set_status(out, first["id"], "verified")
+            again = knowledge.bank_entry(out, "teacher", dict(claim="Every cut is even.", proof="Again."), {})
+        self.assertEqual((again["id"], again["status"]), (first["id"], "verified"))

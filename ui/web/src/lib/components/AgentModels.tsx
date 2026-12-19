@@ -12,9 +12,10 @@ export function AgentModels({ quick, meta, refresh, dirty, query }: {
   const [requestSwitch, dialog] = useModelSwitch(refresh);
   const [busy, setBusy] = useState(false);
   const locked = !!(meta?.running || meta?.status === 'Usage limit' || meta?.status === 'Waiting for quota');
-  const agents: RoleEntry[] = quick?.agents ?? [];
+  const agents: RoleEntry[] = (quick?.agents ?? []).filter((r:RoleEntry) => !quick.chair_led || r.id !== 'lemma_verifier')
+    .map((r:RoleEntry) => quick.chair_led && r.id==='detailed_verifier' ? {...r,label:'Detailed Verifier · claims and proofs'} : r);
   if (!agents.length) return null;
-  const visible = 'agent models roles effort assignments'.includes(query) ? agents : agents.filter(r =>
+  const visible = 'agent models categories category roles effort assignments'.includes(query) ? agents : agents.filter(r =>
     [r.label, r.source, r.model, r.inherit].some(v => v?.toLowerCase().includes(query)));
   if (!visible.length) return null;
 
@@ -37,17 +38,17 @@ export function AgentModels({ quick, meta, refresh, dirty, query }: {
 
   return <section className="sec card agent-config">
     <h3>Agent models</h3>
-    <p className="set-muted">Use the model pill below the prompt to change a role. Choose a model here to override it for one agent. Changes save immediately.</p>
+    <p className="set-muted">Use the model pill below the prompt to change a category. Choose a model here to override it for one agent. Changes save immediately.</p>
     {dirty && <p className="set-muted">Effort changes save immediately. Save your other settings before switching models.</p>}
     <fieldset disabled={busy}>
       {!locked && <label className="agent-all">Apply to all agents
         <select className="sel" disabled={dirty} value="" onChange={e => update('all_agents', e.currentTarget.value)}>
-          <option value="">Choose a model for all roles and overrides</option>
+          <option value="">Choose a model for all categories and overrides</option>
           {quick.models.map((m: string) => <option key={m}>{m}</option>)}
         </select>
       </label>}
       <div className="agent-grid">
-        <b>Agent</b><b>Role</b><b>Model</b><b>Effort</b>
+        <b>Agent</b><b>Category</b><b>Model</b><b>Effort</b>
         {visible.map(r => <div className="agent-config-row" key={r.id}>
           <span title={r.help}>{r.label}</span>
           <span>{r.source === 'Override' ? r.inherit : r.source}</span>
@@ -58,7 +59,7 @@ export function AgentModels({ quick, meta, refresh, dirty, query }: {
                 if (target !== r.model) requestSwitch(meta, r, target);
               } else update(r.id, target);
             }}>
-            <option value="inherit" disabled={locked}>{r.source === 'Override' ? 'Use ' + r.inherit : r.model + ' (role)'}</option>
+            <option value="inherit" disabled={locked}>{r.source === 'Override' ? 'Use ' + r.inherit : r.model + ' (category)'}</option>
             {quick.models.map((m: string) => <option key={m}>{m}</option>)}
           </select>
           <select className="sel" aria-label={r.label + ' effort'} value={r.effort}

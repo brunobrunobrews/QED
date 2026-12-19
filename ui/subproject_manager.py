@@ -1,5 +1,6 @@
 """Child lifecycle shared by the Harness servers. Only the delegating branch waits."""
 import copy
+import json
 from pathlib import Path
 import time
 
@@ -9,7 +10,9 @@ import board
 import branches
 import hitl
 import projects
+import prompt_text
 import run_watch
+import research_projects as rp
 import safe_stop
 import settings
 import strategies
@@ -42,6 +45,17 @@ def parent_request(child, *, waiting_only=True):
     return None, None
 
 
+def _manual_request(child, row):
+    # Keep a pending operator stop out of the parent's delegation file. The
+    # final heartbeat still identifies the launch after the child exits.
+    run = sp.read_object(Path(child, "heartbeat.json")).get("switch_run")
+    if safe_stop.private(run):
+        return (run != row.get("handled_stop_run") and safe_stop.direct_request(child, run)
+                and safe_stop.stop_state(child, run).get("operator"))
+    legacy = row.get("manual_stop_run")
+    return legacy and safe_stop.direct_request(child, legacy)
+
+
 def parent_chain(child, *, launching=False, resuming=()):
     """Every ancestor must own a live reservation for this exact delegation."""
     path = str(child)
@@ -60,10 +74,10 @@ def parent_chain(child, *, launching=False, resuming=()):
                 or (gate.get("state") == "failed" and gate.get("pid") == projects.pid(parent))):
             raise ValueError(f"Continue {projects.name(parent)} first. This child needs parent slot {slot}.")
         cfg = projects.config(parent)
-        if (not sp.enabled(parent, cfg) or not settings.strategist(cfg)["enabled"]
-                or slot not in branches.names(settings.parallel(cfg)["branches"])
-                or branches.status(parent, slot) in ("done", "exhausted")
-                or (row.get("manual_stop_run") and safe_stop.direct_request(path, row["manual_stop_run"]))
+        if (not sp.research_enabled(parent, cfg) or (not row.get("research") and (not sp.enabled(parent,cfg) or not settings.strategist(cfg)["enabled"]))
+                or (not row.get("execution") and slot not in branches.names(settings.parallel(cfg)["branches"]))
+                or (not row.get("research") and branches.status(parent, slot) in ("done", "exhausted"))
+                or _manual_request(path, row)
                 or any(other["id"] != row["id"] and sp.slot(other) == slot
                        and other["state"] in ("launching", "started") for other in sp.requests(parent))):
             raise ValueError(f"Parent slot {slot} is no longer available for this child.")
@@ -156,8 +170,8 @@ def retire_rewound(root, option):
 def stopped_together(root):
     """Follow only still-attached dependencies in this exact cooperative stop."""
     def group(path, inherited):
-        state = sp.read_object(Path(path, ".qed-stop-state"))
-        run = state.get("run")
+        run = sp.read_object(Path(path, "heartbeat.json")).get("switch_run")
+        state = safe_stop.stop_state(path, run)
         if (not run or bool(state.get("inherited")) != inherited
                 or not safe_stop.requested(path, run)):
             return None
@@ -233,6 +247,9 @@ def stop_info(root, beat=None):
 def manual_stop(root, row):
     """A direct operator stop is neither a negative verdict nor a returned proof."""
     row.update(state="stopped", stopped_by_user=True)
+    run = sp.read_object(child_path(row) / "heartbeat.json").get("switch_run")
+    if safe_stop.private(run):
+        row["handled_stop_run"] = run
     row.pop("manual_stop_run", None)
     sp.save(root, row)
     action = (f"Resume {row['branch']} on {row['strategy']} from attempt {row['attempt']}."
@@ -263,9 +280,12 @@ def indent(rows):
     children = {}
     for row in rows:
         if Path(row["id"], "subproject_origin.json").is_file():
-            parent, _ = parent_request(row["id"], waiting_only=False)
+            parent, request = parent_request(row["id"], waiting_only=False)
             if parent in by_id and parent != row["id"]:
                 row["parent"] = parent
+                row["ephemeral"] = rp.ephemeral(request)
+                row["delegation_state"] = request["state"]
+                row["dismiss_pending"] = bool(request.get("dismiss_request"))
                 children.setdefault(parent, []).append(row)
     result, seen = [], set()
     for root in [r for r in rows if not r.get("parent")] + rows:
@@ -361,7 +381,9 @@ def snapshot(root, cfg):
         # The request this project answers, so the child can draw the same chain.
         result["origin"] = {k: origin.get(k) for k in
                             ("id", "state", "strategy", "branch", "step", "attempt", "revision", "priority_from")}
-        result["origin"].update(slot=sp.slot(origin), parent_status=projects.status(parent),
+        result["origin"].update(ephemeral=rp.ephemeral(origin), research=bool(origin.get("research")),
+                                mode=projects.quick(cfg)["harness_mode"], dismiss_request=origin.get("dismiss_request"),
+                                slot=sp.slot(origin), parent_status=projects.status(parent),
                                 parent_name=projects.name(parent))
     if sp.enabled(root, cfg) and Path(root, "strategies/status.json").exists():
         for sid, stat in strategies.statuses(root).items():
@@ -369,7 +391,7 @@ def snapshot(root, cfg):
             if step:
                 result["targets"].append(f"{sid} {step}")
     for r in sp.requests(root):
-        item = dict(r, slot=sp.slot(r))
+        item = dict(r, slot=sp.slot(r), ephemeral=rp.ephemeral(r))
         item.pop("chair_review", None)
         if r.get("budget_report") in {r["id"] + suffix for suffix in ("-progress.md", "-exhaustion.md")}:
             item["budget_evidence"] = sp.read(Path(root, "subprojects", r["budget_report"]))
@@ -377,9 +399,9 @@ def snapshot(root, cfg):
             if not projects.running(root) and projects.status(root) == "Stopped":
                 item["can_prioritize"] = bool(priority_checkpoint(root, cfg, r))
             if r.get("refutation"):
-                item["review_status"] = "Chair confirmed a refutation. Waiting for Safe Stop."
+                item["review_status"] = "Orchestrator confirmed a refutation. Waiting for Safe Stop."
             elif r.get("chair_review", {}).get("expires", 0) > time.time():
-                item["review_status"] = "Child Chair is checking a possible refutation."
+                item["review_status"] = "Child Orchestrator is checking a possible refutation."
         if r["state"] == "stopped":
             item["can_restore"] = can_restore(root, cfg, r)
         if r["state"] in ("returned", "stopped") and not r.get("resume"):
@@ -387,6 +409,7 @@ def snapshot(root, cfg):
         if linked(r, root):
             item["child"] = str(child_path(r))
             item["status"] = projects.status(item["child"])
+            item["mode"] = projects.quick(projects.config(item["child"]))["harness_mode"] if r["state"] == "started" else r.get("mode","tight")
             item["can_release"] = not (projects.running(item["child"]) or projects.usage_limit(item["child"])
                                        or busy_descendant(item["child"]))
             if r["state"] in ("unproved", "started") and not r.get("refutation"):
@@ -398,6 +421,31 @@ def snapshot(root, cfg):
     return result
 
 
+def promote_assignment(root, data):
+    """Human promotion creates a parked workspace, never a provider call or a reservation."""
+    cfg = projects.config(root)
+    if not sp.research_enabled(root, cfg) or stopping(root):
+        raise ValueError("Research projects are disabled or the family is stopping.")
+    request = rp.from_assignment(root, data, "human")
+    with sp.lock(root):
+        row = next((r for r in sp.requests(root) if r["id"] == request["id"]), None)
+        if not row or row["state"] in ("released", "declined"):
+            raise ValueError("The assignment changed. Refresh first.")
+        if linked(row, root):
+            return str(child_path(row))
+        if row["state"] != "proposed":
+            raise ValueError("This project is already being commissioned.")
+        Path(root, "subprojects", row["id"] + ".md").write_text(
+            json.dumps(dict(parent=sp.read(Path(root, "problem.tex")), success=row["success"],
+                            source=row["assignment_origin"]), ensure_ascii=False), "utf8")
+        child = create_child(root, cfg, row)
+        row.update(materialized=True, state="parked", reason="Assignment promoted by operator",
+                   resume_when="Orchestrator authorizes work on the saved assignment.")
+        sp.save(root, row)
+        notify(root, row, f"Saved @{row['owner']} as a parked project. Activate by id {row['id']} when useful.")
+        return str(child)
+
+
 def create_child(root, cfg, row):
     """Publish problem.tex last so a partially initialized child cannot be started."""
     child = child_path(row)
@@ -406,11 +454,14 @@ def create_child(root, cfg, row):
     # The watchdog reads linked projects together. Never pin an inherited
     # brake in a child after its parent disables it.
     (config.get("usage_limit") or {}).pop("weekly_brakes", None)
-    config.setdefault("prover", {})["mode"] = "tight"
+    mode = rp.mode(row.get("mode", "tight"))
+    projects.apply_quick(config, harness_mode=mode)
     dec = config.setdefault("decomposition", {})
     dec.setdefault("parallel", {})["branches"] = 1
     if dec.get("research"):
-        dec["research"].update(hybrid=False, competing=False)  # opt in separately per project
+        dec["research"].update(hybrid=False, competing=False, chair_led=mode == "hybrid", methodologist_auto=False, methodologist_edits=False)
+    if mode == "loose":
+        config.setdefault("loose", {})["brainstorm"] = False
     setup = dec.setdefault("strategist", {})
     # A single proof branch still uses the full inherited panel, including seat overrides.
     setup["max_strategies_tried"] = min(3, int(setup.get("max_strategies_tried") or 3))
@@ -427,10 +478,26 @@ def create_child(root, cfg, row):
     if not packet:
         raise ValueError("The parent context snapshot is missing.")
     (folder / "brief_files/parent-context.md").write_text(
-        f"# Delegated by @{row['actor']} for {label}\n\n{row['context']}\n\n{packet}", "utf8")
-    brief = ("Prove only the delegated statement. Do not assume the parent theorem. "
-             "Check prior claims independently and flag missing hypotheses or counterexamples.\n\n"
+        f"# Delegated by @{board.public_handle(row.get('creator') or row['actor'])} for {label}\n\n{row['context']}\n\n{packet}", "utf8")
+    brief = (prompt_text.load("shared/subprojects#brief") + "\n\n"
              + row["context"] + "\n\n## Attached files\n\n- human_help/brief_files/parent-context.md\n")
+    if source := row.get("assignment_origin"):
+        reports = rp.assignment(root, source["address"], source["number"])
+        (folder / "brief_files/assignment-history.json").write_text(json.dumps(
+            dict(source=source, reports=reports), indent=2, ensure_ascii=False), "utf8")
+        brief += ("\n- human_help/brief_files/assignment-history.json\n"
+                  "Original reports and file references are provisional. Parent paths refer to the parent workspace.\n")
+        # Snapshot only the assignment's own text artifacts. No symlinks, sessions or credentials.
+        scratch = Path(root, "tmp", source["address"])
+        if scratch.is_dir() and scratch.resolve() == Path(root).resolve() / "tmp" / source["address"]:
+            for p in scratch.rglob("*"):
+                if (p.suffix.lower() not in (".md", ".tex", ".txt", ".py", ".csv", ".json", ".yaml", ".yml")
+                        or not p.is_file() or p.is_symlink() or not p.resolve().is_relative_to(scratch.resolve())):
+                    continue
+                dest = child / "tmp" / source["address"] / p.relative_to(scratch)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(p.read_bytes())
+        brief += f"Local copies of available text artifacts are under tmp/{source['address']}/.\n"
     (folder / "strategist_brief.md").write_text(brief, "utf8")
     for filename in ("additional_prove_human_help_global.md", "additional_verify_rule_global.md"):
         value = sp.read(Path(root, "human_help", filename))
@@ -471,12 +538,12 @@ def _start(root, cfg, row, start):
     rows = sp.requests(root)
     limit = projects.quick(cfg)["branches"]
     slot = sp.slot(row)
-    if slot not in branches.names(limit) or branches.status(root, slot) in ("done", "exhausted"):
+    if (not row.get("execution") and slot not in branches.names(limit)) or (not row.get("research") and branches.status(root, slot) in ("done", "exhausted")):
         row.update(state="pending", reason=f"Parent branch {slot} is unavailable.")
         sp.save(root, row)
         return
     beat = projects.heartbeat(root)
-    if (sp.busy(root, slot, beat.get("switch_run"))
+    if ((not row.get("execution") and sp.busy(root, slot, beat.get("switch_run")))
             or any((call.get("branch") or "b1") == slot for call in beat.get("active", []))
             or any(other["id"] != row["id"] and sp.slot(other) == slot
                    and other["state"] in ("launching", "started") for other in rows)):
@@ -500,8 +567,21 @@ def _start(root, cfg, row, start):
             row.pop("retry_child", None)
         else:
             child = create_child(root, cfg, row)
+        if restore and row.get("research"):
+            cfg_child = projects.config(str(child))
+            old_mode = projects.quick(cfg_child)["harness_mode"]
+            if old_mode != row["mode"]:
+                if busy_descendant(str(child)) or hitl.active_gate(str(child)):
+                    raise ValueError("Resolve the child checkpoint before changing mode.")
+                projects.apply_quick(cfg_child, harness_mode=row["mode"])
+                rp.record_transition(child, old_mode, row["mode"], row["reason"])
+                projects.save_config(str(child), cfg_child)
         if restore or retry:
-            _renewal(child, "Operator requested resumption of a closed delegation.")
+            if row.get("research") and strategies.paused(str(child)):
+                pause = Path(strategies.pause_file(str(child)))
+                pause.replace(child / f"archived-pause-{time.time_ns()}.json")
+            if not row.get("materialized") or row.get("started"):
+                _renewal(child, "Resumption of a closed delegation.")
         start(str(child))
     except Exception as exc:
         row.pop("restore_to", None)
@@ -515,7 +595,8 @@ def _start(root, cfg, row, start):
     row.pop("funding_ended", None)
     row.update(state="started", started=time.time())
     sp.save(root, row)
-    notify(root, row, f"Started {child.name}. The child occupies parent slot {slot} until evaluation or release.")
+    notify(root, row, f"Started {child.name}. " + ("Calls share family capacity." if row.get("execution") else
+                      f"The child occupies parent slot {slot} until evaluation or release."))
 
 
 def _retry(root, row, retry):
@@ -559,7 +640,7 @@ def grant_child(root, request, sid, attempt, extra, start):
             raise ValueError("Refresh the child's settings and retry the strategy without a plan grant.")
         if projects.running(child):
             if quota:
-                raise ValueError("A child under Chair review has no plan cap.")
+                raise ValueError("A child under Orchestrator review has no plan cap.")
             if row["state"] != "started" or (current_strategy(child, attempt) or "") != sid:
                 raise ValueError("Only the current child strategy can receive live attempts.")
             strategies.grant_active(child, projects.config(child), sid, extra)
@@ -580,7 +661,7 @@ def grant_child(root, request, sid, attempt, extra, start):
                     raise ValueError(row["error"])
             else:
                 defer(root, row)
-        notify(root, row, f"Operator requested a retry of {sid} under Chair review." if quota else f"Operator authorized {extra} more plans for {sid or 'the strategy map'} in the child.")
+        notify(root, row, f"Operator requested a retry of {sid} under Orchestrator review." if quota else f"Operator authorized {extra} more plans for {sid or 'the strategy map'} in the child.")
 
 
 def outcome(root, row):
@@ -594,9 +675,10 @@ def outcome(root, row):
     if sp.canonical(sp.read(child / "problem.tex")) != sp.canonical(row["theorem"]):
         return "Child theorem changed"
     if (child / "subproject_result.json").exists():
+        if row.get("research") and projects.running(str(child)):
+            return None  # Keep the reservation through the child writeup.
         return "result"
-    run = row.get("manual_stop_run")
-    if run and safe_stop.direct_request(child, run) and not projects.running(str(child)):
+    if not projects.running(str(child)) and _manual_request(child, row):
         return "manual stop"
     finding = row.get("refutation")
     if finding:
@@ -712,12 +794,25 @@ def _return_result(root, row, start=None):
     status = outcome(root, row)
     if not status:
         return
+    if row.get("research") and status != "review stop cancelled":
+        child = child_path(row)
+        if linked(row, root):
+            row["report"] = dict(outcome=status, checkpoints=rp.checkpoints(child),
+                                 last_action=rp.latest_action(child), child=child.name)
+        if status in ("budget","refuted","withdrawn","No proof"):
+            detail = sp.read_object(child / "research" / "withdrawal.json") if status=="withdrawn" else {}
+            row.update(state="parked",resume_when=row.get("reason"),reason=detail.get("reason") or str(status))
+            if detail.get("report"):
+                row["report"]["finding"] = detail["reason"]
+            sp.save(root,row)
+            notify(root,row,"Parked. Evidence retained for review. No theorem assumed.")
+            return
     if status == "budget":
         _budget_outcome(root, row, start)
         return
     if status == "withdrawn":
         withdrawal = sp.read_object(child_path(row) / "research" / "withdrawal.json")
-        reason = "Family Chair ended the investment without a proof. " + withdrawal["reason"]
+        reason = "Family Orchestrator ended the investment without a proof. " + withdrawal["reason"]
         row.update(state="unproved", error=reason, funding_ended=True)
         sp.save(root, row)
         notify(root, row, reason + " Consult the family Knowledge Bank. The claim remains unresolved.")
@@ -725,7 +820,7 @@ def _return_result(root, row, start=None):
     if status == "review stop cancelled":
         row.pop("refutation", None)
         sp.save(root, row)
-        notify(root, row, "The Chair's stop was cancelled. No strategy was retired.")
+        notify(root, row, "The Orchestrator's stop was cancelled. No strategy was retired.")
         return
     if status == "refuted":
         # Only retire the exact blocked attempt. An independently verified child
@@ -735,19 +830,19 @@ def _return_result(root, row, start=None):
         try:
             sp.validate_launch(root, row)
             Path(root, "subprojects", filename).write_text(
-                f"# Child Chair finding for {row['strategy']} {row['step']}\n\n"
+                f"# Child Orchestrator finding for {row['strategy']} {row['step']}\n\n"
                 f"Child Board report #{finding['report']}\n\n{finding['reason']}\n", "utf8")
             if not strategies.retire_refuted(root, row["strategy"], row["attempt"],
-                                             f"Child Chair refutation in subprojects/{filename}"):
+                                             f"Child Orchestrator refutation in subprojects/{filename}"):
                 raise ValueError("The blocked attempt changed.")
         except (ValueError, yaml.YAMLError) as exc:
             row.update(state="unproved", error=str(exc))
             sp.save(root, row)
-            notify(root, row, f"Stale Chair finding ignored. {exc}")
+            notify(root, row, f"Stale Orchestrator finding ignored. {exc}")
             return
         row.update(state="refuted")
         sp.save(root, row)
-        notify(root, row, "The child Chair refuted this strategy and stopped the subproject. "
+        notify(root, row, "The child Orchestrator refuted this strategy and stopped the subproject. "
                "Use another route. This finding does not refute the parent theorem.\n\n"
                + finding["reason"] + f"\n\nSaved in subprojects/{filename}")
         return
@@ -795,7 +890,7 @@ def continued(root, pid):
                 sp.save(root, row)
 
 
-def sync(root, start, *, request_id=None, action=None):
+def sync(root, start, *, request_id=None, action=None, mode=None, confirmed=False, review_source=None):
     """Claim each launch once across UI processes. Never silently retry a failed launch."""
     with sp.lock(root):
         import board_queue
@@ -812,9 +907,44 @@ def sync(root, start, *, request_id=None, action=None):
             r = next((r for r in rows if r["id"] == request_id), None)
             if not r:
                 raise ValueError("Request no longer exists.")
+            if action in ("promote", "dismiss", "keep"):
+                if not r.get("research") or r["state"] in ("released", "declined"):
+                    raise ValueError("This research project is no longer available.")
+                pending = r.get("dismiss_request")
+                if action == "promote":
+                    if not linked(r, root) or not rp.ephemeral(r):
+                        raise ValueError("Only an existing ephemeral child can be promoted.")
+                    r["promoted"] = True
+                    message = "Promoted to a permanent family project. The work and slot are unchanged."
+                else:
+                    if (r["state"] not in rp.DISMISSIBLE
+                            or (pending or {}).get("source") != review_source
+                            or (linked(r, root) and (projects.running(str(child_path(r)))
+                                or busy_descendant(str(child_path(r)))))):
+                        raise ValueError("The question or dismissal request changed. Refresh first.")
+                    if action == "dismiss":
+                        if confirmed is not True:
+                            raise ValueError("Confirm dismissal before archiving this project.")
+                        r.update(state="declined", reason="Dismissed by operator")
+                        message = "Dismissed by operator. Saved evidence remains available."
+                    elif pending:
+                        message = "Operator kept this question in the family."
+                    else:
+                        raise ValueError("There is no dismissal to review.")
+                    r.pop("dismiss_request", None)
+                r["history"].append(dict(source=f"human/{time.time_ns()}", op=action, ts=time.time()))
+                sp.save(root, r)
+                notify(root, r, message)
+                return
+            if r.get("dismiss_request"):
+                raise ValueError("Resolve the dismissal request first.")
+            if action == "park" and r.get("research") and r["state"] in ("proposed","unproved","stopped"):
+                r.update(state="parked",reason="Parked by operator")
+                sp.save(root,r)
+                return
             if action == "restore":
                 if not can_restore(root, cfg, r):
-                    raise ValueError("The delegation or parent slot changed. Ask the Chair to reassess.")
+                    raise ValueError("The delegation or parent slot changed. Ask the Orchestrator to reassess.")
                 sp.validate_launch(root, r)
                 r.pop("priority_from", None)
                 # A manual stop may have let the parent finish another route.
@@ -874,8 +1004,10 @@ def sync(root, start, *, request_id=None, action=None):
                 sp.save(root, r)
                 notify(root, r, "Declined by operator.")
                 return
-            if not sp.enabled(root, cfg):
-                raise ValueError("Subprojects require an enabled tight-mode parent.")
+            if not (sp.research_enabled(root, cfg) if r.get("research") else sp.enabled(root,cfg)):
+                raise ValueError("Subprojects are disabled.")
+            if mode is not None and not r.get("retry_child"):
+                r["mode"] = rp.mode(mode)
             r["approved"] = True
             if not projects.running(root):
                 defer(root, r)
@@ -887,7 +1019,7 @@ def sync(root, start, *, request_id=None, action=None):
             # that slot without launching a child or blocking for approval.
             if (r["state"] in {"queued", "deferred", "pending"} and not r.get("justification")
                     and not r.get("retry_child") and not r.get("resume_child")):
-                r.update(state="declined", reason="No documented reduction from the Chair.")
+                r.update(state="declined", reason="No documented reduction from the Orchestrator.")
                 sp.save(root, r)
                 notify(root, r, "Skipped a legacy request without a documented reduction. "
                        "Move on and revisit the strategy if new evidence emerges.")
@@ -907,14 +1039,15 @@ def sync(root, start, *, request_id=None, action=None):
             if (r["direct"] or r.get("approved")) and (draining or not projects.running(root) or parent_changed):
                 defer(root, r)
                 continue
-            if r.get("approved") and sp.enabled(root, cfg):
+            enabled = sp.research_enabled(root,cfg) if r.get("research") else sp.enabled(root,cfg)
+            if r.get("approved") and enabled:
                 _start(root, cfg, r, start)
                 continue
             # Keep missed requests, extra spend and mode changes visible to the user.
             reasons = []
             if draining:
-                reasons.append("Project tree is stopping")
-            if not sp.enabled(root, cfg) or settings.hitl(cfg)["mode"] == "hitl":
+                reasons.append("Recheck parent availability before launch")
+            if not enabled or settings.hitl(cfg)["mode"] == "hitl":
                 reasons.append("Operator approval required")
             if not r["direct"] and not projects.running(root):
                 reasons.append("Parent is no longer running")
@@ -923,9 +1056,9 @@ def sync(root, start, *, request_id=None, action=None):
                 reasons.append("Check quota or delayed request")
             if Path(root).resolve().parent != Path(projects.ROOT).resolve():
                 reasons.append("External project")
-            if len(sp.lineage(root)) > 3 or sum(bool(x.get("automatic")) for x in rows) >= 3:
+            if not r.get("research") and (len(sp.lineage(root)) > 3 or sum(bool(x.get("automatic")) for x in rows) >= 3):
                 reasons.append("Automatic project limit reached")
-            if any(x["state"] == "started" and linked(x, root) and projects.running(str(child_path(x))) for x in rows):
+            if not r.get("research") and any(x["state"] == "started" and linked(x, root) and projects.running(str(child_path(x))) for x in rows):
                 reasons.append("Another child is running")
             if reasons:
                 r.pop("approved", None)

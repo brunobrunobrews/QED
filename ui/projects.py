@@ -238,6 +238,7 @@ def heartbeat(out: str, alive: bool | None = None) -> dict:
             "live_timing": alive and (hb or {}).get("live_timing", False),
             "live_strategy_controls": alive and (hb or {}).get("live_strategy_controls", False),
             "live_plan_budget": alive and (hb or {}).get("live_plan_budget", False),
+            "decision_guidance": alive and (hb or {}).get("decision_guidance", False),
             "live_branches": alive and (hb or {}).get("live_branches", False),
             "switch_run": (hb or {}).get("switch_run") if alive else None,
             "state": state, "age": age, "stage": (hb or {}).get("stage", ""),
@@ -317,7 +318,7 @@ def status(out: str) -> str:
             if occupied:
                 beat = heartbeat(out, alive=True)
                 run = beat.get("switch_run")
-                if (run and not beat.get("active") and beat.get("stage") == "proof search"
+                if (run and not beat.get("active") and (beat.get("stage") in ("proof search","hybrid chair") or str(beat.get("stage")).startswith("loose proving"))
                         and not safe_stop.requested(out, run)):
                     slots = branches.names(quick(config(out))["branches"])
                     if all(b in occupied and not subprojects.busy(out, b, run) for b in slots):
@@ -410,7 +411,7 @@ def config(out: str) -> dict:
             try:
                 cfg = load_config(path)
                 if cfg:
-                    return cfg
+                    return with_orchestrator(cfg)
             except Exception:
                 pass
     return defaults()
@@ -428,15 +429,16 @@ def save_config(out: str, cfg: dict) -> None:
 # Quick settings (the chips under the input bar)
 # ---------------------------------------------------------------------------
 
-# The three model tiers the chips edit, and the agents that follow each.
+# The model tiers the chips edit, and the agents that follow each.
 TIERS = {
-    "strategist": "Chair, strategist seats, Strategy Judge, Loose Prover and Loose Researcher.",
-    "architect": "Decomposer, Cartographer, Key Prover, Regulator, Single Prover and reviewers. "
+    "orchestrator": "Directs Hybrid research, synthesizes strategy maps and reviews family decisions.",
+    "strategist": "Strategist seats, Strategy Judge, Key Prover and Researcher.",
+    "architect": "Decomposer, Cartographer, Regulator, Single Prover and reviewers. "
                  "An agent with its own effort in the settings (the regulator: high) keeps it.",
     "worker": "Detail Prover, proof assembly and Evidence Extractor.",
     "librarian": "Literature Survey, Proof Summary, Teacher and Connector.",
 }
-# Roles the model wheel edits: the three model tiers (+ per-seat strategist overrides).
+# Roles the model wheel edits: the model tiers (+ per-seat strategist overrides).
 ROLES = dict(TIERS)
 
 
@@ -578,24 +580,25 @@ def _seat_cfg(cfg: dict, idx: int, create: bool = False, pin: bool = True) -> di
 
 # id -> display name, tier offered when clearing an override.
 AGENTS = {
+    "chair": ("Orchestrator", "orchestrator"),
     "literature_survey": ("Literature Survey", "librarian"),
     "strategy_judge": ("Strategy Judge", "strategist"),
     "teacher": ("Teacher", "librarian"),
+    "methodologist": ("Methodologist", "architect"),
     "connector": ("Connector", "librarian"),
     "cartographer": ("Cartographer", "architect"),
     "lemma_verifier": ("Lemma Verifier", "architect"),
     "adversarial_reviewer": ("Adversarial Reviewer", "architect"),
     "extractor": ("Evidence Extractor", "worker"),
-    "researcher": ("Loose Researcher", "strategist"),
+    "researcher": ("Researcher", "strategist"),
     "decomposer": ("Decomposer", "architect"),
-    "key_prover": ("Key Prover", "architect"),
+    "key_prover": ("Key Prover", "strategist"),
     "detail_prover": ("Detail Prover", "worker"),
     "single_prover": ("Single Prover", "architect"),
     "regulator": ("Regulator", "architect"),
     "structural_verifier": ("Structural Verifier", "architect"),
     "detailed_verifier": ("Detailed Verifier", "architect"),
     "escalated_verifier": ("Escalation Verifier", "architect"),
-    "loose_prover": ("Loose Prover", "strategist"),
     "loose_verifier": ("Writeup Verifier", "architect"),
     "proof_writeup": ("Proof Writeup", "architect"),
     "proof_summary": ("Proof Summary", "librarian"),
@@ -603,6 +606,8 @@ AGENTS = {
 
 
 def agent_settings(cfg, role, create=False):
+    if role == "chair":
+        role = "strategist"
     def child(d, key):
         return d.setdefault(key, {}) if create else (d.get(key) or {})
     if role in ("literature_survey", "proof_summary", "proof_writeup"):
@@ -612,9 +617,45 @@ def agent_settings(cfg, role, create=False):
     return child(child(child(cfg, "decomposition"), "models"), role)
 
 
+def with_orchestrator(cfg):
+    """Split the old shared tier once, preserving a project's actual decision model."""
+    tiers = cfg.setdefault("tiers", {})
+    import roles
+    key = agent_settings(cfg, "key_prover")
+    if key or (cfg.get("loose") or {}).get("prover"):
+        resolved = roles.raw(cfg, "key_prover")
+        key = agent_settings(cfg, "key_prover", True)
+        legacy = (cfg.get("loose") or {}).pop("prover", None)
+        if legacy and legacy != resolved:
+            cfg.setdefault("legacy_models", {}).setdefault("loose_prover", legacy)
+        if key and key != resolved and legacy == resolved:
+            cfg.setdefault("legacy_models", {}).setdefault("key_prover", dict(key))
+        key.clear()
+        key.update(resolved)
+        pins = cfg.get("agent_pins") or []
+        if "loose_prover" in pins:
+            pins.remove("loose_prover")
+            if "key_prover" not in pins:
+                pins.append("key_prover")
+    agent = agent_settings(cfg, "chair", True)
+    if "orchestrator" not in tiers:
+        inherited = tiers.get(agent.get("tier", "strategist"))
+        if not inherited:
+            inherited = load_config(ORIGINAL_CONFIG_PATH).get("tiers", {}).get("orchestrator", {})
+        tiers["orchestrator"] = {**inherited, **agent} if not agent.get("model") else dict(agent)
+        tiers["orchestrator"].pop("tier", None)
+        agent.clear()
+        if "chair" in cfg.get("agent_pins", []):
+            cfg["agent_pins"].remove("chair")
+    if not agent or agent.get("tier") == "strategist":
+        agent["tier"] = "orchestrator"
+    return cfg
+
+
 def with_agent_roles(cfg):
     """Upgrade legacy defaults once. Existing projects keep their saved calls until edited."""
     tiers = cfg.setdefault("tiers", {})
+    with_orchestrator(cfg)
     if "librarian" not in tiers:
         tiers["librarian"] = dict(tiers.get("worker") or {"provider": "claude"})
         for role, (_, tier) in AGENTS.items():
@@ -624,6 +665,9 @@ def with_agent_roles(cfg):
 
 
 def agent_tier(cfg, role):
+    if role == "key_prover":
+        import model_handoff
+        return model_handoff.role_for(cfg, role)
     raw = agent_settings(cfg, role)
     if raw.get("tier"):
         return raw["tier"]
@@ -640,7 +684,7 @@ def agent_config(cfg, role):
     raw = agent_settings(cfg, role)
     tier = agent_tier(cfg, role)
     import roles
-    if role in roles.SPECIALISTS:
+    if role in roles.SPECIALISTS or role in ("methodologist", "key_prover"):
         return roles.agent(cfg, role)
     return {**((cfg.get("tiers") or {}).get(tier) or {}), **raw}
 
@@ -702,7 +746,8 @@ def quick(cfg: dict) -> dict:
     out["loose_verify_rounds"] = settings.clamp(
         "loose_verify_rounds", settings.value(cfg, "loose", "max_verify_rounds", default=5), 5)
     out["hitl_mode"] = settings.hitl(cfg)["mode"]
-    out["harness_mode"] = settings.harness_mode(cfg)
+    out["harness_mode"] = "hybrid" if out["chair_led"] else settings.harness_mode(cfg)
+    out["branch_capacity"] = settings.parallel(cfg)["max_concurrent_agents"]
     return out
 
 
@@ -754,9 +799,14 @@ def apply_quick(
     lightbulb: bool | None = None,
     quota_only: bool | None = None,
     adversarial: bool | None = None,
+    prover_residency: bool | None = None,
     seminar: bool | None = None,
     conference: bool | None = None,  # Older Harness clients.
     hybrid: bool | None = None,
+    chair_led: bool | None = None,
+    chair_edits: bool | None = None,
+    methodologist_auto: bool | None = None,
+    methodologist_edits: bool | None = None,
     competing: bool | None = None,
     max_decompositions: int | None = None,
     max_revisions: int | None = None,
@@ -769,6 +819,7 @@ def apply_quick(
     ``<tier>_effort=`` its effort. The architect's also apply to the agents
     without a tier (single prover, verifiers). ``branches`` is the number of strategies attempted at once."""
     import settings  # code/ is on the path once the server or runner starts
+    with_orchestrator(cfg)
     if any(key in chips for key in ("librarian", "all_agents")):
         with_agent_roles(cfg)
     all_model = chips.pop("all_agents", None)
@@ -788,7 +839,7 @@ def apply_quick(
             if seat:
                 chips[f"strategist_{i}"] = all_model
         models = cfg.setdefault("decomposition", {}).setdefault("models", {})
-        models["strategist"] = {"tier": "strategist"}
+        models["strategist"] = {"tier": "orchestrator"}
         (cfg["decomposition"].get("verification_cascade") or {}).pop("screen_model", None)
     for key, val in chips.items():
         if not val:
@@ -839,17 +890,23 @@ def apply_quick(
         if hitl_mode == "hitl":
             hc.setdefault("pause_after_map", True)
             hc.setdefault("pause_after_plan", True)
-    if harness_mode in ("tight", "loose"):
-        cfg.setdefault("prover", {})["mode"] = harness_mode
+    if harness_mode in ("tight", "hybrid", "loose"):
+        chair_led = harness_mode == "hybrid"
+        cfg.setdefault("prover", {})["mode"] = "tight" if chair_led else harness_mode
+        if chair_led:
+            cfg.setdefault("decomposition", {}).setdefault("strategist", {})["enabled"] = True
     if strategist_count is not None:
         cfg.setdefault("decomposition", {}).setdefault("strategist", {})["count"] = settings.clamp("strategists", strategist_count, 3)
     if weekly_brakes is not None:
         cfg.setdefault("usage_limit", {})["weekly_brakes"] = weekly_brakes
     if seminar is None:
         seminar = conference
-    # Accept stale clients' quota_only key without letting it turn off Chair reviews.
+    # Accept stale clients' quota_only key without letting it turn off Orchestrator reviews.
     for key, value in (("adversarial", adversarial), ("seminar", seminar),
-                       ("hybrid", hybrid), ("competing", competing)):
+                       ("prover_residency", prover_residency),
+                       ("hybrid", hybrid), ("competing", competing),
+                       ("chair_led", chair_led), ("methodologist_auto", methodologist_auto),
+                       ("methodologist_edits", methodologist_edits if methodologist_edits is not None else chair_edits)):
         if value is not None:
             if not isinstance(value, bool):
                 raise ValueError(f"Expected a switch for {key}.")

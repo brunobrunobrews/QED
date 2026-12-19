@@ -124,7 +124,7 @@ export function magiUnitByIndex(idx: number): MagiUnitMeta {
 export function magiRoleLabel(roleId: string, fallback?: string, count?: number): string {
   const id = (roleId || '').toLowerCase().trim();
   if (id === 'strategist') {
-    return count && count > 1 ? 'MAGI-01 (Core)' : 'MAGI-01';
+    return 'Strategist';
   }
   const m = id.match(/^strategist_(\d)$/);
   if (m) {
@@ -134,11 +134,11 @@ export function magiRoleLabel(roleId: string, fallback?: string, count?: number)
   return magiDisplayText(fallback || roleId);
 }
 
-/** Replace "Strategist 1", "Strategist (Chair)", "@strategist_2", etc. in GUI display strings only. */
+/** Replace "Strategist 1", "Strategist (Orchestrator)", "@strategist_2", etc. in GUI display strings only. */
 export function magiDisplayText(text: string): string {
   if (!text) return text;
   let out = text;
-  out = out.replace(/Strategist\s*\(Chair\)/gi, 'MAGI-01 (Core)');
+  out = out.replace(/Strategist\s*\(Orchestrator\)/gi, 'MAGI-01 (Core)');
   out = out.replace(/\bChair\b/g, 'MAGI Core');
   out = out.replace(/\bStrategist\s*#?([1-5])\b/gi, (_, d) => magiUnitByIndex(Number(d)).code);
   out = out.replace(/@strategist_([1-5])\b/gi, (_, d) => `@${magiUnitByIndex(Number(d)).short.toLowerCase()}`);
@@ -159,4 +159,22 @@ export function strategistIndexFromCall(callName: string): number | 'chair' | nu
   if (m) return Number(m[1]);
   if (c.includes('chair') || c.startsWith('strategist_')) return 'chair';
   return 'chair';
+}
+
+/**
+ * Ring geometry for the council chamber, in units of the chamber's size (`--unit`).
+ * Up to 13 monoliths keep the original ring. More widen the ring and slim the slabs,
+ * within the same footprint, so every slab keeps a gap of at least 60% of its width.
+ */
+export function chamberRing(count: number): Record<string, string> {
+  const GAP = 1.6;            // ring arc per slab, as a multiple of the slab's width
+  const BUDGET = 2.45;        // ring diameter plus one slab, when the ring has to grow
+  let radius = 1, slab = 0.29;
+  if (count > 0 && (2 * Math.PI * radius) / (count * slab) < GAP) {
+    const c = Math.PI / (count * GAP);
+    slab = Math.min(slab, (BUDGET * c) / (1 + c));
+    radius = Math.max(1, (BUDGET - slab) / 2);
+  }
+  const u = (k: number) => `calc(var(--unit) * ${k.toFixed(4)})`;
+  return { '--radius': u(radius), '--slab': u(slab), '--height': u(slab * 2.345), '--depth': u(slab * 0.193) };
 }

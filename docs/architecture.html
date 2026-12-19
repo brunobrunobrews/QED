@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>QED (fork) — architecture</title>
+<title>QED research architecture</title>
 <style>
   :root {
     --bg: #0f1117; --panel: #161a22; --panel2: #1c212b; --line: #2a2f3a; --text: #e6e8ec;
@@ -37,7 +37,7 @@
   .chapter-reader button:hover { border-color: #84b9cb; }
   .chapter-reader button[aria-pressed=true] { color: #91f4df; border-color: #55bcae; background: #163837; }
   .chapter-reader .chapter-sheet { display: block; overflow: hidden; position: relative; aspect-ratio: 1562 / 1235; }
-  .chapter-reader img { position: absolute; top: 0; left: 0; display: block; width: 100%; height: auto; transform: translateY(-3.69848%); }
+  .chapter-reader img { position: absolute; top: 0; left: 0; display: block; width: 100%; height: auto; transform: translateY(-2.91789%); }
   .chapter-reader .chapter-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 14px; gap: 10px; }
   .chapter-reader button:disabled { opacity: .45; cursor: default; }
   .chapter-reader .chapter-actions a { font-size: 14px; }
@@ -66,7 +66,6 @@
   .delegation li { border-left: 2px solid var(--line); padding: 4px 0 4px 14px; }
   .delegation .cap { color: var(--mute); }
   main a { color: var(--accent); }
-  @media (max-width: 760px) { h2 { scroll-margin-top: 72px; } }
   /* SVG shared */
   svg text { font-family: "Segoe UI", "Source Sans Pro", sans-serif; fill: var(--text); }
   svg .lbl { font-size: 13px; font-weight: 600; }
@@ -94,47 +93,487 @@
     nav a { display: inline-block; flex: none; font-size: 13px; padding: 4px 9px; }
     main { margin: 0; padding: 24px 20px 80px; }
   }
+
+  /* The three reading paths share the project reference below them. */
+  :root { --bg:#0b1220; --panel:#111d2e; --panel2:#18263b; --line:#293b52;
+    --text:#f1f6ff; --mute:#b3c4db; --dim:#97adc8; --accent:#90bcff;
+    --teal:#5fdac6; --violet:#c9abff; --warn:#f4c778; --mode:var(--accent); }
+  body[data-mode=hybrid], #hybrid { --mode:var(--teal); }
+  body[data-mode=loose], #loose { --mode:var(--violet); }
+  #tight { --mode:var(--accent); }
+  html { scroll-behavior:auto; scroll-padding-top:80px; }
+  [hidden] {display:none!important}
+  a:focus-visible, button:focus-visible, [role=tabpanel]:focus-visible {outline:2px solid var(--warn);outline-offset:3px}
+  nav {background:#09101c; padding:24px 16px; width:248px; scrollbar-width:thin}
+  nav .brand {padding:0 10px;font-size:21px; color:var(--text)}
+  nav .brand span {color:var(--mode)}
+  nav .sub,.eyebrow {font:600 12px/1.45 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+  nav .sub {margin:22px 10px 6px}
+  nav a {padding:5px 10px;line-height:1.35}
+  nav a[aria-current] {color:var(--mode);background:#182539;box-shadow:inset 3px 0 var(--mode)}
+  main {margin-left:248px;max-width:1320px;padding:0 clamp(26px,4vw,65px) 110px}
+  .modebar {display:flex;gap:20px;align-items:center;justify-content:space-between;position:sticky;top:0;
+    background:var(--bg);border-bottom:1px solid var(--line);z-index:10;padding:14px 0}
+  .modebar h1 {font:650 18px/1.35 "Segoe UI",sans-serif;letter-spacing:.01em;margin:0}
+  .modes {display:flex;gap:4px;padding:4px;background:#070e19;border-radius:10px;border:1px solid var(--line)}
+  .modes a {color:var(--mute);font-size:15px;line-height:1.4;font-weight:600;min-width:96px;text-align:center;padding:7px 18px;border-radius:6px;text-decoration:none}
+  .modes a:hover {background:var(--panel2)}
+  .modes a[aria-selected=true] {background:var(--mode);color:#09111d}
+  .intro {padding-top:36px}
+  .intro .eyebrow {color:var(--mode)}
+  .intro h2 {margin:8px 0 12px;border:none;padding:0;letter-spacing:-.038em;font-size:clamp(29px,3.3vw,44px);line-height:1.18}
+  .lede {max-width:80ch;font-size:18px;line-height:1.55}
+  .path {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:0;margin:24px 0 0;list-style:none;
+    border:1px solid var(--line);border-radius:12px;background:linear-gradient(120deg,#142239,#0f1c2e)}
+  .path li {padding:16px 18px;position:relative;color:var(--mute);font-size:14px;line-height:1.45;margin:0}
+  .path li+li {border-left:1px solid var(--line)}
+  .path li+li::before {position:absolute;content:"›";top:calc(50% - 11px);left:-9px;text-align:center;
+    width:17px;font:18px/22px var(--mono);background:#122036;color:var(--mode)}
+  .path b {display:block;font-size:16px;line-height:1.3;margin-bottom:6px;color:var(--text)}
+  .path span {font:600 12px var(--mono);display:block;color:var(--mode);margin-bottom:7px}
+  .resume {margin:16px 0 0;padding-left:15px;border-left:2px solid var(--mode);font-size:15px;max-width:92ch}
+  .resume b {color:var(--mode)}
+  h2 {margin-top:42px;font-size:25px;border-top:1px solid var(--line);padding-top:22px;line-height:1.3;scroll-margin:0}
+  h3 {font-size:19px}
+  main a {text-underline-offset:3px}
+  .reference {margin-top:54px;border-top:1px solid var(--mode);padding-top:25px}
+  .reference .eyebrow {color:var(--mode)}
+  .jumplinks {display:flex;flex-wrap:wrap;gap:4px 19px;font-size:14px;margin:14px 0 0}
+  .chapter-reader .chapter-tabs {grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr))}
+  .hmap .chapter-sheet {aspect-ratio:1440/820}
+  .hmap img {transform:none}
+  .chapter-scroll,.table-scroll {overflow-x:auto;max-width:100%}
+  .table-scroll table {min-width:630px}
+  td:first-child {white-space:normal}
+  td {overflow-wrap:anywhere}
+  .table-scroll th:first-child {min-width:135px}
+  pre.tree {max-width:100%}
+  p,li {overflow-wrap:anywhere}
+  code {overflow-wrap:anywhere}
+  .fig svg {min-width:740px}
+  .chapter-sheet {min-width:800px}
+  @media (max-width:960px) {
+    nav {position:static;width:auto;padding:9px 14px}
+    nav .group {display:contents}
+    nav .brand {font-size:16px;padding:0}
+    main {margin:0;padding:0 20px 80px}
+    .modebar {gap:8px}
+  }
+  @media (max-width:700px) {
+    main {padding:0 15px 70px}
+    .modebar {padding:9px 0}
+    .modebar h1 {font-size:15px}
+    .modes a {min-width:0;padding:6px 12px;font-size:14px}
+    .intro {padding-top:23px}
+    .lede {font-size:16px}
+    .path {grid-template-columns:1fr 1fr}
+    .path li {padding:12px}
+    .path li:nth-child(3) {border-left:0}
+    .path li:nth-child(3)::before {display:none}
+    .path li:nth-child(n+3) {border-top:1px solid var(--line)}
+    .path b {font-size:15px}
+    .path span {margin-bottom:4px}
+    .fig {padding:10px}
+    h2 {font-size:22px;margin-top:30px}
+    .chapter-reader .chapter-tabs {grid-template-columns:1fr 1fr;padding:9px}
+  }
+  @media (max-width:440px) {
+    .modebar h1 {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    .modes {width:100%}
+    .modes a {flex:1}
+  }
+  @media print {
+    nav,.modebar .modes,.chapter-tabs,.chapter-actions,.jumplinks {display:none!important}
+    main {margin:0;padding:0}
+    .modebar {position:static}
+    main>section[hidden] {display:block!important}
+    main>section {break-before:page}
+    #tight {break-before:auto}
+    .fig svg,.chapter-sheet,.table-scroll table {min-width:0}
+    .fig,.path,tr {break-inside:avoid}
+    body {print-color-adjust:exact}
+  }
 </style>
 </head>
 <body>
-<nav>
-  <div class="brand">QED</div>
-  <div class="sub">fork brunobrunobrews/QED · Dec 2026</div>
-  <a href="#map">0 · Master diagram</a>
-  <a href="#overview">1 · Overview</a>
-  <a href="#stages">2 · Pipeline stages &amp; writeup</a>
-  <a href="#cycle">3 · Tight Mode proof cycle</a>
-  <a href="#loose">3b · Loose Mode &amp; SQLite DB</a>
-  <a href="#verification">4 · Verification</a>
-  <a href="#strategies">5 · 3-Strategist panel &amp; route choice</a>
-  <a href="#branches">6 · Parallel branches</a>
-  <a href="#subprojects">6b · Subprojects and stops</a>
-  <a href="#memory">7 · Shared memory</a>
-  <a href="#roles">8 · Roles, tiers and models</a>
-  <a href="#human">9 · Human in the loop &amp; HITL</a>
-  <a href="#ui">10 · The React 19 interface</a>
-  <a href="#disk">11 · Files on disk</a>
-  <a href="#economy">12 · Token economy &amp; unhobbling</a>
-  <a href="#limits">13 · Running out of usage</a>
-  <a href="#modules">14 · Module index</a>
+<nav aria-label="Architecture contents">
+  <div class="brand">Q<span>.</span>E<span>.</span>D<span>.</span></div>
+  <div class="group" data-index="tight">
+    <div class="sub">Tight</div>
+    <a href="#tight">How Tight runs</a>
+    <a href="#cycle">Proof cycle</a>
+    <a href="#verification">Verification cascade</a>
+    <a href="#strategies">Strategy panel &amp; routes</a>
+    <a href="#branches">Parallel branches</a>
+    <a href="#blocked">Blocked steps</a>
+    <a href="#steering">Steering &amp; recovery</a>
+    <a href="#reframe">REFRAME &amp; research review</a>
+    <a href="#map">Master diagram</a>
+  </div>
+  <div class="group" data-index="hybrid">
+    <div class="sub">Hybrid</div>
+    <a href="#hybrid">How Hybrid runs</a>
+    <a href="#hybrid-chair">Decision map</a>
+    <a href="#actions">Research actions</a>
+    <a href="#journal">Sittings &amp; recovery</a>
+    <a href="#hybrid-commands">Commands &amp; turns</a>
+    <a href="#hybrid-delivery">Message delivery</a>
+    <a href="#hybrid-pause">Waits, pauses &amp; upgrades</a>
+    <a href="#hybrid-loop">What brings colleagues back</a>
+  </div>
+  <div class="group" data-index="loose">
+    <div class="sub">Loose</div>
+    <a href="#loose">How Loose runs</a>
+    <a href="#session">Session &amp; referee</a>
+    <a href="#requests">Calling in help</a>
+    <a href="#workspace">Workspace &amp; recovery</a>
+  </div>
+  <div class="sub">All modes</div>
+  <a href="#overview">System overview</a>
+  <a href="#stages">Choosing a mode &amp; writeup</a>
+  <a href="#subprojects">Child projects &amp; stops</a>
+  <a href="#memory">Knowledge Bank &amp; Board</a>
+  <a href="#ownership">Investigations</a>
+  <a href="#collaboration">Planning, seminars &amp; reviews</a>
+  <a href="#roles">Categories &amp; models</a>
+  <a href="#human">Human approval</a>
+  <a href="#ui">Harness interface</a>
+  <a href="#disk">Files on disk</a>
+  <a href="#economy">Context &amp; costs</a>
+  <a href="#limits">Quota &amp; recovery</a>
+  <a href="#modules">Module index</a>
 </nav>
 <main>
+<header class="modebar">
+  <h1>Architecture</h1>
+  <div class="modes" aria-label="Research mode">
+    <a id="tab-tight" href="#tight">Tight</a>
+    <a id="tab-hybrid" href="#hybrid">Hybrid</a>
+    <a id="tab-loose" href="#loose">Loose</a>
+  </div>
+</header>
+<section id="tight">
+<header class="intro">
+  <div class="eyebrow">Tight mode</div>
+  <h2>Follow a proof plan</h2>
+  <p class="lede">The shared dispatcher follows the saved proof stage to determine who works next. The team develops a strategy into a complete argument, checks each step and uses the failure report to decide what to repair.</p>
+  <ol class="path">
+    <li><span>01</span><b>Map</b>Survey the literature and compare proof routes.</li>
+    <li><span>02</span><b>Decompose</b>Connect key claims and supporting steps to the goal.</li>
+    <li><span>03</span><b>Prove</b>Key and Detail Provers assemble the argument.</li>
+    <li><span>04</span><b>Check</b>Verify the proof or send a specific failure to the Regulator.</li>
+  </ol>
+  <p class="resume"><b>On resume</b> · Continue finds the last usable attempt, revision and proof on each branch. Completed steps survive when their supporting assumptions still hold.</p>
+  <div class="jumplinks"><a href="#cycle">Proof cycle</a>
+    <a href="#strategies">Strategy selection</a>
+    <a href="#branches">Branch scheduling</a>
+    <a href="#blocked">Blocked steps</a></div>
+</header>
+<h2 id="cycle">The proof cycle (stage 1)</h2>
+<p>Each <b>attempt</b> pursues one strategy from the map. Within an attempt, the <b>Decomposer</b> writes a
+plan (<code>decomposition.yaml</code>: lemmas, key propositions, dependencies); the <b>provers</b> write the proof;
+<b>verification</b> judges it; and if it fails, the <b>regulator</b> picks one of three retry levels.
+The Orchestrator reviews every mapped Tight project, including saved projects. Plan, revision and proof numbers record history. Weekly reserves are configured per model.</p>
 
-<h1>QED architecture (fork)</h1>
-<p class="lede">QED takes a theorem in LaTeX and searches for a rigorous natural-language proof in either
-<b>Tight Mode</b> (a structured multi-agent pipeline with a 3-strategist brainstorming panel, decomposition plans,
-verification cascade, and regulator) or <b>Loose Mode</b> (an unhobbled persistent frontier mathematician session
-with direct computational tools, a shared SQLite database, and an independent referee gate)—followed by a
-post-verification <b>Proof Writeup &amp; Simplification</b> stage and a 4-lens React 19 desktop harness.</p>
+<div class="fig">
+<svg viewBox="0 0 980 660" width="980">
+  <defs>
+    <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
+    <marker id="a3g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3ddc84"/></marker>
+    <marker id="a3r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ff6b6b"/></marker>
+    <marker id="a3y" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b33d"/></marker>
+    <marker id="a3v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b48cff"/></marker>
+  </defs>
+  <!-- entry: problem, literature survey, easy path -->
+  <rect class="box" x="20" y="24" width="150" height="50" rx="12"/>
+  <text class="lbl" x="36" y="47">problem.tex</text><text class="sm" x="36" y="64">the theorem</text>
+  <rect class="box" x="250" y="24" width="250" height="50" rx="12" style="stroke:#4fd1c5"/>
+  <text class="zt" x="266" y="44">STAGE 0</text>
+  <text class="lbl" x="330" y="45">Literature survey</text><text class="sm" x="266" y="64">difficulty, related work, a short digest</text>
+  <path class="ar" d="M170 49 L248 49" marker-end="url(#a3)"/>
+  <rect x="610" y="29" width="350" height="40" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
+  <text class="sm" x="628" y="54" style="fill:#3ddc84">easy: the survey writes proof.md and the run ends</text>
+  <path class="ar ar-ok" d="M500 49 L608 49" marker-end="url(#a3g)"/>
+  <text class="sm" x="530" y="42" style="fill:#3ddc84">easy</text>
+  <path class="ar" d="M290 74 C 290 104, 115 96, 115 128" marker-end="url(#a3)"/>
+  <text class="sm" x="300" y="96">medium / hard</text>
+  <text class="zt" x="250" y="124">STAGE 1</text>
+  <g transform="translate(0,100)">
+  <!-- strategist -->
+  <rect class="box" x="20" y="30" width="190" height="64" rx="12" style="stroke:#b48cff"/>
+  <text class="lbl" x="36" y="56">Strategist</text><text class="sm" x="36" y="76">map of routes (MAP)</text>
+  <rect class="box" x="20" y="130" width="190" height="64" rx="12" style="stroke:#b48cff"/>
+  <text class="lbl" x="36" y="156">Selection</text><text class="sm" x="36" y="176">picks the attempt's strategy</text>
+  <path class="ar ar-v" d="M115 94 L115 128" marker-end="url(#a3v)"/>
+
+  <!-- decomposer -->
+  <rect class="box" x="270" y="130" width="190" height="64" rx="12" style="stroke:#7aa2ff"/>
+  <text class="lbl" x="286" y="156">Composer</text><text class="sm" x="286" y="176">plan: steps and dependencies</text>
+  <path class="ar" d="M210 162 L268 162" marker-end="url(#a3)"/>
+
+  <!-- provers -->
+  <rect class="box" x="520" y="110" width="210" height="104" rx="12"/>
+  <text class="lbl" x="536" y="134">Provers</text>
+  <text class="sm" x="536" y="154">split: Key Prover proves key steps,</text>
+  <text class="sm" x="536" y="169">worker the routine and assembly;</text>
+  <text class="sm" x="536" y="184">or a single prover</text>
+  <text class="sm" x="536" y="202">Python check: key blocks intact</text>
+  <path class="ar" d="M460 162 L518 162" marker-end="url(#a3)"/>
+
+  <!-- prechecks -->
+  <rect class="box" x="790" y="126" width="170" height="80" rx="12"/>
+  <text class="lbl" x="806" y="150">Pre-checks</text><text class="sm" x="806" y="168">Python, 0 tokens</text>
+  <text class="sm" x="806" y="186">on rejection: straight to</text><text class="sm" x="806" y="200">REVISE_PROOF (dashed)</text>
+  <path class="ar" d="M730 162 L788 162" marker-end="url(#a3)"/>
+
+  <!-- verification -->
+  <rect class="box" x="700" y="250" width="260" height="84" rx="12" style="stroke:#3ddc84"/>
+  <text class="lbl" x="716" y="274">Verification cascade</text>
+  <text class="sm" x="716" y="294">structural screen → detailed screen</text>
+  <text class="sm" x="716" y="310">→ confirmation at full effort</text>
+  <text class="sm" x="716" y="326">(the only one that can accept)</text>
+  <path class="ar" d="M875 206 L875 248" marker-end="url(#a3)"/>
+
+  <!-- verdict -->
+  <rect class="box" x="760" y="380" width="200" height="56" rx="12"/>
+  <text class="lbl" x="776" y="404">Verdict</text><text class="sm" x="776" y="422">read in Python from the reports</text>
+  <path class="ar" d="M860 334 L860 378" marker-end="url(#a3)"/>
+  <!-- done -->
+  <rect x="790" y="470" width="170" height="40" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
+  <text class="lbl" x="834" y="495" style="fill:#3ddc84">DONE · proof.md</text>
+  <path class="ar ar-ok" d="M875 436 L875 468" marker-end="url(#a3g)"/>
+
+  <!-- regulator -->
+  <rect class="box" x="430" y="380" width="230" height="74" rx="12" style="stroke:#f2b33d"/>
+  <text class="lbl" x="446" y="404">Regulator</text>
+  <text class="sm" x="446" y="424">reads reports and evidence; decides</text>
+  <text class="sm" x="446" y="440">and names the "Failing steps"</text>
+  <path class="ar ar-bad" d="M760 408 L662 408" marker-end="url(#a3r)"/>
+  <text class="sm" x="686" y="400">CONTINUE</text>
+  <path class="ar" d="M800 206 C 780 240, 690 236, 676 290 C 668 330, 656 356, 648 376" style="stroke-dasharray:4 4" marker-end="url(#a3)"/>
+
+  <!-- three loops -->
+  <path class="ar ar-warn" d="M545 380 C 545 300, 625 260, 625 216" marker-end="url(#a3y)"/>
+  <text class="sm" x="555" y="300" text-anchor="end" style="fill:#f2b33d">REVISE_PROOF ≤3</text>
+  <text class="sm" x="552" y="314" text-anchor="end">only the failing steps</text>
+  <path class="ar ar-warn" d="M470 380 C 420 300, 365 260, 365 196" marker-end="url(#a3y)"/>
+  <text class="sm" x="372" y="262" text-anchor="end" style="fill:#f2b33d">REVISE_PLAN ≤2</text>
+  <path class="ar ar-warn" d="M430 430 C 250 430, 115 330, 115 196" marker-end="url(#a3y)"/>
+  <text class="sm" x="210" y="452" style="fill:#f2b33d">REWRITE → new attempt</text>
+  <text class="sm" x="210" y="466">first: strategy judge</text>
+  <text class="sm" x="210" y="480">selection or Orchestrator review</text>
+</g>
+  <text class="sm" x="960" y="636" text-anchor="end">then Stage 2: proof_effort_summary.md</text>
+</svg>
+<div class="cap">Three retry levels. REVISE_PROOF patches only the named steps (patch mode): key steps go back to the Key Prover, routine ones to the worker.</div>
+</div>
+
+<div class="grid">
+  <div class="card"><b>Escalation</b><p>A prover that finds a false or impossible step does not improvise: it posts an
+  <code>escalation</code> with evidence (a counterexample or an obstruction) and the proof goes straight to the regulator.</p></div>
+  <div class="card"><b>Legacy automatic escalation</b><p>In count-limited runs, if the regulator names the same steps in two proofs in a row,
+  the plan is revised instead of trying another proof.</p></div>
+  <div class="card"><b>Robust resume</b><p>A <code>.writing</code> marker redoes an interrupted proof;
+  <code>.key_done</code> avoids repeating key steps already finished.</p></div>
+</div>
 
 <!-- ===================================================================== -->
-<h2 id="map">0 · Master diagram</h2>
-<p>Start at S0 or choose a chapter below. Open the <a href="architecture-map.svg">complete flowchart</a>
+<h2 id="verification">Verification</h2>
+<p>Verification is where the tokens go and where nothing may slip, so it is staged: first cheap filters that can
+only <i>reject</i>, for a defined and located defect; then an independent confirmation at full effort, the only step
+that can accept.</p>
+<div class="fig">
+<svg viewBox="0 0 960 200" width="960">
+  <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
+  <marker id="a4r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ff6b6b"/></marker></defs>
+  <g>
+    <rect class="box" x="10" y="40" width="160" height="70" rx="12"/>
+    <text class="lbl" x="24" y="66">Pre-checks</text><text class="sm" x="24" y="84">altered statement, TODO,</text><text class="sm" x="24" y="98">broken citations, gaps</text>
+    <rect class="box" x="210" y="40" width="170" height="70" rx="12"/>
+    <text class="lbl" x="224" y="66">Structural screen</text><text class="sm" x="224" y="84">low effort · phases 1–5</text><text class="sm" x="224" y="98">integrity, citations, tree</text>
+    <rect class="box" x="420" y="40" width="170" height="70" rx="12"/>
+    <text class="lbl" x="434" y="66">Detailed screen</text><text class="sm" x="434" y="84">low effort · phase 6</text><text class="sm" x="434" y="98">incremental in revisions</text>
+    <rect class="box" x="630" y="40" width="190" height="70" rx="12" style="stroke:#3ddc84"/>
+    <text class="lbl" x="644" y="66">Confirmation</text><text class="sm" x="644" y="84">full effort, everything,</text><text class="sm" x="644" y="98">confirm_passes passes</text>
+    <rect x="860" y="55" width="90" height="40" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
+    <text class="lbl" x="878" y="80" style="fill:#3ddc84">PASS</text>
+    <path class="ar" d="M170 75 L208 75" marker-end="url(#a4)"/><path class="ar" d="M380 75 L418 75" marker-end="url(#a4)"/>
+    <path class="ar" d="M590 75 L628 75" marker-end="url(#a4)"/><path class="ar" d="M820 75 L858 75" marker-end="url(#a4)"/>
+    <path class="ar ar-bad" d="M90 110 L90 150" marker-end="url(#a4r)"/><path class="ar ar-bad" d="M295 110 L295 150" marker-end="url(#a4r)"/>
+    <path class="ar ar-bad" d="M505 110 L505 150" marker-end="url(#a4r)"/><path class="ar ar-bad" d="M725 110 L725 150" marker-end="url(#a4r)"/>
+    <text class="sm" x="20" y="174" style="fill:#ff6b6b">rejections → canonical report → regulator (or REVISE_PROOF straight from the pre-checks)</text>
+    <text class="sm" x="630" y="28">cannot_follow → another pass at escalate_tier</text>
+  </g>
+</svg>
+</div>
+<ul>
+  <li><b>Classified findings</b> (Huang &amp; Yang, IMO 2025): <i>Critical Error</i> or <i>Justification Gap</i>, with location, evidence and the smallest repair. After a gap, the verifier assumes the step and keeps checking.</li>
+  <li><b>Dialogue</b>: the prover answers each finding with FIXED or an argued DISAGREE; the verifier judges it again (Upheld / Withdrawn).</li>
+  <li><b>Deterministic verdict</b> : DONE/CONTINUE is read in Python from the <code>Overall Verdict</code> line and the summary table. A report with no readable verdict never passes.</li>
+  <li><b>Pitfalls</b>: the strategist's map and each judgment add traps specific to the problem to <code>strategies/pitfalls.md</code>, which every verifier gets as a checklist.</li>
+</ul>
+
+<!-- ===================================================================== -->
+<h2 id="strategies">Strategy panel and route choice</h2>
+<p>Before planning, a configurable panel of <b>3 strategists</b> (default <code>count: 3</code>, configurable 1–5;
+<code>count: 1</code> runs a single call) collaborates through three phases: independent parallel ideation from distinct
+mathematical lenses (<i>Structural/Algebraic</i>, <i>Analytic/Combinatorial</i>, <i>Obstruction/Reduction</i>), one
+parallel peer-critique round challenging assumptions and proposing hybrids, and an Orchestrator synthesis writing
+<code>strategies.yaml</code> (with <code>proposed_by</code>, <code>endorsements</code>, <code>dissent</code>),
+<code>pitfalls.md</code>, and a 1-page <code>IDEAS.md</code>.</p>
+<p>In Tight mode, MAP, EXPAND and REFRAME stay pending until the runner validates and publishes a complete map.
+Continue resumes the original attempt before branches choose routes. Saved proposals, matching critiques and
+validated results can be reused. Only a completed REFRAME resets the stagnation window.</p>
+<div class="fig">
+<svg viewBox="0 0 980 400" width="980">
+  <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
+  <marker id="a5v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b48cff"/></marker></defs>
+  <rect class="box" x="20" y="34" width="225" height="84" rx="12" style="stroke:#b48cff"/>
+  <text class="lbl" x="36" y="60">Strategist panel</text><text class="sm" x="36" y="80">ideate (∥) → peer critique (∥)</text><text class="sm" x="36" y="96">→ Orchestrator → strategies.yaml + IDEAS.md</text>
+  <rect class="box" x="290" y="34" width="200" height="84" rx="12"/>
+  <text class="lbl" x="306" y="60">Route choice</text><text class="sm" x="306" y="80">judge keeps VIABLE routes;</text><text class="sm" x="306" y="96">regulator / panel rank picks next</text>
+  <rect class="box" x="535" y="34" width="195" height="84" rx="12" style="stroke:#7aa2ff"/>
+  <text class="lbl" x="551" y="60">Attempt N</text><text class="sm" x="551" y="80">Decomposer → provers →</text><text class="sm" x="551" y="96">verification → regulator</text>
+  <rect class="box" x="775" y="34" width="185" height="84" rx="12" style="stroke:#b48cff"/>
+  <text class="lbl" x="791" y="60">Strategy judge</text><text class="sm" x="791" y="80">REFUTED · BLOCKED</text><text class="sm" x="791" y="96">· VIABLE + gap level</text>
+  <path class="ar" d="M245 76 L288 76" marker-end="url(#a5)"/><path class="ar" d="M490 76 L533 76" marker-end="url(#a5)"/>
+  <path class="ar" d="M730 76 L773 76" marker-end="url(#a5)"/>
+  <path class="ar" d="M867 118 C 867 190, 390 190, 390 120" marker-end="url(#a5)"/>
+  <text class="sm" x="455" y="202">judge verdict + regulator "Next strategy: STn" guide next attempt</text>
+  <!-- expand / reframe -->
+  <rect class="box" x="20" y="240" width="270" height="80" rx="12" style="stroke:#b48cff"/>
+  <text class="lbl" x="36" y="266">EXPAND</text><text class="sm" x="36" y="286">strategies ran out: panel adds new ones,</text>
+  <text class="sm" x="36" y="300">justifies each (differs_from), reads the bank,</text><text class="sm" x="36" y="314">may reopen blocked ones (reopen)</text>
+  <rect class="box" x="320" y="240" width="270" height="80" rx="12" style="stroke:#b48cff"/>
+  <text class="lbl" x="336" y="266">REFRAME</text><text class="sm" x="336" y="286">no progress in 3 judged attempts: names</text>
+  <text class="sm" x="336" y="300">shared assumptions and adds routes</text><text class="sm" x="336" y="314">that drop or reverse them</text>
+  <rect class="box" x="620" y="240" width="340" height="80" rx="12" style="stroke:#f2b33d"/>
+  <text class="lbl" x="636" y="266">Pause (AWAITING_USER)</text><text class="sm" x="636" y="286">no route left. EXHAUSTION_REPORT.md lists the</text>
+  <text class="sm" x="636" y="300">best result and the exact gap per strategy;</text><text class="sm" x="636" y="314">the operator redirects or stops</text>
+  <path class="ar ar-v" d="M155 238 L155 120" marker-end="url(#a5v)"/>
+  <path class="ar ar-v" d="M455 238 C 455 200, 200 200, 180 120" marker-end="url(#a5v)"/>
+  <text class="sm" x="20" y="360">The judge also writes failed approaches (REFUTED / BLOCKED) and strongest partial results to the lemma bank.</text>
+  <text class="sm" x="20" y="378">VIABLE keeps a route available for another round.</text>
+</svg>
+</div>
+<h3>How the next strategy is chosen</h3>
+<ul>
+  <li><b>Independent rounds.</b> QED rotates viable routes across proof families. A route can return under its original ID before the panel adds new routes.</li>
+  <li><b>Residency.</b> Agents can follow useful detours within their role. A <code>qed-finding</code>
+  note records evidence and unresolved questions even when the main assignment remains open.
+  Inspect provisional entries in Routes → Knowledge Bank.</li>
+  <li><b>Family Orchestrator.</b> The root Orchestrator governs spending at every depth. Local Orchestrators choose routes
+  and propose delegations. After judgments and during long repairs the Family Orchestrator checks the original
+  goal, reductions, Teacher lessons, dependencies and outstanding tests. It can authorize a bounded test,
+  pause a child while retaining its slot, or release the branch once the child stops without proof.
+  Renewing a paused investment requires a new review. HITL and quota brakes still apply.
+  See <a href="architecture-map.svg#part11">chapter 11</a> and
+  <a href="research-design.md#spending-decisions">spending decisions</a>.</li>
+  <li><b>SEMINAR.</b> On a stall or at a randomly selected review (10% by default), the Family Orchestrator
+  can convene a <a href="#seminar">family seminar</a>. Normal exploration stays with assigned agents.</li>
+  <li><b>Cartographer and Teacher.</b> The Cartographer records claim dependencies with confidence before
+  strategy work and after decomposition. On a revised or revisited route it compares the old and new
+  obligations, identifies reusable results and reports unresolved gaps directly to the Family Orchestrator
+  via the Board. The Orchestrator weighs this advice at its next review. The Teacher collects lessons and retrieves evidence from attached
+  projects. Each proof still has to justify its local assumptions.</li>
+  <li><b>Connector (default).</b> A private monitor compares saved findings with other strategies’ precise gaps. A match needs exact evidence, a mechanism and a test. The Orchestrator can dismiss, bookmark, investigate or return. An active recipient receives a lead. Switching requires HITL approval when enabled. A detour pauses the source attempt. Before assigning the branch another route, the Orchestrator can resume saved work for free or defer with a reason. The Connector switch in Research and quota controls new alerts independently of these decisions.</li>
+  <li><b>Orchestrator checkpoint.</b> Before either REFRAME or EXPAND, the Orchestrator reviews eligible gaps and bookmarks. A new mechanism can justify returning to a route. Explicit panel requests proceed. Both panel modes can add strategies.</li>
+  <li><b>Optional cross-pollination.</b> Both routes need a judge’s report with a concrete result and a precise gap. The next plan can test the other route’s idea. A blocked route needs a new mechanism and a first test from the Orchestrator, with approval in HITL. The Orchestrator may instead <a href="#subprojects">delegate the missing theorem</a>.</li>
+  <li><b>Progress tracking:</b> <code>selection.py</code> still records best-proof verified progress (including <code>1.0</code> on verified proofs) for stagnation detection and UI cards.</li>
+</ul>
+
+<!-- ===================================================================== -->
+<h2 id="branches">Parallel branches</h2>
+<p>With <code>parallel.branches &gt; 1</code> several proof lines run at once, each with its own strategy.
+Attempt numbers stay global, so folders, bank, strategy assignment and resume do not change:
+a branch is the ordered list of the attempts it gets (<code>decomposition/branches.json</code>).</p>
+<div class="fig">
+<svg viewBox="0 0 960 210" width="960">
+  <defs><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker></defs>
+  <text class="zt" x="20" y="48">b1</text><text class="zt" x="20" y="108">b2</text><text class="zt" x="20" y="168">b3</text>
+  <g>
+    <rect x="60" y="30" width="120" height="30" rx="8" fill="rgba(122,162,255,.15)" stroke="#7aa2ff"/><text class="sm" x="74" y="50" style="fill:#cdd6f4">attempt 1 · ST1</text>
+    <rect x="200" y="30" width="120" height="30" rx="8" fill="rgba(122,162,255,.15)" stroke="#7aa2ff"/><text class="sm" x="214" y="50" style="fill:#cdd6f4">attempt 4 · ST1</text>
+    <rect x="340" y="30" width="120" height="30" rx="8" fill="rgba(122,162,255,.15)" stroke="#7aa2ff"/><text class="sm" x="354" y="50" style="fill:#cdd6f4">attempt 6 · ST4</text>
+    <rect x="60" y="90" width="120" height="30" rx="8" fill="rgba(79,209,197,.15)" stroke="#4fd1c5"/><text class="sm" x="74" y="110" style="fill:#cdd6f4">attempt 2 · ST2</text>
+    <rect x="200" y="90" width="200" height="30" rx="8" fill="rgba(61,220,132,.2)" stroke="#3ddc84"/><text class="sm" x="214" y="110" style="fill:#3ddc84">attempt 5 · ST2 → verified</text>
+    <rect x="60" y="150" width="120" height="30" rx="8" fill="rgba(180,140,255,.15)" stroke="#b48cff"/><text class="sm" x="74" y="170" style="fill:#cdd6f4">attempt 3 · ST3</text>
+    <rect x="200" y="150" width="120" height="30" rx="8" fill="rgba(180,140,255,.15)" stroke="#b48cff" style="stroke-dasharray:4 3"/><text class="sm" x="214" y="170">cancelled</text>
+    <path class="ar" d="M400 105 C 470 105, 470 60, 470 60" style="stroke:#3ddc84" marker-end="url(#a6)"/>
+    <text class="sm" x="480" y="72">the first verified proof stops the others:</text>
+    <text class="sm" x="480" y="88">model_runner kills each CLI's process tree</text>
+    <text class="sm" x="480" y="124">max_concurrent_agents caps simultaneous calls</text>
+    <text class="sm" x="480" y="140">plan history follows the route, board cursors follow the branch</text>
+    <text class="sm" x="480" y="164">each strategy keeps its bank entries across branches</text>
+    <text class="sm" x="480" y="180">optional exchange on a later plan after both routes qualify</text>
+  </g>
+</svg>
+</div>
+<h2 id="blocked">Delegating a blocked step</h2>
+<p>The judge must mark the latest attempt <code>BLOCKED</code> and show that proving the named step
+would resolve nearly all remaining mathematical difficulty. The Harness checks that the plan connects
+the step to GOAL. On this path only the <b>Orchestrator</b> (<code>@orchestrator</code>) can request a child.
+The Orchestrator independently explains how the theorem would finish the strategy, what checks remain and why
+cheaper repairs failed. Direct requests and HITL approvals require the same evidence. If the reduction
+is unclear or other major problems remain, the branch tries another strategy and keeps the judgment for later.</p>
+<div class="fig delegation">
+  <b>Example · two independent branches</b>
+  <ul>
+    <li><span class="tag t-l">b1 · ST1</span> waits for the selection lemma at STEP8
+      <ul><li><span class="tag t-a">Child</span> works on the selection lemma and waits for a smaller claim
+        <ul><li><span class="tag t-w">Grandchild</span> investigates the smaller claim</li></ul>
+      </li></ul>
+    </li>
+    <li><span class="tag t-w">b2 · ST2</span> keeps working while b1 waits</li>
+  </ul>
+  <div class="cap">Requests travel down the tree. Each verified proof returns to its immediate parent for checking.</div>
+</div>
+<p>A child uses its parent’s strategy slot. With one slot, an active parent call finishes
+before the child starts. Even a newer strategy on that branch waits until the delegated theorem
+is evaluated or released. Other configured branches can run. Nested delegations use the same
+slot in turn. Board replies and final writeups are separate.</p>
+<p>A waiting branch frees its model slot. Each Tight child inherits the full parent panel with its seat models and efforts.
+The strategists propose and critique ideas in parallel. The Orchestrator synthesizes the map. The child then
+tries one strategy at a time. Each Orchestrator reviews further spending. A proof or verified
+counterexample can end the search early.</p>
+<p>When the child runs out of eligible strategies, the Harness copies its partial results and gaps to the parent
+and alerts the parent Orchestrator. Genuine exhaustion in Auto releases the slot with the lemma unproved. If either project uses HITL,
+the parent branch waits for the operator to continue or stop the child.</p>
+<p>The child receives the parent’s context. It gets the exact theorem, the Orchestrator’s brief, the original plan, the judgment
+and evidence from the failed attempt. The parent checks the returned statement and proof before use
+and must still verify its own result. A failed or declined request lets the branch move on.</p>
+<p>For an earlier blocker, send <code>/subproject ST1 STEP8</code> to <code>@orchestrator</code> with
+<b>Ask &amp; Reply Now</b> on the Board. Substitute your own IDs. An explicit instruction to spawn
+a subproject follows the same approval rules. If a newer assignment already occupies the branch, <b>Revisit</b>
+prioritizes the historical strategy for the next free assignment.</p>
+<h2 id="steering">Steering and recovery</h2>
+<p>The Orchestrator can choose a branch and switch strategies or retire a route on request or after an exceptional finding.
+HITL requires approval on that branch. Auto respects the current budget and delegated slots. Branch count
+and panel size are live settings.</p>
+<p>Continue on the parent restores the attached projects that shared its Safe Stop. Each uses its saved
+branch cursor. A panel resumes unfinished proposals and reviews before the Orchestrator synthesizes the map.</p>
+<p>The Orchestrator can keep the current route, allow rotation or select a named alternative. A user can park one strategy
+and select another on that branch. Returning to a paused strategy restores its checkpoint. A parent can
+retry an unproved child on a chosen strategy once its slot is free.
+A branch crash asks surviving workers to checkpoint. The Harness requests Safe Stop across the attached
+tree when a runner crashes or disappears. Continue resumes from the last saved work.</p>
+<h2 id="reframe">REFRAME and the research review</h2>
+<p>Tight REFRAME combines independent proposals and critiques with a Decomposer audit of the
+overall research program. Synthesis compares the proposed mechanisms with the necessary and sufficient
+conditions. The default trigger is three judged attempts that fail to beat the previous best.
+An explicit request can also convene the panel. Existing attempts keep their place.</p>
+<p>At a route transition, an untried route takes precedence over giving up.
+In Tight's research review, a proposed pause is replaced by the first unused rescue step, with
+fixed participants: an interview with the Teacher and Key Prover, then a pollination of three peers,
+then a seminar if two or more contributors are eligible. Human approval gates and quota brakes remain in force.
+See <a href="architecture-map.svg#part11">chapter 11</a> for the research decisions of a mapped Tight project.</p>
+<h2 id="map">Master diagram</h2>
+<p>The master diagram follows a Tight run from setup to a verified proof. Hybrid has its own <a href="hybrid-map.svg">decision map</a> in its tab; Loose has no diagram. Start at S0 or choose a chapter below. Open the <a href="architecture-map.svg">complete flowchart</a>
 to follow the links across chapters. Arrows show the order of work and dashed lines carry evidence or control requests.</p>
 <div class="chapter-reader" id="chapter-reader">
   <div class="chapter-tabs" role="group" aria-label="Choose a chapter"></div>
   <a class="chapter-sheet" href="architecture-map.svg#part1">
-    <img src="architecture-map.svg" width="1562" height="13327" alt="Open chapter 1 of the run flowchart">
+    <img src="architecture-map.svg" width="1562" height="18880" alt="Open chapter 1 of the run flowchart">
   </a>
   <div class="chapter-actions">
     <button type="button" disabled>← Previous</button>
@@ -142,54 +581,153 @@ to follow the links across chapters. Arrows show the order of work and dashed li
     <button type="button">Next →</button>
   </div>
 </div>
-<script>
-(() => {
-  const root = document.getElementById('chapter-reader');
-  const tabs = root.querySelector('.chapter-tabs');
-  const sheet = root.querySelector('.chapter-sheet');
-  const image = sheet.querySelector('img');
-  const detail = root.querySelector('.chapter-actions a');
-  const [previous, next] = root.querySelectorAll('.chapter-actions button');
-  const chapters = [
-    ['Project setup',458], ['Strategy map',1726], ['Proof attempt',2994],
-    ['Full verification',4262], ['Regulator',5254], ['Route choice',6246],
-    ['Subprojects',7514], ['Connector',8230], ['Knowledge Bank',9498], ['Outcomes & stops',10766], ['Research decisions',12034]
-  ];
-  let current = 0;
-  function show(index) {
-    current = index;
-    const [name, top] = chapters[index];
-    const bottom = (chapters[index+1]?.[1] ?? 13302) - 53;
-    sheet.style.aspectRatio = image.getAttribute('width') + ' / ' + (bottom - top + 24);
-    image.style.transform = 'translateY(-' + (100 * (top - 12) / Number(image.getAttribute('height'))) + '%)';
-    image.alt = 'Open the ' + name + ' flowchart at full size';
-    detail.textContent = 'Open chapter ' + (index+1) + ' in the full map';
-    detail.href = sheet.href = 'architecture-map.svg#part' + (index+1);
-    previous.disabled = index === 0;
-    next.disabled = index === chapters.length - 1;
-    Array.from(tabs.children).forEach((b,i) => b.setAttribute('aria-pressed', String(i === index)));
-  }
-  chapters.forEach(([name],i) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = String(i+1).padStart(2,'0') + '  ' + name;
-    b.onclick = () => show(i);
-    tabs.append(b);
-  });
-  function step(delta) {
-    show(current + delta);
-    root.scrollIntoView({block: 'start'});
-    tabs.children[current].focus({preventScroll: true});
-  }
-  previous.onclick = () => step(-1);
-  next.onclick = () => step(1);
-  show(0);
-})();
-</script>
-<p>Read <a href="research-design.md">Research decisions</a> for the Chair’s allocation rules,
+<p>Read <a href="research-design.md">Research decisions</a> for the Orchestrator’s allocation rules,
 or jump to <a href="#memory">the Knowledge Bank and Brief</a> and <a href="#seminar">SEMINAR</a>.</p>
 
-<h2 id="overview">1 · Overview</h2>
+</section>
+<section id="hybrid">
+<header class="intro">
+  <div class="eyebrow">Hybrid mode</div>
+  <h2>Research as an institution</h2>
+<p class="lede">The Board holds persistent questions. Researchers choose how to pursue them. An Orchestrator coordinates competing work and independent reviewers determine what the evidence establishes.</p>
+<div class="jumplinks"><a href="hybrid.html">Hybrid guide</a><a href="hybrid-institution.md">Design notebook</a><a href="#journal">Recovery</a></div>
+</header><h2 id="hybrid-chair">The Hybrid research map</h2>
+<div class="chapter-reader hmap">
+  <div class="chapter-tabs" role="group" aria-label="Hybrid diagram sections"></div>
+  <a class="chapter-sheet" href="hybrid-map.svg"><img width="1440" height="3520" src="hybrid-map.svg" alt="Hybrid research architecture"></a>
+  <div class="chapter-actions">
+    <button type="button" disabled>← Previous</button>
+    <a href="hybrid-map.svg" aria-live="polite">Open full Hybrid diagram</a>
+    <button type="button">Next →</button>
+  </div>
+</div>
+<h2 id="actions">Research across the family</h2>
+<p>Post a question once and return to it when the evidence changes. The first sitting starts from the theorem and human Brief. There is no required opening panel. Each researcher can take the initiative in Auto. Calls wait for available family capacity. HITL holds individual actions for human decisions.</p>
+<div class="scroll"><table><thead><tr><th>Need</th><th>Action</th><th>Result</th></tr></thead><tbody>
+<tr id="independent"><td>A fresh perspective</td><td><code>strategize --independent</code></td><td>A separate Strategist reads the theorem and verified facts without prior judgements.</td></tr>
+<tr><td>A conversation</td><td><code>ask @teacher --wait</code> or <code>invite</code></td><td>A reply can resume a suspended conversation. Its colleague remains available for other questions.</td></tr>
+<tr><td>Other approaches</td><td>Interview, pollinate or <code>thread open seminar</code></td><td>Named interviews, random peers, or brief talks followed by optional questions and shared Coffee.</td></tr>
+<tr><td>An investigation</td><td><code>start investigation</code></td><td>A persistent colleague can save notes, return evidence or park the work.</td></tr>
+<tr><td>A separate theorem</td><td><code>start project --mode hybrid</code> or <code>prove</code></td><td>A child can use Tight, Hybrid or Loose. A proof request uses Tight. A returned result retains its scope.</td></tr>
+<tr><td>Original goal</td><td><code>pipeline</code> or <code>submit</code></td><td>Run the Tight pipeline or submit a complete argument to independent structural and detailed checks.</td></tr>
+</tbody></table></div>
+<h2 id="journal">Sittings, records and recovery</h2>
+<p>Each project has its own research programme. The Family Orchestrator sees competing work and can prioritize, request a checkpoint, park, resume or redirect it. The family shares execution slots and quota brakes. Waiting consumes no slot. A personal interest can occupy spare capacity until requested work needs it.</p>
+<p>The approval inbox lists each action, its initiator and revision. In HITL the director can also join as a researcher, announce interests, receive invitations and contribute on the Board. Only a director action or an approval control carries human authority.</p>
+<p id="questions">The Evidence extractor preserves scoped claims and failures. The Cartographer maps dependencies. The Connector revisits old obstacles. The Teacher maintains a family account. Strategists can question the programme when evidence changes. A separate verification verdict records exactly what was checked.</p>
+<p id="events">The dispatcher tracks messages, waiting conversations, execution IDs and receipts in <code>research/hybrid/</code>. Continue reconciles saved turns and decisions. The transition to idle opens one sitting. A pause needs a reason, Board notice and interim report. An awaited event needs a source.</p>
+<p>After acceptance, the Teacher consolidates the research report and open questions. The Methodologist reviews evidence of lost work, delays and coordination problems. The human can pursue a generalization separately while preserving the original proof.</p>
+<h2 id="hybrid-commands">Commands and turns</h2>
+<p>Every colleague, including the Orchestrator, works in turns. A turn answers with fenced <code>qed</code> blocks, one command per fence. The same grammar serves lookups, conversation, research and records.</p>
+<div class="scroll"><table><thead><tr><th>Kind</th><th>Commands</th><th>Effect</th></tr></thead><tbody>
+<tr><td>Lookups</td><td><code>who</code> <code>board</code> <code>knowledge</code> <code>graph</code> <code>projects</code> <code>history</code> <code>status</code> <code>help</code></td><td>Answered from local records on the next turn. No colleague call.</td></tr>
+<tr><td>Conversation</td><td><code>post</code> <code>ask</code> <code>invite</code> <code>reply</code> <code>ack</code> <code>wait</code> <code>cancel</code> <code>escalate</code> <code>cannot-follow</code></td><td>Board messages. <code>ask --wait</code> and <code>wait</code> release the slot until the answer arrives.</td></tr>
+<tr><td>Threads</td><td><code>thread open discussion|interview|pollination|seminar</code>, <code>thread close|reopen</code></td><td>Multi-colleague conversations. HITL reviews a Seminar first.</td></tr>
+<tr><td>Work</td><td><code>start investigation</code> <code>start project</code> <code>volunteer</code> <code>park</code> <code>resume</code> <code>pipeline</code> <code>prove</code></td><td>Delegated work with its own execution ID. <code>pipeline</code> runs Tight on the theorem; <code>prove</code> opens a Tight child.</td></tr>
+<tr><td>Private checks</td><td><code>verify</code> <code>adversarial</code> <code>decompose</code> <code>strategize</code> <code>literature</code></td><td>Results return to the caller. Only <code>verify</code> changes a Bank status.</td></tr>
+<tr><td>Records</td><td><code>note</code> <code>finding</code> <code>checkpoint</code> <code>observe</code> <code>python</code> <code>sql</code></td><td>A notebook page, a scoped claim, a handoff, a note for the Methodologist, or a computation.</td></tr>
+<tr><td>Orchestrator only</td><td><code>prioritize</code> <code>redirect</code> <code>submit</code> <code>report</code> <code>pause</code> <code>end-sitting</code></td><td>Programme decisions. <code>submit</code> sends a complete proof to independent structural and detailed checks.</td></tr>
+</tbody></table></div>
+<p>Each prompt has three parts: the question with its material, what answers it, and a reference section with the handbook. The material counts the Board messages to the colleague's address or role (<code>mail</code> pages through them 30 at a time), with its notebook and recent family results. The Orchestrator also sees the running work and, only when it changed since the previous sitting or may be stale, the Teacher's account; Tight's state is a lookup (<code>context tight</code>). While a turn runs, a colleague with a shell can read new mail and send nonblocking messages through its live mailbox (<code>inbox.json</code>). It lists every message that arrived during the turn with its delivery receipt, and the prompt asks the agent to check it at the start, regularly while working and before replying. Tight and Loose agents that Hybrid runs read only this mailbox. The effect of every command is saved under its own receipt, so Continue never repeats it. A reply without <code>qed</code> blocks is read with the older <code>board-post</code> protocol.</p>
+<h2 id="hybrid-delivery">How a message reaches a colleague</h2>
+<p>The dispatcher reads new Board messages in order from a saved cursor. For each addressed colleague it keeps one delivery receipt: <i>pending</i>, then <i>delivered</i> when a turn starts with it, then <i>acknowledged</i> or <i>answered</i>. Withdrawing a request cancels its receipt, but an answered receipt stays answered.</p>
+<ul>
+  <li>A question, request or escalation to a colleague becomes a turn for that colleague, ranked behind director messages and ahead of ordinary mail.</li>
+  <li>A message to the Orchestrator wakes it instead. Urgent messages, escalations and director messages wake it at once.</li>
+  <li>Unaddressed posts and research records go to the Evidence extractor, which can preserve scoped claims for the Bank.</li>
+</ul>
+<p>Activity can post guidance, request a decision or ask for a handoff.
+The decision has its own message file. The runner includes outstanding messages on
+follow-up turns and records acknowledgements. No timer forces a decision. The
+Methodologist can compare reported work and tool requests across turns.</p>
+<h2 id="hybrid-pause">Waits, pauses and upgrades</h2>
+<p>The Harness never replaces a Hybrid pause (<a href="adr/0002-no-pause-ladder.md">ADR 0002</a>). When nothing is in progress and nothing is awaited, the Orchestrator is woken once. Ending that sitting must then name an event to await (<code>end-sitting --await human|provider|M1|I…</code>) or be a pause. A pause explains why the other actions cannot change the evidence now, posts a Board notice and writes an interim report. It lasts until Continue.</p>
+<p>A run from before the current dispatcher keeps its numbered journal. On the first Continue, a proof accepted under the old journal still ends the run after the same consistency checks. An unfinished old action is retired with a note, and the Orchestrator can ask for it again. <code>code/migrate_hybrid.py</code> previews and records this migration offline.</p>
+<h2 id="hybrid-loop">What brings a colleague back?</h2><p>A relevant reply restores the suspended conversation. A discovery can prompt a new transfer or a fresh reading. Opening the <a href="hybrid-map.svg#part4">memory chapter</a> shows how the same result reaches different colleagues.</p></section>
+<section id="loose">
+<header class="intro">
+  <div class="eyebrow">Loose mode</div>
+  <h2>Follow the prover’s investigation</h2>
+  <p class="lede">The Key Prover directs the search within a continuing session. It can compute examples, ask for help and revise its approach. A fresh referee independently checks the complete manuscript.</p>
+  <ol class="path">
+    <li><span>01</span><b>Start</b>Read the theorem, Brief and optional strategy ideas.</li>
+    <li><span>02</span><b>Investigate</b>Try constructions, test assumptions and consult specialists.</li>
+    <li><span>03</span><b>Submit</b>Save a complete candidate for independent review.</li>
+    <li><span>04</span><b>Revise</b>Use the referee’s objections or pass the proof to writeup.</li>
+  </ol>
+  <p class="resume"><b>On resume</b> · Continue reads the lead’s saved session. Older parallel runs retain their drafts and resume main or b1. If a draft already awaits verification, the referee can pick it up directly.</p>
+  <div class="jumplinks"><a href="#session">Referee loop</a>
+    <a href="#requests">Requesting help</a>
+    <a href="#workspace">Files &amp; recovery</a>
+    <a href="#memory">Knowledge Bank</a></div>
+</header>
+<h2 id="session">The session and the referee</h2>
+<p>Optional brainstorming produces ideas in <code>strategies/IDEAS.md</code>. The lead chooses a line of inquiry and submits its draft. A fresh verifier checks the argument. On failure, the lead receives the critique and has another opportunity to revise within the configured limits.</p>
+<div class="fig">
+<svg viewBox="0 0 980 284" width="980">
+  <defs>
+    <marker id="al" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
+    <marker id="alg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3ddc84"/></marker>
+    <marker id="aly" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b33d"/></marker>
+  </defs>
+  <rect class="box" x="10" y="28" width="210" height="80" rx="12" style="stroke:#b48cff"/>
+  <text class="zt" x="24" y="49">OPTIONAL STAGE 0</text>
+  <text class="lbl" x="24" y="70">Strategist brainstorm</text>
+  <text class="sm" x="24" y="88">strategies/IDEAS.md</text>
+  <text class="sm" x="24" y="102">(read-only inspiration)</text>
+
+  <rect class="box" x="260" y="20" width="270" height="96" rx="12" style="stroke:#4fd1c5"/>
+  <text class="zt" x="276" y="42">STAGE 1 · WARM SESSION</text>
+  <text class="lbl" x="276" y="64">Key Prover session</text>
+  <text class="sm" x="276" y="84">One lead · shared consultations</text>
+  <text class="sm" x="276" y="100">prompts/guides/loose_math.md</text>
+
+  <rect class="box" x="575" y="24" width="225" height="88" rx="12" style="stroke:#3ddc84"/>
+  <text class="zt" x="590" y="46">STAGE 1b · REFEREE GATE</text>
+  <text class="lbl" x="590" y="68">Independent verifier</text>
+  <text class="sm" x="590" y="88">fresh context · independent check</text>
+  <text class="sm" x="590" y="102">up to max_verify_rounds</text>
+
+  <rect x="840" y="44" width="130" height="48" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
+  <text class="lbl" x="862" y="73" style="fill:#3ddc84">Stage 1.5 → 2</text>
+
+  <rect class="box" x="165" y="188" width="380" height="78" rx="12" style="stroke:#7aa2ff"/>
+  <text class="zt" x="181" y="210">DIRECT TOOLS + CONCURRENT SQLITE DB</text>
+  <text class="sm" x="181" y="230">Bash (Python/SymPy/Z3/Sage) · WebSearch · Files</text>
+  <text class="sm" x="181" y="248">live inbox: sql (WAL workspace.db) · verify --draft · finding · checkpoint</text>
+
+  <path class="ar" d="M220 68 L258 68" marker-end="url(#al)" style="stroke-dasharray:4 4"/>
+  <path class="ar" d="M530 68 L573 68" marker-end="url(#al)"/>
+  <path class="ar ar-ok" d="M800 68 L838 68" marker-end="url(#alg)"/>
+  <text class="sm" x="806" y="58" style="fill:#3ddc84">PASS</text>
+  <path class="ar ar-warn" d="M688 112 C 688 148, 495 148, 455 118" marker-end="url(#aly)"/>
+  <text class="sm" x="572" y="164" text-anchor="middle" style="fill:#f2b33d">FAIL → revise using the referee report</text>
+  <path class="ar" d="M355 116 L355 186" marker-start="url(#al)" marker-end="url(#al)"/>
+</svg>
+<div class="cap">The Key Prover can share notes, computations and experiments with its helpers through the SQLite workspace.</div>
+</div>
+
+<!-- ===================================================================== -->
+<h2 id="requests">Calling in help</h2>
+<p>One branch can use a specialist without changing its project mode. The lead can consult the Teacher, request DECOMPOSE or STRATEGIZE advice, ask for a lemma check or challenge, and enlist helpers. Ordinary experiments in scope stay with the prover.</p>
+<table>
+<tr><th>Need</th><th>What the Key Prover can request</th><th>What happens next</th></tr>
+<tr><td>Context</td><td>A survey or strategy map.</td><td>The lead reads the evidence and chooses its next move.</td></tr>
+<tr><td>Structured work</td><td>A plan, a proof attempt, a draft check, a Regulator assessment or a Tight pipeline pass through <code>qed-tight</code>.</td><td>The branch saves the request and returns the result to the same round. The final manuscript still needs the Loose referee.</td></tr>
+<tr><td>Longer research</td><td>A scoped investigation or a linked subproject in Tight, Hybrid or Loose.</td><td>Family approval and capacity checks apply. A child keeps its own workspace and can return a proof or provisional evidence.</td></tr>
+</table>
+<h2 id="workspace">Workspace and recovery</h2>
+<p>Each branch keeps its own draft, referee reports and session state. The project can run several sessions at once. They can use Python and share an optional SQLite workspace at <code>loose/workspace.db</code>. A database entry has no proof status. Use the <a href="#memory">Knowledge Bank</a> for findings the family should be able to retrieve.</p>
+<p><code>loose/state.json</code> records completed rounds, pending checks and provider session information. The Harness resumes the provider session when available. If the session cannot be restored, the files and saved notes provide continuity. In HITL the Harness can pause before the next revision.</p>
+<p>The loop respects <code>loose.max_verify_rounds</code>, configured cost limits and quota brakes. If multiple branches are active, the Harness coordinates their shutdown before publishing the winning proof. An accepted manuscript proceeds to <a href="#stages">writeup</a>.</p>
+</section>
+<div class="reference">
+<div class="eyebrow">Shared reference · all three modes</div>
+<p>Everything below applies to every mode unless a paragraph names one. Each mode's own mechanics are in its tab above.</p>
+<p>All three modes use one dispatcher for research, Board discussions, approval requests, family call slots and Teacher reports. Tight follows its saved stage, Hybrid convenes the Orchestrator and Loose resumes one Key Prover. Switching preserves the Brief, notebooks, evidence and family links. Unfinished work from the previous mode stays parked until you return.</p>
+<div class="jumplinks"><a href="#subprojects">Subprojects</a><a href="#memory">Knowledge Bank</a><a href="#roles">Agent categories</a><a href="#limits">Quota recovery</a></div>
+</div>
+<h2 id="overview">Overview</h2>
 <p>Three layers. The <b>interface</b> (<code>ui/server.py</code> Starlette + Uvicorn + Watchdog WebSocket serving
 the compiled React 19 + Vite SPA at <code>localhost:8501</code>) creates projects, streams live file changes, and
 controls runs. Each <b>project</b> is a self-contained folder with <code>problem.tex</code>; everything produced by a
@@ -239,11 +777,15 @@ run lives inside it (including Loose Mode's WAL SQLite workspace <code>loose/wor
   <rect class="box" x="680" y="52" width="270" height="50" rx="10"/>
   <text class="lbl" x="696" y="74">run.sh → smoke_test.py</text><text class="sm" x="696" y="90">checks prompts and CLIs before spending</text>
   <rect class="box" x="680" y="114" width="270" height="50" rx="10"/>
-  <text class="lbl" x="696" y="136">pipeline.py</text><text class="sm" x="696" y="152">stages 0 · 1 (Tight/Loose) · 1.5 · 2</text>
-  <rect class="box" x="680" y="176" width="130" height="68" rx="10" style="stroke:#7aa2ff"/>
-  <text class="lbl" x="692" y="198">Tight mode</text><text class="sm" x="692" y="216">decomp_prover</text><text class="sm" x="692" y="232">panel · cascade</text>
-  <rect class="box" x="820" y="176" width="130" height="68" rx="10" style="stroke:#4fd1c5"/>
-  <text class="lbl" x="832" y="198">Loose mode</text><text class="sm" x="832" y="216">loose_prover</text><text class="sm" x="832" y="232">qed_tool · DB</text>
+  <text class="lbl" x="696" y="136">pipeline.py</text><text class="sm" x="696" y="152">Tight · Hybrid · Loose → writeup</text>
+  <rect class="box" x="680" y="176" width="84" height="68" rx="9" style="stroke:#90bcff"/>
+  <rect class="box" x="773" y="176" width="84" height="68" rx="9" style="stroke:#5fdac6"/>
+  <rect class="box" x="866" y="176" width="84" height="68" rx="9" style="stroke:#c9abff"/>
+  <g text-anchor="middle">
+    <text class="lbl" x="722" y="200">Tight</text><text class="sm" x="722" y="222">Proof plan</text>
+    <text class="lbl" x="815" y="200">Hybrid</text><text class="sm" x="815" y="222">Sittings</text>
+    <text class="lbl" x="908" y="200">Loose</text><text class="sm" x="908" y="222">Session</text>
+  </g>
   <rect class="box" x="680" y="256" width="130" height="46" rx="10"/>
   <text class="lbl" x="694" y="276">proof_writeup</text><text class="sm" x="694" y="292">polish + verify</text>
   <rect class="box" x="820" y="256" width="130" height="46" rx="10"/>
@@ -277,26 +819,28 @@ run lives inside it (including Loose Mode's WAL SQLite workspace <code>loose/wor
 </div>
 
 <!-- ===================================================================== -->
-<h2 id="stages">2 · Pipeline stages &amp; proof writeup</h2>
-<p><code>run.sh</code> runs a smoke test (<code>QED_SKIP_LIVE_SMOKE=1</code> skips it), copies guidance into the folder,
-and invokes <code>pipeline.py</code>. Depending on <code>prover.mode</code> (<code>tight</code> or <code>loose</code>),
-Stage 1 runs either the structured decomposition factory or an unhobbled Loose Mode session. Whenever Stage 1 verifies
-a proof, <b>Stage 1.5 (Proof Writeup &amp; Simplification)</b> strips harness scaffolding, inlines cited bank lemmas,
-polishes the exposition into <code>proof_polished.md</code> (+ <code>proof.tex</code>), and verifies the simplified proof
-before safely promoting it to <code>proof.md</code>.</p>
+<h2 id="stages">Pipeline stages &amp; proof writeup</h2>
+<p>The Harness routes proof search through <code>pipeline.py</code>. The three tabs correspond to the following settings in a saved project.</p>
+<table>
+<tr><th>Mode</th><th>Configuration</th><th>Entry point</th></tr>
+<tr><td><a href="#tight">Tight</a></td><td><code>prover.mode: tight</code> with <code>chair_led</code> off</td><td>Survey if needed, then structured proof search.</td></tr>
+<tr><td><a href="#hybrid">Hybrid</a></td><td><code>prover.mode: tight</code>, Strategists enabled and <code>decomposition.research.chair_led: true</code></td><td>Orchestrator sittings and colleague turns of <code>qed</code> commands. They can request a survey or a Tight pass. The separate <code>research.hybrid</code> option controls bounded research.</td></tr>
+<tr><td><a href="#loose">Loose</a></td><td><code>prover.mode: loose</code></td><td>Optional brainstorming, followed by a persistent Key Prover session per branch.</td></tr>
+</table>
+<p>After an accepted proof, the writeup stage can simplify the exposition, inline local lemma citations and export LaTeX. A fresh verifier must accept the polished version before it replaces the verified original.</p>
 <div class="fig">
 <svg viewBox="0 0 980 164" width="980">
   <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker></defs>
   <rect class="box" x="10" y="32" width="195" height="96" rx="12"/>
-  <text class="zt" x="24" y="54">STAGE 0 (TIGHT)</text>
+  <text class="zt" x="24" y="54">SURVEY</text>
   <text class="lbl" x="24" y="76">Literature survey</text>
-  <text class="sm" x="24" y="96">related_info/ + digest</text>
-  <text class="sm" x="24" y="112">(skipped in Loose Mode)</text>
+  <text class="sm" x="24" y="96">Tight · when needed</text>
+  <text class="sm" x="24" y="112">Hybrid · on request</text>
   <rect class="box" x="235" y="32" width="245" height="96" rx="12" style="stroke:#7aa2ff"/>
-  <text class="zt" x="250" y="54">STAGE 1 · TIGHT OR LOOSE</text>
-  <text class="lbl" x="250" y="76">Proof search &amp; verification</text>
-  <text class="sm" x="250" y="96">Tight: panel → plan → cascade</text>
-  <text class="sm" x="250" y="112">Loose: tools + SQLite DB → referee</text>
+  <text class="zt" x="250" y="54">STAGE 1 · PROOF SEARCH</text>
+  <text class="lbl" x="250" y="76">Tight · structured pipeline</text>
+  <text class="sm" x="250" y="96">Hybrid · sittings and turns</text>
+  <text class="sm" x="250" y="112">Loose · Key Prover and referee</text>
   <rect class="box" x="510" y="32" width="245" height="96" rx="12" style="stroke:#3ddc84"/>
   <text class="zt" x="524" y="54">STAGE 1.5 · ON PASS</text>
   <text class="lbl" x="524" y="76">Writeup &amp; simplification</text>
@@ -315,395 +859,49 @@ before safely promoting it to <code>proof.md</code>.</p>
 </div>
 
 <!-- ===================================================================== -->
-<h2 id="cycle">3 · The proof cycle (stage 1)</h2>
-<p>Each <b>attempt</b> pursues one strategy from the map. Within an attempt, the <b>Decomposer</b> writes a
-plan (<code>decomposition.yaml</code>: lemmas, key propositions, dependencies); the <b>provers</b> write the proof;
-<b>verification</b> judges it; and if it fails, the <b>regulator</b> picks one of three retry levels.
-The Chair reviews every mapped Tight project, including saved projects. Plan, revision and proof numbers record history. Weekly reserves are configured per model.</p>
-
-<div class="fig">
-<svg viewBox="0 0 980 660" width="980">
-  <defs>
-    <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
-    <marker id="a3g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3ddc84"/></marker>
-    <marker id="a3r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ff6b6b"/></marker>
-    <marker id="a3y" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b33d"/></marker>
-    <marker id="a3v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b48cff"/></marker>
-  </defs>
-  <!-- entry: problem, literature survey, easy path -->
-  <rect class="box" x="20" y="24" width="150" height="50" rx="12"/>
-  <text class="lbl" x="36" y="47">problem.tex</text><text class="sm" x="36" y="64">the theorem</text>
-  <rect class="box" x="250" y="24" width="250" height="50" rx="12" style="stroke:#4fd1c5"/>
-  <text class="zt" x="266" y="44">STAGE 0</text>
-  <text class="lbl" x="330" y="45">Literature survey</text><text class="sm" x="266" y="64">difficulty, related work, a short digest</text>
-  <path class="ar" d="M170 49 L248 49" marker-end="url(#a3)"/>
-  <rect x="610" y="29" width="350" height="40" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
-  <text class="sm" x="628" y="54" style="fill:#3ddc84">easy: the survey writes proof.md and the run ends</text>
-  <path class="ar ar-ok" d="M500 49 L608 49" marker-end="url(#a3g)"/>
-  <text class="sm" x="530" y="42" style="fill:#3ddc84">easy</text>
-  <path class="ar" d="M290 74 C 290 104, 115 96, 115 128" marker-end="url(#a3)"/>
-  <text class="sm" x="300" y="96">medium / hard</text>
-  <text class="zt" x="250" y="124">STAGE 1</text>
-  <g transform="translate(0,100)">
-  <!-- strategist -->
-  <rect class="box" x="20" y="30" width="190" height="64" rx="12" style="stroke:#b48cff"/>
-  <text class="lbl" x="36" y="56">Strategist</text><text class="sm" x="36" y="76">map of routes (MAP)</text>
-  <rect class="box" x="20" y="130" width="190" height="64" rx="12" style="stroke:#b48cff"/>
-  <text class="lbl" x="36" y="156">Selection</text><text class="sm" x="36" y="176">picks the attempt's strategy</text>
-  <path class="ar ar-v" d="M115 94 L115 128" marker-end="url(#a3v)"/>
-
-  <!-- decomposer -->
-  <rect class="box" x="270" y="130" width="190" height="64" rx="12" style="stroke:#7aa2ff"/>
-  <text class="lbl" x="286" y="156">Composer</text><text class="sm" x="286" y="176">plan: steps and dependencies</text>
-  <path class="ar" d="M210 162 L268 162" marker-end="url(#a3)"/>
-
-  <!-- provers -->
-  <rect class="box" x="520" y="110" width="210" height="104" rx="12"/>
-  <text class="lbl" x="536" y="134">Provers</text>
-  <text class="sm" x="536" y="154">split: architect proves key steps,</text>
-  <text class="sm" x="536" y="169">worker the routine and assembly;</text>
-  <text class="sm" x="536" y="184">or a single prover</text>
-  <text class="sm" x="536" y="202">Python check: key blocks intact</text>
-  <path class="ar" d="M460 162 L518 162" marker-end="url(#a3)"/>
-
-  <!-- prechecks -->
-  <rect class="box" x="790" y="126" width="170" height="80" rx="12"/>
-  <text class="lbl" x="806" y="150">Pre-checks</text><text class="sm" x="806" y="168">Python, 0 tokens</text>
-  <text class="sm" x="806" y="186">on rejection: straight to</text><text class="sm" x="806" y="200">REVISE_PROOF (dashed)</text>
-  <path class="ar" d="M730 162 L788 162" marker-end="url(#a3)"/>
-
-  <!-- verification -->
-  <rect class="box" x="700" y="250" width="260" height="84" rx="12" style="stroke:#3ddc84"/>
-  <text class="lbl" x="716" y="274">Verification cascade</text>
-  <text class="sm" x="716" y="294">structural screen → detailed screen</text>
-  <text class="sm" x="716" y="310">→ confirmation at full effort</text>
-  <text class="sm" x="716" y="326">(the only one that can accept)</text>
-  <path class="ar" d="M875 206 L875 248" marker-end="url(#a3)"/>
-
-  <!-- verdict -->
-  <rect class="box" x="760" y="380" width="200" height="56" rx="12"/>
-  <text class="lbl" x="776" y="404">Verdict</text><text class="sm" x="776" y="422">read in Python from the reports</text>
-  <path class="ar" d="M860 334 L860 378" marker-end="url(#a3)"/>
-  <!-- done -->
-  <rect x="790" y="470" width="170" height="40" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
-  <text class="lbl" x="834" y="495" style="fill:#3ddc84">DONE · proof.md</text>
-  <path class="ar ar-ok" d="M875 436 L875 468" marker-end="url(#a3g)"/>
-
-  <!-- regulator -->
-  <rect class="box" x="430" y="380" width="230" height="74" rx="12" style="stroke:#f2b33d"/>
-  <text class="lbl" x="446" y="404">Regulator</text>
-  <text class="sm" x="446" y="424">reads reports and evidence; decides</text>
-  <text class="sm" x="446" y="440">and names the "Failing steps"</text>
-  <path class="ar ar-bad" d="M760 408 L662 408" marker-end="url(#a3r)"/>
-  <text class="sm" x="686" y="400">CONTINUE</text>
-  <path class="ar" d="M800 206 C 780 240, 690 236, 676 290 C 668 330, 656 356, 648 376" style="stroke-dasharray:4 4" marker-end="url(#a3)"/>
-
-  <!-- three loops -->
-  <path class="ar ar-warn" d="M545 380 C 545 300, 625 260, 625 216" marker-end="url(#a3y)"/>
-  <text class="sm" x="555" y="300" text-anchor="end" style="fill:#f2b33d">REVISE_PROOF ≤3</text>
-  <text class="sm" x="552" y="314" text-anchor="end">only the failing steps</text>
-  <path class="ar ar-warn" d="M470 380 C 420 300, 365 260, 365 196" marker-end="url(#a3y)"/>
-  <text class="sm" x="372" y="262" text-anchor="end" style="fill:#f2b33d">REVISE_PLAN ≤2</text>
-  <path class="ar ar-warn" d="M430 430 C 250 430, 115 330, 115 196" marker-end="url(#a3y)"/>
-  <text class="sm" x="210" y="452" style="fill:#f2b33d">REWRITE → new attempt</text>
-  <text class="sm" x="210" y="466">first: strategy judge</text>
-  <text class="sm" x="210" y="480">selection or Chair review (§6b)</text>
-</g>
-  <text class="sm" x="960" y="636" text-anchor="end">then Stage 2: proof_effort_summary.md</text>
-</svg>
-<div class="cap">Three retry levels. REVISE_PROOF patches only the named steps (patch mode): key steps go back to the architect, routine ones to the worker.</div>
-</div>
-
-<div class="grid">
-  <div class="card"><b>Escalation</b><p>A prover that finds a false or impossible step does not improvise: it posts an
-  <code>escalation</code> with evidence (a counterexample or an obstruction) and the proof goes straight to the regulator.</p></div>
-  <div class="card"><b>Legacy automatic escalation</b><p>In count-limited runs, if the regulator names the same steps in two proofs in a row,
-  the plan is revised instead of trying another proof.</p></div>
-  <div class="card"><b>Robust resume</b><p>A <code>.writing</code> marker redoes an interrupted proof;
-  <code>.key_done</code> avoids repeating key steps already finished.</p></div>
-</div>
-
-<!-- ===================================================================== -->
-<h2 id="loose">3b · Loose Mode &amp; shared SQLite workspace (<code>prover.mode: loose</code>)</h2>
-<p>Inspired by Anthropic's <i>Unhobbling Agent Harnesses</i>, <b>Loose Mode</b> removes mandatory upfront decomposition,
-split-prover XML locks, and cold-start regulator handoffs. Instead of forcing frontier models into rigid choreography, it
-hands one persistent session (or <i>K</i> parallel sessions when <code>branches &gt; 1</code>) a concise mathematical skill
-(<code>skill/loose_math_skill.md</code>), direct tools, and an editable concurrent <b>SQLite database</b>
-(<code>loose/workspace.db</code>, WAL mode) for anything the model or any subagents it spawns want to store or exchange.</p>
-<div class="fig">
-<svg viewBox="0 0 980 284" width="980">
-  <defs>
-    <marker id="al" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
-    <marker id="alg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3ddc84"/></marker>
-    <marker id="aly" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b33d"/></marker>
-  </defs>
-  <rect class="box" x="10" y="28" width="210" height="80" rx="12" style="stroke:#b48cff"/>
-  <text class="zt" x="24" y="49">OPTIONAL STAGE 0</text>
-  <text class="lbl" x="24" y="70">3-Strategist brainstorm</text>
-  <text class="sm" x="24" y="88">strategies/IDEAS.md</text>
-  <text class="sm" x="24" y="102">(read-only inspiration)</text>
-
-  <rect class="box" x="260" y="20" width="270" height="96" rx="12" style="stroke:#4fd1c5"/>
-  <text class="zt" x="276" y="42">STAGE 1 · WARM SESSION</text>
-  <text class="lbl" x="276" y="64">Persistent frontier prover</text>
-  <text class="sm" x="276" y="84">1 session or K parallel branches</text>
-  <text class="sm" x="276" y="100">skill/loose_math_skill.md</text>
-
-  <rect class="box" x="575" y="24" width="225" height="88" rx="12" style="stroke:#3ddc84"/>
-  <text class="zt" x="590" y="46">STAGE 1b · REFEREE GATE</text>
-  <text class="lbl" x="590" y="68">Independent verifier</text>
-  <text class="sm" x="590" y="88">fresh context · adversarial check</text>
-  <text class="sm" x="590" y="102">up to max_verify_rounds</text>
-
-  <rect x="840" y="44" width="130" height="48" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
-  <text class="lbl" x="862" y="73" style="fill:#3ddc84">Stage 1.5 → 2</text>
-
-  <rect class="box" x="165" y="188" width="380" height="78" rx="12" style="stroke:#7aa2ff"/>
-  <text class="zt" x="181" y="210">DIRECT TOOLS + CONCURRENT SQLITE DB</text>
-  <text class="sm" x="181" y="230">Bash (Python/SymPy/Z3/Sage) · WebSearch · Files</text>
-  <text class="sm" x="181" y="248">qed_tool.py db (WAL workspace.db) · verify · ask-human · checkpoint</text>
-
-  <path class="ar" d="M220 68 L258 68" marker-end="url(#al)" style="stroke-dasharray:4 4"/>
-  <path class="ar" d="M530 68 L573 68" marker-end="url(#al)"/>
-  <path class="ar ar-ok" d="M800 68 L838 68" marker-end="url(#alg)"/>
-  <text class="sm" x="806" y="58" style="fill:#3ddc84">PASS</text>
-  <path class="ar ar-warn" d="M688 112 C 688 148, 495 148, 455 118" marker-end="url(#aly)"/>
-  <text class="sm" x="572" y="164" text-anchor="middle" style="fill:#f2b33d">FAIL → --resume same session with critique</text>
-  <path class="ar" d="M355 116 L355 186" marker-start="url(#al)" marker-end="url(#al)"/>
-</svg>
-<div class="cap">workspace.db opens in SQLite WAL mode with starter tables (kv, messages, notes, experiments) plus unrestricted DDL/SQL so the main prover and any spawned subagents can coordinate freely.</div>
-</div>
-
-<!-- ===================================================================== -->
-<h2 id="verification">4 · Verification</h2>
-<p>Verification is where the tokens go and where nothing may slip, so it is staged: first cheap filters that can
-only <i>reject</i>, for a defined and located defect; then an independent confirmation at full effort, the only step
-that can accept.</p>
-<div class="fig">
-<svg viewBox="0 0 960 200" width="960">
-  <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
-  <marker id="a4r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ff6b6b"/></marker></defs>
-  <g>
-    <rect class="box" x="10" y="40" width="160" height="70" rx="12"/>
-    <text class="lbl" x="24" y="66">Pre-checks</text><text class="sm" x="24" y="84">altered statement, TODO,</text><text class="sm" x="24" y="98">broken citations, gaps</text>
-    <rect class="box" x="210" y="40" width="170" height="70" rx="12"/>
-    <text class="lbl" x="224" y="66">Structural screen</text><text class="sm" x="224" y="84">low effort · phases 1–5</text><text class="sm" x="224" y="98">integrity, citations, tree</text>
-    <rect class="box" x="420" y="40" width="170" height="70" rx="12"/>
-    <text class="lbl" x="434" y="66">Detailed screen</text><text class="sm" x="434" y="84">low effort · phase 6</text><text class="sm" x="434" y="98">incremental in revisions</text>
-    <rect class="box" x="630" y="40" width="190" height="70" rx="12" style="stroke:#3ddc84"/>
-    <text class="lbl" x="644" y="66">Confirmation</text><text class="sm" x="644" y="84">full effort, everything,</text><text class="sm" x="644" y="98">confirm_passes passes</text>
-    <rect x="860" y="55" width="90" height="40" rx="20" fill="rgba(61,220,132,.14)" stroke="#3ddc84"/>
-    <text class="lbl" x="878" y="80" style="fill:#3ddc84">PASS</text>
-    <path class="ar" d="M170 75 L208 75" marker-end="url(#a4)"/><path class="ar" d="M380 75 L418 75" marker-end="url(#a4)"/>
-    <path class="ar" d="M590 75 L628 75" marker-end="url(#a4)"/><path class="ar" d="M820 75 L858 75" marker-end="url(#a4)"/>
-    <path class="ar ar-bad" d="M90 110 L90 150" marker-end="url(#a4r)"/><path class="ar ar-bad" d="M295 110 L295 150" marker-end="url(#a4r)"/>
-    <path class="ar ar-bad" d="M505 110 L505 150" marker-end="url(#a4r)"/><path class="ar ar-bad" d="M725 110 L725 150" marker-end="url(#a4r)"/>
-    <text class="sm" x="20" y="174" style="fill:#ff6b6b">rejections → canonical report → regulator (or REVISE_PROOF straight from the pre-checks)</text>
-    <text class="sm" x="630" y="28">cannot_follow → another pass at escalate_tier</text>
-  </g>
-</svg>
-</div>
-<ul>
-  <li><b>Classified findings</b> (Huang &amp; Yang, IMO 2025): <i>Critical Error</i> or <i>Justification Gap</i>, with location, evidence and the smallest repair. After a gap, the verifier assumes the step and keeps checking.</li>
-  <li><b>Dialogue</b>: the prover answers each finding with FIXED or an argued DISAGREE; the verifier judges it again (Upheld / Withdrawn).</li>
-  <li><b>Deterministic verdict</b> : DONE/CONTINUE is read in Python from the <code>Overall Verdict</code> line and the summary table. A report with no readable verdict never passes.</li>
-  <li><b>Pitfalls</b>: the strategist's map and each judgment add traps specific to the problem to <code>strategies/pitfalls.md</code>, which every verifier gets as a checklist.</li>
-</ul>
-
-<!-- ===================================================================== -->
-<h2 id="strategies">5 · The 3-Strategist panel &amp; route choice</h2>
-<p>Before planning, a configurable panel of <b>3 strategists</b> (default <code>count: 3</code>, configurable 1–5;
-<code>count: 1</code> runs a single call) collaborates through three phases: independent parallel ideation from distinct
-mathematical lenses (<i>Structural/Algebraic</i>, <i>Analytic/Combinatorial</i>, <i>Obstruction/Reduction</i>), one
-parallel peer-critique round challenging assumptions and proposing hybrids, and a Chair synthesis writing
-<code>strategies.yaml</code> (with <code>proposed_by</code>, <code>endorsements</code>, <code>dissent</code>),
-<code>pitfalls.md</code>, and a 1-page <code>IDEAS.md</code>.</p>
-<p>In Tight mode, MAP, EXPAND and REFRAME stay pending until the runner validates and publishes a complete map.
-Continue resumes the original attempt before branches choose routes. Saved proposals, matching critiques and
-validated results can be reused. Only a completed REFRAME resets the stagnation window.</p>
-<div class="fig">
-<svg viewBox="0 0 980 400" width="980">
-  <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker>
-  <marker id="a5v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b48cff"/></marker></defs>
-  <rect class="box" x="20" y="34" width="225" height="84" rx="12" style="stroke:#b48cff"/>
-  <text class="lbl" x="36" y="60">3-Strategist Panel</text><text class="sm" x="36" y="80">ideate (∥) → peer critique (∥)</text><text class="sm" x="36" y="96">→ Chair → strategies.yaml + IDEAS.md</text>
-  <rect class="box" x="290" y="34" width="200" height="84" rx="12"/>
-  <text class="lbl" x="306" y="60">Route choice</text><text class="sm" x="306" y="80">judge keeps VIABLE routes;</text><text class="sm" x="306" y="96">regulator / panel rank picks next</text>
-  <rect class="box" x="535" y="34" width="195" height="84" rx="12" style="stroke:#7aa2ff"/>
-  <text class="lbl" x="551" y="60">Attempt N</text><text class="sm" x="551" y="80">Decomposer → provers →</text><text class="sm" x="551" y="96">verification → regulator</text>
-  <rect class="box" x="775" y="34" width="185" height="84" rx="12" style="stroke:#b48cff"/>
-  <text class="lbl" x="791" y="60">Strategy judge</text><text class="sm" x="791" y="80">REFUTED · BLOCKED</text><text class="sm" x="791" y="96">· VIABLE + gap level</text>
-  <path class="ar" d="M245 76 L288 76" marker-end="url(#a5)"/><path class="ar" d="M490 76 L533 76" marker-end="url(#a5)"/>
-  <path class="ar" d="M730 76 L773 76" marker-end="url(#a5)"/>
-  <path class="ar" d="M867 118 C 867 190, 390 190, 390 120" marker-end="url(#a5)"/>
-  <text class="sm" x="455" y="202">judge verdict + regulator "Next strategy: STn" guide next attempt</text>
-  <!-- expand / reframe -->
-  <rect class="box" x="20" y="240" width="270" height="80" rx="12" style="stroke:#b48cff"/>
-  <text class="lbl" x="36" y="266">EXPAND</text><text class="sm" x="36" y="286">strategies ran out: panel adds new ones,</text>
-  <text class="sm" x="36" y="300">justifies each (differs_from), reads the bank,</text><text class="sm" x="36" y="314">may reopen blocked ones (reopen)</text>
-  <rect class="box" x="320" y="240" width="270" height="80" rx="12" style="stroke:#b48cff"/>
-  <text class="lbl" x="336" y="266">REFRAME</text><text class="sm" x="336" y="286">no progress in 3 judged attempts: names</text>
-  <text class="sm" x="336" y="300">shared assumptions and adds routes</text><text class="sm" x="336" y="314">that drop or reverse them</text>
-  <rect class="box" x="620" y="240" width="340" height="80" rx="12" style="stroke:#f2b33d"/>
-  <text class="lbl" x="636" y="266">Pause (AWAITING_USER)</text><text class="sm" x="636" y="286">no route left. EXHAUSTION_REPORT.md lists the</text>
-  <text class="sm" x="636" y="300">best result and the exact gap per strategy;</text><text class="sm" x="636" y="314">the operator redirects or stops</text>
-  <path class="ar ar-v" d="M155 238 L155 120" marker-end="url(#a5v)"/>
-  <path class="ar ar-v" d="M455 238 C 455 200, 200 200, 180 120" marker-end="url(#a5v)"/>
-  <text class="sm" x="20" y="360">The judge also writes failed approaches (REFUTED / BLOCKED) and strongest partial results to the lemma bank.</text>
-  <text class="sm" x="20" y="378">VIABLE keeps a route available for another round.</text>
-</svg>
-</div>
-<h3>How the next strategy is chosen</h3>
-<ul>
-  <li><b>Independent rounds.</b> QED rotates viable routes across proof families. A route can return under its original ID before the panel adds new routes.</li>
-  <li><b>Residency.</b> Agents can follow useful detours within their role. A <code>qed-finding</code>
-  note records evidence and unresolved questions even when the main assignment remains open.
-  Inspect provisional entries in Routes → Knowledge Bank.</li>
-  <li><b>Family Chair.</b> The root Chair governs spending at every depth. Local Chairs choose routes
-  and propose delegations. After judgments and during long repairs the Family Chair checks the original
-  goal, reductions, Teacher lessons, dependencies and remaining quota. It can authorize a bounded test,
-  pause a child while retaining its slot, or release the branch once the child stops without proof.
-  Renewing a paused investment requires a new review. HITL and quota brakes still apply.
-  See <a href="architecture-map.svg#part11">chapter 11</a> and
-  <a href="research-design.md#spending-decisions">spending decisions</a>.</li>
-  <li><b>SEMINAR.</b> On a stall or at a randomly selected review (10% by default), the Family Chair
-  can convene a <a href="#seminar">family seminar</a>. Normal exploration stays with assigned agents.</li>
-  <li><b>Cartographer and Teacher.</b> The Cartographer records claim dependencies with confidence before
-  strategy work and after decomposition. The Teacher collects lessons and retrieves evidence from attached
-  projects. Each proof still has to justify its local assumptions.</li>
-  <li><b>Connector (default).</b> A private monitor compares saved findings with other strategies’ precise gaps. A match needs exact evidence, a mechanism and a test. The Chair can dismiss, bookmark, investigate or return. An active recipient receives a lead. Switching requires HITL approval when enabled. A detour pauses the source attempt. Before assigning the branch another route, the Chair can resume saved work for free or defer with a reason. The Connector switch in Research and quota controls new alerts independently of these decisions.</li>
-  <li><b>Chair checkpoint.</b> Before either REFRAME or EXPAND, the Chair reviews eligible gaps and bookmarks. A new mechanism can justify returning to a route. Explicit panel requests proceed. Both panel modes can add strategies.</li>
-  <li><b>Optional cross-pollination.</b> Both routes need a judge’s report with a concrete result and a precise gap. The next plan can test the other route’s idea. A blocked route needs a new mechanism and a first test from the Chair, with approval in HITL. The Chair may instead <a href="#subprojects">delegate the missing theorem</a>.</li>
-  <li><b>Progress tracking:</b> <code>selection.py</code> still records best-proof verified progress (including <code>1.0</code> on verified proofs) for stagnation detection and UI cards.</li>
-</ul>
-
-<!-- ===================================================================== -->
-<h3 id="seminar">SEMINAR · one family, three blocks</h3>
-<p>At a Chair review, stagnant progress, the same concrete gap twice, or two identical repair failures
-can open a seminar. Otherwise the default chance is 10% per eligible review. QED saves the draw.
-The Chair weighs the proposed roster and call count against ordinary work, specifies a deliverable and
-names a stopping condition. HITL requires approval before the first talk.</p>
-<p>Contributors from the parent and attached descendants with new work since the last completed seminar
-attend. Provers from unsuccessfully closed lines go first, identified by project, branch and strategy.
-They use saved work and the judge’s report where available. A shared model can represent several distinct contributions.</p>
-<ol>
-  <li><b>Presentations.</b> Each participant owns one independent talk. Aim for 100–150 words covering one result,
-  one obstacle and one question. Later speakers do not see earlier talks while preparing their own.</li>
-  <li><b>Q&amp;A.</b> Everyone privately reads all talks once. A peer may address any other talk with a question,
-  correction, test or useful connection, or pass on all of them. Only substantive replies enter the public transcript.</li>
-  <li><b>Coffee.</b> One shared conversation follows all Q&amp;A. Each participant gets one turn, sees earlier Coffee
-  remarks and can answer questions or connect ideas across projects.</li>
-</ol>
-<p>The Chair then records points of agreement, unresolved questions and the cheapest follow-up.
-With N contributors this costs up to <b>3N + 1 calls</b> in one branch slot, including private reviews that
-produce no public reply. Eight contributors mean 25 calls. The Harness saves each turn, including silent passes,
-for Continue. Activity shows the current speaker and block. The Knowledge Bank holds the provisional transcript.
-The branch receives the summary. The seminar itself cannot steer a route or verify a claim.</p>
-
-<h2 id="branches">6 · Parallel branches</h2>
-<p>With <code>parallel.branches &gt; 1</code> several proof lines run at once, each with its own strategy.
-Attempt numbers stay global, so folders, bank, strategy assignment and resume do not change:
-a branch is the ordered list of the attempts it gets (<code>decomposition/branches.json</code>).</p>
-<div class="fig">
-<svg viewBox="0 0 960 210" width="960">
-  <defs><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7384"/></marker></defs>
-  <text class="zt" x="20" y="48">b1</text><text class="zt" x="20" y="108">b2</text><text class="zt" x="20" y="168">b3</text>
-  <g>
-    <rect x="60" y="30" width="120" height="30" rx="8" fill="rgba(122,162,255,.15)" stroke="#7aa2ff"/><text class="sm" x="74" y="50" style="fill:#cdd6f4">attempt 1 · ST1</text>
-    <rect x="200" y="30" width="120" height="30" rx="8" fill="rgba(122,162,255,.15)" stroke="#7aa2ff"/><text class="sm" x="214" y="50" style="fill:#cdd6f4">attempt 4 · ST1</text>
-    <rect x="340" y="30" width="120" height="30" rx="8" fill="rgba(122,162,255,.15)" stroke="#7aa2ff"/><text class="sm" x="354" y="50" style="fill:#cdd6f4">attempt 6 · ST4</text>
-    <rect x="60" y="90" width="120" height="30" rx="8" fill="rgba(79,209,197,.15)" stroke="#4fd1c5"/><text class="sm" x="74" y="110" style="fill:#cdd6f4">attempt 2 · ST2</text>
-    <rect x="200" y="90" width="200" height="30" rx="8" fill="rgba(61,220,132,.2)" stroke="#3ddc84"/><text class="sm" x="214" y="110" style="fill:#3ddc84">attempt 5 · ST2 → verified</text>
-    <rect x="60" y="150" width="120" height="30" rx="8" fill="rgba(180,140,255,.15)" stroke="#b48cff"/><text class="sm" x="74" y="170" style="fill:#cdd6f4">attempt 3 · ST3</text>
-    <rect x="200" y="150" width="120" height="30" rx="8" fill="rgba(180,140,255,.15)" stroke="#b48cff" style="stroke-dasharray:4 3"/><text class="sm" x="214" y="170">cancelled</text>
-    <path class="ar" d="M400 105 C 470 105, 470 60, 470 60" style="stroke:#3ddc84" marker-end="url(#a6)"/>
-    <text class="sm" x="480" y="72">the first verified proof stops the others:</text>
-    <text class="sm" x="480" y="88">model_runner kills each CLI's process tree</text>
-    <text class="sm" x="480" y="124">max_concurrent_agents caps simultaneous calls</text>
-    <text class="sm" x="480" y="140">plan history follows the route, board cursors follow the branch</text>
-    <text class="sm" x="480" y="164">each strategy keeps its bank entries across branches</text>
-    <text class="sm" x="480" y="180">optional exchange on a later plan after both routes qualify</text>
-  </g>
-</svg>
-</div>
-
-<!-- ===================================================================== -->
-<h2 id="subprojects">6b · Nested subprojects in Tight Mode</h2>
-<p>The judge must mark the latest attempt <code>BLOCKED</code> and show that proving the named step
-would resolve nearly all remaining mathematical difficulty. The Harness checks that the plan connects
-the step to GOAL. Only the <b>Top Strategist</b> (<code>@strategist</code>, the Chair) can request a child.
-The Chair independently explains how the theorem would finish the strategy, what checks remain and why
-cheaper repairs failed. Direct requests and HITL approvals require the same evidence. If the reduction
-is unclear or other major problems remain, the branch tries another strategy and keeps the judgment for later.</p>
-<div class="fig delegation">
-  <b>Example · two independent branches</b>
-  <ul>
-    <li><span class="tag t-l">b1 · ST1</span> waits for the selection lemma at STEP8
-      <ul><li><span class="tag t-a">Child</span> works on the selection lemma and waits for a smaller claim
-        <ul><li><span class="tag t-w">Grandchild</span> investigates the smaller claim</li></ul>
-      </li></ul>
-    </li>
-    <li><span class="tag t-w">b2 · ST2</span> keeps working while b1 waits</li>
-  </ul>
-  <div class="cap">Requests travel down the tree. Each verified proof returns to its immediate parent for checking.</div>
-</div>
-<p>A child uses its parent’s strategy slot. With one slot, an active parent call finishes
-before the child starts. Even a newer strategy on that branch waits until the delegated theorem
-is evaluated or released. Other configured branches can run. Nested delegations use the same
-slot in turn. Board replies and final writeups are separate.</p>
-<p>A waiting branch frees its model slot. Each child inherits the full parent panel with its seat models and efforts.
-The strategists propose and critique ideas in parallel. The Chair synthesizes the map. The child then
-tries one strategy at a time. Each Chair reviews further spending. A proof or verified
-counterexample can end the search early.</p>
-<p>When the child runs out of eligible strategies, the Harness copies its partial results and gaps to the parent
-and alerts the parent Chair. Genuine exhaustion in Auto releases the slot with the lemma unproved. If either project uses HITL,
-the parent branch waits for the operator to continue or stop the child.</p>
-<p>The child receives the parent’s context. It gets the exact theorem, the Chair’s brief, the original plan, the judgment
-and evidence from the failed attempt. The parent checks the returned statement and proof before use
-and must still verify its own result. A failed or declined request lets the branch move on.</p>
-<h3>Live steering and recovery</h3>
-<p>The Chair can choose a branch and switch strategies or retire a route on request or after an exceptional finding.
-HITL requires approval on that branch. Auto respects the current budget and delegated slots. Branch count
-and panel size are live settings.</p>
-<p>Continue on the parent restores the attached projects that shared its Safe Stop. Each uses its saved
-branch cursor. A panel resumes unfinished proposals and reviews before the Chair synthesizes the map.</p>
-<p>The Chair can keep the current route, allow rotation or select a named alternative. A user can park one strategy
-and select another on that branch. Returning to a paused strategy restores its checkpoint. A parent can
-retry an unproved child on a chosen strategy once its slot is free.
-A branch crash asks surviving workers to checkpoint. The Harness requests Safe Stop across the attached
-tree when a runner crashes or disappears. Continue resumes from the last saved work.</p>
-<h3>Approval and historical requests</h3>
+<h2 id="subprojects">Research projects and execution modes</h2>
+<p>See <a href="architecture-map.svg#part14">chapter 14</a> for the complete lifecycle.
+A consultation asks one colleague for advice. An assignment gives a preset or custom
+specialist a deliverable, address and saved report. A subproject owns a question
+across sessions. Anyone can propose one without starting an agent.</p>
+<p>The Family Orchestrator authorizes work. HITL adds approval and a mode selector.
+Tight uses structured decomposition. Hybrid has a local Orchestrator. Loose gives the
+same Key Prover a persistent session and independent revision loop. Parked work keeps
+its owner and evidence. The Connector recommends revival when dependencies change.
+Switch modes while stopped or on reactivation. The Teacher briefs the incoming team.</p>
+<h3>Approval for child projects</h3>
 <p>HITL requires approval at every level. Auto asks for confirmation for repeat work, concurrent
 children, delayed requests, quota warnings, external projects, after three automatic launches in one
 project, or beyond three generations. QED rejects a repeated ancestor statement. To disable delegation,
 set <code>decomposition.subprojects.enabled</code> to <code>false</code>.</p>
-<p>For an earlier blocker, send <code>/subproject ST1 STEP8</code> to <code>@strategist</code> with
-<b>Ask &amp; Reply Now</b> on the Board. Substitute your own IDs. An explicit instruction to spawn
-a subproject follows the same approval rules. If a newer assignment already occupies the branch, <b>Revisit</b>
-prioritizes the historical strategy for the next free assignment.</p>
 <p>Every launch drains queued messages in order before provider checks or proof work.
 Direct questions wait for an answer. Board posts are delivered without a reply call.
 Delivery failures keep the request queued for the next start.</p>
 <h3>When a child finds a counterexample</h3>
-<p>Child agents send evidence to the child Chair using a Board post tagged <code>parent-refutation</code>.
-The Chair checks the hypotheses and whether the obstruction defeats a necessary part of the parent route.
+<p>Child agents send evidence to the child Orchestrator using a Board post tagged <code>parent-refutation</code>.
+The Orchestrator checks the hypotheses and whether the obstruction defeats a necessary part of the parent route.
 A failed example alone leaves the search running. Confirmation triggers Safe Stop for the child subtree
-and a notice to the immediate parent Chair. After the stop, QED checks the original assignment again,
+and a notice to the immediate parent Orchestrator. After the stop, QED checks the original assignment again,
 retires the affected strategy and saves the reasoning. A stopped parent stays stopped.</p>
 <h3>Which project controls Stop?</h3>
 <div class="grid">
-  <div class="card"><b>Stop a child directly</b><p>QED warns you, then tells the parent Chair on the Board
+  <div class="card"><b>Stop a child directly</b><p>QED warns you, then tells the parent Orchestrator on the Board
   once the child stops. The waiting branch retries the same strategy from its saved work without assuming
   the theorem. A stopped parent waits for Continue.</p></div>
   <div class="card"><b>Stop a parent</b><p>Immediate Stop interrupts the attached tree. Safe Stop lets active
   calls checkpoint. Descendants inherit the stop and their waiting branches stay paused. A child released
-  via <em>Release child</em> runs independently. A live parent with all slots delegated shows <em>Waiting</em> and resumes automatically. A stopped parent needs an explicit start. Choose <em>Wait &amp; prioritize ST1</em> to check a returned proof first on the original branch.</p></div>
+  via <em>Release child</em> runs independently. A live parent with all slots delegated shows <em>Waiting</em> and resumes automatically. A stopped parent needs an explicit start. A live delegation is one row above every view; a closed child moves to its route in <em>Routes</em>.</p></div>
   <div class="card"><b>Stop an intermediate project</b><p>Its descendants stop too. The project above
   it receives the direct stop notice. Siblings continue.</p></div>
 </div>
+<p><b>Safe Stop Now</b> keeps the normal checkpoint rules and asks active agents, including the Orchestrator,
+to wrap up through a Board broadcast and temporary per-call messages. A call without workspace access can finish
+normally. Quota brakes request this mode for the family and prevent abort. Immediate Stop still interrupts work.</p>
 <p><b>Only the initiating project can abort a Safe Stop.</b> If a child requested Safe Stop first,
 a later parent request takes over that stop and invalidates the child’s Abort control. Aborting at the
-parent withdraws the whole group. Once any participating run commits, the entire group must stop.</p>
+parent withdraws the whole group. Cancelling Safe Stop Now broadcasts <code>CONTINUE</code> and replaces
+the wrap-up notice for each still-active call that received one. The latest instruction wins.
+Completed calls stay complete. Once any participating run commits, the entire group must stop.</p>
 
 <p><b>Recovery.</b> A child must wait for stopping ancestors to finish before restarting.
 Stop or release active descendants before deleting a project or rewinding to a checkpoint.
@@ -711,7 +909,7 @@ A rewind detaches requests from discarded attempts. QED rejects damaged results 
 for a statement that has since changed.</p>
 
 <!-- ===================================================================== -->
-<h2 id="memory">7 · Knowledge Bank and agent messages</h2>
+<h2 id="memory">Knowledge Bank and agent messages</h2>
 <p><b>Routes → Knowledge Bank</b> and the Teacher read the same records from the current project and
 its attached family, including nested children. QED assembles this view on demand. Releasing a link removes
 that source from future family searches. Previously delivered reports remain in the project history.</p>
@@ -724,20 +922,65 @@ that source from future family searches. Previously delivered reports remain in 
   <tr><td>Finding, dependency, debrief or research assignment</td><td>Agents, Cartographer, Teacher and focused research in <code>research/</code></td>
   <td>Use these leads to design a test. Confidence and consensus cannot confer verified status.</td></tr>
 </table>
+<h3>What does a blocked path mean?</h3>
+<p><code>BLOCKED</code> records an obstacle in the current approach. <code>REFUTED</code> records a judgment against that route. The Strategy Judge stores both as <code>failed_approach</code> entries with <code>reported</code> status. Legacy sharing flags are translated when read. Neither judgment alone establishes a disproof of the underlying theorem. Read the exact claim, gap and evidence before acting on the record.</p>
+<h3>Institutional memory</h3>
+<p>Search a project-qualified decision ID for the original rationale and outcome. Closeouts associate surviving results and obstacles with a condition for reopening the work. The Orchestrator retrieves matching records beyond the recent journal window. The Cartographer identifies dependencies, the Connector compares old obstacles with new evidence, and the Teacher explains which results would repay independent verification.</p>
+<p>A <code>qed-finding</code> can record an observation, conjecture, technique, counterexample or negative result. A retrospective question reconstructs an older next step under its original assumptions. It retains the source ID and becomes invalid if its source changes. Test whether later work already settled it. Recording a question spends no quota.</p>
+<h3>How a question travels</h3>
+<p>A researcher can save a surprise with its scope, evidence and significance through <code>qed-finding</code>. The Orchestrator can commission a test that cites the question. Its author and tester may differ. The Bank links both records and surfaces remaining premises under <b>Routes → Knowledge Bank</b>. A closed test can still leave a question open.</p>
+<p>The Teacher retrieves linked reports. The Connector compares older findings with current gaps. The Cartographer can suggest relationships between findings and new work. Only an independent check establishes proof status. See the <a href="hybrid.html#questions">worked example</a>.</p>
 <p>An agent can submit a <code>qed-teacher</code> question to retrieve relevant records with project-qualified
 IDs. Two projects can both have an L3. Re-establish a borrowed result under local assumptions before
 citing it. The <a href="#roles">Teacher</a> explains evidence. Independent verification establishes a lemma’s status.</p>
 <p>Agents can repeat Teacher, Python and SQL requests as needed. On child closure the parent
-Teacher briefs the local and Family Chairs on useful results, failures, implications for other
+Teacher briefs the local and Family Orchestrators on useful results, failures, implications for other
 routes and the next test. The Knowledge Bank preserves this advice. A stopped parent handles
 the briefing on Continue. A family Safe Stop keeps the child attached.</p>
-<h3>How the Chair uses the Brief</h3>
-<p>The Chair receives the current Brief, including routed proof guidance and verification rules.
+<h3>Live Board delivery</h3>
+<p>The Board and main composer share one dispatcher. A role reaches all live
+assignments for that role in the project. An exact address reaches only its
+assignment. Overlapping mentions deliver once per inbox. When the target is
+idle the dispatcher reserves one reply under the project lock, so a follow-up
+reaches the same agent. Briefs stay on the Board for future work. A stopped
+project drains its queue before new work begins.</p>
+<p>Each listening assignment has a temporary <code>board/live/</code> file in
+its workspace. Hybrid decisions use the Orchestrator’s decision inbox. Agents
+check between steps and receive the latest messages on tool returns. A delivery
+count records writes, not acknowledgments. Private calls and older runners
+without an inbox retain Board guidance. The Board keeps the original message
+after the assignment finishes.</p>
+<p>In Tight and Loose, unread messages addressed to an agent are also added to its next call as
+directed guidance. They count as read only after that call returns, so a call that fails, for
+example on a usage limit, receives them again. Hybrid routes messages through its own
+<a href="#hybrid-delivery">dispatcher and receipts</a>.</p>
+<p>Live replies use the original human Board message ID. The Harness publishes
+each answer under its recipient’s address and removes the reply block before
+parsing proof text, tools or Hybrid decisions. A standalone reply resumes the
+same assignment. An answer alongside the work needs no additional model call.
+Hybrid inboxes distinguish the Board thread ID from the local acknowledgment ID.</p>
+<h3 id="ownership">Investigations and branch execution</h3>
+<p><a href="architecture-map.svg#part13">Chapter 13</a> follows one investigation. A claim has a scoped mathematical identity.
+An investigation has a specific test, owner and decision history. Multiple strategies can use one claim.
+The Cartographer retains the relationship, direction, confidence and revision. The Teacher retrieves evidence
+across attached projects. The Connector reports actionable connections to the Orchestrator.</p>
+<p>Contributors may propose a question. In mapped runs a Family Orchestrator order authorizes work.
+Tight uses its existing checkpoints. In Hybrid any colleague can open one with <code>start investigation</code>.
+The human gate covers the scope in HITL. Direct owners work personally. Delegated owners may recruit helpers.
+Autonomous owners may commission narrower supporting jobs. Results return to the owner for integration.
+The Harness limits concurrent calls across the family, saves completed jobs and rejects late returns from superseded assignments.</p>
+<p>Review the <b>Routes → Knowledge Bank</b> filters for outstanding questions and their owners.
+A resolved assignment can leave an open claim. Independent verification is still required.
+For a pivotal stalled claim, promotion retains the original owner and evidence in the child packet.
+The usual approval rules and parent branch hold remain in effect.</p>
+<h3>How the Orchestrator uses the Brief</h3>
+<p>The Orchestrator receives the current Brief, including routed proof guidance and verification rules.
 It can relay just the applicable constraint to a particular seat, a prover, a specialist such as
 <code>@teacher</code>, or a pipeline agent such as <code>@proof_summary</code>. A direct line such as
 <code>@teacher Check which arguments assume planarity.</code> focuses the corresponding assignment.</p>
-<p>Chair replies and strategy work use <code>board-post</code>. Private Chair decisions can return a
-<code>messages</code> array. QED records the dispatch on the Board for the next scheduled call.
+<p>In Tight and Loose, Orchestrator replies and strategy work use <code>board-post</code>, and private Orchestrator
+decisions can return a <code>messages</code> array. QED records the dispatch on the Board for the next scheduled call.
+In Hybrid every colleague uses <a href="#hybrid-commands"><code>qed</code> commands</a> instead.
 Isolated reviewers receive directed focus only, with no shared feed. A message cannot approve a
 decision, start work, certify a result or interrupt a call.</p>
 <div class="fig">
@@ -792,15 +1035,57 @@ Detailed Verifier. The verdict goes back to the caller. Private reviews cannot r
 <p>After rejection, even at a pre-check, QED can extract verbatim evidence for a proposed lemma and check it
 independently. The Judge’s strongest surviving result can take the same path. A bad proof leaves the claim open.
 Refutation requires a disproof. This never bypasses full verification of the theorem.</p>
-
-<h2 id="roles">8 · Roles, tiers and models</h2>
+<h2 id="collaboration">Planning and collaboration</h2>
+<h3>Planning inside a task and across the program</h3>
+<p>Any agent can use <a href="guide.md#on-demand-planning">DECOMPOSE or STRATEGIZE</a> privately.
+The first checks implications. The second requests alternative mechanisms from the configured seats
+or one selected seat. The caller resumes with advice. Its files, route and proof status remain unchanged.</p>
+<h3 id="seminar">SEMINAR · one family, three blocks</h3>
+<p>At an Orchestrator review, stagnant progress, the same concrete gap twice, or two identical repair failures
+can open a seminar. Otherwise the default chance is 10% per eligible review. QED saves the draw.
+The Orchestrator weighs the proposed roster and call count against ordinary work, specifies a deliverable and
+names a stopping condition. HITL requires approval before the first talk.</p>
+<p>In Hybrid (<code>thread open seminar</code>) and in Tight reviews a seminar can invite individual seats,
+whole roles or the full eligible family. A focused session requires at least two distinct seats.
+The roster and cost are fixed before HITL approval and preserved on Continue. Uninvited
+contributors keep their work available for later sessions.
+Provers from unsuccessfully closed lines go first, identified by project, branch and strategy.
+They use saved work and the judge’s report where available. A shared model can represent several distinct contributions.</p>
+<ol>
+  <li><b>Presentations.</b> Each participant owns one independent talk. Aim for 100–150 words covering one result,
+  one obstacle and one question. Later speakers do not see earlier talks while preparing their own.</li>
+  <li><b>Q&amp;A.</b> Everyone privately reads all talks once. A peer may address any other talk with a question,
+  correction, test or useful connection, or pass on all of them. Only substantive replies enter the public transcript.</li>
+  <li><b>Coffee.</b> One shared conversation follows all Q&amp;A. Each participant gets one turn, sees earlier Coffee
+  remarks and can answer questions or connect ideas across projects.</li>
+</ol>
+<p>The Orchestrator then records points of agreement, unresolved questions and the cheapest follow-up.
+With N contributors this costs up to <b>3N + 1 calls</b> in one branch slot, including private reviews that
+produce no public reply. Eight contributors mean 25 calls. The Harness saves each turn, including silent passes,
+for Continue. Activity shows the current speaker and block. The Knowledge Bank holds the provisional transcript.
+The branch receives the summary. The seminar itself cannot steer a route or verify a claim.</p>
+<h3 id="pause-review">Interim reports and manual discussions</h3>
+<p>If research pauses, the Orchestrator announces it in the regular Board feed.
+The Proof tab lists dated reports from <code>research/interim/</code>.
+Continue keeps these reports separate from the final proof summary. Each mode decides
+differently whether to pause: see <a href="#reframe">Tight's research review</a> and
+<a href="#hybrid-pause">Hybrid pauses</a>. Routes → Discuss also offers Interview,
+Pollinate and Seminar as manual actions, with the participants you choose.</p>
+<h3 id="methodologist">Methodologist · retrospective review</h3>
+<p>Any research agent can record a process observation without changing the proof or verdict.
+The Methodologist reads project-local observations, recent execution and usage records, Board exchanges,
+judgments and Knowledge Bank entries. It reports evidence, diagnosis, trade-offs and tests in Activity.
+The operator can request a review when the family is idle. Optional automatic reviews follow a
+conclusion, Safe Stop or five fresh observations at an idle checkpoint. HITL requires a manual request.</p>
+<h2 id="roles">Categories and model assignments</h2>
 <p>Each role can name a <b>tier</b> that gives it a model and an effort; the role's own keys win. The interface's
-wheel edits the four tiers (plus individual per-seat strategist models when panel count &gt; 1). The model's prefix picks the provider
+wheel edits the five tiers (plus individual per-seat strategist models when panel count &gt; 1). The model's prefix picks the provider
 (<code>claude-</code>, <code>gemini-</code>, <code>gpt-</code>) and the effort is translated for each CLI.</p>
 <table>
-  <tr><th>Tier / role</th><th>Agents</th><th>What they do</th></tr>
-  <tr><td><span class="tag t-s">strategist</span></td><td>strategist (chair &amp; seats 1..N), strategy_judge, loose prover</td><td>Draw and judge routes (or drive Loose Mode). Mix Claude, Gemini &amp; Codex per seat.</td></tr>
-  <tr><td><span class="tag t-a">architect</span></td><td>decomposer, key_prover, regulator; also single_prover, verifiers &amp; writeup</td><td>Plan, prove the key steps, decide after a failure, verify, and polish. The regulator keeps its own effort (high).</td></tr>
+  <tr><th>Category / role</th><th>Agents</th><th>What they do</th></tr>
+  <tr><td>orchestrator</td><td>Orchestrator</td><td>Directs Hybrid, synthesizes maps and reviews family decisions.</td></tr>
+  <tr><td><span class="tag t-s">strategist</span></td><td>strategist seats 1..N, strategy_judge, key_prover (including Loose sessions)</td><td>Draw and judge routes, prove key steps or drive Loose Mode. Mix Claude, Gemini &amp; Codex per seat.</td></tr>
+  <tr><td><span class="tag t-a">architect</span></td><td>decomposer, regulator; also single_prover, verifiers &amp; writeup</td><td>Plan, decide after a failure, verify, and polish. The regulator keeps its own effort (high).</td></tr>
   <tr><td><span class="tag t-w">worker</span></td><td>detail_prover</td><td>Routine steps and assembly (split mode).</td></tr>
   <tr><td>Specialist calls</td><td>Teacher and Connector default to Librarian. Cartographer defaults to Architect.</td><td>Consult family records, detect useful connections and map dependencies. Activity shows the actual assignment separately from the model.</td></tr>
   <tr><td>librarian</td><td>literature survey, proof summary</td><td>Survey the literature and summarise the search. Bank search and brief routing are pure Python, with no model.</td></tr>
@@ -813,7 +1098,7 @@ wheel edits the four tiers (plus individual per-seat strategist models when pane
 </table>
 
 <!-- ===================================================================== -->
-<h2 id="human">9 · Human in the loop &amp; HITL approval gates</h2>
+<h2 id="human">Human in the loop &amp; HITL approval gates</h2>
 <div class="grid">
   <div class="card"><b>Auto and HITL</b><p>HITL can pause after the map or plan. Each
   <a href="#subprojects">subproject</a> requires separate approval in HITL. Switching to Auto preserves pending decisions.</p></div>
@@ -826,10 +1111,10 @@ wheel edits the four tiers (plus individual per-seat strategist models when pane
 </div>
 
 <!-- ===================================================================== -->
-<h2 id="ui">10 · The React 19 desktop interface</h2>
+<h2 id="ui">The React 19 desktop interface</h2>
 <p>A 60fps desktop harness built on <b>Starlette + Watchdog WebSocket</b> (<code>ui/server.py</code>) and
 <b>React 19 + Vite + Motion + Sonner</b> (<code>ui/web/</code>) with Warm Dark / Warm Light / EVA themes, global
-<code>rem</code> UI scaling, and five lenses including Board and Activity.</p>
+<code>rem</code> UI scaling, five lenses (Overview, Routes, Proof, Board, Activity) and Settings. Preferences can play a sound when a run advances a stage or proves the theorem, and send desktop notifications for the few events that need you.</p>
 <div class="fig">
 <svg viewBox="0 0 960 430" width="960">
   <rect x="10" y="10" width="940" height="410" rx="14" fill="#141413" stroke="#2a2f3a"/>
@@ -862,23 +1147,23 @@ wheel edits the four tiers (plus individual per-seat strategist models when pane
   <rect x="230" y="334" width="660" height="36" rx="12" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="244" y="356">Type @ to message an agent, or write guidance for all provers… (Ctrl+Enter)</text>
   <circle cx="914" cy="352" r="14" fill="#ecebe4"/>
   <rect x="230" y="380" width="180" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="242" y="398">Opus 5.5 ×3 · Haiku 5.5</text>
-  <rect x="418" y="380" width="90" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="428" y="398">Tight | Loose</text>
+  <rect x="418" y="380" width="90" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="423" y="398" textLength="81" lengthAdjust="spacingAndGlyphs">Tight | Hybrid | Loose</text>
   <rect x="516" y="380" width="84" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="528" y="398">Auto | HITL</text>
   <rect x="608" y="380" width="88" height="28" rx="14" fill="#1c1c1a" stroke="#2a2f3a"/><text class="sm" x="620" y="398">Context · 1</text>
   <rect x="834" y="380" width="96" height="28" rx="14" fill="#ecebe4"/><text class="lbl" x="854" y="399" style="fill:#141413;font-size:12px">Continue</text>
 </svg>
-<div class="cap">Desktop harness shell: 5 centered lenses (shortcuts 1–5), Tight/Loose &amp; Auto/HITL toggles, Sonner notifications, and live KaTeX preview.</div>
+<div class="cap">Desktop harness shell: 5 centered lenses (shortcuts 1–5), Tight/Hybrid/Loose &amp; Auto/HITL toggles, Sonner notifications, and live KaTeX preview.</div>
 </div>
 <div class="grid">
-  <div class="card"><b>Overview</b><p>6-stage progress strip + 60fps Constellation canvas with Split Inspector Drawer in Tight Mode, or live Milestone Timeline + SQLite DB summary in Loose Mode.</p></div>
+  <div class="card"><b>Overview</b><p>Follow project progress here. Use Routes for Tight strategies, Activity → Orchestrator for Hybrid decisions, and the milestone timeline for Loose sessions.</p></div>
   <div class="card"><b>Routes</b><p>Visual strategy cards with panel endorsement badges, step-dot strips, interactive SVG Step DAG, searchable family Knowledge Bank, local proof references, and Brainstorming Panel summary.</p></div>
   <div class="card"><b>Proof</b><p><code>Polished Proof | Verified Raw | Step-by-Step</code> toggle, <code>Copy .tex</code>, proof stepper pills, section-by-section Proof-to-Proof Diff, and raw file drawer.</p></div>
-  <div class="card"><b>Board</b><p>Read the Chair’s instructions, send a message to an agent or inspect a queued request.</p></div>
-  <div class="card"><b>Activity</b><p>Current assignments lists each live call, even when several use the same role. Check mode, task, branch, elapsed time, model and quota waits. A bounded Loose assignment inside Tight shows LOOSE. SEMINAR shows the current turn. The swimlanes retain call history.</p></div>
+  <div class="card"><b>Board</b><p>Read the Orchestrator’s instructions, send a message to an agent or inspect a queued request.</p></div>
+  <div class="card"><b>Activity</b><p>Current assignments lists each live call and its assignment (pipeline, consultation, research branch or investigation) separately from its role, even when several use the same role. <b>Flow</b> draws the Orchestrator and its agents live, with each call's provider and mode; click or Ctrl+wheel zooms and it has a full screen. Check mode, task, branch, elapsed time, model and quota waits. A bounded Loose assignment inside Tight shows LOOSE. SEMINAR shows the current turn. The swimlanes retain call history.</p></div>
 </div>
 
 <!-- ===================================================================== -->
-<h2 id="disk">11 · Files on disk</h2>
+<h2 id="disk">Files on disk</h2>
 <pre class="tree">ui/proof_runs/&lt;project&gt;/
 ├── problem.tex                 <span class="c"># the theorem</span>
 ├── project.yaml                <span class="c"># display name</span>
@@ -886,9 +1171,14 @@ wheel edits the four tiers (plus individual per-seat strategist models when pane
 ├── human_help/                 <span class="c"># strategist_brief.md, brief_files/, guidance, verify rules, history/</span>
 ├── related_info/               <span class="c"># stage 0 (Tight): related_work.md + digest</span>
 ├── research/                   <span class="c"># findings, dependency graphs, decisions and seminar transcripts</span>
+│   ├── hybrid/                <span class="c"># Hybrid: sitting.json (cursor and current sitting), N.json journal rows</span>
+│   │                          <span class="c">#   jobs/ executions · deliveries/ message receipts · roster/ seats · wake/ events</span>
+│   │                          <span class="c">#   turns/ saved replies · effects/ command receipts · verification-N.json · closure.json</span>
+│   ├── investigations.json    <span class="c"># funded tests and answers</span>
+│   └── continuity.json        <span class="c"># family synthesis and leads</span>
 ├── reviews/                    <span class="c"># private call receipts and pending requests</span>
 ├── strategies/
-│   ├── panel/                  <span class="c"># 3-strategist ideations, peer critiques &amp; summary.json</span>
+│   ├── panel/                  <span class="c"># Strategist proposals, peer critiques &amp; summary.json</span>
 │   ├── IDEAS.md                <span class="c"># 1-page brainstorm summary (used by Loose Mode too)</span>
 │   ├── strategies.yaml         <span class="c"># canonical map + status.json + judgments/ + pitfalls.md</span>
 ├── decomposition/              <span class="c"># Tight Mode: STATUS.md, branches.json, attempt_N/revision_M/proof_K/</span>
@@ -908,17 +1198,14 @@ wheel edits the four tiers (plus individual per-seat strategist models when pane
 └── proof_effort_summary.md     <span class="c"># stage 2</span></pre>
 
 <!-- ===================================================================== -->
-<h2 id="economy">12 · Token economy &amp; prompt unhobbling</h2>
-<p>Deterministic savings plus an ~80% prompt-slimming pass across all Tight-Mode prompts (from 4,053 lines down to ~600 lines, removing shouting, caution boosters, unparsed XML/YAML rituals, and non-prover skill injection):</p>
+<h2 id="economy">Context and costs</h2>
 <ul>
-  <li><b>Context isolation</b> on every Claude call (≈ −38k fixed tokens per turn).</li>
-  <li><b>Loose Mode option</b> skips decomposition/split/regulator overhead entirely for frontier models, resuming one warm session across verification rounds.</li>
-  <li><b>Pre-checks &amp; cascade (Tight)</b>: zero-token Python pre-checks, incremental low-effort screens, and targeted step patches.</li>
-  <li><b>Literature digest</b> (≤ 400 words), local lemma lookup and on-demand Teacher consultation, and deterministic Python verdict parsing.</li>
+  <li><b>Tight.</b> Local pre-checks, incremental screening and targeted patches can save repeated verification work.</li>
+  <li><b>Hybrid.</b> Saved turns and command receipts keep finished work. A consultation, investigation, seminar or new child can consume additional calls. Saving an observation or promoting an assignment into a parked project does not start a model.</li>
+  <li><b>Loose.</b> A continuing session can reuse earlier work. Independent referees still receive their own context. A requested Tight stage adds its own calls.</li>
+  <li><b>Family memory.</b> The Teacher and Connector review samples of new and relevant material at checkpoints. An explicit lookup can retrieve the record behind a summary. The project ledger tracks actual calls.</li>
 </ul>
-
-<!-- ===================================================================== -->
-<h2 id="limits">13 · Running out of usage mid-run</h2>
+<h2 id="limits">Running out of usage mid-run</h2>
 <p>A usage limit (or quota, or credit) is not a passing error: retrying is no use until it resets.
 So it is handled apart from ordinary errors, which are retried (30 s, 60 s, 120 s).</p>
 <ul>
@@ -941,47 +1228,198 @@ So it is handled apart from ordinary errors, which are retried (30 s, 60 s, 120 
 </ul>
 
 <!-- ===================================================================== -->
-<h2 id="modules">14 · Module index</h2>
+<h2 id="modules">Module index</h2>
 <h3>code/ — the pipeline</h3>
+<p><code>investigations.py</code> owns claim identity, authority, branch scheduling, integration and history.</p>
 <table>
   <tr><th>Module</th><th>Responsibility</th></tr>
-  <tr><td><code>pipeline.py</code></td><td>Stages 0–2, Tight vs. Loose routing, Stage 1.5 writeup trigger, clean stop on HITL / pause / usage limit.</td></tr>
+  <tr><td><code>pipeline.py</code></td><td>Stages 0–2, Tight, Hybrid and Loose routing, Stage 1.5 writeup trigger, clean stop on HITL / pause / usage limit.</td></tr>
   <tr><td><code>decomposition_prover.py</code></td><td>Tight Mode orchestrator: strategist panel, judge, brief routing, composer, split/patch provers, verification cascade, regulator, branches.</td></tr>
-  <tr><td><code>strategist_panel.py</code></td><td>Configurable N-strategist panel (default 3): parallel ideation → peer critique → Chair synthesis into <code>strategies.yaml</code> + <code>IDEAS.md</code>.</td></tr>
-  <tr><td><code>loose_prover.py</code></td><td>Loose Mode orchestrator: optional brainstorm, persistent warm-resumed session(s), independent referee verification loop.</td></tr>
-  <tr><td><code>qed_tool.py</code></td><td>Loose Mode CLI &amp; WAL-mode SQLite workspace DB (<code>db</code>, <code>verify</code>, <code>ask-human</code>, <code>checkpoint</code>).</td></tr>
+  <tr><td><code>strategist_panel.py</code></td><td>Configurable N-strategist panel (default 3): parallel ideation → peer critique → Orchestrator synthesis into <code>strategies.yaml</code> + <code>IDEAS.md</code>.</td></tr>
+  <tr><td><code>hybrid_engine.py</code></td><td>The Hybrid loop: sittings, job scheduling, every Hybrid agent call (<code>ask</code>), closeout and the one-time upgrade of older runs.</td></tr>
+  <tr><td><code>hybrid_dispatch.py</code></td><td>Board routing from a saved cursor, delivery receipts (<code>receipt</code>, <code>advance</code>), seats, wake events and continuation scheduling.</td></tr>
+  <tr><td><code>hybrid_store.py</code></td><td>Execution records in <code>research/hybrid/</code>: jobs, approvals, human participation and the overview the interface shows.</td></tr>
+  <tr><td><code>hybrid_commands.py</code> · <code>hybrid_actions.py</code></td><td>The <code>qed</code> command grammar, the three-part prompt, lookups and seat mail; command effects with authority checks and replayable receipts.</td></tr>
+  <tr><td><code>qed_mailbox.py</code> · <code>hybrid_evidence.py</code></td><td>The live mailbox of every working call, in every mode: requests written into the turn folder are answered in <code>inbox.json</code> during the turn; versioned evidence records and the watchers (extractor, Cartographer, Connector, Teacher, Strategists).</td></tr>
+  <tr><td><code>hybrid_chair.py</code> · <code>migrate_hybrid.py</code></td><td>Programme snapshot, single consultations, independent readings and proof acceptance; offline preview and migration of older Hybrid records.</td></tr>
+  <tr><td><code>family_chair.py</code> · <code>family_capacity.py</code></td><td>Family authority and HITL review across a project tree; shared provider slots and per-call wrap-up messages.</td></tr>
+  <tr><td><code>live_mail.py</code> · <code>decision_inbox.py</code> · <code>launch_guard.py</code></td><td>Tight and Loose live inboxes in <code>board/live/</code>; human guidance for one Orchestrator decision; Board delivery before a launch.</td></tr>
+  <tr><td><code>dialogue.py</code> · <code>cross_pollination.py</code></td><td>Direct mail and resumable discussions (interview, pollination); evidence exchange between proof strategies.</td></tr>
+  <tr><td><code>pipeline_advice.py</code> · <code>chair_control.py</code> · <code>chair_actions.py</code></td><td>Tight's live state for Hybrid and the structural half of REFRAME; operator-requested pipeline control; checkpoint changes proposed against a branch snapshot.</td></tr>
+  <tr><td><code>methodology.py</code> · <code>method_observations.py</code></td><td>Methodologist</td></tr>
+  <tr><td><code>agent_workspace.py</code> · <code>assignment_directory.py</code> · <code>interim_report.py</code></td><td>Project computations for agents, including providers without a shell; mailbox labels; interim reports written on a pause.</td></tr>
+  <tr><td><code>live_branches.py</code> · <code>model_handoff.py</code> · <code>repair_comparison.py</code> · <code>prompt_text.py</code></td><td>The pool of concurrent proof lines for Tight and Loose; notes after a model switch; comparisons of successive plans; editable prompts read on use.</td></tr>
+  <tr><td><code>research_landscape.py</code> · <code>research_projects.py</code></td><td>Evidence selection, family review, research children, assignment promotion and mode handoffs.</td></tr>
+  <tr><td><code>loose_research.py</code></td><td>Requests for Tight stages, investigations and subprojects from a Loose session.</td></tr>
+  <tr><td><code>provider_sessions.py</code></td><td>Each recurring agent can resume a provider conversation across turns and Continue. Branches, colleagues and restricted discussions have distinct histories. Independent checks start fresh.</td></tr>
+  <tr><td><code>loose_prover.py</code></td><td>One continuing Key Prover, optional brainstorm and an independent referee loop.</td></tr>
+  <tr><td><code>qed_tool.py</code></td><td>The referee behind <code>verify --draft</code> and the milestone recorder; no command line of its own (agents use the live inbox).</td></tr>
   <tr><td><code>proof_writeup.py</code></td><td>Stage 1.5 proof writeup &amp; simplification: archives raw proof, inlines bank lemmas, polishes + exports <code>.tex</code>, runs referee gate.</td></tr>
-  <tr><td><code>subprojects.py</code></td><td>Validates Chair requests, saves evidence and reserves the waiting branch.</td></tr>
+  <tr><td><code>subprojects.py</code></td><td>Validates Orchestrator requests, saves evidence and reserves the waiting branch.</td></tr>
   <tr><td><code>safe_stop.py</code></td><td>Tracks stop ownership and enforces group cancellation at checkpoints.</td></tr>
   <tr><td><code>hitl.py</code></td><td>Automatic vs. Human-in-the-Loop approval gate state after map and proof plan.</td></tr>
-  <tr><td><code>lightbulb.py</code> · <code>private_review.py</code></td><td>Gap matching, Chair checkpoint, private verification requests, receipts and lemma recovery.</td></tr>
+  <tr><td><code>lightbulb.py</code> · <code>private_review.py</code></td><td>Gap matching, Orchestrator checkpoint, private verification requests, receipts and lemma recovery.</td></tr>
   <tr><td><code>strategies.py</code> · <code>selection.py</code></td><td>Strategy map/state and route portfolio (<code>assign</code>, <code>settle</code>, <code>steer</code>/<code>apply_steering</code>, <code>decide_switch</code>), best-proof progress tracking, snapshots, pause/continue.</td></tr>
   <tr><td><code>agent_runner.py</code> · <code>subagents.py</code></td><td>The agent-call seam (CLI runner in production, scripted runner in tests, layered ledger/slot/limit) and subagents: any agent may append a <code>qed-subagents</code> block; the harness runs the tasks, records them in <code>subagents/</code> and asks the agent again with the results.</td></tr>
   <tr><td><code>settings.py</code> · <code>roles.py</code></td><td>One settings module (live overlay → project config → <code>config.yaml</code>, one clamp table) and one role resolver for runner, panel, writeup and UI.</td></tr>
   <tr><td><code>attempt_store.py</code> · <code>locks.py</code></td><td>Attempt/revision/proof layout and the locked status record (<code>status.json</code>, rendered to <code>STATUS.md</code>); the run-folder file lock (sync and async) and its declared lock order.</td></tr>
-  <tr><td><code>knowledge.py</code> · <code>research.py</code> · <code>seminar.py</code> · <code>private_review.py</code></td><td>Family Knowledge Bank, Chair reviews, focused research and isolated evidence checks.</td></tr>
-  <tr><td><code>branches.py</code> · <code>lemma_bank.py</code> · <code>board.py</code> · <code>ledger.py</code></td><td>Parallel branch registry, pull-based lemma bank, @mention message board, and <code>qed:</code> provenance ledger.</td></tr>
+  <tr><td><code>institution.py</code></td><td>Search older family decisions, recover previous next steps and verify selected records.</td></tr>
+  <tr><td><code>knowledge.py</code> · <code>research.py</code> · <code>seminar.py</code> · <code>private_review.py</code></td><td>Family Knowledge Bank, Orchestrator reviews, focused research and isolated evidence checks.</td></tr>
+  <tr><td><code>branches.py</code> · <code>lemma_bank.py</code> · <code>board.py</code> · <code>ledger.py</code></td><td>Parallel branch registry, pull-based lemma bank (written only by a <code>finding</code> with a proof, as proposed; only a verification makes an entry verified), @mention message board, and <code>qed:</code> provenance ledger.</td></tr>
   <tr><td><code>prechecks.py</code> · <code>model_runner.py</code> · <code>smoke_test.py</code></td><td>Zero-token pre-checks, unified Claude/Codex/Gemini CLI runner (warm <code>--resume</code>, quota wait, heartbeat), and smoke checks.</td></tr>
 </table>
 <h3>ui/ &amp; ui/web/ — the React 19 interface</h3>
 <table>
   <tr><th>Module</th><th>Responsibility</th></tr>
   <tr><td><code>ui/subproject_manager.py</code></td><td>Links the project tree, manages approvals and returns verified results or stop notices.</td></tr>
-  <tr><td><code>ui/run_control.py</code></td><td>Stops a project tree as one group (Stop, quota brakes, Chair review, crash recovery).</td></tr>
+  <tr><td><code>ui/run_control.py</code></td><td>Stops a project tree as one group (Stop, quota brakes, Orchestrator review, crash recovery).</td></tr>
   <tr><td><code>ui/server.py</code></td><td>Starlette + Uvicorn + Watchdog REST API, live <code>/ws</code> push, non-destructive checkpoint forking, static SPA serving.</td></tr>
-  <tr><td><code>ui/web/src/</code></td><td>React 19 + Vite + TypeScript + Motion + Sonner SPA: 5 lenses (Overview, Routes, Proof, Activity), Settings, ComposerDock, ModelWheel, offline KaTeX.</td></tr>
+  <tr><td><code>ui/web/src/</code></td><td>React 19 + Vite + TypeScript + Motion + Sonner SPA: 5 lenses (Overview, Routes, Proof, Board, Activity), Settings, ComposerDock, ModelWheel, offline KaTeX.</td></tr>
   <tr><td><code>ui/projects.py</code> · <code>telemetry.py</code> · <code>diff_view.py</code></td><td>Project folders, config/mode quick controls, live telemetry &amp; Attention Inbox, section-level Proof-to-Proof Diffs.</td></tr>
   <tr><td><code>ui/constellation.py</code> · <code>agents_panel.py</code> · <code>graphs.py</code></td><td>Constellation layout data, Branch Swimlane Timeline, Agent Role grid, and step DAG builders.</td></tr>
   <tr><td><code>ui/process_manager.py</code> · <code>guidance.py</code> · <code>tex.py</code></td><td>Start/resume/stop runs, live guidance history, LaTeX-to-KaTeX &amp; Unicode helpers (legacy <code>ui/app.py</code> kept via <code>--legacy</code>).</td></tr>
 </table>
 <h3>Other</h3>
 <table>
-  <tr><td><code>prompts/</code></td><td>Unhobbled role prompts (~80% slimmer): Loose prover, Proof writeup, Independent referee, 3-strategist panel, and Tight Mode roles.</td></tr>
-  <tr><td><code>skill/</code></td><td><code>loose_math_skill.md</code> (Loose Mode), <code>super_math_skill.md</code> (Tight provers), <code>strategist_skill.md</code> (Strategist mapping).</td></tr>
+  <tr><td><code>prompts/</code></td><td>Agent prompts, Orchestrator decisions, role directory and communication protocols.</td></tr>
+  <tr><td><code>prompts/guides/</code></td><td>Shared mathematical methods, strategy mapping and Loose research guidance.</td></tr>
   <tr><td><code>verify/verify.py</code></td><td>Standalone verifier: problem + proof (1 or 3 agents by difficulty) or problem-only audit.</td></tr>
-  <tr><td><code>config.yaml</code> · <code>FORK_NOTES.md</code></td><td>System defaults (<code>prover.mode: tight|loose</code>, <code>strategist.count: 3</code>, <code>proof_writeup</code>) and full architectural changelog.</td></tr>
+  <tr><td><code>config.yaml</code> · <code>FORK_NOTES.md</code></td><td>System defaults (<code>prover.mode</code>, <code>decomposition.research.chair_led</code>, <code>strategist.count: 3</code>, <code>proof_writeup</code>) and full architectural changelog.</td></tr>
 </table>
-
 </main>
+<script>
+(() => {
+  document.querySelectorAll('.chapter-reader').forEach(root => {
+  const hybrid = root.classList.contains('hmap');
+  const tabs = root.querySelector('.chapter-tabs');
+  const sheet = root.querySelector('.chapter-sheet');
+  const image = sheet.querySelector('img');
+  const detail = root.querySelector('.chapter-actions a');
+  const [previous, next] = root.querySelectorAll('.chapter-actions button');
+  const chapters = hybrid ? [['Opening', 244, 819], ['Capacity', 819, 1290], ['Research', 1300, 1712], ['Memory', 1720, 2160], ['Authority', 2170, 2580], ['Outcomes', 2590, 3510]] : [
+    ['Project setup',458], ['Strategy map',1726], ['Proof attempt',2994],
+    ['Full verification',4262], ['Regulator',5254], ['Route choice',6246],
+    ['Subprojects',7514], ['Connector',8230], ['Knowledge Bank',9498], ['Outcomes & stops',10766], ['Research decisions',12034],
+    ['Methodologist',13313], ['Research coordination',14035], ['Delegation and modes',15290], ['Planning and Tight',17040]
+  ];
+  let current = 0;
+  const nearest = (from, delta) => (from + delta >= 0 && from + delta < chapters.length ? from + delta : -1);
+  function show(index) {
+    current = index;
+    const [name, top] = chapters[index];
+    const bottom = hybrid ? chapters[index][2] : (chapters[index+1]?.[1] ?? 18933) - 53;
+    sheet.style.aspectRatio = image.getAttribute('width') + ' / ' + (bottom - top + 24);
+    image.style.transform = 'translateY(-' + (100 * (top - 12) / Number(image.getAttribute('height'))) + '%)';
+    image.alt = 'Open the ' + name + ' flowchart at full size';
+    detail.textContent = 'Open chapter ' + (index+1) + ' in the full map';
+    if (hybrid) {
+      detail.textContent = name + ' · Open the full Hybrid diagram';
+      detail.href = sheet.href = 'hybrid-map.svg';
+    } else {
+      detail.href = sheet.href = 'architecture-map.svg#part' + (index+1);
+    }
+    previous.disabled = nearest(index, -1) < 0;
+    next.disabled = nearest(index, 1) < 0;
+    Array.from(tabs.children).forEach((b,i) => b.setAttribute('aria-pressed', String(i === index)));
+  }
+  chapters.forEach(([name],i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = String(i+1).padStart(2,'0') + '  ' + name;
+    b.onclick = () => show(i);
+    tabs.append(b);
+  });
+  function step(delta) {
+    const target = nearest(current, delta);
+    if (target < 0) return;
+    show(target);
+    root.scrollIntoView({block: 'start'});
+    tabs.children[current].focus({preventScroll: true});
+  }
+  previous.onclick = () => step(-1);
+  next.onclick = () => step(1);
+  show(0);
+  });
+})();
+</script>
+<script>
+(() => {
+  const bar = document.querySelector('.modes');
+  const tabs = Array.from(bar.children);
+  const sections = tabs.map(link => document.getElementById(link.hash.slice(1)));
+  const index = document.querySelector('nav');
+  const links = Array.from(index.querySelectorAll('a'));
+  bar.setAttribute('role','tablist');
+  tabs.forEach((tab,i) => {
+    tab.setAttribute('role','tab');
+    tab.setAttribute('aria-controls', sections[i].id);
+    sections[i].setAttribute('role','tabpanel');
+    sections[i].setAttribute('aria-labelledby',tab.id);
+    sections[i].tabIndex = 0;
+  });
+  function select(section) {
+    document.body.dataset.mode = section.id;
+    tabs.forEach((tab,i) => {
+      const selected = sections[i] === section;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      sections[i].hidden = !selected;
+    });
+    index.querySelectorAll('[data-index]').forEach(group => group.hidden = group.dataset.index !== section.id);
+    document.title = tabs[sections.indexOf(section)].textContent + ' · QED architecture';
+  }
+  function navigate() {
+    const target = document.getElementById(location.hash.slice(1)) || sections[0];
+    const panel = target.closest('[role=tabpanel]');
+    select(panel || document.getElementById(document.body.dataset.mode) || sections[0]);
+    if (target === panel) {
+      window.scrollTo(0,0);
+      index.scrollTo(0,0);
+    }
+    else target.scrollIntoView({block:'start'});
+    markCurrent();
+  }
+  function markCurrent() {
+    let active;
+    for (const a of links) {
+      const el = document.getElementById(a.hash.slice(1));
+      if (!el || !el.getClientRects().length) continue;
+      if (el.getBoundingClientRect().top <= 108) active = a;
+    }
+    links.forEach(a => a === active ? a.setAttribute('aria-current','location') : a.removeAttribute('aria-current'));
+  }
+  bar.addEventListener('keydown', e => {
+    const i = tabs.indexOf(e.target);
+    const next = {ArrowLeft:(i+tabs.length-1)%tabs.length, ArrowRight:(i+1)%tabs.length,
+                  Home:0,End:tabs.length-1,' ':i}[e.key];
+    if (i < 0 || next === undefined) return;
+    e.preventDefault();
+    tabs[next].focus({preventScroll:true});
+    tabs[next].click();
+  });
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href^="#"]');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if (tabs.includes(a)) {
+      e.preventDefault();
+      if (a.hash !== location.hash) history.pushState(null, '', a.hash);
+      navigate();
+      a.focus({preventScroll:true});
+    } else if (a.hash === location.hash) {
+      e.preventDefault();
+      navigate();
+    }
+  });
+  document.querySelectorAll('table,.chapter-sheet').forEach(el => {
+    const wrap = document.createElement('div');
+    wrap.className = el.matches('table') ? 'table-scroll' : 'chapter-scroll';
+    el.before(wrap);
+    wrap.append(el);
+  });
+  addEventListener('hashchange',navigate);
+  addEventListener('scroll',markCurrent,{passive:true});
+  navigate();
+})();
+</script>
 </body>
 </html>

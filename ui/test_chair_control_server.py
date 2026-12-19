@@ -1,4 +1,4 @@
-"""A Chair reply with a qed-control block changes the running project for the operator."""
+"""A Orchestrator reply with a qed-control block changes the running project for the operator."""
 import json
 import tempfile
 import unittest
@@ -49,7 +49,7 @@ class ChairControlServer(unittest.TestCase):
         self.assertIn("Skipped max_decompositions.", note)
         self.assertIn("Set stagnation_after = 5.", note)
         posts = board.read_all(self.root)
-        self.assertTrue(any("Chair actions" in m.get("text", "") and "human" in m.get("to", [])
+        self.assertTrue(any("Orchestrator actions" in m.get("text", "") and "human" in m.get("to", [])
                             for m in posts), posts)
 
     def test_rejected_settings_are_reported_not_hidden(self):

@@ -82,8 +82,8 @@ time.
 3. Follow it in **Overview** (stages and the proof map), **Routes** (the
    strategy map), **Proof**, **Board** (messages between agents and you) and
    **Activity**. Type in the composer to guide every prover, or `@` an agent.
-4. **Stop** offers Safe Stop (calls reach a checkpoint first) and Immediate
-   Stop. **Continue** resumes from the last checkpoint.
+4. **Stop** offers Safe Stop, Safe Stop Now (also requests prompt wrap-up)
+   and Immediate Stop. **Continue** resumes from the last checkpoint.
 
 The run is a separate process: closing the browser or the server never stops
 it. Each project is one folder under `ui/proof_runs/`. Upstream's Streamlit
@@ -345,29 +345,29 @@ See [`config.yaml`](../config.yaml) for the full reference with comments. The mo
 | `decomposition.max_decompositions` | Fresh plans in Tight without a strategy map |
 | `standalone_verifier.*` | Per-agent dicts for the four standalone-verifier agents |
 
-**Connector** (`decomposition.parallel.lightbulb`, default `true`) compares saved findings with judged gaps in Tight Mode. The switch under **Settings → Research and quota** saves immediately. Updated runners check it on new findings. Turning it off leaves the Chair free to resume paused work before assigning another route and to consider existing routes before REFRAME or EXPAND. A switch can resume a saved checkpoint. HITL asks first.
+**Connector** (`decomposition.parallel.lightbulb`, default `true`) compares saved findings with judged gaps in Tight Mode. The switch under **Settings → Research and quota** saves immediately. Updated runners check it on new findings. Turning it off leaves the Orchestrator free to resume paused work before assigning another route and to consider existing routes before REFRAME or EXPAND. A switch can resume a saved checkpoint. HITL asks first.
 
-**Independent lemma verification** (`decomposition.lemma_bank.independent_verify`, default `true`) enables private `@verifier` requests for any agent and recovery of lemmas from rejected work when the bank is enabled. See the [guide](guide.md) for the request format. Reviews spend model quota. Use **Settings → Agent models** to select a model and effort for each specialist. The Chair follows Strategist.
+**Independent lemma verification** (`decomposition.lemma_bank.independent_verify`, default `true`) enables private `@verifier` requests for any agent and recovery of lemmas from rejected work when the bank is enabled. See the [guide](guide.md) for the request format. Reviews spend model quota. Use **Settings → Agent models** to select a model and effort for each specialist. Orchestrator and Strategist have independent model and effort controls in the model pill.
 
 **Cross-pollinate strategies** (`decomposition.parallel.cross_pollinate`, default `false`) enables broader peer exchange after both routes have judged results and gaps. A legacy `cross_pollinate_after` timer alone does not enable it. Changes to broader exchange and independent verification take effect on a new run or Continue.
 
-### Chair reviews and strategy switches
+### Orchestrator reviews and strategy switches
 
-Every mapped Tight project uses Chair reviews in both Auto and HITL. This applies
-to older projects on Continue. The Chair reviews strategy judgments and repeated
+Every mapped Tight project uses Orchestrator reviews in both Auto and HITL. This applies
+to older projects on Continue. The Orchestrator reviews strategy judgments and repeated
 failed checks. Plan, revision and proof counters record progress. Each configured
 weekly quota reserve is enforced independently. Set percentages under
 **Settings → Research and quota**. Without a reserve, a model has no weekly brake.
 
-Open **Steer strategy**, choose the branch and destination, and confirm **Switch at checkpoint**. The current stage finishes before the branch parks its attempt. Selecting a paused strategy on its original branch resumes the saved files. Selecting a blocked, exhausted or new route authorizes a fresh attempt. Active, refuted and delegated routes are unavailable. A stopped project queues the switch for **Continue**.
+In **Routes**, open the destination route and choose **Select route**, then confirm. The current stage finishes before the branch parks its attempt. Selecting a paused strategy on its original branch resumes the saved files. Selecting a blocked, exhausted or new route authorizes a fresh attempt. Active, refuted and delegated routes are unavailable. A stopped project queues the switch for **Continue**.
 
-For example, while STEP8 owns the only 4CT slot, the parent waits. After an unproved return, use **Steer strategy** on 4CT to switch from ST2 to ST1, or use **Retry child strategy** to select a route for STEP8. The child waits for its parent slot before spending quota. The judge can still move on when the route is blocked or refuted. A stopped parent queues a retry until Continue.
+For example, while STEP8 owns the only 4CT slot, the parent waits. After an unproved return, use **Select route** in Routes to switch 4CT from ST2 to ST1. To give STEP8 another route, ask `@chair` on the child's Board; the Family Orchestrator decides whether the family keeps spending on it. The child waits for its parent slot before spending quota. The judge can still move on when the route is blocked or refuted. A stopped parent queues a retry until Continue.
 
-**Steering through the Chair.** On the Board, ask `@strategist` directly, for example “Switch b2 to ST3” or “Abandon ST4 on b1 and try ST7”. The Chair can also suggest a change during synthesis or a blocker review if it finds concrete evidence of a dead end. A switch parks the current checkpoint. Abandonment keeps the files but takes the route out of automatic selection. The Chair cannot override a delegated slot, take another branch’s assignment, or grant itself more budget. HITL waits for approval or rejection on the affected branch. Other branches can continue.
+**Steering through the Orchestrator.** On the Board, ask `@strategist` directly, for example “Switch b2 to ST3” or “Abandon ST4 on b1 and try ST7”. The Orchestrator can also suggest a change during synthesis or a blocker review if it finds concrete evidence of a dead end. A switch parks the current checkpoint. Abandonment keeps the files but takes the route out of automatic selection. The Orchestrator cannot override a delegated slot, take another branch’s assignment, or grant itself more budget. HITL waits for approval or rejection on the affected branch. Other branches can continue.
 
 **Live counts.** The strategy pill sets concurrent branches (one or more, with no upper limit). Settings also controls the number of panelists (1–5) and the distinct-strategy limit (0 means unlimited). Coverage in Auto still reserves the first try on each route. Increasing a count can increase quota usage.
 
-**Interrupted strategy reviews.** In Tight mode, Continue finishes a pending strategy map, expansion or stagnation review on its original attempt before branches choose routes. QED reuses saved proposals and matching critiques. If the Chair’s validated result is already saved, QED finishes applying it locally. A partial draft never spends a review or triggers map approval.
+**Interrupted strategy reviews.** In Tight mode, Continue finishes a pending strategy map, expansion or stagnation review on its original attempt before branches choose routes. QED reuses saved proposals and matching critiques. If the Orchestrator’s validated result is already saved, QED finishes applying it locally. A partial draft never spends a review or triggers map approval.
 
 **Windows checkpoint recovery.** If another program holds `strategies/status.json` open, QED retries the rename. If the file stays busy, QED publishes the complete update to `strategies/status.json.ready` in the same folder. The Harness reads that checkpoint first, including after a restart. The next write or heartbeat moves it back when Windows allows the rename. Keep the whole project folder when copying a run. A `.tmp` file can be incomplete and is never used for recovery.
 
@@ -377,7 +377,7 @@ For example, while STEP8 owns the only 4CT slot, the parent waits. After an unpr
 
 Open **Settings > Research and quota**. Enter the weekly percentage to keep and turn on the switch for each model you want to monitor. To change an enabled brake, edit the number and select **Apply**. Default Settings apply to new projects. A project change takes effect while it runs. The Harness enforces every configured reserve automatically.
 
-At 40% remaining or less, a 40% brake requests Safe Stop for every active branch and attached subproject, even if the parent is idle. Unrelated projects continue. Any one enabled model can trigger the stop. When two linked projects set a brake on the same model, the higher reserve wins. The Board records the reason. After a stop, wait for reset or change the brake, then use **Continue**. Report delays and calls finishing safely can take the balance below the threshold.
+At 40% remaining or less, a 40% brake requests Safe Stop Now for every active branch and attached subproject, even if the parent is idle. Unrelated projects continue. Any one enabled model can trigger the stop. When two linked projects set a brake on the same model, the higher reserve wins. The Board records the reason. After a stop, wait for reset or change the brake, then use **Continue**. Report delays and calls finishing safely can take the balance below the threshold.
 
 Keep a Harness server running to monitor usage. The browser can be closed. QED reads weekly quota events from local Codex session logs. Codex models can have different thresholds on the shared account balance. A missing reading cannot trigger a brake. For providers without a weekly meter, a local usage monitor can write `~/.qed/weekly_quota.json` keyed by `provider/model`, with numeric `remaining` (percent) and `reset` (Unix seconds). Expired readings are ignored. QED never converts token counts into subscription percentages.
 

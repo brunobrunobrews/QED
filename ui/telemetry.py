@@ -263,7 +263,7 @@ def inbox_items(out_dir: str, running: bool = False) -> list[dict]:
         to = m.get("to") or []
         mtype = m.get("type", "info")
         snippet = str(m.get("text") or "").strip()
-        if "human" in to and frm != "human":
+        if "human" in to and frm != "human" and mtype != "answer":
             already_answered = mid in replied_ids or last_human_to.get(frm, 0) > mid
             if not already_answered:
                 unanswered.append({

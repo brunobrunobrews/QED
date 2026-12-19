@@ -1,0 +1,1 @@
+Workspace check. Read input.txt in the current directory and create output.txt in that same directory containing only the exact text from input.txt. Use your file tools. Do not access other files or the network. After writing the file reply with exactly SMOKE_TEST_OK. If you cannot do this, briefly report the error.

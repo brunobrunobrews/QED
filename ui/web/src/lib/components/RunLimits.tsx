@@ -22,11 +22,13 @@ export function RunLimits({ controls, meta, refresh, query }: {
     && 'config strategy connector lightbulb chair checkpoint discoveries paused routes'.includes(query);
   const all: Row[] = quick.quota_brakes?.models ?? [];
   const showAdversarial = 'config execution research adversarial verification verifier on-demand counterexample'.includes(query);
+  const showMethod = 'config methodologist methodology review automatic retrospective'.includes(query);
+  const showResidency = 'config execution research prover residency key detail single loose hybrid tight'.includes(query);
   const showResearch = quick.harness_mode !== 'loose'
-    && 'config execution research quota brakes budget chair review adversarial seminar hybrid bounded competing loose teacher cartographer'.includes(query);
+    && 'config execution research quota brakes budget orchestrator chair review adversarial seminar hybrid loose chair pollinate interview brief bounded competing teacher cartographer'.includes(query);
   const rows = 'config run limits model quota brakes weekly remaining percentage safe stop'.includes(query)
     ? all : all.filter(row => (row.key + ' ' + row.label).toLowerCase().includes(query));
-  if (!showAdversarial && !showResearch && !showConnector && !rows.length) return null;
+  if (!showMethod && !showResidency && !showAdversarial && !showResearch && !showConnector && !rows.length) return null;
 
   async function update(patch: any) {
     setBusy(true);
@@ -53,49 +55,76 @@ export function RunLimits({ controls, meta, refresh, query }: {
 
   return <section className="sec card run-limits">
     <h3>Research and quota</h3>
+    {showResidency && typeof quick.prover_residency === 'boolean' && <div className="sw-row sub">
+      <div><strong>Prover Residency</strong>
+        <div className="fhelp">Let Key, Detail and Single Provers follow useful leads within an assignment.
+          Turn off to keep them focused on the requested proof. Applies from the next assignment in every mode.</div>
+      </div>
+      <div className="limit-action"><b>{quick.prover_residency ? 'On' : 'Off'}</b>
+        <Switch label="Prover Residency" checked={quick.prover_residency} disabled={busy}
+          onChange={v => update({ prover_residency: v })} />
+      </div>
+    </div>}
+    {showMethod && <>
+      <div className="sw-row sub">
+        <div><strong>Automatic Methodologist reviews</strong>
+          <div className="fhelp">Use model quota after a project ends, after Safe Stop, or after five new observations.
+            Reviews wait for the family to be idle. Applies on the next launch. HITL requires a manual review in Activity.</div>
+        </div>
+        <Switch label="Automatic Methodologist reviews" checked={!!quick.methodologist_auto} disabled={busy}
+          onChange={v => update({ methodologist_auto: v })} />
+      </div>
+    </>}
     {showResearch && quick.quota_only && <>
+      {quick.chair_led ? <>
+        <div className="sw-row sub">
+          <div><strong>Hybrid mode</strong>
+            <div className="fhelp">Any colleague can open an investigation, convene a Seminar or propose a subproject. HITL holds new work in Research → Inbox. Waiting releases capacity.</div>
+          </div>
+        </div>
+      </> : <>
       <div>
-        <strong>Chair reviews</strong>
-        <div className="fhelp">The Chair reviews each strategy judgment and every {quick.review_every} failed checks.
+        <strong>Orchestrator reviews</strong>
+        <div className="fhelp">The Orchestrator reviews each strategy judgment and every {quick.review_every} failed checks.
           It decides whether to continue, change direction or pause. Plans, edits and retries have no fixed cap.
           Weekly quota brakes apply separately.</div>
       </div>
       <div><strong>Focused research</strong>
-        <div className="fhelp">The Chair can commission one assignment in this branch's slot.
+        <div className="fhelp">The Orchestrator can commission one assignment in this branch's slot.
           HITL asks first. Turning off a mode cancels its assignment.</div>
-      </div>
+      </div></>}
         <div className="sw-row sub">
           <div><strong>SEMINAR</strong>
-            <div className="fhelp">The Chair can convene a seminar when progress stalls or at {quick.seminar_chance}% of routine reviews.
+            <div className="fhelp">{quick.chair_led ? 'Any colleague may invite the family to discuss a question.' : 'The Orchestrator can convene a seminar when progress stalls or at '+quick.seminar_chance+'% of routine reviews.'}
               Family contributors, including provers from unsuccessful branches, give brief talks.
-              Optional Q&amp;A and one shared Coffee follow. Allow three calls per participant plus the Chair’s summary.</div>
+              Optional Q&amp;A and one shared Coffee follow. Allow three calls per participant plus the Orchestrator’s summary.</div>
           </div>
           <div className="limit-action"><b>{quick.seminar ? 'On' : 'Off'}</b>
             <Switch label="SEMINAR" checked={!!quick.seminar} disabled={busy}
               onChange={v => update({ seminar: v })} />
           </div>
         </div>
-        <div className="sw-row sub">
-          <div><strong>Bounded Loose research</strong>
-            <div className="fhelp">Allow a separate Loose researcher to revisit saved work. HITL asks first.
-              {quick.branches > 1 && ' Multiple slots also require permission for competing research.'}</div>
+        {!quick.chair_led && <><div className="sw-row sub">
+          <div><strong>Loose subprojects in Tight mode</strong>
+            <div className="fhelp">Let a Tight research review lend its slot to a Key Prover with a persistent session and independent proof checks. HITL asks before launch.
+              {quick.branches > 1 && ' With multiple strategy slots, also enable Parallel Loose subprojects below.'}</div>
           </div>
-          <Switch label="Bounded Loose research" checked={!!quick.hybrid} disabled={busy}
+          <Switch label="Loose subprojects in Tight mode" checked={!!quick.hybrid} disabled={busy}
             onChange={v => update({ hybrid: v })} />
         </div>
         <div className="sw-row sub">
-          <div><strong>Competing Loose research</strong>
-            <div className="fhelp">Allow a Loose test alongside Tight work when two or more strategy slots are configured. This can use more quota.</div>
+          <div><strong>Parallel Loose subprojects</strong>
+            <div className="fhelp">Allow a Loose child alongside other Tight branches when two or more strategy slots are configured. This can use more quota.</div>
           </div>
-          <Switch label="Competing Loose research" checked={!!quick.competing} disabled={busy || !quick.hybrid}
+          <Switch label="Parallel Loose subprojects" checked={!!quick.competing} disabled={busy || !quick.hybrid}
             onChange={v => update({ competing: v })} />
-        </div>
+        </div></>}
     </>}
     {typeof quick.adversarial !== 'boolean' && <div role="alert">Research settings are unavailable. Update the running Harness server to use these controls.</div>}
     {showAdversarial && typeof quick.adversarial === 'boolean' && <div className="sw-row sub">
       <div><strong>Adversarial</strong>
         <div className="fhelp">Any agent can privately ping @adversarial to look for a counterexample before a proof exists.
-          {quick.quota_only && ' The Chair can also commission a search at a review.'} Results are provisional.</div>
+          {quick.quota_only && ' The Orchestrator can also commission a search at a review.'} Results are provisional.</div>
       </div>
       <div className="limit-action"><b>{quick.adversarial ? 'On' : 'Off'}</b>
         <Switch label="Adversarial" checked={!!quick.adversarial} disabled={busy}
@@ -105,8 +134,8 @@ export function RunLimits({ controls, meta, refresh, query }: {
     {showConnector && <div className="sw-row sub">
       <div>
         <strong>Connector</strong>
-        <div className="fhelp">Alert the Chair when a finding could unblock another strategy. Uses extra model calls.
-          Turning this off keeps paused routes and Chair checkpoints available.</div>
+        <div className="fhelp">Alert the Orchestrator when a finding could unblock another strategy. Uses extra model calls.
+          Turning this off keeps paused routes and Orchestrator checkpoints available.</div>
       </div>
       <div className="limit-action"><b>{lightbulb ? 'On' : 'Off'}</b>
         <Switch label="Connector" checked={lightbulb} disabled={busy}
