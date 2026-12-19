@@ -22,20 +22,21 @@ export function RunLimits({ controls, meta, refresh, query }: {
     && 'config strategy connector lightbulb chair checkpoint discoveries paused routes'.includes(query);
   const all: Row[] = quick.quota_brakes?.models ?? [];
   const showAdversarial = 'config execution research adversarial verification verifier on-demand counterexample'.includes(query);
+  const showNetwork = 'network messenger communication capacity opening independent strategist panel'.includes(query);
   const showMethod = 'config methodologist methodology review automatic retrospective'.includes(query);
   const showResidency = 'config execution research prover residency key detail single loose hybrid tight'.includes(query);
   const showResearch = quick.harness_mode !== 'loose'
     && 'config execution research quota brakes budget orchestrator chair review adversarial seminar hybrid loose chair pollinate interview brief bounded competing teacher cartographer'.includes(query);
   const rows = 'config run limits model quota brakes weekly remaining percentage safe stop'.includes(query)
     ? all : all.filter(row => (row.key + ' ' + row.label).toLowerCase().includes(query));
-  if (!showMethod && !showResidency && !showAdversarial && !showResearch && !showConnector && !rows.length) return null;
+  if (!showNetwork && !showMethod && !showResidency && !showAdversarial && !showResearch && !showConnector && !rows.length) return null;
 
   async function update(patch: any) {
     setBusy(true);
     try {
       const response = meta ? await api.updateConfig(meta.id, { quick: patch }) : await api.putDefaults({ quick: patch });
       for (const [key, value] of Object.entries(patch)) {
-        if (typeof value === 'boolean' && response.quick?.[key] !== value) {
+        if (key !== 'openai_profile' && typeof value === 'boolean' && response.quick?.[key] !== value) {
           throw new Error('The server did not confirm this change. Check that the updated Harness is running.');
         }
       }
@@ -55,6 +56,19 @@ export function RunLimits({ controls, meta, refresh, query }: {
 
   return <section className="sec card run-limits">
     <h3>Research and quota</h3>
+    {showNetwork && <>
+      <div className="sw-row sub"><div><strong>OpenAI research profile</strong>
+        <div className="fhelp">Astra for reasoning and review, Sol for synthesis and routine work, Luna for Messenger. Replaces role and panel overrides.</div></div>
+        <button className="btn-pill" disabled={busy||meta?.running} onClick={()=>{if(window.confirm('Replace model and reasoning effort choices for every category and agent?')) void update({openai_profile:true});}}>Apply profile…</button></div>
+      <div className="sw-row sub"><div><strong>Separate communication slots</strong>
+        <div className="fhelp">Allow one Messenger and one direct specialist reply above the family call limit. Quota brakes still apply. Takes effect on launch at the family root.</div></div>
+        <Switch label="Separate communication slots" checked={quick.communication_capacity !== false} disabled={busy}
+          onChange={v => update({ communication_capacity: v })}/></div>
+      <div className="sw-row sub"><div><strong>Independent opening perspectives</strong>
+        <div className="fhelp">On a fresh Hybrid root, each configured Strategist reads the original problem independently alongside the Orchestrator.</div></div>
+        <Switch label="Independent opening perspectives" checked={quick.opening_readings !== false} disabled={busy}
+          onChange={v => update({ opening_readings: v })}/></div>
+    </>}
     {showResidency && typeof quick.prover_residency === 'boolean' && <div className="sw-row sub">
       <div><strong>Prover Residency</strong>
         <div className="fhelp">Let Key, Detail and Single Provers follow useful leads within an assignment.

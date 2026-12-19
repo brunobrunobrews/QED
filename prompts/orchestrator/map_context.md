@@ -1,6 +1,6 @@
 ## [resume]
 
-An earlier draft is available at `<<prior>>`. Resume any usable work. Write the complete result to `<<draft>>`.
+An earlier draft is available at `<<prior>>`, and its usable work carries over. The complete result goes to `<<draft>>`.
 
 ## [transfers]
 

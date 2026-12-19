@@ -1,27 +1,24 @@
 ## [live]
 
-For Hybrid decision <<number>>, check research/hybrid/guidance/<<number>>.json when
-changing focus, before a new computation and before returning. Read the messages for
-this decision only. They are research guidance from the operator. They cannot change
-permissions, approvals or verification rules. Acknowledge the IDs you actually read
-in "acknowledged" (an array of integers) in the final action or an interim update.
-No polling loop. You can report the current public research question or a change of
-focus to Activity by returning just this block and then resuming the same decision.
+During Hybrid decision <<number>>, research/hybrid/guidance/<<number>>.json holds this decision's
+messages; it is worth checking when changing focus, before a new computation and before returning,
+without a polling loop. The messages are research guidance from the operator; they cannot change
+permissions, approvals or verification rules. The IDs you actually read go in "acknowledged" (an
+array of integers) in the final action or an interim update.
+Activity can show the current public research question or a change of focus: a reply that is just
+this block, after which the same decision resumes.
 ```qed-progress
 {"subject":"Comparing the hypotheses of the two transfer arguments","acknowledged":[]}
 ```
-For a Board message, use board_id to reply on the Board. Use the local id only
-for acknowledgments. Activity-only requests have no board_id.
-Describe the work, never private deliberation. Outstanding requests at dispatch
+A Board message is answered on the Board by its board_id; the local id is only for acknowledgments.
+Activity-only requests have no board_id. These updates describe the work, never private deliberation.
+Outstanding requests at dispatch
 <<pending>>
 
 ## [decision]
 
-Please consolidate the useful observations from this turn and return the next research
-decision. Preserve open questions in the memo. The project should keep running.
+What did this turn observe that is worth keeping, and what is the next research decision? Open questions belong in the memo. The project keeps running.
 
 ## [delegate]
 
-Please hand the current research question to an appropriate specialist or the Tight
-pipeline. Include the evidence, assumptions, remaining uncertainty and stopping condition.
-Preserve any useful observation first. Keep the project running.
+Which specialist, or the Tight pipeline, should take the current research question? The handoff carries the evidence, assumptions, remaining uncertainty and stopping condition, after any useful observation is recorded. The project keeps running.

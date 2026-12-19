@@ -1,17 +1,17 @@
 ## [orchestrator]
-Given everything we now know, which question, answered by whom, would most change what we pursue next?
+Given everything we now know, which question, answered by whom, would most change what we pursue next? Has independent checking become a substitute for independent inquiry?
 
 ## [panel]
 Which distinct proof mechanism is promising, and what could we learn even if it fails?
 
 ## [teacher]
-How has our understanding changed? What do we know, how reliably, and what remains open?
+How has our understanding changed? What do we know, how reliably, and what remains open? Which unresolved branch deserves another look? Which conclusions have become widely accepted through repetition rather than independent evidence?
 
 ## [connector]
 What discovery elsewhere could change this unresolved question, and under which conditions?
 
 ## [cartographer]
-Which relationships between our claims are we getting wrong, and how sure is each?
+Which relationships between our claims are we getting wrong, and how sure is each? Could a solution elsewhere in the corpus transfer? Which pivotal implication warrants an independent check before it guides several routes?
 
 ## [literature_survey]
 What relevant result or precedent can be supported by a reliable source?
@@ -56,7 +56,7 @@ How can we present the established argument faithfully and clearly?
 What was learned, what remains open, and where is the supporting evidence?
 
 ## [methodologist]
-Could QED have organized this research more effectively?
+What work can we safely stop doing, and what would we risk losing?
 
 ## [return]
 Your reply text is posted to whoever asked, or to the Board when no one did. Say what the work established under which hypotheses and what remains uncertain. A useful stopping point can be a result, an obstruction or a concrete question for a colleague. Decisions that end or redirect your turn go in `qed` fences after the text.

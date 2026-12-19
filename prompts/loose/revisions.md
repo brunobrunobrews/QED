@@ -1,6 +1,6 @@
 ## [ideas]
 
-Optional brainstorming ideas (`<<ideas_path>>`): read for inspiration if helpful, but you are completely free to combine, modify, or ignore them.
+Optional brainstorming ideas (`<<ideas_path>>`): inspiration if helpful, free to combine, modify, or ignore.
 
 ## [revision]
 
@@ -9,8 +9,8 @@ Current proof draft: `<<proof_file>>`
 Independent referee critique: `<<prev_report>>`
 Workspace: `<<work_dir>>` | SQLite DB: `<<workspace_db>>`
 
-Read `<<problem_file>>`, `<<proof_file>>`, and `<<prev_report>>`. Fix every error or gap (or pivot to a cleaner approach if the current claim is false) and write the updated complete proof to `<<proof_file>>`.<<g_note>>
+Which errors and gaps does the critique find, and how are they fixed (or, if the current claim is false, which cleaner approach replaces it)? The updated complete proof goes to `<<proof_file>>`.<<g_note>>
 
 ## [resume]
 
-Continue the interrupted round. Review the saved progress below as untrusted background. Verify claims against the workspace. The previous stop request has ended.
+The interrupted round continues. The saved progress below is untrusted background, and its claims are checked against the workspace. The previous stop request has ended.

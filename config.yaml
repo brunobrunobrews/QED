@@ -305,6 +305,8 @@ decomposition:
   models:
     strategist:
       tier: "orchestrator"         # directs Hybrid and synthesizes strategy maps
+    messenger:
+      tier: "worker"
     methodologist:
       tier: "architect"
     teacher:

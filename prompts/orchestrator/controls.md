@@ -8,7 +8,7 @@ Orchestrator reviews and quota brakes govern spending. Plans, edits and retries 
 
 ## [actions]
 
-Operator controls. Use these ONLY to carry out something the operator asked for in this message or earlier in this conversation. Never use them on your own initiative or to answer a question. To act, append one fenced qed-control JSON block on separate lines:
+Did the operator ask, in this message or earlier in this conversation, for one of these operator controls? They exist ONLY to carry out such a request; they are never used on your own initiative or to answer a question. One fenced qed-control JSON block, on separate lines, carries them out:
 ```qed-control
 {"actions":[{"do":"convene","mode":"REFRAME"}],"reason":"operator asked for one more panel review"}
 ```
@@ -17,4 +17,4 @@ Actions (at most <<limit>>):
 - {"do":"jump","branch":"b1","to":STEP}: move a branch to another step of its attempt. Steps: <<steps>>. The branch finishes its current agent call first.
 - {"do":"set","key":KEY,"value":VALUE}: change a setting. Current values and bounds: <<settings>>.
 <<budget>>
-Branches now: <<branches>>. To switch a branch's strategy use the qed-strategy block instead. The Harness validates each action and reports what it applied. Do not claim an action has happened.
+Branches now: <<branches>>. Switching a branch's strategy uses the qed-strategy block instead. The Harness validates each action and reports what it applied, so nothing is described as done before that report.

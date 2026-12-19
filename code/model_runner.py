@@ -396,7 +396,7 @@ def _resume_text(prompt, saving, resume, prev):
         if inbox and inbox.name in prompt:
             message += live_mail.guidance(inbox)
         if mailboxes:
-            message += "\n" + prompt_text.load("investigations#mailbox", file=mailboxes[-1])
+            message += "\n" + prompt_text.load("shared/investigations#mailbox", file=mailboxes[-1])
         return message
     if prev:
         return _checkpoint_prompt(prompt)

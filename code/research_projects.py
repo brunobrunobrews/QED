@@ -80,9 +80,11 @@ def propose(out, actor, data, route="", *, promotion=False):
         raise ValueError("Give a distinct subproblem with its hypotheses.")
     with sp.lock(out):
         for row in sp.requests(out):
+            if data.get("_origin") and row.get("inquiry_origin")==data["_origin"]:
+                return row
             if promotion and row.get("assignment_origin") == data["_origin"]:
                 return row
-            if row.get("research") and row["digest"] == digest:
+            if row.get("research") and row["digest"] == digest and not data.get("independent"):
                 if promotion:
                     raise ValueError("This objective already exists as " + row["step"] + ". Reuse its workspace.")
                 if (route or actor) not in row["consumers"]:
@@ -90,7 +92,7 @@ def propose(out, actor, data, route="", *, promotion=False):
                     sp.save(out, row)
                 return row
         rid = uuid.uuid4().hex[:16]
-        row = dict(id=rid, actor="strategist", research=True, creator=actor, owner=actor,
+        row = dict(id=rid, inquiry_origin=data.get("_origin"), actor="strategist", research=True, creator=actor, owner=actor,
                    created=time.time(), state="proposed", theorem=question, context=context,
                    mode=requested, success=success, consumers=[route or actor], history=[],
                    strategy="Research", step="P"+rid[:8], attempt=0, revision=0, branch="b1",

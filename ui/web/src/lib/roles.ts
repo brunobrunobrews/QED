@@ -33,6 +33,8 @@ export const ROLE_NAMES: Record<string, string> = {
   researcher: 'Researcher',
   adversarial: 'Adversarial Reviewer',
   lemma_verifier: 'Lemma Verifier',
+  messenger: 'Messenger',
+  network: 'Messenger',
   extractor: 'Evidence Extractor',
   seminar: 'SEMINAR',
   conference: 'SEMINAR',

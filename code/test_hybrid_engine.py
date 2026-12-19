@@ -37,7 +37,7 @@ class Institution(unittest.IsolatedAsyncioTestCase):
         d=tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.out=d.name
-        self.cfg={"decomposition":{"research":{"chair_led":True},"parallel":{"max_concurrent_agents":1},
+        self.cfg={"network":{"opening":0},"decomposition":{"research":{"chair_led":True},"parallel":{"max_concurrent_agents":1},
                  "strategist":{"enabled":True,"count":3}}}
         Path(d.name,"problem.tex").write_text("Is 2 prime?")
         self.runner=agent_runner.Scripted({})
@@ -249,7 +249,7 @@ class Institution(unittest.IsolatedAsyncioTestCase):
         dispatch.seat(self.out,row)
         async def runner(**params):
             self.assertIn(qed_mailbox.INBOX,params["prompt"])
-            self.assertIn("Read the inbox at the start of this turn",params["prompt"])
+            self.assertIn("The inbox is worth reading at the start of this turn",params["prompt"])
             board.post(self.out,"human","Correction: n is odd",to=["teacher"])
             for i in range(34):
                 board.post(self.out,"connector",f"Observation {i}",to=["teacher"])

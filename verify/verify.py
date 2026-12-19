@@ -99,9 +99,8 @@ def merge_provider_section(config: dict, role_cfg: dict) -> tuple[str, dict]:
 # ---------------------------------------------------------------------------
 
 def load_prompt(path: str, **kwargs) -> str:
-    with open(path, encoding="utf-8") as f:
-        template = f.read()
-    return template.format(**kwargs)
+    import prompt_text
+    return prompt_text.file(path, **kwargs)
 
 
 # ---------------------------------------------------------------------------

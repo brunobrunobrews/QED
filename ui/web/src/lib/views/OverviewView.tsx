@@ -1,3 +1,4 @@
+import { ResearchMap } from '../components/ResearchMap';
 import { useCartography } from '../components/Cartographer';
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -34,6 +35,7 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
     <div className="ov">
       <StageBar project={project} onOpenProof={onOpenProof} />
 
+      <ResearchMap key={project.meta.id} project={project} />
       <SubagentsPanel projectId={project.meta.id} running={!!project.meta.running} />
 
       {!isLoose && looseDb.exists ? (

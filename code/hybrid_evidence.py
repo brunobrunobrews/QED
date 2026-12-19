@@ -37,7 +37,7 @@ def record_review(out, claim, proof, deps, verdict, reason, scope="claim"):
 def copy_record(out, source):
     """Import exact conditions and evidence, retaining provenance across corrections."""
     project,sep,lid=source.partition("/")
-    other=next((p for p in knowledge.family(out) if p.name==project),None)
+    other=next((p for p in knowledge.visible(out) if p.name==project),None)
     if not sep or not other or not re.fullmatch("L[0-9]+",lid):
         raise ValueError("Unknown family source.")
     item=bank.get(str(other),lid)
@@ -52,7 +52,7 @@ def copy_record(out, source):
 
 
 def reconcile_copies(out):
-    family={p.name:p for p in knowledge.family(out)}
+    family={p.name:p for p in knowledge.visible(out)}
     for ref in db.rows(out,"copies"):
         if ref.get("stale"):
             continue
@@ -190,7 +190,7 @@ def watch(out, cfg, event, material, targets):
     for role in targets:
         if role=="connector" and not settings.parallel(cfg)["lightbulb"]:
             continue
-        target_root = db.root(out) if role in ("connector","teacher") else Path(out)
+        target_root = db.root(out) if not knowledge.independent(out) and role in ("connector","teacher") else Path(out)
         if target_root != Path(out).resolve() and not db.read(target_root,"sitting"):
             target_root = Path(out)
         source = Path(out).name + "/" + event
@@ -249,9 +249,9 @@ def scan(out, cfg):
                        +json.dumps(item,ensure_ascii=False),
                        to=["strategist",*sorted(affected)],parse_mentions=False,
                        context=dict(urgent=True,chair_dispatch="change-"+stamp))
-            account = db.read(db.root(out),"account")
+            account = db.read(out if knowledge.independent(out) else db.root(out),"account")
             if account:
-                db.write(db.root(out),"account",dict(account,stale=True))
+                db.write(out if knowledge.independent(out) else db.root(out),"account",dict(account,stale=True))
         watch(out,cfg,item["id"]+"@"+stamp,item,["teacher","connector","cartographer"]+
               (panel if item["status"]=="refuted" else []))
         db.write(out,name,dict(revision=stamp,status=item["status"]))

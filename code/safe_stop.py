@@ -63,7 +63,7 @@ def _write(path, text):
 
 
 def wrap_message(*, cancelled=False):
-    return prompt_text.load("investigations#continue" if cancelled else "investigations#wrap")
+    return prompt_text.load("shared/investigations#continue" if cancelled else "shared/investigations#wrap")
 
 
 def wrap_cancelled(root, run):

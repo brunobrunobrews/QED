@@ -54,8 +54,7 @@ def _write(path: str, text: str) -> None:
 
 
 def _load_prompt(prompts_dir: str, rel: str, **kwargs: Any) -> str:
-    with open(os.path.join(prompts_dir, rel), encoding="utf-8") as f:
-        return f.read().format(**kwargs)
+    return prompt_text.file(os.path.join(prompts_dir, rel), **kwargs)
 
 
 def parse_verdict(report_text: str) -> bool:
@@ -215,7 +214,7 @@ async def run_proof_writeup(
         )
         prompt = _load_prompt(
             prompts_dir,
-            "proof_writeup.md",
+            "agents/proof_writeup.md",
             problem_file=problem_file,
             raw_proof_file=raw_file,
             deps_file=deps_file or "(none)",
@@ -258,7 +257,7 @@ async def run_proof_writeup(
         if passed:
             break
         repair_note = (
-            "\n" + prompt_text.load("proof_writeup_revision", report_file=report_file) + "\n"
+            "\n" + prompt_text.load("agents/proof_writeup_revision", report_file=report_file) + "\n"
         )
 
     proof_out = os.path.join(output_dir, "proof.md")

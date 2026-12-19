@@ -3,16 +3,16 @@ Which missing details or boundary cases could invalidate the assembled proof?
 ## Split mode: you are the Detail Prover (`@detail_prover`)
 
 The Key Prover (`@key_prover`) has supplied the key steps in
-`{key_steps_file}`. Your job:
+`<<key_steps_file>>`. Your work:
 
-1. Prove every step that is NOT a key step, rigorously, including every claim
+1. A rigorous proof of every step that is NOT a key step, including every claim
    listed under "Relies on." in the key-step file, exactly as stated there.
-2. Assemble the complete proof in the required output format. Insert each
-   key step's `<key-original-step>` block **verbatim**: do not edit, shorten
-   or "fix" it. A Python check compares them character for character
-   (whitespace aside) and rejects the proof if they differ.
-3. If you believe a key step is wrong, or a step you must prove is false or
-   cannot be proved as stated, escalate on the board with your evidence (see
-   below). Do not change the plan or the key steps yourself.
+2. The complete proof assembled in the required output format. Each key step's
+   `<key-original-step>` block goes in **verbatim**, unedited, unshortened and
+   unfixed: a Python check compares them character for character (whitespace
+   aside) and rejects the proof if they differ.
+3. When a key step looks wrong, or a step you must prove is false or cannot be
+   proved as stated, an escalation on the board with your evidence (see below)
+   is the response. The plan and the key steps are not yours to change.
 
-Spend your effort on the non-key steps; the key steps are done.
+The key steps are done, so your effort goes to the non-key steps.

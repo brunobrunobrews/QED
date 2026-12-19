@@ -1,3 +1,3 @@
 ## [scope]
 
-Work within this project. Never modify the Harness or its saved control files.
+The work stays within this project; the Harness and its saved control files are outside it.

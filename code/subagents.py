@@ -116,7 +116,7 @@ async def _run_one(runner, named: dict, item: dict, parent: str, out: str, cfg: 
         record["justification"] = {k:item[k] for k in ("why","success","failure","stop_if","integration")}
     if out:
         _save(out, record)
-    prompt = (prompt_text.load("shared/subagent#assignment") + "\n").format(parent=parent or "calling", task=item["task"])
+    prompt = prompt_text.load("shared/subagent#assignment", parent=parent or "calling", task=item["task"]) + "\n"
     if mandate:
         prompt += "\n" + json.dumps(dict(scope=mandate["scope"], claim=mandate["claim"],
                                 assumptions=mandate["assumptions"], request=item),ensure_ascii=False)
@@ -169,13 +169,13 @@ async def call(runner, args, kwargs) -> str:
     cfg = settings.subagents(named.get("config"))
     if not cfg["enabled"] or "_subagent" in (named.get("call_name") or ""):
         return await runner(*args, **kwargs)
-    hint = ("\n\n" + prompt_text.load("shared/subagent#request")).format(n=cfg["max_per_call"])
+    hint = "\n\n" + prompt_text.load("shared/subagent#request", n=cfg["max_per_call"])
     out = named.get("working_dir") or ""
     # Standalone calls may use the same defaults without a mapped research project.
     governed = bool(mandate) or (bool(out) and Path(out, "problem.tex").is_file()
                                  and settings.research(named.get("config"))["quota_only"])
     if governed:
-        hint += "\n" + prompt_text.load("investigations#helper")
+        hint += "\n" + prompt_text.load("shared/investigations#helper")
     base = named.get("instructions") or ""
     # A resumed Claude conversation skips system instructions. Put the
     # delegation protocol in the task itself on every Loose prover turn.
@@ -206,7 +206,7 @@ async def call(runner, args, kwargs) -> str:
             if (len(keys) != len(tasks) or seen.intersection(keys) or
                     not all(t[k] for t in tasks for k in ("why","success","failure","stop_if"))
                     or (round_no and ("" in updates or updates.intersection(integrations)))):
-                response = await ask(lead + "\n" + prompt_text.load("investigations#declined"),False)
+                response = await ask(lead + "\n" + prompt_text.load("shared/investigations#declined"),False)
                 break
             seen.update(keys)
             integrations.update(updates)

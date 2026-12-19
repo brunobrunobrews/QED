@@ -14,6 +14,26 @@ def _read(path, modified, size):
     return path.read_text(encoding="utf-8-sig").strip()
 
 
+def file(path, **values) -> str:
+    """A whole template from any folder (a pipeline's prompts_dir), filled like load()."""
+    path = Path(path)
+    return fill(str(path), _read(path, *_stamp(path)), values)
+
+
+def _stamp(path):
+    stat = path.stat()
+    return stat.st_mtime_ns, stat.st_size
+
+
+def fill(key, text, values):
+    if not text:
+        raise ValueError(f"Empty prompt: {key}")
+    missing = set(FIELD.findall(text)) - values.keys()
+    if missing:
+        raise ValueError(f"{key}: missing prompt values {sorted(missing)}")
+    return FIELD.sub(lambda m: str(values[m[1]]), text)
+
+
 def load(key: str, **values) -> str:
     """Load a document or one named section. Insert data once, never as template code."""
     name, _, section = key.partition("#")
@@ -26,9 +46,4 @@ def load(key: str, **values) -> str:
         if len(matches) != 1:
             raise ValueError(f"{path}: expected exactly one section [{section}]")
         text = matches[0]
-    if not text:
-        raise ValueError(f"Empty prompt: {key}")
-    missing = set(FIELD.findall(text)) - values.keys()
-    if missing:
-        raise ValueError(f"{key}: missing prompt values {sorted(missing)}")
-    return FIELD.sub(lambda m: str(values[m[1]]), text)
+    return fill(key, text, values)

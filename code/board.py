@@ -42,7 +42,7 @@ from pathlib import Path
 from locks import FileLock, replace_file
 
 ROLES = (
-    "orchestrator", "human",
+    "orchestrator", "human", "network",
     "teacher", "cartographer", "connector", "adversarial", "lemma_verifier",
     "escalated_verifier", "extractor", "seminar", "researcher", "subagent",
     "literature_survey", "strategist",

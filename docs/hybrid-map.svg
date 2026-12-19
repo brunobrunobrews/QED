@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="3520" viewBox="0 0 1440 3520" role="img" aria-labelledby="title desc"><title id="title">QED · Hybrid institution</title><desc id="desc">From the Board to autonomous research, shared capacity, verification and return.</desc><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#82baff"/></marker></defs><rect width="1440" height="3520" fill="#091321"/><g font-family="Segoe UI, sans-serif">
-<text x="48" y="63" font-size="20" fill="#6be2c9" font-weight="700">Q.E.D.    /    HYBRID                                      RESEARCH ARCHITECTURE     •     16 DEC 2026</text>
-<text x="45" y="136" font-size="52" fill="#f3f7fd" font-weight="700">An institution of researchers</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="3520" viewBox="0 0 1440 3520" role="img" aria-labelledby="title desc"><title id="title">QED · Hybrid research network</title><desc id="desc">From the Board to autonomous research, shared capacity, verification and return.</desc><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#82baff"/></marker></defs><rect width="1440" height="3520" fill="#091321"/><g font-family="Segoe UI, sans-serif">
+<text x="48" y="63" font-size="20" fill="#6be2c9" font-weight="700">Q.E.D.    /    HYBRID                                      RESEARCH ARCHITECTURE     •     19 DEC 2026</text>
+<text x="45" y="136" font-size="52" fill="#f3f7fd" font-weight="700">A network of researchers</text>
 <text x="49" y="193" font-size="24" fill="#c4d6ec" font-weight="400">Follow a question across the family. Arrows indicate handoffs. Parallel activities share capacity.</text>
 <g id="part1"><rect x="22" y="248" width="1396" height="563" rx="22" fill="#0f1c30" stroke="#2b4764"/>
 <text x="52" y="298" font-size="21" fill="#65dac8" font-weight="700">01     OPENING</text>
@@ -22,9 +22,9 @@
 <path d="M933 394h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
 <rect x="54" y="480" width="415" height="144" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
 <text x="72" y="513" font-size="22" fill="#82baff" font-weight="650">Returning colleagues</text>
-<text x="72" y="543" font-size="18" fill="#c4d6ec" font-weight="400">An invitation recalls the same</text>
-<text x="72" y="565" font-size="18" fill="#c4d6ec" font-weight="400">notebook across sessions and model</text>
-<text x="72" y="587" font-size="18" fill="#c4d6ec" font-weight="400">changes.</text>
+<text x="72" y="543" font-size="18" fill="#c4d6ec" font-weight="400">Invite a colleague or summon a</text>
+<text x="72" y="565" font-size="18" fill="#c4d6ec" font-weight="400">new researcher with a separate</text>
+<text x="72" y="587" font-size="18" fill="#c4d6ec" font-weight="400">notebook.</text>
 <rect x="513" y="480" width="415" height="144" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
 <text x="531" y="513" font-size="22" fill="#67e3cb" font-weight="650">Orientation</text>
 <text x="531" y="543" font-size="18" fill="#c4d6ec" font-weight="400">The researcher sees relevant changes,</text>
@@ -33,9 +33,9 @@
 <path d="M474 552h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
 <rect x="972" y="480" width="415" height="144" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
 <text x="990" y="513" font-size="22" fill="#e5bd79" font-weight="650">Independent reading</text>
-<text x="990" y="543" font-size="18" fill="#c4d6ec" font-weight="400">A fresh Strategist sees the original</text>
-<text x="990" y="565" font-size="18" fill="#c4d6ec" font-weight="400">problem and admissible facts in</text>
-<text x="990" y="587" font-size="18" fill="#c4d6ec" font-weight="400">isolation.</text>
+<text x="990" y="543" font-size="18" fill="#c4d6ec" font-weight="400">Fresh root readers see a frozen</text>
+<text x="990" y="565" font-size="18" fill="#c4d6ec" font-weight="400">packet alongside the Orchestrator,</text>
+<text x="990" y="587" font-size="18" fill="#c4d6ec" font-weight="400">independently by default.</text>
 <path d="M933 552h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
 <rect x="54" y="638" width="415" height="144" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
 <text x="72" y="671" font-size="22" fill="#82baff" font-weight="650">Private check</text>
@@ -70,8 +70,8 @@
 <text x="990" y="1004" font-size="18" fill="#c4d6ec" font-weight="400">fail.</text>
 <rect x="54" y="1083" width="415" height="172" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
 <text x="72" y="1116" font-size="22" fill="#82baff" font-weight="650">Shared capacity</text>
-<text x="72" y="1146" font-size="18" fill="#c4d6ec" font-weight="400">Every provider call, including helpers</text>
-<text x="72" y="1168" font-size="18" fill="#c4d6ec" font-weight="400">and children, occupies a family slot.</text>
+<text x="72" y="1146" font-size="18" fill="#c4d6ec" font-weight="400">Research slots are shared. Optional</text>
+<text x="72" y="1168" font-size="18" fill="#c4d6ec" font-weight="400">extra slots serve mail and replies.</text>
 <rect x="513" y="1083" width="415" height="172" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
 <text x="531" y="1116" font-size="22" fill="#67e3cb" font-weight="650">Scheduling</text>
 <text x="531" y="1146" font-size="18" fill="#c4d6ec" font-weight="400">Urgent events and unblocking replies</text>

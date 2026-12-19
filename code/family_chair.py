@@ -119,7 +119,7 @@ async def brief_children(out, config, tracker, branch):
         root, chain = authority(parent)
         if not saved:
             packet = knowledge.child_packet(parent, row, key, root)
-            result = await private_review.ask(out, config, tracker, "teacher", prompt_text.load("teacher#child"), packet)
+            result = await private_review.ask(out, config, tracker, "teacher", prompt_text.load("agents/teacher#child"), packet)
             fields = ("learned", "warning", "implications", "next_test")
             saved = dict(key, **{k: result[k] for k in fields}, omitted=packet["omitted"])
         if authority(parent) != (root, chain) or not knowledge.current_brief(parent, saved):

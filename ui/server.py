@@ -103,6 +103,7 @@ MENTION_HANDLES = [
     {"name": "strategist_3", "desc": "Strategist 3 (Obstruction, Reduction & Duality)"},
     {"name": "strategist_4", "desc": "Strategist 4 (Geometric & Topological)"},
     {"name": "strategist_5", "desc": "Strategist 5 (Computational & Constructive)"},
+    {"name": "network", "desc": "Messenger · map queries, reminders or a direct referral"},
     {"name": "teacher", "desc": "Teacher / family Knowledge Bank"},
     {"name": "cartographer", "desc": "Cartographer / shared dependencies"},
     {"name": "connector", "desc": "Connector / timely links"},
@@ -1053,7 +1054,7 @@ def _quick_controls(cfg: dict, out_dir=None) -> dict:
         "max_decompositions": q.get("max_decompositions", 3),
         "auto_plan_budget": q["auto_plan_budget"],
         "lightbulb": q["lightbulb"],
-        **{k: q[k] for k in ("quota_only", "chair_led", "methodologist_auto", "methodologist_edits", *settings.LIVE_RESEARCH, "review_every", "seminar_chance")},
+        **{k: q[k] for k in ("quota_only", "chair_led", "methodologist_auto", "communication_capacity", "opening_readings", *settings.LIVE_RESEARCH, "review_every", "seminar_chance")},
         "plan_budget": strategies.plan_budget(out_dir, cfg),
         "quota_brakes": quota_brakes.snapshot(cfg, out_dir),
         "max_revisions": q.get("max_revisions", 2),
@@ -2452,7 +2453,9 @@ async def _send_board_message(root, tags, text, reply_to):
     async with _launch_lock(root):
         review = settings.approval(root, projects.config(root))["mode"] == "hitl"
         try:
-            if hybrid_store.read(root,"sitting") and settings.research(projects.config(root))["chair_led"]:
+            if "network" in board.resolve_handles(tags) and len(board.resolve_handles(tags))>1:
+                raise ValueError("Address Messenger separately.")
+            if "network" in board.resolve_handles(tags) or (hybrid_store.read(root,"sitting") and settings.research(projects.config(root))["chair_led"]):
                 import hybrid_actions
                 recipients=hybrid_actions.targets(root,projects.config(root),tags)
                 msg=board.post(root,"human",text,to=recipients,type="question",
@@ -2543,10 +2546,41 @@ async def api_institution(request: Request) -> JSONResponse:
     cfg=projects.config(out)
     try:
         async with _launch_lock(out):
+            if body.get("action")=="withdraw-acceptance":
+                import research_network
+                if projects.running(out) or research_network.acceptance(out)!="Acceptance under review":
+                    raise ValueError("Only a disputed acceptance on a stopped project can be withdrawn.")
+                reason=str(body.get("reason") or "").strip()
+                if not reason:
+                    raise ValueError("Supply the reason for withdrawal.")
+                execution=hybrid_store.read(out,"closure")["execution"]
+                hybrid_store.write(out,"acceptance-review",dict(execution=execution,reason=reason))
+                board.post(out,"human","Acceptance withdrawn · "+reason,type="event",parse_mentions=False,
+                           context={"chair_dispatch":"withdraw/"+execution})
+                return JSONResponse({"ok":True})
+            if body.get("action")=="network":
+                import research_network as network
+                import hybrid_commands
+                verb,d=hybrid_commands.parse(str(body.get("query") or "network"))
+                if verb not in network.QUERIES:
+                    raise ValueError("Choose a read-only Research Map query.")
+                result=await asyncio.to_thread(network.query,out,verb,d["args"],d.get("exploratory",False),d.get("all-active-succeed",False))
+                return JSONResponse(result)
+            if body.get("action")=="migrate-network":
+                import migrate_hybrid
+                import knowledge
+                if any(projects.running(str(p)) for p in knowledge.family(out)):
+                    raise ValueError("Stop the family before migrating.")
+                result=await asyncio.to_thread(migrate_hybrid.migrate,out,apply=body.get("apply") is True,
+                                                retrospective=body.get("retrospective") is True)
+                return JSONResponse(result)
             if body.get("action")=="generalize":
                 closure=hybrid_store.read(out,"closure")
                 if closure.get("state")!="complete":
                     raise ValueError("Only closed research can provide an accepted proof.")
+                import research_network
+                if research_network.acceptance(out)!="Accepted":
+                    raise ValueError("This proof has a changed prerequisite.")
                 previous=hybrid_store.job(out,closure["execution"])
                 theorem=Path(out,"problem.tex").read_text("utf8").strip()
                 proof=previous.get("verified")
@@ -2617,6 +2651,8 @@ async def api_board_post(request: Request) -> JSONResponse:
     recipients = [to] if isinstance(to, str) else list(to or [])
     tags = board.tags(text) or recipients
     resolved = board.resolve_handles(tags)
+    if "network" in resolved and len(resolved)>1:
+        return JSONResponse({"error":"Address Messenger separately."},status_code=400)
     if not body.get("force_board") and _discussion_command(text):
         return await _submit_ask(out_dir,"strategist",text,["strategist"],reply_to)
     if not resolved and (recipients or re.match(r"^@\w+", text)):

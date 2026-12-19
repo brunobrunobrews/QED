@@ -53,9 +53,9 @@ class ResearchTools(unittest.IsolatedAsyncioTestCase):
         first = runner.calls[0]["prompt"]
         self.assertIn("qed-help", first)
         self.assertIn("qed-checkpoint", first)
-        self.assertNotIn("Investigate directly when an example", first)
-        self.assertNotIn("Cite reproducible evidence", first)
-        self.assertIn("Cite reproducible evidence", runner.calls[1]["prompt"])
+        self.assertNotIn("When an example or calculation can advance your work", first)
+        self.assertNotIn("Evidence is reproducible and cited", first)
+        self.assertIn("Evidence is reproducible and cited", runner.calls[1]["prompt"])
         self.assertIn("Unknown topic", runner.calls[2]["prompt"])
 
     async def test_python_and_sql_work_when_delegation_is_off(self):

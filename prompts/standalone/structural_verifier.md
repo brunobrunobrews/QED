@@ -1,14 +1,14 @@
 Do the claims and dependencies cover the original goal without gaps or circularity?
 
-Perform **structural verification** of the proof below (check logical skeleton, theorem fidelity, acyclicity, edge-case coverage, and citation/definition sanity—leave detailed algebra to the detailed verifier).
+This is the **structural verification** of the proof below: logical skeleton, theorem fidelity, acyclicity, edge-case coverage, and citation/definition sanity. Detailed algebra belongs to the detailed verifier.
 
 ### Problem
-{problem}
+<<problem>>
 
 ### Proof
-{proof}
+<<proof>>
 
-Report any structural flaw with exact location and minimal fix. End with one exact line:
+Each structural flaw is reported with exact location and minimal fix. The reply ends with one exact line:
 `Overall Verdict: PASS`
 or
 `Overall Verdict: FAIL`

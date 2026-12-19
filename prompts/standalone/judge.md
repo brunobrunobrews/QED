@@ -1,11 +1,11 @@
 What level of scrutiny does this proof require?
 
-Assess whether the following problem and proof are straightforward enough for single-pass verification (`Easy`) or require separate structural + detailed verification (`Hard`).
+Are the following problem and proof straightforward enough for single-pass verification (`Easy`), or do they need separate structural + detailed verification (`Hard`)?
 
 ### Problem
-{problem}
+<<problem>>
 
 ### Proof
-{proof}
+<<proof>>
 
-Classify as `Difficulty: Easy` only if the proof is short, elementary, and fully self-contained; otherwise `Difficulty: Hard`. If `Easy`, also verify the proof directly and include `Overall Verdict: PASS` or `Overall Verdict: FAIL`.
+The answer is `Difficulty: Easy` only if the proof is short, elementary, and fully self-contained; otherwise `Difficulty: Hard`. An `Easy` answer also verifies the proof directly and includes `Overall Verdict: PASS` or `Overall Verdict: FAIL`.

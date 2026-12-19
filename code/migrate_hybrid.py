@@ -17,6 +17,7 @@ def migrate(out, *, apply=False, retrospective=False):
     if not (root/"problem.tex").is_file():
         raise ValueError("Choose an existing project directory.")
     result={}
+    import research_network
     for project in knowledge.family(root):
         previous=db.read(project,"migration")
         journal=[p for p in db.folder(project).glob("*.json") if p.stem.isdigit()]
@@ -36,7 +37,7 @@ def migrate(out, *, apply=False, retrospective=False):
         for record in lemma_bank.load(str(project)):
             sources[record["id"]]=record
         boundary=previous.get("board",messages[-1]["id"] if messages else 0)
-        receipt=dict(schema=1,board=boundary,journal=max([int(p.stem) for p in journal]+[0]),
+        receipt=dict(schema=2,board=boundary,journal=max([int(p.stem) for p in journal]+[0]),
                      revisions={k:db.key(v) for k,v in sources.items()},
                      archived=previous.get("archived",{}),pending=[p.stem for p in journal if
                          not sp.read_object(p).get("done")])
@@ -58,7 +59,7 @@ def migrate(out, *, apply=False, retrospective=False):
                 if record.get("action")=="rescue":
                     sp.write(path,dict(record,done=True,result="Retired legacy rescue during migration."))
             db.write(project,"migration",receipt)
-        result[project.name]=dict(board=boundary,sources=len(sources),pending=receipt["pending"],
+        result[project.name]=dict(network_schema=2,identities=research_network.migrate(project,apply),board=boundary,sources=len(sources),pending=receipt["pending"],
                                   queued_revisions=len(receipt["archived"]),applied=apply)
     if apply:
         institution.consolidate(root)

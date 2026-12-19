@@ -22,7 +22,7 @@ PRIVATE = {"structure": "decomposer", **{f"idea{i}": f"strategist_{i}" for i in 
            "monitor": "connector", "extract": "extractor", "chair": "strategist",
            "lemma": "lemma_verifier", "teacher": "teacher", "cartographer": "cartographer",
            "proposer": "decomposer", "critic": "adversarial_reviewer", "researcher": "researcher"}
-SPECIALISTS = ("teacher", "connector", "extractor", "cartographer", "lemma_verifier",
+SPECIALISTS = ("messenger", "teacher", "connector", "extractor", "cartographer", "lemma_verifier",
                "adversarial_reviewer", "researcher")
 
 

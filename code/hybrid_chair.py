@@ -147,8 +147,7 @@ async def verify(out, cfg, tracker, prompts, opts, proof, folder, number):
 
         async def structural(name, role_extra, instructions):
             role = {**roles.agent(cfg, "structural_verifier"), **role_extra}
-            prompt = re.sub(r"\{(problem|proof)\}", lambda m: problem if m[1] == "problem" else proof,
-                            prompt_text.load("standalone/structural_verifier"))
+            prompt = prompt_text.load("standalone/structural_verifier", problem=problem, proof=proof)
             run_opts = (proof_writeup.claude_opts_for_role(cfg, role, tmp)
                         if role.get("provider") == "claude" else opts)
             return await agent_runner.call(agent_role_cfg=role, prompt=prompt, working_dir=tmp, config=cfg,

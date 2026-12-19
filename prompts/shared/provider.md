@@ -1,6 +1,6 @@
 # Shared guidance
 
-Apply this guidance within your assigned role. The assigned task below governs scope, required actions, and output format.
+This guidance applies within your assigned role. The assigned task below sets the scope, the required actions and the output format.
 
 <<instructions>>
 

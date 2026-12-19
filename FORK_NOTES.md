@@ -609,7 +609,16 @@ with the project's virtual environment. `code/test_proof_cycle.py` drives the
 verdict check, the key-step check, the pre-checks and the verification cascade
 through the scripted runner, with no model.
 
+## Research network
+
+The [shared runtime](docs/research-network.md) adds independent opening readings,
+local specialties, a Messenger, personal subscriptions and conditional arguments.
+Existing families can be previewed and migrated from the Research Map.
+
 ## Credits
+
+- Anthropic's [Multi-agent governance](https://www.anthropic.com/research/multi-agent-governance)
+  informed how QED handles duplicate effort, independent evidence and optional coordination.
 
 QED itself is the work of **Chenyang An, Qihao Ye, Minghao Pan and Jiayun Zhang**
 ([proofQED/QED](https://github.com/proofQED/QED), [paper](https://arxiv.org/abs/2604.24021)).

@@ -1,6 +1,6 @@
 # Problem Statement Review
 
-You are a mathematical reviewer. Analyze the problem statement below for well-definedness and defects. No proof is provided — focus only on the problem itself.
+Is the problem statement below well-defined, and does it have defects? As a mathematical reviewer, you look only at the problem itself; no proof is provided.
 
 ## Checks
 
@@ -12,7 +12,7 @@ You are a mathematical reviewer. Analyze the problem statement below for well-de
 
 For each check: **PASS** (satisfied), **FAIL** (definite defect), or **WARNING** (potential issue).
 
-If any defects are found, suggest specific fixes.
+Each defect found comes with a specific fix.
 
 ## Output Format
 
@@ -37,4 +37,4 @@ If any defects are found, suggest specific fixes.
 
 ## Problem Statement
 
-{problem}
+<<problem>>

@@ -16,6 +16,8 @@ import hybrid_dispatch as dispatch
 import hybrid_evidence as evidence
 import hybrid_store as db
 import knowledge
+import research_network as network
+import network_mail
 import private_review
 import proof_writeup
 import prompt_text
@@ -59,7 +61,7 @@ def launch_child(out,cfg,row):
     if row["kind"]=="prove":
         data=dict(data,question=data.get("statement"), context=data.get("sketch") or data.get("why") or "Independent proof",
                   mode="tight",success="Verified proof of this statement")
-    child=projects.propose(out,row["actor"],data)
+    child=projects.propose(out,row["actor"],dict(data,_origin=row["id"]))
     rid=child["id"]
     family_chair.authority(out)
     with sp.lock(out):
@@ -70,7 +72,7 @@ def launch_child(out,cfg,row):
             raise ValueError("This objective already has a project. See projects for its status.")
         slot="i"+rid
         reason=data.get("why") or data["question"]
-        child.update(execution=row["id"],slot=slot,branch=slot,mode=data["mode"],
+        child.update(independent=knowledge.independent(out) or bool(data.get("independent")),panel=data.get("panel","0"),execution=row["id"],slot=slot,branch=slot,mode=data["mode"],
                      state="queued",launch_requested=time.time(),approved=bool(row.get("approved")),
                      justification={"reduction":reason},reason=reason)
         child["history"].append(dict(source=row["id"],op="activate",mode=data["mode"],reason=reason,ts=time.time()))
@@ -78,6 +80,8 @@ def launch_child(out,cfg,row):
                     discussion=data.get("history",[]),prerequisites=data.get("prerequisites",[]),
                     invited=data.get("invited",[]),source=row["id"],parent=sp.read(Path(out,"problem.tex")),
                     checkpoints=projects.checkpoints(out,3),evidence=knowledge.recent(out,4))
+        if child["independent"]:
+            packet={k:packet[k] for k in ("objective","context","success")}
         Path(out,"subprojects",rid+".md").write_text(json.dumps(packet,ensure_ascii=False,indent=2),"utf8")
         sp.save(out,child)
     invited=[v for v in data.get("invited",[]) if v!="human" or db.profile(out,cfg).get("available")]
@@ -222,6 +226,19 @@ async def perform(out,cfg,tracker,prompts,opts,row,pipeline):
         else:
             row.update(state="done",result="Stopped without a verified proof.")
         return
+    if kind=="messenger":
+        return await network_mail.respond(out,cfg,tracker,row)
+    if kind=="reading":
+        import strategist_panel
+        dispatch.seat(out,row)
+        seat=d["seat"]
+        lens,perspective=strategist_panel.lenses_for_count(d["packet"]["count"])[seat-1]
+        result=await private_review.ask(out,cfg,tracker,"idea"+str(seat),
+            prompt_text.load("shared/planning#independent"),dict(d["packet"],independent=True,
+            lens=lens,perspective=perspective))
+        dispatch.post(out,row["target"],json.dumps(result,ensure_ascii=False),row["id"],research=True)
+        row.update(state="done",result=result)
+        return
     if kind in ("turn","investigation"):
         return await turn(out,cfg,tracker,row)
     if kind in ("project","prove"):
@@ -240,6 +257,9 @@ async def perform(out,cfg,tracker,prompts,opts,row,pipeline):
         result="Tight returned. See the current plan and proof records."
     elif kind=="submit":
         passed,result=await chair.verify(out,cfg,tracker,prompts,opts,d["proof"],db.folder(out),n)
+        if passed and any(not (item:=evidence.bank.get(out,ref)) or evidence.revision(item)!=stamp
+                          for ref,stamp in d.get("support",{}).items()):
+            raise ValueError("A cited dependency changed during review.")
         if passed:
             row["verified"]=d["proof"]
     elif kind=="report":
@@ -272,6 +292,17 @@ async def perform(out,cfg,tracker,prompts,opts,row,pipeline):
 async def private(out,cfg,tracker,n,kind,d):
     """A private check, queued by a final fence or requested live through the mailbox."""
     if kind=="verify":
+        if d.get("args") and d["args"][0].startswith("R"):
+            if not settings.bank(cfg)["enabled"] or not settings.bank(cfg)["independent_verify"]:
+                raise ValueError("Independent review is disabled.")
+            rid=d["args"][0]
+            arg=next((a for a in network.graph(out)["arguments"] if a["id"]==rid and a["current"]),None)
+            if not arg:
+                raise ValueError("Unknown or stale implication.")
+            verdict,reason=await private_review.check_claim(out,cfg,tracker,arg["statement"],arg["proof"],{})
+            review=dict(verdict=verdict,reason=reason,id=rid)
+            db.write(out,"argument-checks/"+db.key(rid),review)
+            return review
         return await evidence.verify(out,cfg,tracker,d)
     if kind=="adversarial":
         if not settings.research(cfg,out)["adversarial"]:
@@ -290,6 +321,13 @@ async def private(out,cfg,tracker,n,kind,d):
 
 async def run_one(out,cfg,tracker,prompts,opts,pipeline,row):
     import family_capacity
+    writer=network.writer(out,row)
+    if writer is False:
+        row.update(state="ready",reason="Colleague active elsewhere")
+        db.save(out,row)
+        await safe_stop.delay(.5)
+        return row
+    lane=family_capacity.CHANNEL.set(network_mail.lane(row))
     priority=family_capacity.PRIORITY.set((row.pop("dispatch_rank",row["rank"]),row["line"]))
     try:
         await safe_stop.checkpoint()
@@ -300,6 +338,9 @@ async def run_one(out,cfg,tracker,prompts,opts,pipeline,row):
                 raise
             row.update(state="failed",result=str(exc))
     finally:
+        if writer:
+            writer.close()
+        family_capacity.CHANNEL.reset(lane)
         family_capacity.PRIORITY.reset(priority)
         current=db.job(out,row["id"])
         if current.get("data",{}).get("direction"):
@@ -311,7 +352,7 @@ async def run_one(out,cfg,tracker,prompts,opts,pipeline,row):
             row.update(before_park=row["state"],state="parked")
         if row["state"] in db.FINAL:
             row["finished"]=time.time()
-            if row["kind"] not in commands.PRIVATE|{"turn","tight","loose"}:
+            if row["kind"] not in commands.PRIVATE|{"turn","tight","loose","messenger"}:
                 dispatch.wake(out,dict(execution=row["id"],result=row.get("result")))
         row["served"]=time.time()
         db.save(out,row)
@@ -347,7 +388,7 @@ async def close(out,cfg,tracker,row):
         await safe_stop.checkpoint()
         report=await ask(out,cfg,tracker,"teacher","turn_teacher_closeout",
             commands.assemble("teacher",prompt_text.load("hybrid/watch#close"),
-                dict(proof=proof,account=db.read(db.root(out),"account"),recent=knowledge.recent(out,12),
+                dict(proof=proof,account=db.read(out if knowledge.independent(out) else db.root(out),"account"),recent=knowledge.recent(out,12),
                      outstanding=[r["data"] for r in db.rows(out) if r["state"]=="withdrawn"]),
                 "Research report in Markdown."),
             "Consolidating final research report")
@@ -362,9 +403,12 @@ async def supervise(out,cfg,tracker,prompts,opts,pipeline):
     dispatch.initialize(out,cfg)
     active={}
     accepted=next((r for r in db.rows(out) if r.get("verified")),None)
+    if accepted and network.acceptance(out) in ("Acceptance under review","Acceptance withdrawn"):
+        raise ValueError("An accepted prerequisite changed. Reassess support before relying on this proof.")
     if accepted:
         return await close(out,cfg,tracker,accepted)
     mode=settings.research_mode(cfg)
+    network.opening(out,cfg)
     if mode!="hybrid":
         jobs=db.current_jobs(out,cfg)
         leader=next((r for r in jobs if r["kind"]==mode and r["state"] not in db.FINAL),None)
@@ -405,16 +449,22 @@ async def supervise(out,cfg,tracker,prompts,opts,pipeline):
                     db.save(out,dict(r,state="ready"))
             dispatch.resume(out,cfg,rows,messages)
             if time.monotonic()-last_scan>=3 or not active:
+                network.notify(out,messages)
                 evidence.scan(out,cfg)
                 last_scan=time.monotonic()
             evidence.batch(out,flush=not active)
             limit=settings.parallel(cfg)["max_concurrent_agents"]
             # The driver coordinates many calls, with no provider slot between them.
             # Allow queued replies to compete at the real family semaphore even at limit=1.
-            ordinary=sum(jid!=leader["id"] for jid in active) if mode!="hybrid" else len(active)
+            lanes={network_mail.lane(r) for r in rows if r["id"] in active}
+            ordinary=sum(not network_mail.lane(r) and r["kind"] not in ("tight","loose")
+                         for r in rows if r["id"] in active)
             for candidate in dispatch.ready(out,cfg,messages,active):
                 driver=candidate["kind"] in ("tight","loose")
-                if not driver and ordinary>=limit:
+                channel=network_mail.lane(candidate)
+                if channel and channel in lanes:
+                    continue
+                if not driver and not channel and ordinary>=limit:
                     continue
                 row=db.claim(out,candidate["id"],cfg)
                 if not row:
@@ -423,7 +473,9 @@ async def supervise(out,cfg,tracker,prompts,opts,pipeline):
                     row.update(number=number(out),sitting=db.read(out,"sitting")["serial"] if mode=="hybrid" else None)
                 db.save(out,row)
                 journal(out,row)
-                if not driver:
+                if channel:
+                    lanes.add(channel)
+                elif not driver:
                     ordinary+=1
                 row["dispatch_rank"]=3 if driver else candidate.get("dispatch_rank",row["rank"])
                 active[row["id"]]=asyncio.create_task(run_one(out,cfg,tracker,prompts,opts,pipeline,row))

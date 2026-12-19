@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1562 18880" width="1562" height="18880" role="group" aria-labelledby="title desc">
-<title id="title">QED · The life of a proof</title>
+<title id="title">QED · The life of a proof in the research network</title>
 <desc id="desc">Fifteen linked chapters of a Tight run. Start at S0 or select a section in the index. In each chapter, follow arrows between stages and use named links to reach distant steps. Solid lines carry the flow. Dashes identify evidence and controls.</desc>
 <rect width="1562" height="18880" fill="#091321"/>
 <g font-family="Segoe UI, Arial, sans-serif">
@@ -1670,17 +1670,17 @@ svg:root{width:100%;height:auto}
 <text x="1127" y="13840" font-size="17" fill="#ccd8e8">judgments, observations and the bank.</text>
 <text x="1127" y="13869" font-size="17" fill="#ccd8e8">Separate math gaps from process issues.</text>
 </g>
-<g class="station" id="ME5"><title>ME5 · Propose if enabled</title><rect x="581" y="13726" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
-<text x="603" y="13768" font-size="21" font-weight="700" fill="#87baff">ME5　Propose if enabled</text>
-<text x="603" y="13811" font-size="17" fill="#ccd8e8">Inspect committed files. Check edits,</text>
-<text x="603" y="13840" font-size="17" fill="#ccd8e8">source assertions and Python syntax.</text>
-<text x="603" y="13869" font-size="17" fill="#ccd8e8">Write only to a local proposal branch.</text>
+<g class="station" id="ME5"><title>ME5 · Identify avoidable work</title><rect x="581" y="13726" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
+<text x="603" y="13768" font-size="21" font-weight="700" fill="#87baff">ME5　Identify avoidable work</text>
+<text x="603" y="13811" font-size="17" fill="#ccd8e8">Which handoff added friction?</text>
+<text x="603" y="13840" font-size="17" fill="#ccd8e8">Suggest a reversible simplification.</text>
+<text x="603" y="13869" font-size="17" fill="#ccd8e8">State what could be lost.</text>
 </g>
 <g class="station" id="ME6"><title>ME6 · Human review</title><rect x="57" y="13726" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
 <text x="79" y="13768" font-size="21" font-weight="700" fill="#87baff">ME6　Human review</text>
 <text x="79" y="13811" font-size="17" fill="#ccd8e8">Read evidence, trade-offs and tests</text>
-<text x="79" y="13840" font-size="17" fill="#ccd8e8">in Activity. Inspect the diff and test it.</text>
-<text x="79" y="13869" font-size="17" fill="#ccd8e8">Only the user decides to merge.</text>
+<text x="79" y="13840" font-size="17" fill="#ccd8e8">in Activity. Compare alternatives.</text>
+<text x="79" y="13869" font-size="17" fill="#ccd8e8">The report has no execution powers.</text>
 </g>
 <path d="M457 13543h120" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>
 <path d="M981 13543h120" fill="none" stroke="#a8bbcf" stroke-width="2.5" marker-end="url(#tips)"/>

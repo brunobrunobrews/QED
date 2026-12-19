@@ -1,1 +1,1 @@
-Read these project files before mapping the routes.
+These project files are what the route map is drawn from.

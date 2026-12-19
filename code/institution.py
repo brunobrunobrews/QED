@@ -117,7 +117,7 @@ def recall(out, query, limit=5, *, exclude=()):
     import knowledge
     docs = {}
     excluded = {f"{Path(out).name}/decision-{n}" for n in exclude}
-    for root in knowledge.family(out):
+    for root in knowledge.visible(out):
         routes = strategies.statuses(str(root)) if (root / "strategies").is_dir() else {}
         for record in (*decisions(root), *closeouts(root, routes)):
             data = record["statement"]

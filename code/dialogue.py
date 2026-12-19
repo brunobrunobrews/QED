@@ -18,7 +18,7 @@ import subprojects as sp
 
 def eligible(cfg, out=None):
     count = settings.strategist_count(out, cfg) if out else settings.strategist(cfg)["count"]
-    return [role for role in board.ROLES if role not in ("human", "orchestrator", "seminar", "subagent")
+    return [role for role in board.ROLES if role not in ("human", "orchestrator", "seminar", "subagent", "network")
             and (not role.startswith("strategist_") or int(role[-1]) <= count)
             and (role != "adversarial" or settings.research(cfg, out)["adversarial"])]
 
@@ -34,9 +34,9 @@ def specialties(cfg, out):
             continue
         if handle.startswith("strategist_"):
             name, focus = lenses[int(handle[-1]) - 1]
-            result[handle] = prompt_text.load("agent_roles#strategist", lens=name, focus=focus)
+            result[handle] = prompt_text.load("agents/roles#strategist", lens=name, focus=focus)
         else:
-            result[handle] = prompt_text.load("agent_roles#" + handle)
+            result[handle] = prompt_text.load("agents/roles#" + handle)
     return result
 
 

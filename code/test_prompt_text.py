@@ -147,10 +147,10 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
         import assignment_directory
         short = dialogue.recipients(self.out, self.cfg)
         self.assertIn("@literature_survey, @orchestrator", short)
-        self.assertNotIn("Identify relevant results", short)
+        self.assertNotIn("What relevant result or precedent", short)
         text = dialogue.recipients(self.out, self.cfg, full=True)
-        self.assertIn("- @literature_survey\n  Identify relevant results", text)
-        self.assertIn("- @strategy_judge\n  Assess one attempted route", text)
+        self.assertIn("- @literature_survey\n  What relevant result or precedent", text)
+        self.assertIn("- @strategy_judge\n  What survived this attempt", text)
         self.assertIn("- @orchestrator\n  The decision maker", text)
         self.assertNotIn("@strategist_4", text)
         board.post(self.out, "orchestrator", "Check STEP2", to=["key_prover_a1_r1_p1"])
@@ -210,7 +210,7 @@ class OrchestratorReview(unittest.IsolatedAsyncioTestCase):
             reply = await private_review.assisted(runner, prompt="Decide.", working_dir=out, config={},
                                                   call_name="private_chair_x", _planning_root=out)
         self.assertEqual(reply, '{"action":"continue"}')
-        self.assertIn(prompt_text.load("investigations#orders")[:60], prompts[1])
+        self.assertIn(prompt_text.load("shared/investigations#orders")[:60], prompts[1])
 
 
 class CallNames(unittest.TestCase):

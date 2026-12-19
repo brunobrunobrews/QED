@@ -657,7 +657,7 @@ class Allocation(unittest.IsolatedAsyncioTestCase):
         await research.checkpoint(self.state, self.cfg, None, failure="Wrong parity on the outer face")
         self.assertEqual([n.split("_")[1] for n in self.runner.names()], ["chair", "critic"])
         self.assertIn("Wrong parity on the outer face", self.runner.calls[1]["prompt"])
-        self.assertIn("Try to break", self.runner.calls[1]["prompt"])
+        self.assertIn("Which case is most likely to falsify", self.runner.calls[1]["prompt"])
 
     async def test_assignment_needs_a_reason_for_a_separate_call(self):
         self.policy["seminar_chance"] = 100

@@ -17,7 +17,7 @@ ACTIVE = ContextVar("mailbox_active", default=False)
 WORKING = ("loose_prover_", "key_prover", "detail_prover", "single_prover",
            "decomposer", "strategist", "literature_survey", "turn_", "investigation_", "hybrid_")
 NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
-SENDS = {"ask", "invite", "post", "reply", "ack", "note", "finding", "observe", "checkpoint", "python", "sql", "milestone"}
+SENDS = {"start", "ask", "invite", "post", "reply", "ack", "note", "finding", "observe", "checkpoint", "python", "sql", "milestone"}
 RECORDS = {"finding", "checkpoint", "observe", "start"}
 # A pipeline stage's start investigation fills its proposal record, so it needs the test and stop conditions too.
 PROPOSAL = {"question": "claim", "context": "assumptions", "test": "test", "why": "why",
@@ -89,7 +89,7 @@ def equip(runner):
         seat = "pipeline/"+target
         if leader:
             import hybrid_store as db
-            db.write(out, "roster/"+db.key(seat), dict(seat=seat, address=target, role=role,
+            db.write(out, "roster/"+db.key(seat), dict(seat=seat, address=target, role=role, identity=db.key(Path(out).name,seat),
                      question=leader[2]["data"]["question"], last=leader[2]["id"], created=leader[2]["created"]))
             row = dict(leader[2], role=role, target=target, seat=seat, guided=True)
         else:
@@ -184,9 +184,9 @@ async def answer(out, cfg, row, params, text, name, slow):
         qed_tool.record_milestone(out, "checkpoint", data["body"].strip(), branch=model_runner_branch())
         board.post(out, row["target"], data["body"].strip(), type="event", parse_mentions=False)
         return dict(result="Recorded")
-    if row.get("guided") and verb in RECORDS:
+    if row.get("guided") and verb in RECORDS and not (verb=="start" and data["args"]==["project"]):
         return dict(result=record(params, row, verb, data))
-    if (verb not in cmd.READS | SENDS or data.get("wait")
+    if (verb not in cmd.READS | cmd.network.ACTIONS | SENDS or data.get("wait")
             or verb == "checkpoint" and data["args"]):
         raise ValueError("Use a fenced command at the end of this turn.")
     if row.get("guided") and verb in ("python", "sql"):
@@ -225,6 +225,7 @@ async def call(out, cfg, row, params, runner, since=None):
         mailbox = path.as_posix()
         if since is None:
             since = max((m["id"] for m in board.read_all(out)), default=0)
+        params["prompt"] += "\n"+prompt_text.load("hybrid/network#inbox")
         params["prompt"] += INBOX+f"`{mailbox}/inbox.json`. "+prompt_text.load(
             "hybrid/help#guided" if row.get("guided") else "hybrid/help#live",
             python=sys.executable, tool=str(Path(__file__).resolve()), mailbox=mailbox,

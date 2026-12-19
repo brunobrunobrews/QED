@@ -1,7 +1,42 @@
 # Editing QED prompts
 
+## Where prompts live
+
+| Folder | What it holds |
+| --- | --- |
+| `agents/` | One file per agent's own task, plus `roles.md` (each role's one-paragraph specialty, used in every mode) |
+| `hybrid/` | Hybrid turns: standing questions, watcher jobs, help, opening and handbook |
+| `orchestrator/` | Orchestrator decisions, maps and reviews |
+| `tight/`, `loose/` | The Tight pipeline stages and the Loose proof loop |
+| `shared/` | Text several agents and modes share: records, Bank, investigations, planning, private reviews |
+| `collaboration/` | Addresses, the Board, messages, dialogue and seminars |
+| `guides/` | Mathematical and strategy guides |
+| `standalone/` | The separate verifier in `verify/verify.py` |
+
+An agent's prompt is assembled from several of these. For example, a Hybrid Cartographer turn gets
+`agents/roles#cartographer`, `hybrid/questions#cartographer` and `hybrid/watch#cartographer`; the Tight and
+Loose Cartographer gets `agents/cartographer.md`.
+
+## How a prompt is written
+
+Every prompt follows the same shape, so an agent reads its goal first and its rules as facts:
+
+1. **The question first.** A prompt or section opens with the question the agent answers
+   ("Which relationships between claims are we getting wrong?"), not an order ("Map dependencies").
+2. **What answers it, as description.** Context, constraints and evidence standards are statements of
+   fact ("Similar wording is no evidence of necessity", "A failed search proves nothing"). What the agent
+   may do is an option ("You can ask @teacher…"). A hard limit is still stated plainly ("Scheduling is
+   outside this map"); it just isn't phrased as a command.
+3. **The reply as an interface.** Output formats are described ("The reply is a JSON object with…",
+   "The report ends with the line `Overall Verdict: PASS` or `Overall Verdict: FAIL`").
+4. **Reference last.** Paths, field lists and examples come after the question and its answer.
+
+Identity is a description ("As the family Cartographer, you…"), and there is no second identity in the same
+call. Each sentence carries one rule; a rule appears once per assembled prompt.
+
+
 Start with [the Hybrid Orchestrator](hybrid/orchestrator.md) and [the handbook](hybrid/handbook.md) for Hybrid. To change what
-the Orchestrator knows about the team, edit [agent specialties](agent_roles.md)
+the Orchestrator knows about the team, edit [agent specialties](agents/roles.md)
 or [how Tight works](orchestrator/tight_pipeline.md). For addressing and
 communication, start with [dialogue](collaboration/dialogue.md). The
 [live reply instructions](collaboration/live_reply.md) cover threaded answers
@@ -11,7 +46,7 @@ For optional Tight work in a standalone Loose round, see the [lead's request
 format](loose/research.md), [assignment context](loose/assignment.md) and
 [instructions for returned evidence](loose/research_results.md).
 
-[Methodologist](methodologist.md) governs retrospective reviews. [Observation guidance](shared/observe.md)
+[Methodologist](agents/methodologist.md) governs retrospective reviews. [Observation guidance](shared/observe.md)
 lets research agents submit process notes. Private JSON calls use the observation field in
 [private reviews](shared/private_review.md). The Methodologist reports avoidable work and trade-offs.
 
@@ -22,7 +57,7 @@ full section is returned when an agent sends a `qed-help` block with the topic
 index for what every call sees. Private calls without tools still receive the full text.
 
 For questions arising outside an assignment, edit [Residency](shared/residency.md) and
-[private reviews](shared/private_review.md). The [investigation instructions](investigations.md)
+[private reviews](shared/private_review.md). The [investigation instructions](shared/investigations.md)
 cover commissioning a test with a source ID. See the [Hybrid map](../docs/hybrid-map.svg).
 
 An optional independent reading uses the isolated [independent Strategist](shared/planning.md)
@@ -61,24 +96,20 @@ The latest page contains up to 30 Board posts addressed to the seat or its role.
 | Tight provers | [Mathematical guidance](guides/mathematics.md), [Key Prover](tight/key_prover.md), [Single Prover](tight/single_prover.md), [Detail Prover](tight/detail_prover.md), [repairs](tight/prover_patch.md), [key block integrity](tight/prover_context.md). The Detail Prover also receives the common single-proof format. |
 | Tight review | [Structural](tight/structural_verifier.md), [Detailed](tight/detailed_verifier.md), [Escalation](tight/escalation_verifier.md), [screening](tight/verification.md), [pitfalls](tight/verifier_pitfalls.md), [Regulator](tight/regulator.md), [failure localization](tight/regulator_context.md) |
 | Loose proof loop | [Key Prover in Loose mode](loose/loose_prover.md), [methods](guides/loose_math.md), [revision](loose/revisions.md), [Safe Stop](loose/loose_prover_context.md), [Loose Verifier](loose/loose_verifier.md). The independent referee is also used for standalone candidates and polished drafts. |
-| Family knowledge | [Teacher](teacher.md), [Cartographer](cartographer.md), [plan repairs](cartographer_repairs.md), [Connector](connector.md), [bank](shared/bank.md), [Evidence Extractor](evidence_extractor.md) |
-| Private work | [Review rules](shared/private_review.md), [Lemma Verifier](lemma_verifier.md), [Adversarial Reviewer](adversarial_reviewer.md), [Loose Researcher](loose_researcher.md), [research output](shared/research_assignment.md) |
+| Family knowledge | [Teacher](agents/teacher.md), [Cartographer](agents/cartographer.md), [plan repairs](agents/cartographer_repairs.md), [Connector](agents/connector.md), [bank](shared/bank.md), [Evidence Extractor](agents/evidence_extractor.md) |
+| Private work | [Review rules](shared/private_review.md), [Lemma Verifier](agents/lemma_verifier.md), [Adversarial Reviewer](agents/adversarial_reviewer.md), [Loose Researcher](agents/loose_researcher.md), [research output](shared/research_assignment.md) |
 | Collaboration | [Addresses](collaboration/addresses.md), [Board replies](collaboration/board.md), [live inbox](collaboration/live_mail.md), [messages](collaboration/messages.md), [BRIEF, PING, INTERVIEW and POLLINATE](collaboration/dialogue.md), [SEMINAR](collaboration/seminar.md) |
-| Survey and writing | [Literature Survey](literature_survey.md), [Proof Writeup](proof_writeup.md), [revision](proof_writeup_revision.md), [Proof Summary](proof_summary.md), [attachments](shared/attachments.md) |
+| Survey and writing | [Literature Survey](agents/literature_survey.md), [Proof Writeup](agents/proof_writeup.md), [revision](agents/proof_writeup_revision.md), [Proof Summary](agents/proof_summary.md), [attachments](shared/attachments.md) |
 | Shared behavior | [Residency on](shared/residency.md), [Prover Residency off](shared/focused_prover.md), [provider wrapper](shared/provider.md), [resume](shared/resume.md), [outgoing handoff](shared/handoff.md), [incoming handoff](shared/model_switch.md), [workspace check](shared/workspace_check.md) |
 | Standalone verifier CLI | [Problem check](standalone/problem_check.md), [Judge](standalone/judge.md), [Structural](standalone/structural_verifier.md), [Detailed](standalone/detailed_verifier.md) |
-
-The retired Verdict template lives in [archive](archive/). No agent loads it.
 
 ## Editing safely
 
 - Save Markdown as UTF-8. A heading like `## [presentation]` marks a named
   section. Keep its key and the field names intact. The surrounding headings
   in each section are part of the prompt.
-- `<<name>>` inserts one value through [prompt_text.py](../code/prompt_text.py).
-  Keep JSON and LaTeX in these sections literal. The original task templates
-  use Python format fields such as `{problem_file}` and doubled literal braces
-  such as `{{` and `}}`. Preserve the convention of the section you edit.
+- `<<name>>` inserts one value through [prompt_text.py](../code/prompt_text.py); every prompt uses it,
+  including the Tight and Loose task templates. Braces, JSON and LaTeX are always literal text.
 - Keep action names, JSON fields, Markdown fences, verification verdicts and
   saved artifact paths consistent with their parsers. Changing prose cannot
   enable a disabled tool or change a permission.
@@ -88,7 +119,7 @@ The retired Verdict template lives in [archive](archive/). No agent loads it.
 - From the repository root, run `python -m unittest discover -s code -p test_prompt_text.py`
   in the QED environment to check the editable sections and rendered assignments.
 
-[Research ownership and Safe Stop Now](investigations.md) contains proposal, authority, team, promotion, review and live message sections. The runner injects them where the corresponding capability is enabled.
+[Research ownership and Safe Stop Now](shared/investigations.md) contains proposal, authority, team, promotion, review and live message sections. The runner injects them where the corresponding capability is enabled.
 
 ## Research delegation
 
@@ -101,3 +132,10 @@ is the Key Prover in a persistent session. Its filename is retained for compatib
 ## Hybrid institution
 
 Public Hybrid turns combine [questions](hybrid/questions.md), current evidence and the short [opening reference](hybrid/opening.md). [Watchers](hybrid/watch.md) also receive their specialty. The [handbook](hybrid/handbook.md), [Orchestrator reference](hybrid/orchestrator.md) and [command help](hybrid/help.md) are available on demand. Private review gets only the mathematical packet and its answer format. Tight and Loose keep their own prompts.
+
+## Research network
+
+[Network help](hybrid/network.md) supplies the live inbox reminder and the command reference.
+[Messenger](hybrid/messenger.md) translates Board questions into a constrained read, reminder,
+clarification or one forward. [Role questions](hybrid/questions.md) introduce intellectual
+perspectives. The [network guide](../docs/research-network.md) describes exposure and migration.

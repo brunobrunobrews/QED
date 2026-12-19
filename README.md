@@ -47,7 +47,7 @@ architecture is also loosely based on OpenAI's
 [prompt for its proof of the Cycle Double Cover Conjecture](https://cdn.openai.com/pdf/04d1d1e4-bc75-476a-97cf-49055cd98d31/cdc_prompt.pdf): diverse
 routes explored independently, a registry of approach families, blocked routes
 reopened only with a new mechanism, adversarial verification, and a root agent
-that keeps synthesising and redirecting. Three Anthropic articles also inspired it:
+that keeps synthesising and redirecting. Four Anthropic articles also inspired it, including [Multi-agent governance](https://www.anthropic.com/research/multi-agent-governance),
 [*Safely scaling multi-agent teams with Claude Fable 5.2*](https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/)
 (a lead agent with many helpers sharing one database, and a push not to give up
 early) and [*Evidence from scaling agents at Anthropic*](https://www.anthropic.com/institute/scaling-agents)
@@ -102,6 +102,12 @@ controls do not guarantee isolation. Review the prompts in `prompts/`, prefer a
 VM or a machine without sensitive credentials, and read the
 [security notes](docs/setup.md#security-warning).
 
+## Research network
+
+[Research Map and existing project migration](docs/research-network.md) ·
+[Shared architecture diagram](docs/network-map.svg) ·
+[Design notebook](docs/hybrid-institution.md)
+
 ## Credits and citation
 
 QED was created by Chenyang An, Qihao Ye, Minghao Pan and Jiayun Zhang. Their
@@ -111,7 +117,8 @@ are theirs. This fork is maintained by
 [brunobrunobrews](https://github.com/brunobrunobrews) and builds on their work.
 Its multi-route architecture also draws loosely on OpenAI's
 [Cycle Double Cover prompt](https://cdn.openai.com/pdf/04d1d1e4-bc75-476a-97cf-49055cd98d31/cdc_prompt.pdf)
-and was inspired by three Anthropic articles,
+and was inspired by four Anthropic articles,
+[*Multi-agent governance*](https://www.anthropic.com/research/multi-agent-governance),
 [*Safely scaling multi-agent teams with Claude Fable 5.2*](https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/),
 [*Evidence from scaling agents at Anthropic*](https://www.anthropic.com/institute/scaling-agents) and
 [*Unhobbling agent harnesses*](https://claude.dev/blog/unhobbling-agent-harnesses/). The Activity

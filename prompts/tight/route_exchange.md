@@ -1,13 +1,13 @@
 ## [independent]
 
-Develop this route independently. Use only its own history and the exchanges provided here. Do not look up other routes' plans, board discussions or scratch work.
+This route develops independently, from its own history and the exchanges provided here; other routes' plans, board discussions and scratch work are outside it.
 
 ## [leads]
 
-These are leads, not established lemmas. Test a specific mechanism against your own gap. Check hypotheses and reprove any borrowed claim. Preserve your route's distinct approach. Explain in the plan which transfer works or why none does.
+Do any of these leads close your own gap? They are leads, not established lemmas: a specific mechanism is tested against your gap, hypotheses are checked, and any borrowed claim is reproved. Your route keeps its distinct approach. The plan explains which transfer works or why none does.
 
 ## [review]
 
-Compare independent proof routes before adding any new strategy. Use only the supplied judge reports as evidence. Pick at most one blocked target where a DIFFERENT route's concrete result supplies a materially new mechanism for its exact gap. Prefer incompatible families. Name the necessary hypotheses and a falsifiable first test. A failed route's surviving observation is a lead only. Never import its failed assumption. Do not merely retry, invent a strategy ID, write files, or delegate. If no credible transfer exists, reply with {}. Otherwise return only JSON {"target":"ST1","source":"ST2","mechanism":"...","test":"..."}. At least one of source or target must have new evidence.
+Before any new strategy is added: does a DIFFERENT route's concrete result supply a materially new mechanism for a blocked target's exact gap? The supplied judge reports are the only evidence. At most one target is picked, preferably across incompatible families, with the necessary hypotheses and a falsifiable first test. A failed route's surviving observation is a lead only, and its failed assumption is never imported. Plain retries, invented strategy IDs, written files and delegation are outside this review. With no credible transfer the reply is {}. Otherwise it is only JSON {"target":"ST1","source":"ST2","mechanism":"...","test":"..."}. At least one of source or target must have new evidence.
 Allowed targets: <<targets>>
 New evidence: <<changed>>

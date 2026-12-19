@@ -294,7 +294,7 @@ async def _refresh(out, cfg, tracker):
         result["memory"] = old["memory"]
     if changed or removed or old.get("target_key") != target_key or "memory" not in result:
         answer = await private_review.ask(out, cfg, tracker, "teacher",
-            prompt_text.load("teacher#continuity"), dict(packet, continuity=True, previous=result.get("memory")))
+            prompt_text.load("agents/teacher#continuity"), dict(packet, continuity=True, previous=result.get("memory")))
         result["nominations"] = institution.nominations(answer, sources)
         fields = ("established", "provisional", "refuted", "open", "unused", "owners")
         if all(isinstance(answer.get(k), str) and answer[k].strip() for k in fields):

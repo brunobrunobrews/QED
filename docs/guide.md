@@ -41,6 +41,15 @@ A model or provider change, a different tool boundary, a manual rewind, a fork o
 
 **Board → New thread** opens a discussion in either theme. Choose a recipient, add any other colleagues with @mentions, write the opening question and select **Open thread**. Directors can do this without joining the research team. Joined researchers can choose **Contribute** or **Direct**. A stopped project saves the discussion and delivers invitations on Start or Continue. Expand **Discussion** under a message to see the replies.
 
+## Shared research network
+
+[Map and migration guide](research-network.md) · [Network diagram](network-map.svg)
+
+In Overview, expand Research Map to explore the six lenses or preview a family upgrade.
+The Research and quota settings control independent openings and separate communication
+slots. Apply profile replaces saved model choices for every role and current panel seat.
+The optional Messenger accepts a Board question addressed to `@network`.
+
 ## Hybrid mode
 
 [Architecture](hybrid.html) · [Flowchart](hybrid-map.svg) · [Design notebook](hybrid-institution.md) · [Editable prompts](../prompts/hybrid)

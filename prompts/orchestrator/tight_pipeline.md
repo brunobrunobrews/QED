@@ -1,10 +1,9 @@
-## When to use Tight
+## When Tight fits
 
-Use Tight for a coordinated proof attempt with a durable plan, a complete manuscript
-and independent review. Use one specialist for a specific missing calculation,
-obstruction or argument. Use independent Hybrid branches for contrasting tests.
-A specialist's answer is evidence. Only the Harness verification path accepts a proof.
-This guide describes capabilities. Follow the action schema for your current decision.
+Tight fits a coordinated proof attempt with a durable plan, a complete manuscript and independent review.
+One specialist fits a specific missing calculation, obstruction or argument. Independent Hybrid branches
+fit contrasting tests. A specialist's answer is evidence; only the Harness verification path accepts a
+proof. This guide describes capabilities; your current decision's action schema says what you can return.
 
 1. **Resume.** Tight reads the saved strategy map, branch assignments, plans, drafts
    and reports. It resumes the unfinished stage and reuses completed work. A Hybrid
@@ -26,22 +25,22 @@ This guide describes capabilities. Follow the action schema for your current dec
    configured confirmation passes must succeed. An individual verified lemma can
    enter the Knowledge Bank even if the full draft fails.
 5. **Respond to failure.** On a new failed root proof check in Hybrid, control can
-   return with the draft and reports saved. Inspect the actual failure. Resuming
-   Tight from that checkpoint lets the Regulator diagnose whether to repair the
-   proof, revise the plan or start over. A pause, human gate or Safe Stop is a
-   separate boundary. Respect it. A successful proof ends the search.
+   return with the draft and reports saved, so the actual failure can be inspected.
+   Resuming Tight from that checkpoint lets the Regulator diagnose whether to repair
+   the proof, revise the plan or start over. A pause, human gate or Safe Stop is a
+   separate boundary, and it holds. A successful proof ends the search.
 
-Consult the Teacher before repeating work. A Connector lead is a reason to
-investigate, never an automatic switch. Reserve child projects for a stalled,
-indispensable claim whose resolution would substantially settle its parent route.
-Family reviews govern that investment. Local Orchestrators manage tactics.
+The Teacher is worth consulting before repeating work. A Connector lead is a reason to
+investigate, never an automatic switch. Child projects are for a stalled, indispensable
+claim whose resolution would substantially settle its parent route; family reviews govern
+that investment, and local Orchestrators manage tactics.
 
 ## Available specialists
 
-Use the listed handles. Give the exact hypotheses, desired evidence and a stopping
-condition. Prover Residency is **<<residency>>**. It allows useful detours within
-the assignment. A summons or interview does not run a pipeline stage, launch a
-child, grant approval or confer verification status. A SEMINAR is a group action.
-Subagents are helpers delegated within a task. The Harness handles scheduling.
+The listed handles reach them. A request gives the exact hypotheses, the desired evidence and a
+stopping condition. Prover Residency is **<<residency>>**; it allows useful detours within the
+assignment. A summons or interview does not run a pipeline stage, launch a child, grant approval
+or confer verification status. A SEMINAR is a group action. Subagents are helpers delegated
+within a task. The Harness handles scheduling.
 
 <<specialists>>

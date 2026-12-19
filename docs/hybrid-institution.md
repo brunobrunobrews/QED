@@ -1,6 +1,18 @@
-# Hybrid as an institution
+# QED as a research network
 
-**Implementation notebook · 16 December 2026.** This notebook describes what the
+**Implementation notebook and design review · 17 December 2026.**
+[Section 12](#12-design-for-an-adaptable-research-network) records the proposed
+kernel boundary, organic adaptation, biological analogies and future changes
+across all three modes. It separates design decisions from shipped behaviour.
+The [network design](#13-communities-listeners-and-the-research-map) supersedes
+the old organizational vocabulary. The filename and earlier implementation
+references remain stable for existing links.
+See also [event boundaries](#14-keeping-research-adaptable-without-recursive-self-improvement)
+and [network answering](#15-network-answering-and-conditional-completion).
+The [pre-implementation review](#16-pre-implementation-review) records
+the decisions governing the rewrite.
+
+**Baseline · 16 December 2026.** The earlier notebook describes what the
 Hybrid engine does and why. Section 2 lists what changed from the old decision loop;
 section 9 maps each part to its module. See the [operator guide](guide.md#hybrid-mode)
 and [architecture](hybrid.html) for usage. The linked ADRs record the reasons for
@@ -39,10 +51,10 @@ unpromising. Agents choose how to prove; no proposition counts as established
 without verification (section 6).
 
 **P2 · Trust and cooperation.** Agents are reminded, not commanded, that they work in
-an institution of specialists who trust each other's work within its remit.
+a network of specialists who trust each other's work within its remit.
 
 *Reason.* Commands produced compliance without judgment. Cooperation has to be
-something an agent chooses because it knows the institution and its colleagues.
+something an agent chooses because it knows the network and its colleagues.
 
 **P3 · Prompts ask questions.** A role's standing Question describes its
 specialty. A Board post, a human brief or the evidence in front of an agent
@@ -56,7 +68,7 @@ decisions 15 to 17 record the Orchestrator writing `tmp/chair15.js` and
 A question with a deliverable and a stopping point ends where another role's work
 begins. See [ADR 0004](adr/0004-prompts-ask-questions.md).
 
-**P4 · The institution is discoverable.** Each agent can find out where it is,
+**P4 · The network is discoverable.** Each agent can find out where it is,
 what is known, who is available, what it can do, what happened to its earlier
 work and how to get help. Within the limits of its role, it can pick up a
 line of inquiry after a break and collaborate while it works.
@@ -122,7 +134,7 @@ asker's question. Its role Question describes its specialty.
 | Strategy judge | What survived the investigation? What prevented further progress? What discovery would make returning worthwhile? | Kept. |
 | Proof writeup | How can we present the established argument faithfully and clearly? | Kept. |
 | Proof summary | What was learned, what remains open, and where is the supporting evidence? | Kept. |
-| Methodologist | Could QED have organized this research more effectively? | Kept. |
+| Methodologist | What work can we safely stop doing, and what would we risk losing? | Proposed efficiency remit in section 12.9. |
 
 ### When to reconsider the programme
 
@@ -159,10 +171,10 @@ unrelated personal lead follows the volunteering rules in section 5.
 **Independent Strategist.** Anyone with consultation access can request a fresh
 reading of the problem. A separate session receives only the mathematical
 question and admissible facts. It cannot inherit the observing Strategist's
-notebook, discussion, earlier answers or institutional interpretation. The
+notebook, discussion, earlier answers or shared interpretation. The
 caller can bring the resulting idea into the public discussion afterwards.
 
-### Teacher and institutional memory
+### Teacher and shared memory
 
 The Teacher's prompt includes this question when reviewing the family's work.
 
@@ -315,7 +327,7 @@ When the human has opted into research, the handbook also asks
 
 It shows only the interests, availability and work the human chose to share.
 
-In **Hybrid**, a project runs as an institution
+In **Hybrid**, a project runs as a research network
 like this one. **Tight** splits the theorem into lemmas proved and verified in
 order. **Loose** gives one prover a long working session.
 
@@ -391,7 +403,8 @@ information the reader should never see.
 
 #### A personal notebook and a usable workspace
 
-Each recurring research agent has a persistent notebook within its project.
+Each recurring researcher has one family identity and a persistent notebook
+with project-scoped pages (§16).
 Its stable identity connects visits across model changes, retries and Continue.
 Two Key Provers can retain different notebooks and contribute to the same
 discussion. The notebook confers no ownership of the question.
@@ -422,8 +435,8 @@ Later edits preserve cited versions. Drafts remain provisional.
 > Your colleagues can consult your research notes. Which observation would
 > be easiest for them to use if you explained it on the Board?
 
-**Inviting a colleague.** A project keeps a stable roster identity such as
-`key_prover#1`. A call address such as `key_prover_a8_r3_p1` identifies one
+**Inviting a colleague.** A project roster refers to a stable family identity
+such as `key_prover#1`. A call address such as `key_prover_a8_r3_p1` identifies one
 conversation with that colleague. Replies stay with the original conversation.
 An invitation can name the colleague even after the conversation has ended.
 Retries, model switches and Continue preserve identity. A resumed investigation
@@ -505,14 +518,14 @@ implication of endorsement.
 
 The handbook offers agents one optional question about their experience.
 
-> Was there anything about this institution that made useful research
+> Was there anything about this network that made useful research
 > unnecessarily difficult?
 
 An agent can use `observe` to report a concrete incident, such as losing
 an experiment on resume, missing an earlier proof in search, receiving
 contradictory instructions or abandoning a consultation to avoid interruption.
-The Methodologist compares incidents across calls and proposes changes to
-QED's organization or tools. No survey, extra call or mandatory response is
+The Methodologist compares incidents across calls and identifies avoidable
+work and the risks of removing it. No survey, extra call or mandatory response is
 needed.
 
 ### Commands in the handbook
@@ -723,7 +736,7 @@ appended their own text (orders, command syntax for some tools, notices the
 agent did not ask for). Agents received several copies of overlapping rules in
 different formats, which defeated the three-part prompt and P3. Tight and Loose
 keep that assembly (`agent_runner.call` adds the Brief and unread directed Board
-messages); bringing them into the institution is outside this notebook (section 11).
+messages); bringing them into the network is outside this notebook (section 11).
 
 ## 5. Research questions and the Board
 
@@ -739,7 +752,7 @@ The Teacher looks back through those discussions during ordinary synthesis
 (section 3). Its family account links the unresolved points worth remembering
 and explains what evidence could change them. A colleague can revisit any
 discussion even if the Teacher missed it. Several questions can stay live in
-the institution's memory while nobody is spending quota on them.
+the network's memory while nobody is spending quota on them.
 
 The same post can be read today, answered in part tomorrow and revisited
 after a discovery next month. Its existing project and message ID are enough
@@ -837,7 +850,7 @@ threads, citations and delivery records serve both human and model colleagues.
   Seminar, give a talk, ask questions or join Coffee. Participation is optional.
 - Keep research notes, share an artifact, report an obstruction, post a
   finding or hand off unfinished work. Only deliberately shared material
-  enters the institution's records. The Teacher and Connector can later bring
+  enters the network's records. The Teacher and Connector can later bring
   relevant findings back to the human.
 
 **Delegation is an invitation.** The Orchestrator can direct a concrete
@@ -1084,7 +1097,7 @@ free slots, available colleagues and unavailable providers. The Orchestrator
 can follow an invitation back to its source and see all the investigations
 it generated, including descendants in other projects.
 
-An illustrative sitting might begin with this summary.
+An illustrative on-demand overview might contain this summary.
 
 ```text
 4CT family · 4 of 4 slots occupied
@@ -1369,11 +1382,1283 @@ a child result does not reopen the child or start new work there.
   `help` lists them in each call.
 - **Decision records.** ADR 0002 describes the single idle wake-up. Section 7
   specifies how volunteers yield for it and the Hybrid capacity view beyond ADR 0003.
-- **Other modes.** Tight and Loose are not part of the institution. Tight's
-  research review still uses its rescue sequence, and the Loose referee still
-  accepts after a single verifier call.
+- **Other modes.** The shared dispatcher also hosts Tight and Loose. Their
+  native stage and referee protocols differ from Hybrid's decision loop.
+  Section 12 describes the proposed common network capabilities.
+
+## 12. Design for an adaptable research network
+
+**17 December 2026 · agreed direction and proposed mechanics · not implemented here.**
+Sections 1–11 describe the earlier design and implementation. Sections 12–16
+take precedence for future work where they differ. Examples below illustrate proposed
+behaviour, including UI labels and record fields. They do not extend the command
+reference. The design applies to Tight, Hybrid and Loose.
+
+The aim is a family of researchers that can improve how it works while pursuing
+a theorem. A project can solve its problem without inventing a single convention.
+Another can leave useful mathematics, methods and tools to its family even when
+the theorem remains open.
+
+### 12.1 Four activities, overlapping participants
+
+| Activity | Central question | Example from one researcher's day |
+|---|---|---|
+| Research | What can we discover or establish? | Construct a boundary counterexample. |
+| Coordination | Who could make use of this or work with me? | Invite two colleagues into the discussion. |
+| Shared understanding | How does this change the family's understanding? | Notice three arguments rely on the same premise. |
+| Adaptation | What could improve how we work? | Create a shared catalogue that records the premise for each example. |
+
+A colleague may do all four. These levels describe the subject of the work.
+They confer no rank. A Watcher is a researcher paying sustained attention to a
+pattern. A Methodologist identifies avoidable work and opportunities to simplify.
+Both can emerge from ordinary collaboration. QED supplies initial specialists
+so a new family has useful perspectives before developing its own.
+
+Influence runs both ways. A prover can contest the Teacher's interpretation.
+A Methodologist can point out a redundant check. A group can retain its competing
+practice and show why. The Orchestrator keeps the programme coherent, notices
+neglected alternatives, resolves actual contention and preserves the human's
+objective. Long periods of useful research without an Orchestrator call are healthy.
+
+### 12.2 Where the kernel ends
+
+**Boundary test.** Could a colleague make this change with the authority,
+information and resources they already have? If so, it will often belong in
+the editable network. A change to who may read, spend, stop, approve or
+certify something requires a protected operation. Writing a record cannot
+grant those powers.
+
+| Kernel responsibility | Choices left to the network |
+|---|---|
+| Authenticate the actor and resolve family, project, session and evidence boundaries. | Develop expertise, invite colleagues, form groups and describe their interests. |
+| Preserve original human instructions, approval mode, explicit rejections and protected settings. | Interpret research priorities, propose alternatives and choose methods. |
+| Apply family capacity, provider permissions, quota brakes, safe interruption and parent lifecycle rules. | Decide what to pursue, where extra colleagues could help and what to park. |
+| Keep attributable, durable revisions, validate references, recover interrupted operations and expose history to the human. | Organize knowledge, choose conventions and disagree about interpretations. |
+| Protect independent evidence packets, verification receipts, invalidation and final acceptance. | Explore conditional claims, choose intermediate checks and create additional research practices. |
+| Enforce tool isolation and the permitted effects of requests. | Build tools, share instructions and combine existing capabilities into new working arrangements. |
+
+The kernel has no model deciding mathematical relevance, choosing successful
+research practices or allocating grants. Its tests concern identity, authority,
+evidence status and execution. Its behaviour should remain predictable even when
+the network is wrong about the mathematics.
+
+**A real boundary needs enforcement outside agent-writable files.** A schema
+or a prompt cannot protect a stop marker, verification receipt or event log from
+a shell with write access to it. The target design separates the supervisor's
+protected state from research workspaces. Agents see filtered views and submit
+requests through a channel bound to the active call. A research file is evidence
+of work. It cannot double as a grant of authority. Until this isolation exists,
+describe a workspace convention as a convention. Do not promise sandboxing.
+
+### 12.3 Editable research arrangements
+
+Start with the Board, threads, Bank, graph, notebooks and execution journal.
+Keep a single authoritative home for each fact. A question lives in its thread,
+a verification in its receipt, a working calculation in its artifact. The
+network record describes how these pieces are used together. There is no
+second task system. The experimental SQL workspace remains available for
+whatever researchers find helpful.
+
+**Proposed record shape.** A stable identifier, revision, scope, purpose,
+attributed origin, links to evidence and prior revisions, and a small body
+specific to the kind of change. Attribution carries no exclusive ownership.
+Personal observations and one-off collaborations need no registration ceremony.
+Here is an illustrative record for a recurring interest.
+
+```yaml
+id: interest/boundary-obstructions
+revision: 3
+scope: group/boundary
+origin: researcher/17
+purpose: Which new examples change the obstruction in STEP8?
+sources: [board/M41, graph/L37]
+body:
+  interested_in: [boundary extensions, terminal pairings]
+  events: [finding_added, dependency_revised]
+  reader: researcher/17
+  discussion: board/M41
+  replaces: interest/boundary-obstructions@2
+```
+
+The interest describes what to notice. It cannot confer access to a private
+discussion, create a provider session outside family capacity or run arbitrary
+code when a record changes. A description of a tool can refer to a versioned
+artifact. Execution still passes through the ordinary tool boundary.
+
+**A change from suggestion to use**
+
+1. A colleague describes a practice in an existing discussion. A personal copy
+   or a group adoption links to the source revision. A suggestion alone has no
+   execution effects.
+2. The supervisor derives the actor from the call, checks scope and references,
+   and compares the proposed base revision with the current one. A conflicting
+   edit can become an alternative. Silent last-writer replacement loses dissent.
+3. A valid change and its source are recorded durably before effects are
+   dispatched. The originating request and revision identify retries. Replay
+   after a crash cannot launch the same colleague or Seminar twice.
+4. The applicable view is rebuilt for affected participants. A running call
+   continues with its existing research context and can receive a change notice.
+   Revoked access, stops and invalidated evidence take effect at the enforcement
+   boundary immediately. Old conversation context cannot authorize a new action.
+5. A correction or rollback points to an earlier revision in a new entry.
+   Existing results retain the version they relied on. Undoing a convention
+   cannot unspend quota, retract a delivered message or erase an experiment.
+   A changed tool may require rechecking downstream claims.
+
+**Scope and disagreement.** The family supplies shared resources. A project
+can adopt, decline or derive local versions of practices. Groups can overlap
+across projects. An investigation can choose between conflicting conventions.
+A personal preference affects only that researcher. Visibility alone never
+activates a practice. When two defaults conflict, the last unambiguous working
+arrangement continues for affected work. Alternatives remain available locally.
+The Orchestrator can resolve an immediate coordination conflict without deciding
+which method is universally superior. Protected constraints apply in every scope.
+
+**Forms of change**
+
+- A personal technique can spread by example. No central approval or adoption
+  counter is needed.
+- A group can agree to use a shared catalogue, discussion convention or local
+  Watcher. A reversible change to a shared default is visible with its rationale,
+  affected participants and recovery path. The participants choose whether
+  to adopt it. A project-wide default still permits local variation.
+- A researcher can publish a tool with its purpose, inputs, outputs, assumptions,
+  example, artifact revision and known limits. A colleague can inspect or fork
+  it. Registration never executes it. Revisions cannot inherit expanded privileges.
+- Researchers can propose new arrangements of existing operations, including
+  when to seek independent readings, which colleagues to invite and how to
+  organize records. A genuinely new kernel operation or QED source change
+  remains a separate human-reviewable engineering proposal. Auto continues
+  under the authority already granted.
+
+### 12.4 One family, several overlapping structures
+
+| Structure | What it represents | Consequence |
+|---|---|---|
+| Administrative tree | Parent project, originating branch and descendants | Stops, Continue, capacity and provenance follow the real family links. |
+| Mathematical graph | Directed, typed links between claims, with confidence and hypotheses | Claims can cross projects. A conjectured link never certifies a result. |
+| Collaboration network | Who works together around which questions | A colleague can belong to several groups without duplicating an identity. |
+| Observation network | Which people care about which changes | An interest may cover one claim or several projects. |
+| Methodological network | Which groups use which versions of a practice | A child can innovate locally and a parent can adopt that innovation later. |
+
+A persistent discussion with participants, resources and a shared notebook
+can function as a research group. Start there before adding a new entity.
+A message exchanges information. A consultation seeks a perspective. An
+invitation allows sustained collaboration. A subproject provides a distinct
+question, environment and lifecycle. An Interview, Pollination or Seminar is
+a form of thread. The Seminar retains brief talks, optional substantive Q&A
+and one shared Coffee. No compulsory ceremony follows a stall or discovery.
+Existing Tight recovery paths need separate reconciliation with this design.
+
+**Inheritance.** Human authority, safety and execution boundaries follow the
+administrative tree. Mathematical evidence travels with provenance and access
+limits. Interpretations can differ. Methodological inheritance is selective and
+versioned. Colleagues are discoverable and can be invited. Group membership
+never reactivates a stopped child. Independent projects may later use explicitly
+shared examples. Automatic transfer of private knowledge to unrelated families
+remains outside scope.
+
+### 12.5 Opening diversity and subsequent research
+
+Tight, Hybrid and Loose are starting arrangements over a common runtime.
+Tight has a prescribed sequence where stage order or completeness matters.
+Hybrid starts with distributed initiative. Loose starts with one lead Key
+Prover who can seek help. A group can adopt an alternative organization using
+existing capabilities. A named mode's human-selected obligations, manuscript
+authority and verification rules survive local experiments. A changed working
+practice cannot silently switch the project's execution mode.
+
+For a fresh Hybrid root the default opening launches the configured N Strategists
+for independent first readings alongside the Orchestrator, subject to capacity.
+For a Hybrid child the initiator chooses the opening (§16). Freeze the original
+sources and each reader's permitted selection before proposals circulate.
+Seat count and concurrent calls are separate. A delayed reader gets
+its designated opening evidence even after other researchers have published. Isolation
+includes workspace and provider history. Any permitted tools operate on the
+opening material. A clean opening does not require hiding later public history
+from the researcher forever.
+
+The Orchestrator can work immediately. No launch barrier, prescribed map,
+minimum number of routes, mandatory critique or synthesis follows. An opening
+contribution can be a counterexample, experiment, alternative formulation,
+literature lead or question. The researcher remains available afterwards.
+Continue resumes unfinished work without repeating completed openings.
+Later independent readings remain available using a fresh, explicit packet.
+
+Subsequent staffing follows the mathematics. Four available calls might explore
+different routes, later concentrate on one shared obstruction, then disperse
+to integration, boundary cases, generalization and independent assessment.
+No route has a funding entitlement. No agent has a delegation quota. A long
+solo calculation can be useful. The warning sign is one person originating
+every hypothesis, interpreting every failure and deciding what alternatives
+survive while colleagues only verify successive drafts.
+
+**Researcher identity.** A persistent colleague retains an address and a
+notebook across changes in interests. A Detail Prover can develop expertise in
+enumeration, publish a tool and become a Watcher for related examples. A
+colleague can create a novel specialization and invite someone to inhabit it.
+`who` can show original specialization, self-described interests, current
+questions and examples of actual contributions with links. The Teacher can
+notice emerging expertise. A label never grants credentials or merges private
+histories. Two people sharing a specialty have distinct notebooks. An authorized
+handoff shares relevant work, with separate contexts for blind review.
+
+### 12.6 The Board expresses mathematical demand
+
+A persistent question is a view of evidence and discussion. Researchers can
+raise it directly. An Extractor can identify it in an unsuccessful proof.
+The Teacher can recover it from a thread. A conditional proof can expose it
+as a missing premise. All these routes link back to the original material.
+A read receipt, departing researcher or closed thread cannot settle mathematics.
+
+```text
+Open question · M41 · Can STEP8 be weakened enough for the reduction?
+Raised by         Key Prover #2 · ST1
+Relevant to       ST1, ST4 and ST7, with links explaining each connection
+Would unlock      The remaining connectivity argument
+Known obstruction A counterexample to the unrestricted formulation
+Previously tried  Enumeration and structural induction
+Related evidence  L12, L37, O44
+Activity          One colleague investigating
+Latest change     A weaker boundary condition was proposed
+                  Discuss · Investigate · Invite · View dependencies
+```
+
+This is an illustration, not a finding about the live 4CT run. A contribution
+can express a question, interest, obstruction, hypothesis, observation, finding,
+invitation, practice or proposal. These are useful views of the same discussion.
+The Board can expose open questions, related evidence and prior attempts on
+demand. Idle colleagues can volunteer. A side interest need not interrupt
+productive work. Nobody owns a question or has to complete a queue.
+
+**Conditional research.** Suppose a child investigates STEP8. Its parent can
+keep the dependent step waiting while another eligible line asks whether STEP8
+would even suffice, which weaker result would do, or what else fails. The
+original branch retains its checkpoint and child link. Conditional work does
+not launch a second copy of the blocked step or bypass a manual park.
+
+Record a conditional argument as “under H and STEP8, conclusion C follows,”
+with separate references to the exact versions of both premises. An independent
+check can establish that implication. C remains conditional until its actual
+premises have been discharged and the necessary checks pass. Circular support
+cannot discharge a premise. A refutation of STEP8 blocks this application.
+It need not invalidate the implication or another derivation of C. A weaker
+replacement needs a fresh check that it suffices. Preserve useful negative
+results, flag affected descendants and notify actual dependants. Only the
+final independent acceptance process can close the theorem.
+
+### 12.7 Attention without a universal reviewer
+
+The dispatcher routes evidence and leaves interpretation to researchers.
+Existing event batching, source revisions, reply links and the Watcher queue
+are starting points. A new note should not automatically commission every
+specialist in succession.
+
+| Signal | Possible response |
+|---|---|
+| New proof fragment, computation or abandoned attempt with reusable material | Extraction can recover an observation, missing premise or question. |
+| Shared dependency, changed edge or alternative decomposition | The Cartographer can reconsider the structure. |
+| A discovery resembles an obstruction or satisfies an expressed interest | The Connector can compare conditions against the original evidence. |
+| Accumulated findings, corrected claims or conflicting accounts | The Teacher can update family understanding and preserve disagreement. |
+| A route fails for a newly understood reason | An independent Strategist can supply another framing. |
+| Recurring friction, duplication or a successful local innovation | A Methodologist can investigate the practice and its effects. |
+| A refutation, explicit intervention or newly unblocked decision | Notify affected participants directly. Urgent invalidation bypasses routine batching. |
+
+**Discovering unexpected connections.** Explicit IDs and graph traversal
+recover known links. Researchers can call attention to surprises during normal
+work. A persistent interest can include natural language, examples, scope,
+counterexamples and references. A local semantic index over permitted Board
+posts, questions, notebooks and findings can retrieve candidate passages using
+different terminology. Search results identify sources for inspection. Similarity
+cannot establish implication, equivalence or relevance. Check reversed directions,
+negations and changed hypotheses against the originals. No regex-only match,
+automatic verdict or additional model deciding who deserves attention.
+
+The index is a rebuildable convenience. A Watcher can search beyond its returned
+candidates and conduct occasional broad retrospective readings, including when
+no interest matched. Permissions apply before retrieval and again before
+delivery. A revision, deletion or withdrawal must invalidate stale index entries.
+A novel observation can change what the Watcher chooses to follow next.
+
+**Avoid self-generated activity.** Coalesce repeated notices about the same
+source revision. A quotation or a Watcher's paraphrase alone creates no new
+evidence. Retain the causal chain so a reply cannot summon its own ancestors
+indefinitely. Distinct counterevidence and genuine changes in conditions reopen
+the question. A dormant interest stores a possible future connection. It holds
+no slot and creates no requirement to run. Watchers may pass, combine interests,
+hand off, retire or resume ordinary mathematical research.
+
+### 12.8 A pool of questions, used selectively
+
+These questions guide initial specializations, help and voluntary reflection.
+A turn needs only the question that matters to that researcher. There is no
+checklist to complete.
+
+**Researchers and independent Strategists**
+
+- What have we stopped questioning because everyone here agrees?
+- If the prevailing interpretation is mistaken, what observation would we expect to encounter?
+- How might we prove the theorem? How can we maximize what we learn even if this fails?
+- Which different representation, small experiment or contrary example could change our interpretation?
+- Which assumption about difficulty deserves an early test? Knowing what we now know, what would we try if we had never chosen this approach?
+
+**Orchestrator**
+
+- What changed, who is waiting and which decision matters now? Where would an additional independent researcher make the greatest difference?
+- What evidence shows a direction is unproductive? What establishes only that our present method is insufficient?
+- Have later discoveries or the team's demonstrated capabilities changed earlier estimates of difficulty?
+- Who is developing an alternative interpretation? Has independent checking become a substitute for independent inquiry?
+
+A counterexample can defeat a statement. A missing hypothesis calls for
+reformulation. A failed technique, a researcher's uncertainty, apparent scale
+and an outstanding prerequisite each leave different possibilities open.
+Preserve the reason for moving on and the evidence that could justify returning.
+
+**Teacher**
+
+- Which conclusions have become widely accepted through repetition rather than independent evidence?
+- What has the family learned, with what confidence and under which assumptions?
+- Which branch was raised and left unresolved? Whose interpretation or dissent is missing from the account?
+- Which earlier pessimistic assessment, disputed source or neglected question deserves another look? Who has developed relevant expertise?
+
+**Cartographer**
+
+- Which apparently distinct problems share structure? Which dependencies are essential, alternatives, sufficient conditions or artifacts of our chosen decomposition?
+- Which unresolved claims would unlock the most promising work? Which bottleneck disappears under another representation?
+- Does the structure of an earlier solution elsewhere in the corpus suggest a new representation here? How certain is each relationship?
+
+**Connector**
+
+- Where else might this discovery matter? Does it meet the conditions of a parked question?
+- Could a technique transfer even if the theorem cannot? Could two individually insufficient discoveries jointly remove an obstruction?
+
+The Cartographer and Connector both search the corpus. One emphasizes
+relationships and alternatives, the other concrete transfers to open problems.
+Overlapping perspectives are welcome.
+
+**Methodologists**
+
+- Who originated the current hypotheses? Which alternatives disappeared without evidence? Is one person an indispensable intermediary?
+- Which work was unintentionally duplicated? Which apparently duplicate attempt supplied genuine independence?
+- Where did time go into waiting, avoidable handoffs or coordination? Where would an additional colleague have helped?
+- Which discoveries went unused, which estimates of impossibility were overturned and which interventions actually changed the inquiry?
+- What did this practice solve? What else changed at the same time? Could the researcher or problem explain the apparent gain? Where did the practice fail?
+- Which conventions survive by popularity or dependency alone? What work would become possible if we removed one? Do we spend more effort documenting research than conducting it?
+- Are our own observations and interventions worth their cost? What would change our minds, including evidence that we should become dormant?
+
+### 12.9 Organic selection and multiple Methodologists
+
+**What work can we safely stop doing, and what would we risk losing?**
+N independent Methodologists can be available. No standing committee meets
+by default. A concrete incident, a request or a pattern in ordinary records
+can motivate a reading. Look for duplicate computation, attention drifting
+from the hard step, unnecessary handoffs, repeated wake-ups and avoidable waits.
+Preserve useful redundancy such as independent checks, competing hypotheses
+and deliberate replication. A long investigation is not itself evidence of waste.
+
+**Selection happens through use.** An individual invents a convention. Its
+neighbours discover it. Some try it, adapt it or forget it. Others preserve
+an incompatible alternative. A useful local practice may never spread. No
+vote, fitness function, leaderboard, compulsory experiment, promotion threshold
+or prescribed lifecycle decides what survives. Usage is evidence about adoption.
+It says little by itself about mathematical value. A popular convention can
+be harmful, and a seldom-used one can be indispensable.
+
+For example, one group keeps an enumeration catalogue while another keeps
+scripts and independent reproductions. Two colleagues reuse a table. A third
+finds a wrong application caused by missing boundary assumptions. A Methodologist
+can point to the missing condition and suggest reusing the existing evidence field.
+Other groups can copy that revision, retain the old practice or develop a
+different solution. Retire stale defaults without erasing evidence of past use.
+
+**Stopping point.** A useful response links the incident, identifies the
+avoidable cost, describes the smallest reversible simplification and names
+what might break. Silence is appropriate when the evidence is weak. The role
+has no authority to change the Harness, commission recurring reviews,
+impose gates or rewrite its own mandate. A colleague can request a second
+opinion on a concrete incident within the roster limits in §16. No specialty
+can establish a standing programme to improve itself, its observers or the
+Harness. Reports cannot trigger another review of themselves. Researchers retain ordinary
+freedom to develop local practices. An engineering change stays with the human.
+
+### 12.10 What reaches an agent
+
+A first turn gives the objective and its reason, human Brief, current question,
+relevant evidence, identity, nearby expertise and ways to discover capabilities.
+The shared standing instruction for agents with a live inbox is deliberately short.
+
+> Check your inbox regularly while working, before and after lengthy computations, and before responding.
+
+The current path accompanies it every turn, including recovery. A single view
+brings together authorized messages, colleague replies, tool results and
+interventions. Reads, delivery, acknowledgement and answers remain distinct.
+Earlier pages stay retrievable. A burst of 35 messages cannot bury an unread
+correction. A model without live file access needs pending changes delivered at
+its next turn. No busy polling. Independent reviewers see only permitted evidence.
+
+Returning colleagues receive the current question and meaningful changes.
+Keep identity, stable guidance, changing evidence and mailbox location separate
+before rendering. Editing prose should never break resumption or silently drop
+the inbox. Restore adequate orientation after context loss, a model change or
+a fork. Use permitted notebook handoffs across restricted sessions and keep
+independent readings clean. Tight and Loose retain required stage or manuscript
+interfaces while avoiding repeated instructions on compatible sessions.
+
+The Orchestrator can discover colleagues, tools, capacity, detailed procedures,
+the Teacher's account, family work and Tight state on demand. A changed finding,
+stale premise, blocked pipeline or returned result can arrive as an event.
+No repeated availability label, full command list, Tight snapshot, slot meter,
+quota percentage, synthetic countdown or internal funding summary belongs in
+every turn. The detailed handbook remains available. The network describes
+possibilities and what counts as evidence. Researchers choose their methods.
+
+### 12.11 Human decisions and capacity
+
+**Auto.** No research action waits for a human decision. An action outside
+existing authority can leave a proposal for later consideration. Its requested
+effect stays unapplied. Continue eligible research, seek an authorized alternative
+or record the actual obstacle. No hidden director wait through a message,
+descendant, Seminar, approval inbox or new convention. Auto cannot override a
+prior human rejection, manufacture authority or release a stop.
+
+**HITL.** A decision blocks only what depends on it. A director can optionally
+join as a colleague, decline an invitation, leave or ask one discussion to wait.
+A waiting agent relinquishes its slot. An independent line of inquiry remains
+eligible, including for the same colleague where the session can safely resume.
+A switch to Auto clears human participation waits, reconciles pending decisions
+under current authority and preserves explicit denials. A family HITL rule
+cannot be evaded by opening an Auto child. The UI distinguishes a waiting line
+from an entirely idle family and identifies the actual blockers.
+
+**Concurrency.** The current web setting is Family call limit in Execution Mode
+& Architecture. The proposed label is Concurrent model calls. The root's
+`decomposition.parallel.max_concurrent_agents` is the human ceiling, currently
+four by default. It is separate from branch and Strategist counts. Make updates
+live family-wide. Lowering the limit lets existing work finish and withholds new
+calls until there is room. Increasing it allows eligible waiting work to start.
+The Orchestrator can organize work within the ceiling. No internal currency,
+per-agent budget or permanent reservation for any individual. The optional
+communication capacity in §16 is separate from this research ceiling.
+
+Distinguish a request to start immediately from an accepted continuation.
+A new immediate start with no free slot returns a clear capacity error and an
+option to leave it pending. No silent duplicate or lost request. Accepted
+continuations queue fairly. A caller that needs a consultation can checkpoint
+and yield before a specialist uses the only slot. A provider call still running
+continues to count until it actually releases capacity. A queued dependency
+cannot borrow a fictitious extra slot. Dormant agents consume none. Family
+brakes, explicit stops and genuine safety interventions still take precedence.
+
+### 12.12 Lessons from biology
+
+Biology supplies design hypotheses. The family serves a human research
+objective. Evolutionary survival is a poor proxy for that objective.
+
+| Biological observation | Concrete QED experiment | Failure to guard against |
+|---|---|---|
+| Organisms change environments that later generations inherit. [Niche construction](https://pubmed.ncbi.nlm.nih.gov/23653966/) | Let a group leave a reproducible catalogue, shared tool or discussion convention. A child can inherit a specific version and modify it. | Inheriting invisible assumptions along with useful tools. |
+| Cells can respond to a changed signal and adapt to a persistent background. [Chemotactic adaptation in E. coli](https://pmc.ncbi.nlm.nih.gov/articles/PMC3382544/) | Let a Watcher remember which evidence it has considered. A changed premise can wake it again. | Suppressing a still-unresolved danger. Preserve blocking invalidations until resolved. |
+| Crowding reduced trail signalling in an ant study. [Negative feedback in ants](https://pmc.ncbi.nlm.nih.gov/articles/PMC3627113/) | A researcher considering an invitation can discover who is already investigating the same question and what approaches they are taking. | Popularity can conceal common assumptions. Preserve independent reproduction and dissent. |
+| Some immune memory remains in tissues while other memory circulates. [Resident and circulating memory cells](https://pmc.ncbi.nlm.nih.gov/articles/PMC6459775/) | Keep detailed local notebooks and exact experimental conditions near the work. Share concise, attributed findings and unresolved questions through the Teacher and Board. | Summaries can lose conditions. Every shared finding needs a route back to permitted evidence. |
+
+Three further analogies are useful as design prompts. **Differentiation** suggests
+that repeated contributions can change how a colleague is discovered without
+a formal promotion. **Metabolism** invites scrutiny of the calls spent sustaining
+coordination, including the Methodologists' own calls. **Dormancy** allows a
+group to stop consuming resources while preserving how and why it might return.
+A quiet researcher retains an identity. An unused tool need not keep a Watcher
+alive. None of these analogies supplies a reason to cull minority approaches,
+reward reproduction or turn the family into an optimization contest.
+
+### 12.13 How to inspect and challenge the design
+
+The proposed Research Map would show current groups, interests, expertise,
+practices, tools, unresolved questions and architectural revisions. From any
+change the human can inspect the originating discussion, applicable scopes,
+evidence, dissent, prior version and recovery path. Distinguish intended changes
+from applied effects. Keep this history separate from the mathematical graph,
+with links between them.
+
+Before adopting the design, walk through these cases.
+
+- Three independent opening perspectives share two slots. The last reader gets
+  the original packet. Continue after a crash neither leaks a proposal nor
+  repeats a completed reading.
+- One slot serves a prover and an on-demand review. A simultaneous request for
+  immediate work receives a capacity response. The consultation can finish.
+- Two communities revise the same catalogue. Both alternatives survive.
+  Rolling back one never silently changes the other's results or recertifies an
+  invalidated claim.
+- A new result uses entirely different terminology from an old obstruction.
+  A Connector can recover the old question even without a direct reference.
+  A paraphrase of the same result causes no self-sustaining loop.
+- An agent registers a tool that requests additional permissions. Auto proceeds
+  with other work and grants nothing. A HITL decision affects only its dependants.
+- A child disproves a premise. The family distinguishes a conditional implication
+  from its failed application, informs affected colleagues and preserves
+  independent evidence and other viable routes.
+- A retired group leaves behind useful tools and unresolved questions. A new
+  colleague can recover them without reviving old calls or inheriting a private
+  session.
+
+**Implementation order for later consideration.** First establish protected
+state, scoped requests and safe recovery. Next expose views over existing
+discussions and records. Then allow local, reversible changes and selective
+inheritance. Add broader adaptation only once the human can inspect, challenge
+and reverse its effects. These are engineering dependencies. Researchers do
+not follow this sequence when adopting a practice.
+
+### 12.14 Continuity when a researcher loses a session
+
+The network should survive the loss of any provider conversation. A provider
+can expire a session, a human can switch models, and a crash can leave a draft
+ahead of the last checkpoint. The kernel preserves the colleague's address,
+authorized records and unfinished work. A replacement model receives a fresh
+orientation to that evidence. It cannot recover unrecorded reasoning.
+
+For example, Researcher #17 loses a session halfway through enumerating boundary
+cases. An eligible return under that identity would recover the following.
+
+| Question on return | Source |
+|---|---|
+| What was I trying to establish, and for whom? | Original question, current Brief, group and thread links |
+| Where did I leave off? | Latest checkpoint, notebook, draft and experiment artifacts at their recorded revisions |
+| What can I rely on? | Current verification status, changed dependencies and the scope of computational evidence |
+| What changed during my absence? | Unread correspondence, interventions, relevant corrections and new findings |
+| What can I still do? | Current permissions, parent state, available tools and active mode |
+
+If the checkpoint says 40 cases and the output contains 43, both observations
+survive. The returning colleague can inspect the discrepancy before deciding
+where to resume. A completed operation with a receipt is never repeated just
+because the conversation was lost. A missing result stays uncertain. The
+handoff cannot confer an absent colleague's permissions on a different person,
+reopen a stopped project or transfer the original author's notebook to a blind
+reviewer. Activity should disclose whether the provider resumed the conversation
+or the researcher reconstructed the work from records.
+
+### 12.15 Development without a compulsory life cycle
+
+The value of an arrangement changes with the problem. A young network may
+need independent perspectives. A family with months of records may benefit
+more from recovering a forgotten idea, reconciling two classifications or
+concentrating on a shared obstruction. A late counterexample can reopen the
+whole problem while other groups continue mature investigations. The same
+family can have all these needs at once. No age threshold, automatic phase
+transition or prescribed trajectory follows.
+
+Explore three questions during ordinary methodological work.
+
+- What can a new colleague do today that was impossible when this work began?
+- Which activities sustain our ability to conduct research, and which primarily
+  sustain the network itself?
+- Which formerly useful arrangement has outlived the difficulty that prompted it?
+
+An enumeration script may become a local tool, a shared catalogue, then an
+optional historical resource after a general proof supersedes enumeration.
+Retain the conditions of use, evidence, authorship and reasons for disuse.
+Dormancy applies equally to people, groups, projects, investigations, tools,
+practices, interests and Methodologists. A relevant discovery can invite
+reconsideration under the current permissions. It cannot override an explicit
+stop, withdrawal or denial.
+
+### 12.16 Discovering the research network
+
+An on-demand `network` lookup and a corresponding human **Research Map**
+view would answer “What has this research community become?” Both draw on the
+same permitted records. One is a concise entry point into the other. There is
+no extra model call to maintain a second official narrative.
+
+| View | What a participant can discover |
+|---|---|
+| Research | Current questions, active and dormant investigations, links to projects and open dependencies |
+| Communities | Groups, overlapping membership, current work, invitations and disagreements |
+| Expertise | Persistent identities, initial specializations, developed skills and example contributions |
+| Capabilities | Available tools, catalogues, local practices, alternatives, assumptions and versions |
+| Observation | Watchers, Methodologists, their expressed interests, scope and recent contributions |
+| Change | What emerged, diverged, spread, became dormant or was reversed, with reasons and open methodological questions |
+
+For example, a researcher can follow an enumeration tool to the group that
+created it, see how a second group adapted it, inspect the example that exposed
+a limitation and invite someone who has used both versions. The display keeps
+reported expertise distinct from demonstrated contributions and adoption distinct
+from mathematical validity. It preserves competing descriptions with their
+sources. The human can inspect the family without making the entire family
+visible to every agent. Independent readers retain their limited packets.
+
+### 12.17 A small interface for a changing network
+
+The kernel offers operations to discover, communicate, create, invoke, record,
+subscribe, verify, suspend, resume and inspect. These describe the capabilities
+behind the existing handbook. They need no additional set of synonymous commands.
+An editable specialization can contain intellectual questions, examples,
+suggested methods and optional guidance. Its text has no privileged status.
+The supervisor applies current human instructions and protected constraints
+even to a locally authored prompt.
+
+A group can combine a new question, an existing notebook, an interest in
+revised examples and a previously published tool to create a Counterexample
+Curator. Another group can fork the practice, classify examples by a different
+invariant and later combine both approaches if their assumptions agree.
+These changes require no new Python role. A request for an operation outside
+the interface remains an engineering proposal. The network can continue
+using the capabilities it already has.
+
+## 13. Communities, listeners and the Research Map
+
+**Proposed design.** People, questions, evidence, activities and their
+relationships form a research network. No new governing container is needed.
+A family is the administrative boundary. A project carries an objective,
+lifecycle and acceptance conditions. A community is a group of collaborators
+with a purpose and shared resources. A thread can be enough to found one.
+A listener is a saved request for a notification. Creating any of these records
+alone costs no model call.
+
+### 13.1 Autonomy and interoperability
+
+An individual can found a community. Communities can overlap, form subgroups,
+share tools and have different local arrangements. One can use a queue of
+examples, another a coordinator, another independent readings followed by
+discussion. A group can outlive a project. When its last authorized project
+stops, its records survive but the group cannot run on its own. Membership
+cycles are harmless. A cycle of blocking requests requires an escape such as
+returning a pending result and releasing capacity.
+
+A researcher belonging to two groups can share an authorized tool without
+carrying private packets from one group to another. The kernel checks the
+operation, resource revision, purpose and authority, including when delivering
+notifications. Delegation can narrow access. Revocation prevents future use.
+Search, graph previews and tool outputs must respect the same boundaries.
+
+Publish discoverable combinations of permitted tools, collections, questions,
+practices and willing colleagues. Describe inputs, outputs, assumptions,
+limitations, access and version. A colleague can invoke, fork or combine
+components without registering a new Python role. Forking a definition starts
+no work. Before recombination, compare assumptions and representations.
+The Teacher preserves the origin of shared capabilities and what they enable.
+
+Local Bank views can disagree about the same evidence. Keep stable claim
+identities, exact statement and artifact revisions, attributable assessments,
+dependencies and withdrawal history. A digest identifies bytes. Mathematical
+equivalence needs investigation. Withdrawing computational evidence need not
+invalidate an independent proof. A changed draft never silently inherits a
+verdict. Repetition of the same source does not create independent support.
+No blockchain, currency, reputation score or vote is required.
+
+Questions for crossing community boundaries:
+
+- Teacher — Are we describing the same phenomenon in mutually unintelligible terms?
+- Connector — Which group's technique could change what another can do?
+- Cartographer — Under what hypotheses do local concepts translate, and where does the translation fail?
+- Methodologist — Which boundaries preserve independence and which cause needless duplication?
+- Orchestrator — What links each inquiry to the original objective? What would survive if its favoured premise failed?
+
+### 13.2 Freedom to explore, continuity at the obstacle
+
+The [founding QED paper, sections 3–4 and the ablations](https://arxiv.org/pdf/2604.24021)
+describes a model repeatedly changing strategies at the hardest step.
+A persistent conversation can remember every attempt and still avoid that step.
+Recover the exact target and revision, current approach, last established result,
+first unsupported implication, evidence for changing course and conditions for
+returning from the existing question, checkpoint and graph. Show these on a
+handoff, return, proposed pivot or changed premise. Leave unknowns open. No
+new form or compulsory report per turn.
+
+Suppose a new route claims to avoid STEP8. The Cartographer can flag an apparently
+equivalent pairing claim. The author can contest that interpretation. A bad
+inference may need a local repair, a missing condition may require revising part
+of the decomposition and a counterexample can defeat an entire mechanism. No
+compulsory retry count or permission to pivot. A parallel approach can develop
+without losing the strongest partial argument.
+
+Keep seven failure modes visible. Isolate proof from review, ground citations
+in checked sources, expose the genuinely difficult step, preserve plans through
+local failures, separate structural and detailed checks, compare against the
+original quantifiers and permit independent perspectives from other models.
+A useful weaker result stays a distinct claim.
+
+The [Anthropic governance study](https://www.anthropic.com/research/multi-agent-governance)
+adds five group risks. Enforce shared resource limits at execution. Let practices
+fall out of use without a review committee. Give duplicate side effects one
+execution receipt while preserving independent reasoning. Separate observations
+from public interpretations to limit cascades. Keep unanswered requests visible
+without assuming volunteers followed through. Independent readers can inspect
+the source evidence before seeing the discussion. Corrections travel along
+the same source links.
+
+### 13.3 Personal listeners and alarms
+
+Any researcher can register a passive listener for themselves within their
+authorized scope. The dispatcher owns it. No model watches a clock, polls a
+file in a loop or sleeps inside a paid turn. The researcher can keep working,
+finish or take another question immediately.
+
+| Trigger | Delivery |
+|---|---|
+| A premise changes status or revision | A notice with old and new evidence and the original reason for caring |
+| A colleague replies or a computation finishes | Link to the result, merged with ordinary delivery |
+| A future date arrives | One reminder with reason, time zone and linked question |
+| A finding resembles an open interest | Candidate passages for inspection. Semantic similarity alone never commissions research. |
+
+One-shot by default. An explicit continuing interest follows distinct changes.
+List, revise or cancel by identity. Capture the source cursor at registration,
+check for an already satisfied condition and deduplicate by listener revision
+and event ID. Coalesce bursts and prevent self-triggered chains. Never schedule
+periodic model calls merely to ask if anything has changed.
+
+An active researcher sees the notice in the current inbox. For an idle
+researcher, delivery defaults to mail. An explicit request can make a future
+turn eligible once on a concrete event or deadline. The ordinary scheduler,
+family brakes, permissions and privacy rules still apply. No alarm reserves
+a slot, interrupts productive work or restarts a stopped project. Reconcile
+overdue notices once before dispatch on Continue. Cancel obsolete notifications,
+including on closure or lost authorization. Forks inherit no active alarms.
+An outstanding reminder alone cannot prevent closure.
+
+### 13.4 Research Map
+
+Extend the existing proof constellation. Flow shows live execution and the
+Board holds conversations. The Research Map offers several views of the same
+entities, retaining selection and positions across views.
+
+| Lens | Question | Visible relationships |
+|---|---|---|
+| Proof | What does the target still depend on? | Claims, conditional results, disputed links and evidence revisions |
+| Exploration | Which route could reopen? | Alternatives, failed examples, open questions and return conditions |
+| People | Who can help? | Researchers, overlapping groups, contributions and expertise |
+| Attention | Who would hear of a change? | Listeners, pending alarms, Watchers and affected work |
+| Methods | What enabled this result? | Tools, datasets, forks, versions and practices in use |
+
+Borrow [Obsidian's local and global graph distinction](https://obsidian.md/help/plugins/graph).
+Zoom from collapsed communities into a selected one- or two-hop neighbourhood.
+Search, pin landmarks, filter relation types and save a view. Keep the camera
+stable when evidence arrives. Provide a time scrubber and a change comparison.
+Use directed arrows, relation patterns and confidence weights in both QED
+themes. Show verification state separately with symbols. Proximity and citation
+count confer no authority. Animate consequential changes briefly, respect reduced
+motion and provide a keyboard-accessible outline. Enforce visibility even on
+historical playback and aggregate counts.
+
+Select STEP8, inspect its first unsupported implication, trace affected routes
+and reveal alternatives that bypass it. Switch to People for the investigators
+and Attention to set an alarm. Scrub back before a counterexample arrived.
+The inspector identifies the original source, interpretations, notified
+recipients and which conditional arguments remain usable.
+
+## 14. Keeping research adaptable without recursive self-improvement
+
+**Design only.** The reason to change a working environment is a concrete
+research need. A prover can build a classification tool, invite colleagues
+and leave a catalogue that helps other groups. Nobody inherits a standing
+objective to optimize that catalogue, its community or the observers of its
+community. The same principle applies to the Harness itself.
+
+### 14.1 Separate recording, observation, subscription and activation
+
+A group opening is worth recording even when it warrants no model call.
+The Methodologist can inspect its purpose and overlap with other work later.
+If several groups have been repeating boundary computations, a Methodologist
+can explicitly subscribe to the next relevant group opening. That event now
+has a specific reason to bring the colleague back.
+
+| Operation | Effect |
+|---|---|
+| Record | Preserve source, actor, affected objects, revision and causal parents in the journal. |
+| Observe | Make authorized records discoverable through existing views. |
+| Subscribe | Remember a question, scope and trigger for the interested colleague. |
+| Activate | Deliver a relevant event or schedule an explicitly requested turn under the ordinary family rules. |
+
+A mathematical finding, refutation, changed prerequisite or answered question
+can call for a new reading. A group opening, tool publication, membership
+change, practice revision or listener registration does not by itself commission
+a review. Explicit invitations and requested notifications still work. A single
+post can contain both a tool announcement and a counterexample. Route the
+new evidence even if the organizational part is routine.
+
+Keep a causal link from each resulting effect to the request and evidence
+that produced it. If a Methodologist flags duplication, a group creates a
+catalogue in response and its publication matches that Methodologist's
+listener, record the match without commissioning another review of the same
+incident. Follow the original source through intermediaries and paraphrases.
+A separate experiment exposing omitted cases is new evidence and can reopen
+the issue. No arbitrary chain-depth limit. Where novelty is ambiguous, preserve
+the material for inspection without silently spawning a series of reviews.
+The dispatcher can recognize repeated source revisions. It cannot reliably
+infer mathematical novelty from prose.
+
+### 14.2 Put friction where a decision is made
+
+The environment already knows things an agent should not have to memorize.
+Surface the relevant fact at the attempted operation. Most observations can
+be acted on or ignored. A warning identifies a concrete consequence. Refusals
+protect an actual boundary.
+
+| Attempt | Response at the point of action |
+|---|---|
+| Repeat an enumeration | Show matching inputs, code revision, execution and outputs. Reuse or independent replication remains possible. |
+| Open a similar investigation or listener | Surface related questions, current participants or the existing subscription. A similar topic alone cannot forbid a new approach. |
+| Request the same check | Show the prior report and whether its evidence has changed. Preserve the option of a genuinely independent reading. |
+| Return to a parked or refuted line | Link the original obstruction, exact counterexample conditions and any recorded reason to return. |
+| Edit verified material or cite a superseded result | Preserve the prior revision, identify the affected uses and explain which checks need renewal. |
+| Start immediately with no free slot | Report capacity and offer a pending request. No implicit duplicate launch. |
+| Rely on a circular argument | Display the cycle and keep its premises open until independently discharged. |
+| Cross a protected boundary | Refuse the unauthorized effect, identify the boundary and leave unrelated work eligible. |
+
+Distinguish identical retries from intentional new experiments. A retry reuses
+the operation receipt. An explicitly independent replication gets a new record.
+No exclusive ownership of a mathematical question follows from either.
+
+## 15. Network answering and conditional completion
+
+**Design only.** The network can answer questions about recorded relationships.
+Researchers establish the relationships and judge their significance. The
+kernel evaluates permitted records at a specified revision. Messenger provides
+an optional natural-language entry point to those same operations.
+
+### 15.1 What can be answered directly?
+
+| Question | Source and responsibility |
+|---|---|
+| How did we get here? | Follow historical links from experiment to invitation, motivating observation, decision, question and original objective. |
+| What depends on this? | Follow typed mathematical edges and distinguish essential premises, alternatives, sufficient conditions and inspirations. |
+| What would remain under these assumptions? | Compute conditional consequences and unresolved premises from recorded arguments. |
+| Is this worthwhile? Are two obstacles really equivalent? | Forward the question to a colleague qualified to interpret the evidence. |
+
+Historical links such as “motivated”, “proposed by”, “revises” and “discovered
+during” cannot support a deduction. A counterexample that inspired a technique
+can later be corrected without invalidating a proof using that technique.
+Preserve evidence links for each step of a returned path. Include the selected
+scope, graph revision and any incompleteness in the answer. No path found in
+the visible records means the relationship is unknown.
+
+### 15.2 Arguments are entities
+
+**Boundary of formalization.** The graph uses a small formal language for
+dependencies. Statements, definitions, hypotheses and proofs remain ordinary
+mathematical prose or LaTeX. The executable part relates exact scoped records.
+It can follow a recorded implication. It cannot infer from wording that a
+particular object satisfies a definition, substitute variables, discharge an
+unstated hypothesis or certify a proof.
+
+For example, a lemma about every connected graph applies to a particular G
+only after the applicability of that lemma to G has been established under the
+right conditions. A shared word such as “graph” cannot connect those records.
+Where applicability is unclear, show the missing bridge or a proposed
+application with its assumptions. Never silently treat an omitted premise
+as true. The original argument remains readable even if no part has been mapped.
+
+Two arrows into C cannot tell us whether both sources are needed. Give each
+argument an identity, exact premise and conclusion revisions, applicable
+hypotheses, evidence artifact, verification receipt and status. This represents
+a directed hypergraph using ordinary nodes for arguments. All premises of one
+argument are jointly required. Different arguments reaching the same conclusion
+are alternatives.
+
+```text
+A ──┐
+    ├── R1 ──► C
+B ──┘          ▲
+D ───── R2 ────┘
+```
+
+Under compatible hypotheses, A alone cannot discharge R1. D can supply a
+separate path via R2. Losing B can disable one derivation while C remains
+supported by another. Withdrawing a proof of B removes that justification.
+It does not prove B false. Refuting B is a separate event.
+
+**Conservative evaluation**
+
+1. Pin the authorized graph revision and target, including quantifiers and
+   assumptions. Start with independently established facts whose supporting
+   records remain applicable. Track their justifications so removing a premise
+   also removes any derived support that depended exclusively on it.
+2. Apply temporary assumptions and exclusions in a private overlay. Flag
+   known incompatible hypotheses or a conflict with a recorded refutation.
+   Do not silently combine inconsistent scenarios.
+3. Follow a checked implication only when all its premises hold in that scope.
+   Retain each derivation and distinguish hypothetical support from established
+   evidence. Repeat until no additional conclusion follows. A cycle without
+   external support establishes nothing.
+4. Trace the target backwards through remaining alternatives. Show unmet
+   premises, unsupported leaps, missing verification and the assumptions each
+   outcome uses. A result reachable in this scenario still needs the ordinary
+   acceptance process outside the simulation.
+
+An **exploratory** overlay can separately show proposed arguments and uncertain
+Cartographer links. Neither visual proximity nor an advisory relationship
+counts as a checked implication. No simulation writes to the Bank, changes
+verification, wakes a listener, closes work or redirects a branch.
+
+**Sufficient combinations.** If T needs either A and B or C and D, B needs
+E and F, and D needs E, the two recorded sufficient sets are {A, E, F} and
+{C, E}. E occurs in both. That makes E a shared prerequisite of the recorded
+routes. Whether a new argument could avoid it is a research question. Return
+combinations incrementally since their number can grow exponentially. A partial
+enumeration cannot establish that every route shares a premise.
+
+### 15.3 A common query interface
+
+Illustrative operations for the Board, agents and Research Map. These names
+describe one query interface and need no separate standing prompt instructions.
+
+| Query | Result |
+|---|---|
+| `what-if STEP8 L42` | Reachable conclusions and residual gaps under explicit assumptions |
+| `what-if --all-active-succeed` | Apply the stated mathematical objectives of active investigations and identify what would remain |
+| `without` | Recompute surviving support after excluding a claim, artifact or argument |
+| `requires` / `affects` | Trace prerequisites or consequences, by relation and direction |
+| `alternatives` / `compare` | Show distinct derivations and compare their unresolved requirements |
+| `gaps` | Find missing support, pending independent checks and unattended questions |
+| `why` / `changed` | Reconstruct origin or compare two revisions |
+
+For “all active succeed”, show the objectives used in the simulation.
+Investigating whether a claim is true does not promise a proof of it.
+Separate open-ended experiments, searches and alternative outcomes. List
+unmapped work explicitly. A human can narrow the scope to named subprojects
+or select a particular outcome. Report any remaining gap with no known
+investigator. A complete recorded route can still contain an unknown error.
+
+### 15.4 Messenger and @network
+
+Messenger is a small, fast, configurable model behind `@network`. Its question
+is “What is the sender trying to learn or communicate, and how can it reach
+the right record or colleague with the least unnecessary work?” Explicit
+addresses and structured operations bypass it. It has scoped discovery, query,
+forwarding and requested personal listener operations. There is no general
+workspace execution, verification, unsolicited delegation or research control.
+Model calls use the communication policy in §16. A forwarding receipt ends the
+Messenger turn. Waiting for the specialist holds no Messenger slot.
+
+For a direct query, resolve references against the requester's authorized
+context, run the structured operation and show the interpreted query, scope,
+assumptions, revision and source links. Make the query editable and repeatable
+without another interpretation call. Ask a short clarification only when
+different readings materially affect the result or action. Never conflate
+“assume the premise”, “remove that proof” and “assume the premise is false”.
+
+For a question requiring judgment, forward the original wording once with its
+sender, thread and permitted attachments intact. The recipient answers directly
+in the originating thread. No unsolicited research packet, paraphrase, parallel
+consultation or Messenger summary. A routing receipt identifies the destination.
+A queued message is visibly pending. Preserve original authorization and prevent
+forwarding loops, duplicate sends on retry and disclosure across private scopes.
+
+| Example addressed to `@network` | Expected behaviour |
+|---|---|
+| A · Which strategies depend on STEP8? | Query `affects`. Separate requirements from alternatives and inspiration. Link to the map. |
+| B · Are we wasting our time with STEP8? | Forward only to the Orchestrator. No analysis or retrieval by Messenger. |
+| C · Has anyone worked on configurations with disconnected interiors? | Forward only to the Cartographer to identify relevant work across representations. An explicit directory lookup remains available directly. |
+| D · Tell me when someone finds a counterexample involving fewer than 30 vertices. | Register a personal listener for the requester. Confirm the predicate, scope and cancellation handle. Explain any coverage limitations when records lack vertex counts. |
+| E · If every subproject succeeds tonight, what would still need proving, and who is best positioned to help? | Show the subproject outcomes being assumed, compute remaining gaps and link relevant expertise, current inquiries and past contributions. Identify gaps with no known match. Leave judgments of suitability and staffing decisions to researchers. |
+
+A scope such as “tonight” applies to the selected scenario. It does not schedule
+a wake or predict completion. A follow-up like “What about the second one?”
+uses a conversation scoped to requester, thread, project and evidence boundary.
+Resolve the earlier item's stable identity and flag intervening revisions.
+A provider session is never shared across unrelated callers. A restricted
+reader cannot recover excluded interpretations through Messenger.
+
+**Keep both entrances.** Direct commands suit precise, repeated or scripted
+requests. Natural language helps when the user has a question without knowing
+the operator, destination or combination of lookups. A short orientation can
+mention Messenger alongside direct help. Preserve the handbook and the direct
+route even if Messenger is unavailable. Introducing the service is useful only
+where it removes a real discovery or translation burden.
+
+**Teach by showing the operation.** When a natural-language request resolves to
+a supported direct operation, Messenger can show the equivalent command beside
+the result. Derive it from the validated operation QED actually ran, using the
+requester's permitted identifiers. Keep it small, optional and available to
+both humans and researchers. No extra teaching turn is needed.
+
+> **Messenger · Research Map**
+>
+> Assuming L42, two recorded arguments become applicable. One premise remains open.
+>
+> Equivalent command · `what-if L42`
+>
+> View on map · Copy command · Edit assumptions
+
+This is an illustrative result. Keep the original scope and graph revision
+with the answer. Replaying that snapshot and running against today's graph
+are different choices. A direct query bypasses Messenger even when learned
+through it. A compound answer can expand to show its actual sequence of
+lookups. Never invent a single-command equivalent. Forward-only cases B and C
+still end at the routing receipt. For a listener, show the saved condition,
+identifier and how to inspect or cancel it. Copying an example cannot silently
+register a second listener. A command hint cannot bypass normal permissions,
+stop checks or approvals.
+
+### 15.5 Conversational map and Gaps lens
+
+A map question shares the same query engine as the Board. “Show what changed
+overnight” selects a time range. “What if STEP8 is refuted?” opens a labelled
+scenario with its assumptions and a prominent Clear control. Switching lenses
+keeps the focal node and scenario visible. Clearing restores the underlying
+view. A written answer can open the corresponding paths in the map.
+
+A sixth **Gaps** lens reveals unresolved premises without an active inquiry,
+reductions without a recorded implication, findings with no known use, work
+whose motivation was withdrawn, newly satisfied return conditions, incompatible
+assumptions and apparently independent strategies sharing one obstacle. Use
+distinct markers for missing evidence, a documented gap and a disputed link.
+A missing record can mean incomplete mapping. Only human or agent investigation
+can identify an unrecorded mathematical error.
+
+**Cases to check before adoption**
+
+- Withdraw one of two supports for C, then both. Test a cycle with and without
+  a grounded premise. Confirm exploratory links never change verified status.
+- Run “all active succeed” with an open-ended search and a conditional claim.
+  Show both limits and preserve the real graph after clearing the scenario.
+- Send B and C, retry delivery and check one unaltered message per destination,
+  no graph lookups and a direct specialist reply. A stopped project stays stopped.
+- Repeat D without creating a second alarm. Follow E from the Board into the
+  map and replay the explicit query at the same revision without Messenger.
+- Publish a catalogue in response to a Methodologist's observation. No automatic
+  self-review occurs. A new experiment finding an error remains deliverable.
+
+## 16. Pre-implementation review
+
+**Reading order.** Sections 1–11 preserve the earlier implementation and its
+motivation. The following decisions resolve differences with the target design.
+Examples and checks illustrate the contracts. They are not additional gates.
+
+| Topic | Decision for the rewrite |
+|---|---|
+| Opening (§6, §12.5) | Offer independent first readings by default on a fresh Hybrid root. A child defaults to no automatic panel. The Orchestrator can proceed immediately. Continue does not repeat openings. |
+| Duplicate work (§2, §14.2) | Reuse the receipt for a retry. Warn about similar work. Permit intentional independent research on the same question. |
+| Capacity (§6, §8, §12.11) | A new immediate start can fail with an option to queue. Work already accepted and eligible continuations queue fairly. A waiting caller releases capacity only after its provider call yields. |
+| Consultations (§4, §12.11) | Privacy governs who sees an answer. Blocking governs when a caller can continue. A caller awaiting a private answer can yield its slot. A nonblocking live request can return later to the same authorized conversation. |
+| Human decisions (§5, §7, §12.11) | No research wait for a director in Auto. In HITL only dependent work waits. Moving to Auto releases eligible waits without undoing explicit denials or a governing family hold. |
+| Watchers (§8, §12.7, §14.1) | A routing destination identifies eligible readers. Indexing, notifying and launching a provider call are separate effects. A private draft does not commission an automatic review. |
+| Time (§7, §13.3) | No recurring deliberation because time passed. An explicitly requested one-shot alarm can make its recipient eligible. A stopped family stays stopped. |
+| Identity (§4, §12.14, §13.1) | A colleague, a conversation address, a provider session and an authorization scope are distinct. Carry identity and permitted evidence through a handoff. Never infer access from membership. |
+| Evidence (§3, §12.6, §15.2) | A verified implication may have open premises. Only the implication is established. A hypothetical consequence cannot enter the Bank as a verified conclusion. |
+| Methodology (§12.9, §14) | Colleagues can adapt local practices. Methodologists identify avoidable work and its tradeoffs. No administrative event automatically commissions its own review. |
+
+### Avoid parallel implementations
+
+- One Board discussion can supply an open question, group workspace and
+  historical trail. Give each a view of the existing records. Closing one
+  discussion does not decide the mathematical question.
+- One delivery and scheduling path serves direct replies, listener notices
+  and forwarded questions. Distinguish a delivery receipt from a mathematical
+  answer. A forward cannot satisfy a caller waiting for the specialist.
+- One revision-aware query engine serves the map, commands and Messenger.
+  A natural-language rendering has no independent proof authority.
+- Use §12.8 for intellectual questions, §12.9 for the Methodologist's scope,
+  §13.3 for listener behaviour and §14.1 for activation. An example appearing
+  in two sections should never become two prompts, subscriptions or calls.
+
+### Settled design decisions
+
+These decisions govern the rewrite. Command spellings below are illustrative.
+
+**Opening.** A fresh Hybrid root defaults to an independent panel. A Hybrid
+child defaults to its originating question and evidence alone. The initiator
+can select no panel, inherit the opening configuration, request N independent
+readers or assemble a custom mix of existing colleagues and new specialties.
+Inheriting settings never copies conversations. An existing colleague invited
+for experience is not presumed independent. Tight retains its stage opening,
+Loose its optional brainstorm. Continue preserves completed contributions.
+
+**Exposure.** An original reading includes the exact problem, definitions
+and binding human constraints. An evidence-informed reading adds admissible
+established results and counterexamples. A historically informed reading also
+includes earlier attempts, suggestions and interpretations. These are presets
+over a per-reader selection. The panel can mix them. Record what each saw.
+Honor explicit human attachment and reading instructions, disclose unavoidable
+exposure to proposed solutions and never omit a mathematical constraint to
+simulate blindness. Independence from peers and ignorance of history differ.
+
+**Prior work.** Messenger can route an import request to the Evidence Extractor.
+Use the existing Bank for attempts, gaps, techniques, hypotheses, reported
+counterexamples and reusable results, each linked to the original passage.
+The Teacher synthesizes and the Cartographer connects them through ordinary
+work. Preserve failed or unreadable imports as visible gaps. No new store
+and no automatic promotion of human or model claims to verified facts.
+
+**Identity and independence.** Researcher is a persistent identity. Referee
+is a protected activity. Messenger is a service. A change of topic or public
+community within compatible access can preserve the conversation. A narrower
+audience or revoked evidence access requires a fresh provider context and an
+authorized handoff whenever prior exposure exceeds what is now permitted.
+Changing model or moving to an unrelated family starts fresh. An independent
+reading always gets its own isolated context. The original conversation can
+resume separately when still permitted. A clean session cannot erase the
+authorship of the proof. Prefer an uninvolved referee for acceptance.
+
+**Communication capacity.** Enabled by default with an opt-out. The initial
+proposal adds one family-wide Messenger call and one specialist reply beyond
+the research limit. With four research calls this permits up to six concurrent
+calls. Direct human questions qualify for the same specialist capacity as
+forwarded questions. Scope the exception to answering the request. No recursive
+exemption for investigations, research recruits, further delegation, proof
+searches, panels or children. A busy recipient retains a single writer.
+Provider limits, approvals, quotas and Safe Stop apply to every call. Show
+both counts separately to the human. With dedicated capacity disabled, or a
+dependency that would otherwise deadlock, return a pending receipt and let a
+blocking caller checkpoint and yield. Messenger releases its slot on forwarding.
+The wait follows the actual specialist reply. Deterministic queries need no model.
+
+**Conditional completion.** Exploratory answers can traverse proposed
+implications. Show the Cartographer's confidence, grounds, assumptions and
+verification status on the relevant steps and carry uncertainty through the
+answer. Strongly encourage the Cartographer to seek independent verification
+when a proposed implication would unblock a route, support several lines or
+change a consequential decision. Invite research on a missing argument first
+if necessary. Reuse a receipt for the exact implication and scope. Confidence
+alone never admits an implication to conservative evaluation. No routine check
+of every edge.
+
+**Acceptance.** Apply one final acceptance standard per objective across
+Tight, Hybrid and Loose. Preserve different discovery methods and intermediate
+reviews. Retain historical verdicts with their scope and complete any missing
+checks before using them for a stronger acceptance decision.
+
+### Family identities and capped roles
+
+One identity can work across the family. Invite the STEP8 researcher into
+4CT under the parent's authority even after STEP8 closes. The invitation
+starts no work in STEP8. Carry permitted citations and notebook pages into
+the new conversation. Recheck access on every handoff. Keep one active
+writer per identity across projects, including communication calls.
+Inviting an experienced colleague and requesting a clean reading are
+different choices.
+
+Researchers can add or retire interests, working questions and specialties.
+Preserve the original specialization, model configuration and history. A
+change of description grants no new authority. Locally authored prompts,
+practices and tools are versioned research artifacts. Shipped prompts, QED
+source, access rights, resource ceilings and acceptance rules remain under
+human control.
+
+**Cap designated roles at their defaults in their governing scope.** The
+following are the initial defaults for the rewrite.
+
+| Scope | Designated places |
+|---|---|
+| Family | One Family Orchestrator, one Messenger service, one Teacher and one Connector |
+| Project | One Cartographer and one Evidence Extractor. Each Hybrid child has one local Orchestrator. The Hybrid root uses the Family Orchestrator. |
+| Configured panels | The configured number of standing Strategists and Methodologists. Independent consultations do not expand a standing panel. |
+
+These limits govern appointments. A service can handle separate conversations
+under its existing capacity rules. A stopped, idle or busy incumbent still
+occupies its place. Resolve concurrent requests and retries against the same
+roster. A replacement takes over the existing place. A full role returns the
+incumbent's address and options to ask, invite or explicitly request local
+help. Never silently replace the incumbent or convert a summon into a message.
+
+**Local exception.** A community can invite or summon its own coordinator,
+extractor or other specialist for a named local purpose. Show the community
+and scope in the directory. Participants can voluntarily follow its guidance.
+A local coordinator cannot displace other work. A local extractor contributes
+attributed evidence through the same Bank. Neither receives the designated
+role's routing, default subscriptions, administrative powers or extra capacity.
+Only the designated Messenger serves `@network`. Custom names, nested groups
+and changes of specialty cannot bypass these limits. Ordinary researchers
+have no fixed headcount. Every call still needs admission.
+
+### Summoning a new researcher
+
+Any researcher can request a fresh colleague for any research purpose,
+choosing a preset or describing a custom specialty. Both follow the scope
+and roster limits above. This includes asking for
+work outside the specialty's usual remit. A declared specialty is a starting
+perspective. It cannot grant privileged operations. Ordinary researchers may
+request an independent referee through the protected review interface. A
+restricted reading cannot summon help that leaks its packet or breaks isolation.
+
+| Intent | Operation |
+|---|---|
+| Contact someone who exists, including an idle colleague | `ask @address` |
+| Recruit an existing participant into shared work | `invite @address` |
+| Create a new person with a preset perspective | `summon key_prover` with a question |
+| Create a new person with a custom perspective | `summon` with a specialty and question |
+| Obtain an independent verdict | `verify` with admissible evidence |
+
+A summon creates a stable identity, separate notebook, fresh provider context
+and a reachable address. It starts with the authorized question, evidence,
+requested exposure and optional thread. It inherits no colleague's hidden
+history. A fresh person can request history explicitly. A fresh person and a
+blind reading are different guarantees. A role broadcast never creates people.
+A retry returns the same receipt and address. An intentionally separate
+perspective is a new request. No new project, permanent slot or recurring
+review follows from creation. Admission follows ordinary capacity, HITL and
+family lifecycle rules. An unaccepted immediate start leaves no orphan identity.
+
+By default, accepted summons, project starts and reviews queue when capacity
+is full. Invitations and questions deliver without reserving a call. Explicit
+`--now` fails visibly if immediate admission is impossible and offers queuing.
+Pending requests can be inspected, revised or withdrawn. A changed request
+requires a fresh check of applicable approvals.
+
+### Independent inquiry throughout a project
+
+Anyone can request an independent reading, a reproduction from original
+evidence or an alternative framing at any stage. The questions in §12.8
+can lead directly to a linked independent subproject. An answer identifying
+a plausible shared mistake can motivate the opening even when the main
+route is progressing. No compulsory escalation, new registry or automatic
+launch follows from answering. Use the existing project operation, with
+the ordinary Auto or HITL decision, mode selection, capacity and stop rules.
+
+For example, the Teacher finds that several accounts of STEP8 all cite the
+same calculation. A researcher opens a child to derive the relevant count
+from the original definitions. The parent retains the motivating discussion
+and expected count. The child receives the precise counting question, source
+data and binding constraints. It can develop a different classification
+without seeing the answer it is expected to reproduce. The parent continues
+unless a particular step actually needs that result.
+
+Freeze the selected evidence before launch. Apply the same exposure boundary
+to collaborators, tools, files, search, shared Watchers, Messenger, notifications
+and descendants. Shared services use clean, scoped contexts or defer their
+contribution until disclosure is permitted. Keep the rationale and excluded history on the originating
+side. Preserve the real parent link and administrative controls. Independence
+from the parent permits collaboration inside the child. Independence between
+individual readers requires separate packets. Record actual exposure and
+disclose any unavoidable hints in human-supplied material.
+
+Save the independent contribution before opening discussion. A researcher
+can choose earlier consultation, recording where independence ended. Later
+work retains its actual exposure. A referee that loses isolation cannot
+issue an independent verdict. Return findings, disagreements and remaining
+gaps through the normal child report and Bank. Agreement alone certifies
+nothing. Keep an alternative argument even if it reaches the same conclusion.
+
+### Acceptance, correction and closeout
+
+Acceptance starts safe closeout (§7). Preserve unfinished work and the
+Teacher's synthesis. The Orchestrator can identify promising independent
+continuations. A human may promote one to a new project with selected
+authorized material and invitations. A new family receives an explicit
+handoff and fresh contexts. Closing a project never silently extends its mandate.
+
+Corrections reach closed projects without restarting them. Keep the original
+acceptance report immutable. Show **Accepted** while a complete accepted
+justification survives, **Acceptance under review** when a relevant challenge
+puts the remaining support in doubt, and **Acceptance withdrawn** when the
+justification fails with no sufficient accepted alternative. Losing a proof
+does not refute its conclusion. Record the reason, affected revisions and
+surviving arguments. A replacement proof needs the ordinary acceptance checks.
+New research on a closed project requires an authorized reopening.
+
+**Last resort.** If every eligible line is exhausted, use the existing
+evidence-based pause and interim report. The map can reveal overlooked gaps,
+unused evidence and possible returns. No mandatory rescue ceremony, recurring
+idle alarm or automatic retry ladder.
 
 ## References
+
+- [Safely scaling multi-agent teams with Claude Fable 5.2](https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/)
+  motivates conditional work, local organization and revisiting pessimistic
+  estimates. Formalization with a proof checker has stronger feedback than
+  QED's natural-language research.
+- [Evidence from scaling agents at Anthropic](https://www.anthropic.com/institute/scaling-agents)
+  motivates separating the number of perspectives from concurrency and
+  keeping missing results discoverable. The value of parallelism depends on
+  the work. The experiments give no universal staffing rule for QED.
 
 - Lance Martin, [Unhobbling agent harnesses](https://claude.dev/blog/unhobbling-agent-harnesses/),
   claude.dev, 8 December 2026. It informs three parts of this design: P1 keeps hard limits

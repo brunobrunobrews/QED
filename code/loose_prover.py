@@ -79,8 +79,7 @@ def _write(path: str, text: str) -> None:
 
 
 def _load_prompt(prompts_dir: str, rel: str, **kwargs: Any) -> str:
-    with open(os.path.join(prompts_dir, rel), encoding="utf-8") as f:
-        return f.read().format(**kwargs)
+    return prompt_text.file(os.path.join(prompts_dir, rel), **kwargs)
 
 
 def _loose_dir(output_dir: str) -> str:

@@ -13,6 +13,7 @@ import safe_stop
 import settings
 from locks import FileLock
 
+CHANNEL = contextvars.ContextVar("network_channel",default="")
 PRIORITY = contextvars.ContextVar("family_dispatch",default=(3,""))
 
 
@@ -138,7 +139,14 @@ async def turn(root, run, cfg, cwd, call):
     capacity = settings.parallel(family_config)["max_concurrent_agents"]
     if not investigations.authorized(root, investigations.CURRENT.get()):
         raise investigations.Withdrawn()
-    slot=await acquire(parent/"research"/".capacity",capacity,root)
+    folder=parent/"research"/".capacity"
+    channel=CHANNEL.get()
+    if (channel and family_config.get("network",{}).get("communication_capacity",True)
+            and ((channel=="messenger" and call.startswith("private_messenger_"))
+                 or (channel=="reply" and call.startswith("turn_")))):
+        folder=folder/channel
+        capacity=1
+    slot=await acquire(folder,capacity,root)
     monitor = None
     try:
         await safe_stop.checkpoint()
@@ -148,7 +156,7 @@ async def turn(root, run, cfg, cwd, call):
         if cwd and not call.startswith(("private_", "exchange_")):
             name = ".qed-message-" + uuid.uuid4().hex + ".md"
             monitor = asyncio.create_task(notices(root,run,Path(cwd)/name))
-            hint = "\n\n" + prompt_text.load("investigations#mailbox", file=name)
+            hint = "\n\n" + prompt_text.load("shared/investigations#mailbox", file=name)
         yield hint
     finally:
         slot.close()

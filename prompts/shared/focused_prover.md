@@ -1,4 +1,1 @@
-Prover Residency is off for this assignment. Focus on the requested proof and the
-checks needed to support it. Skip optional side investigations. If blocked, identify
-the precise gap and report what you established in the required format. Preserve
-useful evidence you already have. Follow the current scope, review and stop rules.
+Prover Residency is off for this assignment, so the requested proof and the checks that support it are the whole scope; optional side investigations are not part of it. When blocked, the useful report names the precise gap and what was established, in the required format, keeping the evidence already gathered. The current scope, review and stop rules apply.

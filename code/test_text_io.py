@@ -18,7 +18,7 @@ dp.write_file(p, {math!r})
 assert dp.read_file(p) == {math!r}
 os.makedirs(os.path.join(d, "prompts"))
 with open(os.path.join(d, "prompts", "t.md"), "w", encoding="utf-8") as f:
-    f.write("{{x}} " + {math!r})
+    f.write("<<x>> " + {math!r})
 assert dp.load_prompt(os.path.join(d, "prompts"), "t.md", x=1) == "1 " + {math!r}
 assert pipeline.load_prompt(os.path.join(d, "prompts"), "t.md", x=1) == "1 " + {math!r}
 assert utils.read_file(p) == {math!r}

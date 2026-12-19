@@ -51,6 +51,8 @@ def initialize(out,cfg):
         db.write(out,"sitting",dict(number=n,serial=0,cursor=boundary))
     state=db.read(out,"sitting")
     db.write(out,"sitting",dict(state,mode=mode))
+    import research_network
+    research_network.migrate(out)
     post(out,"orchestrator",sp.read(Path(out,"problem.tex")),"opening/theorem",opening=True)
     if board.brief(out):
         post(out,"human",board.brief(out),"opening/brief",opening=True)
@@ -67,14 +69,18 @@ def seat(out,row):
     role=board.base_handle(target)
     roster=[r for r in db.rows(out,"roster") if r["role"]==role]
     existing=next((r for r in roster if r["address"]==target),None)
-    if not existing and roster and (row["kind"]!="investigation" or role=="strategist"):
-        existing=roster[0]
+    if not existing and target==role and (row["kind"]!="investigation" or role=="strategist"):
+        existing=next((r for r in roster if not r.get("historical")),None)
     if not existing:
         identity=role+"#"+str(len(roster)+1)
         addr=target
         if target==role and role in ("key_prover","detail_prover","single_prover","decomposer","researcher"):
             addr=f"{role}_j{row['number']}"
         existing=dict(seat=identity,address=addr,role=role,created=time.time())
+    existing.setdefault("identity",row["data"].get("identity") or db.key(Path(out).name,existing["seat"]))
+    if row["data"].get("specialty"):
+        existing.update(specialty=row["data"]["specialty"],scope=row["data"].get("scope"))
+    existing.pop("historical",None)
     existing.update(question=row["data"].get("question"),last=row["id"])
     db.write(out,"roster/"+db.key(existing["seat"]),existing)
     row.update(seat=existing["seat"],role=role,target=existing["address"],watch=row["data"].get("watch"))
@@ -102,7 +108,7 @@ def route(out,cfg):
     cursor=state["cursor"]
     messages=board.read_all(out)
     guided=state.get("mode","hybrid")!="hybrid"
-    allowed=set(dialogue.eligible(cfg,out))
+    allowed=set(dialogue.eligible(cfg,out))|{"network"}
     for m in messages:
         i=m["id"]
         if i<=cursor:
@@ -122,7 +128,7 @@ def route(out,cfg):
         if m.get("reply_to") and m["from"]=="human" and any(
                  x["id"]==m["reply_to"] and x["context"].get("decision") for x in messages):
             wake(out,dict(urgent=True,message=m))
-        if ctx.get("urgent") or m["type"] in board.ESCALATION_TYPES or (ctx.get("director") and "strategist" not in m["to"]):
+        if ctx.get("urgent") or m["type"] in board.ESCALATION_TYPES or (ctx.get("director") and "strategist" not in m["to"] and "network" not in m["to"]):
             wake(out,dict(urgent=True,message=m))
         if db.read(out,"cancelled/"+str(i)).get("only_wait") is False:
             cursor=i
@@ -139,7 +145,10 @@ def route(out,cfg):
             delivery=receipt(i,target)
             if not db.read(out,delivery):
                 db.write(out,delivery,dict(message=i,target=target,state="pending",created=time.time()))
-            if target=="strategist":
+            if target=="network":
+                db.enqueue(out,delivery,"messenger",m["from"],dict(question=m["text"],message=i,
+                           delivery=[delivery],message_from=m["from"]),target=target,rank=1)
+            elif target=="strategist":
                 wake(out,dict(message=m,delivery=delivery,urgent=bool(ctx.get("director") or ctx.get("urgent"))))
             elif (m["type"]=="question" or ctx.get("request") or ctx.get("contribute")
                   or m["type"] in board.ESCALATION_TYPES):
@@ -182,6 +191,8 @@ def resume(out,cfg,rows,messages):
                 answers.append(dict(id=i,reason="Cancelled or missing"))
                 continue
             for recipient in original["to"]:
+                if recipient=="network":
+                    recipient=db.read(out,"forward/"+str(i)).get("to",recipient)
                 if recipient=="human":
                     continue
                 reply=next((m for m in messages if m.get("reply_to")==i and
@@ -281,6 +292,8 @@ def ready(out,cfg,messages,running):
         if row["rank"]==4 and any(r["rank"]<4 and r["state"]=="ready" and r["id"] not in running for r in jobs):
             continue
         target=row["target"]
+        if row["kind"]=="turn" and row["data"].get("forwarded") and target=="strategist" and not hybrid:
+            continue
         if target and target in used or row["kind"] in reserved and busy & reserved:
             continue
         if target:

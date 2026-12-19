@@ -58,6 +58,18 @@ def family(out):
                 stack.append(child)
 
 
+def independent(out):
+    return bool(sp.read_object(Path(out,"research","hybrid","exposure.json")).get("independent"))
+
+
+def visible(out):
+    # The administrative family is still used for stops, quota and admission.
+    if independent(out):
+        yield Path(out).resolve()
+    else:
+        yield from (p for p in family(out) if not independent(p))
+
+
 def folder(out):
     path = Path(out, "research")
     path.mkdir(parents=True, exist_ok=True)
@@ -66,7 +78,7 @@ def folder(out):
 
 def records(out, *, local=False):
     """Read at consultation time, so refutations, releases and revisions take effect."""
-    for root in ([Path(out)] if local else family(out)):
+    for root in ([Path(out)] if local else visible(out)):
         pid = root.name
         for path in (root/"research"/"hybrid"/"verdicts").glob("*.json"):
             if not path.is_symlink() and (review_record:=sp.read_object(path)):
@@ -154,7 +166,7 @@ def search(out, question, limit=6, *, evidence=True):
 
 def overview(out):
     digest = {}
-    for p in family(out):
+    for p in visible(out):
         cfg = sp.read_object(p / "token_usage.json")
         calls = cfg.get("calls") or []
         open_tests = {}
@@ -180,7 +192,7 @@ NOTE = re.compile(r"^```qed-finding[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.M | re.S)
 
 def questions(out, *, local=False):
     """Read only the attached family's actual notes. A bank ID is never a path supplied by a model."""
-    for root in ([Path(out).resolve()] if local else family(out)):
+    for root in ([Path(out).resolve()] if local else visible(out)):
         replay = institution.index(root)
         for path in (root / "research").glob("note-*.json"):
             if path.is_symlink():
@@ -197,7 +209,7 @@ def questions(out, *, local=False):
 def linked_tests(out):
     """Match source IDs to tests in any currently attached workspace, including closed tests."""
     links = {}
-    for root in family(out):
+    for root in visible(out):
         for row in investigations.read(root)["tasks"].values():
             if not row.get("questions"):
                 continue
@@ -350,7 +362,7 @@ async def consult(out, config, tracker, question):
     if related_ids:
         hits.extend(islice((r for r in records(out) if r["id"] in related_ids), 6))
     reply = await review.ask(out, config, tracker, "teacher",
-        prompt_text.load("teacher#question")+"\n"+prompt_text.load("investigations#teacher"),
+        prompt_text.load("agents/teacher#question")+"\n"+prompt_text.load("shared/investigations#teacher"),
         dict(question=question, records=hits, family_overview=research_landscape.portfolio(out)["teacher"]))
     return json.dumps(dict(answer=reply.get("answer"), sources=hits),ensure_ascii=False)
 
@@ -368,13 +380,13 @@ async def map_event(out, config, tracker, key, work):
                       if "/note-" not in row["id"] and row["kind"] != "decision" and row["id"] != f"{Path(out).name}/{path.stem}" and (row["kind"] not in ("debrief", "finding", "assignment", "question"))]
         notes = {r["id"]:r["statement"] for r in records(out) if "/note-" in r["id"]}
         matches = related([goal, work], notes)
-        task = prompt_text.load("cartographer")+"\n"+prompt_text.load("investigations#map")
+        task = prompt_text.load("agents/cartographer")+"\n"+prompt_text.load("shared/investigations#map")
         claims = investigations.map_claims(out,key,work)
         packet = dict(goal=goal, stage=key, work=work, knowledge=references, claims=claims,
                       advisory_notes={k:notes[k] for k in matches}, investigations=investigations.portfolio(out))
         if prior:
             packet["previous"] = prior
-            task += "\n\n" + prompt_text.load("cartographer_repairs")
+            task += "\n\n" + prompt_text.load("agents/cartographer_repairs")
         answer = await review.ask(out, config, tracker, "cartographer", task, packet)
         edges = answer.get("edges")
         valid = [e for e in edges if isinstance(e,dict)
@@ -416,7 +428,7 @@ async def debrief(out, config, tracker, sid, attempt, judgment):
                   dependencies=sp.read_object(folder(out)/f"graph-plan-{attempt}.json"))
     record["investigations"] = investigations.portfolio(out)
     result = await review.ask(out,config,tracker,"teacher",
-        prompt_text.load("teacher#attempt")+"\n"+prompt_text.load("investigations#teacher"),record)
+        prompt_text.load("agents/teacher#attempt")+"\n"+prompt_text.load("shared/investigations#teacher"),record)
     sp.write(path,dict(source=f"{sid}/{attempt}", **{k:result.get(k) for k in ("learned","warning","next_test","resume_when")}))
 
 

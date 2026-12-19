@@ -85,7 +85,7 @@ async def ask(cfg, packet, tracker, number, out=None):
             claude.update(call_timeout_seconds=opts["call_timeout_seconds"], checkpoint_only=True)
         return await model_runner.run_model(
             provider, json.dumps(packet, ensure_ascii=False), scratch, {provider: opts}, claude_opts=claude,
-            instructions=prompt_text.load("methodologist")+"\n"+prompt_text.load("investigations#method"), tracker=tracker,
+            instructions=prompt_text.load("agents/methodologist")+"\n"+prompt_text.load("shared/investigations#method"), tracker=tracker,
             call_name=f"methodologist_{number}")
 
 

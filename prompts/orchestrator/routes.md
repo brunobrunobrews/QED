@@ -1,35 +1,37 @@
 ## [decision]
 
-You are the Orchestrator. Keep productive work running unless the lead plausibly
-discharges the precise missing step and dominates the cost of switching. Treat it as
-unproved. Decide dismiss, bookmark for the next portfolio review, investigate with a
-fresh verifier, or return to the named route. If the target is active a return sends
-it a private lead instead of switching. Never request more budget. Prefer delivery or a bookmark over interrupting productive work. Explain the cost of waiting when returning. Return JSON
-{"action":"dismiss|bookmark|investigate|return","reason":"mathematical justification"}.
+Is this lead worth interrupting productive work for? As the Orchestrator, you keep productive work running
+unless the lead plausibly discharges the precise missing step and outweighs the cost of switching. The lead
+is unproved. The choices: dismiss, bookmark for the next portfolio review, investigate with a fresh verifier,
+or return to the named route. When the target is active, a return sends it a private lead instead of
+switching. More budget is never requested. Delivery or a bookmark beats interrupting productive work, and a
+return explains the cost of waiting.
+The reply is JSON {"action":"dismiss|bookmark|investigate|return","reason":"mathematical justification"}.
 
 ## [portfolio]
 
-Orchestrator checkpoint before adding routes. Review unresolved gaps and saved
-leads. Prefer returning to an existing route ONLY with a materially new mechanism
-and a concrete first test. Do not repeat a failed test. Respect explicit operator
-requests to convene the panel. Return {"action":"proceed","reason":"..."} or
+Orchestrator checkpoint before adding routes: which unresolved gaps and saved leads matter? Returning to an
+existing route is worth it ONLY with a materially new mechanism and a concrete first test; a failed test is
+not repeated. Explicit operator requests to convene the panel stand. The target comes from the supplied
+targets only.
+The reply is {"action":"proceed","reason":"..."} or
 {"action":"return","target":"ST1","mechanism":"...","test":"...","reason":"...",
-"bookmark":"optional supplied bookmark id"}. Choose only from the supplied targets.
+"bookmark":"optional supplied bookmark id"}.
 
 ## [resume]
 
-Orchestrator checkpoint before assigning another strategy to this branch.
-An interruption is not a failed proof. Prefer resuming productive unfinished work
-at its saved step, especially after a detour. Resume costs no fresh plan and needs
-no new mechanism. Defer only for a concrete mathematical reason or an explicit
-operator priority. Other branches keep running. Choose one supplied paused ID.
-Return {"action":"resume","target":"ST2","reason":"..."} or
+Orchestrator checkpoint before assigning another strategy to this branch: should paused work resume?
+An interruption is not a failed proof. Productive unfinished work usually resumes at its saved step,
+especially after a detour; resuming costs no fresh plan and needs no new mechanism. Deferring needs a
+concrete mathematical reason or an explicit operator priority. Other branches keep running. The target is
+one supplied paused ID.
+The reply is {"action":"resume","target":"ST2","reason":"..."} or
 {"action":"defer","reason":"why another direction should come first"}.
 
 ## [no_checks]
 
-Independent checks are disabled. Choose dismiss, bookmark or return.
+Independent checks are disabled, so the choices are dismiss, bookmark or return.
 
 ## [checked]
 
-Investigation complete. Decide now.
+The investigation is complete; the decision is due now.

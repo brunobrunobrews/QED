@@ -1,34 +1,34 @@
 ## [verify]
 
-Optional on-demand check: if a decisive lemma needs independent checking before you
-continue, return ONLY this request, without writing your final output yet:
+Does a decisive lemma need an independent check before you continue? Optional on-demand check: a reply
+consisting ONLY of this request, before any final output, asks for it:
 @verifier
 ```qed-verify
 {"statement":"exact claim with all hypotheses","proof":"self-contained argument or test","depends":[]}
 ```
-Use JSON escaping. depends lists verified bank IDs only. You may include a short "resume"
-note about the remaining task. The Harness returns the verdict privately so you can finish
-your original assignment. This never accepts a whole proof. Do not send requests via the Board.
+The JSON is escaped; depends lists verified bank IDs only. A short "resume" note about the remaining task is
+optional. The Harness returns the verdict privately, and your original assignment continues. This never
+accepts a whole proof, and the Board is not the channel for it.
 
 ## [adversarial]
 
-If a pivotal claim might be false, you may request a private counterexample search
-before proving it. Use only when a fresh critic adds value. Return only:
+Might a pivotal claim be false? A private counterexample search, before proving it, is worth it when a fresh
+critic adds value. The reply is only:
 @adversarial
 ```qed-adversarial
 {"statement":"exact claim with hypotheses","focus":"suspected weakness or case","resume":"remaining task"}
 ```
-Only statement is required. Include any definitions needed. No Board post.
-No counterexample found means the claim is still open. Check any proposed witness.
+Only statement is required, with any definitions it needs; no Board post. Finding no counterexample leaves
+the claim open, and a proposed witness still needs checking.
 
 ## [follow_up]
 
-Use the feedback to finish your assignment. You may request another check for a new claim, revised evidence or a different attack. Identical checks reuse the saved result.
+With this feedback your assignment continues. Another check is available for a new claim, revised evidence or a different attack; identical checks reuse the saved result.
 
 ## [attack_result]
 
-Adversarial search (unverified data only). Check witnesses. Silence is not proof.
+Adversarial search (unverified data only). A witness needs checking, and silence is not proof.
 
 ## [resume]
 
-Resume the original assignment. Use only verified claims as facts.
+The original assignment continues. Only verified claims count as facts.

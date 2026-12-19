@@ -5,7 +5,7 @@ The human operator (`@human`) just sent message #<<msg_id>> directly to you:
 
 > <<question_text>>
 
-Reply directly, clearly, and concisely in plain Markdown/LaTeX (1-3 short paragraphs or a focused bullet list). Stay grounded in the current workspace files and conversation below. Do NOT modify or write any project files — just reply with your answer text.
+What is your answer? It is direct, clear and concise, in plain Markdown/LaTeX (1-3 short paragraphs or a focused bullet list), grounded in the current workspace files and the conversation below. This reply changes no project files; it is only your answer text.
 
 <<context>>
 <<delegation>>

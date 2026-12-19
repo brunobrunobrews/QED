@@ -1,8 +1,8 @@
 ## [delegated]
 
 For this delegated investment, pause holds the parent's slot for reassessment.
-Choose release with a reason if further spending no longer serves the root.
-Release closes only this delegation without assuming or refuting the theorem.
+release, with a reason, fits when further spending no longer serves the root.
+Release closes only this delegation, without assuming or refuting the theorem.
 
 ## [root_actions]
 
@@ -14,9 +14,9 @@ continue|rotate|pause|release|experiment
 
 ## [root_switch]
 
-Switch only
+A switch goes only
 to a supplied untried or viable route.
 
 ## [child_switch]
 
-Never choose a local route.
+Local routes are not yours to choose.

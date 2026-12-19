@@ -39,11 +39,9 @@ from model_runner import (make_claude_options, redact_config, UsageLimitError,
 # ---------------------------------------------------------------------------
 
 def load_prompt(prompts_dir: str, name: str, **kwargs) -> str:
-    """Load a prompt template and fill placeholders."""
-    path = os.path.join(prompts_dir, name)
-    with open(path, encoding="utf-8") as f:
-        template = f.read()
-    return template.format(**kwargs)
+    """Load a prompt template and fill placeholders (every prompt uses prompt_text's <<name>> fields)."""
+    import prompt_text
+    return prompt_text.file(os.path.join(prompts_dir, name), **kwargs)
 
 
 def check_prerequisites(config: dict):
@@ -543,7 +541,7 @@ async def run_literature_survey(
 
     proof_file = os.path.join(output_dir, "proof.md")
     survey_prompt = load_prompt(
-        prompts_dir, "literature_survey.md",
+        prompts_dir, "agents/literature_survey.md",
         problem_file=problem_file,
         related_info_dir=related_info_dir,
         output_dir=output_dir,
@@ -937,7 +935,7 @@ async def main():
 
         max_attempts = strategies.plan_budget(output_dir, config)["limit"] or "quota-based"
         summary_prompt = load_prompt(
-            prompts_dir, "proof_summary.md",
+            prompts_dir, "agents/proof_summary.md",
             output_dir=output_dir,
             outcome=outcome,
             total_attempts=attempts,

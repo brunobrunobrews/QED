@@ -472,6 +472,8 @@ def create_child(root, cfg, row):
     (child / "project.yaml").write_text(yaml.safe_dump({"name": name}, allow_unicode=True), "utf8")
     sp.write(child / "subproject_origin.json", {"parent": str(root), "request": row["id"],
                                                  "ancestors": sp.lineage(root)})
+    import hybrid_store
+    hybrid_store.write(child,"exposure",dict(independent=bool(row.get("independent")),panel=row.get("panel","0")))
     folder = child / "human_help"
     (folder / "brief_files").mkdir(parents=True)
     packet = sp.read(Path(root, "subprojects", row["id"] + ".md"))
@@ -481,6 +483,9 @@ def create_child(root, cfg, row):
         f"# Delegated by @{board.public_handle(row.get('creator') or row['actor'])} for {label}\n\n{row['context']}\n\n{packet}", "utf8")
     brief = (prompt_text.load("shared/subprojects#brief") + "\n\n"
              + row["context"] + "\n\n## Attached files\n\n- human_help/brief_files/parent-context.md\n")
+    if row.get("independent"):
+        (folder / "brief_files/parent-context.md").write_text(packet, "utf8")
+        brief = row["context"]+"\nIndependent inquiry. Compare against the original evidence."
     if source := row.get("assignment_origin"):
         reports = rp.assignment(root, source["address"], source["number"])
         (folder / "brief_files/assignment-history.json").write_text(json.dumps(

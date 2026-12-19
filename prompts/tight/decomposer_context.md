@@ -1,3 +1,3 @@
 ## [leads]
 
-Test the following leads independently. They are not certified lemmas. Recheck the hypotheses and include any argument in full.
+Which of the following leads hold up under an independent test? They are not certified lemmas: their hypotheses need rechecking, and any argument that uses them is given in full.

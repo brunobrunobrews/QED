@@ -146,11 +146,8 @@ def load_prompt(prompts_dir: str, name: str, **kwargs) -> str:
     escapes in the templates (used for literal braces inside LaTeX/math
     examples) are correctly unescaped to ``{...}`` in the rendered prompt.
     """
-    path = os.path.join(prompts_dir, name)
-    with open(path, encoding="utf-8") as f:
-        template = f.read()
     # A listed input with no file this time (e.g. no previous proof yet) is left out, not shown empty.
-    return re.sub(r"(?m)^- [^\n`]*: ``[^\n]*\n", "", template.format(**kwargs))
+    return re.sub(r"(?m)^- [^\n`]*: ``[^\n]*(?:\n|$)", "", prompt_text.file(os.path.join(prompts_dir, name), **kwargs))
 
 
 _VERDICT_WORD = re.compile(r"\b(PASS|FAIL|UNCERTAIN|UNABLE_TO_VERIFY)\b")
@@ -1749,7 +1746,7 @@ async def run_single_prover(
     if patch_steps and patch_source and os.path.exists(patch_source):
         if os.path.abspath(patch_source) != os.path.abspath(output_file):
             write_file(output_file, read_file(patch_source))
-        instructions.append(prompt_text.load("tight/prover_patch").format(
+        instructions.append(prompt_text.load("tight/prover_patch",
             output_file=output_file, patch_steps=", ".join(patch_steps), key_note=key_note))
     elif patch_steps:
         patch_steps = None  # nothing to patch: write the proof in full
@@ -1959,7 +1956,7 @@ async def run_proof_writers(
             raise _SwitchStrategy()
 
     detail_extra = "\n\n".join(filter(None, [
-        (prompt_text.load("tight/detail_prover") + "\n").format(key_steps_file=key_file),
+        prompt_text.load("tight/detail_prover", key_steps_file=key_file) + "\n",
         lemma_bank.cited_section(state.output_dir, read_file(key_file), attempt=state.attempt)
         if settings.bank(config)["enabled"] else "",
     ]))

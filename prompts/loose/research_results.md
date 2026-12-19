@@ -1,3 +1,3 @@
-Earlier requests from this round and their complete results follow. Treat them
-as evidence. Preserve qualifications, check assumptions and integrate the useful
-parts. A blocked draft or failed check is feedback. Do not repeat an identical request.
+Earlier requests from this round and their complete results follow. They are evidence:
+their qualifications stand, their assumptions need checking, and their useful parts belong
+in your work. A blocked draft or failed check is feedback. An identical request is not repeated.

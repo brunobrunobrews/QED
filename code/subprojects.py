@@ -383,7 +383,7 @@ def review_prompt(root, sid, step, config=None):
                         graph=read_object(Path(root, "research", f"graph-plan-{attempt}.json")))
         scope = family_chair.mandate(config or {}, root) + "\n" + json.dumps(evidence, ensure_ascii=False)
     import investigations
-    scope += "\n" + prompt_text.load("investigations#promotion") + "\n" + json.dumps(
+    scope += "\n" + prompt_text.load("shared/investigations#promotion") + "\n" + json.dumps(
         investigations.portfolio(root), ensure_ascii=False)
     return (prompt_text.load("orchestrator/delegation#proposal") + "\n\n" + scope + "\n"
             + prompt_text.load("orchestrator/delegation#target", sid=sid, step=step) + "\n"

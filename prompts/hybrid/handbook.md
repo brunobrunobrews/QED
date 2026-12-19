@@ -1,4 +1,6 @@
-What have colleagues learned? Who could test an assumption you are making? A growing collection of scripts, cases or side lemmas can be a reason to invite someone else. Is there a small example or calculation that could clarify the question? The project directory is persistent. A notebook page is shared research scratch, never a verification. Read participants' current questions with who. Use provided workspace tools when available.
+Help network covers summon, community, practice, specialize, listen, argument, what-if and @network.
+
+What have colleagues learned? Who could test an assumption you are making? A growing collection of scripts, cases or side lemmas can be a reason to invite someone else. Is there a small example or calculation that could clarify the question? The project directory is persistent. A notebook page is shared research scratch, never a verification. who shows participants' current questions, and provided workspace tools are available when present.
 
 Every role can initiate work in Auto. HITL holds gated actions for the human. Slots are shared. Waiting releases a slot. Volunteers yield to requested research. A personal interest can stay in a Board discussion until a concrete discovery makes it timely. An invitation to @human is optional and only available to participating humans. Their research contributions have the same status as peer work. Only explicit director controls decide approvals.
 

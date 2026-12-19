@@ -172,7 +172,7 @@ async def ask(out, config, tracker, actor, task, data):
     elif not planning and actor not in ("lemma", "critic", "extract", "seminar"):
         instructions += (" " + prompt_text.load("shared/private_review#clarify"))
     if not chair and not planning:
-        instructions += "\n" + prompt_text.load("investigations#private") + "\n" + prompt_text.load("shared/research_projects#private")
+        instructions += "\n" + prompt_text.load("shared/investigations#private") + "\n" + prompt_text.load("shared/research_projects#private")
         instructions += "\n" + dialogue.recipients(origin, speaker_config if actor == "seminar" else config, full=True)
     # A proof check or independent reading never inherits another speaker's context.
     isolated = blind or actor in ("structure", "extract") or actor.startswith("idea")
@@ -280,7 +280,7 @@ def files_for(state):
 
 
 async def check_claim(out, config, tracker, statement, evidence, dependencies):
-    reply = await ask(out, config, tracker, "lemma", prompt_text.load("lemma_verifier"), dict(
+    reply = await ask(out, config, tracker, "lemma", prompt_text.load("agents/lemma_verifier"), dict(
         statement=statement, evidence=evidence, verified_dependencies=dependencies))
     verdict = reply.get("verdict")
     reason = reply.get("reason")
@@ -311,7 +311,7 @@ async def salvage(state, config, tracker, *, attempt=None, documents=None):
     if not docs:
         return {}
     claims = {l["id"]: l["statement"] for l in candidates}
-    extracted = await ask(out, config, tracker, "extract", prompt_text.load("evidence_extractor"),
+    extracted = await ask(out, config, tracker, "extract", prompt_text.load("agents/evidence_extractor"),
                           dict(claims=claims, work=docs))
     evidence = extracted.get("evidence")
     if not isinstance(evidence, dict):
@@ -398,7 +398,7 @@ async def challenge(named, data):
     # Keep the requester's private resume note out of the critic's context.
     packet = {k: data[k] for k in ("statement", "focus", "proof") if isinstance(data.get(k), str)}
     reply = await ask(named["working_dir"], named["config"], named.get("tracker"), "critic",
-                      prompt_text.load("adversarial_reviewer#challenge"), packet)
+                      prompt_text.load("agents/adversarial_reviewer#challenge"), packet)
     if (reply.get("outcome") not in ("CANDIDATE", "GAP", "INCONCLUSIVE")
             or not all(isinstance(reply.get(k), str) and reply[k].strip()
                        for k in ("evidence", "limitations"))):
@@ -408,7 +408,7 @@ async def challenge(named, data):
 
 # Rules a tool-free decision call leaves out until it needs them.
 HELP = re.compile(r"\s*```qed-help[ \t]*\r?\n(.*?)\r?\n```\s*", re.S | re.I)
-RULES = {"investigate": "investigations#orders", "experiments": "orchestrator/research_review#experiments"}
+RULES = {"investigate": "shared/investigations#orders", "experiments": "orchestrator/research_review#experiments"}
 
 
 PLANNING = re.compile(

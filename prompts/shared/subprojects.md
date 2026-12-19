@@ -1,21 +1,21 @@
 ## [brief]
 
-Prove only the delegated statement. Do not assume the parent theorem. Check prior
-claims independently and flag missing hypotheses or counterexamples. Identify the
-precise consequence for the parent step. A failed proof attempt leaves the claim open.
+Does the delegated statement hold? Only it is in scope; the parent theorem is not assumed. Prior claims
+need independent checks, and missing hypotheses or counterexamples are worth flagging. What is the precise
+consequence for the parent step? A failed proof attempt leaves the claim open.
 
 ## [report]
 
-Delegated theorem protocol. If you have a checkable counterexample or contradiction that defeats a necessary part of the immediate parent's strategy, report it to the child Orchestrator. Include a fenced board-post in your final reply with these headers on separate lines:
+Delegated theorem protocol. Does a checkable counterexample or contradiction defeat a necessary part of the immediate parent's strategy? If so, the child Orchestrator needs it, as a fenced board-post in your final reply with these headers on separate lines:
 to: @orchestrator
 type: info
 refs: parent-refutation
-Then give the precise failed claim, evidence, all hypothesis checks and why the parent route depends on it. Compare with human_help/brief_files/parent-context.md. A bad example, a failed child strategy, an unsuccessful proof or an operational issue is insufficient. Never stop the project yourself. The Orchestrator must independently confirm the obstruction.
+followed by the precise failed claim, the evidence, all hypothesis checks and why the parent route depends on it, compared with human_help/brief_files/parent-context.md. A bad example, a failed child strategy, an unsuccessful proof or an operational issue is not enough. Stopping the project is never yours to do: the Orchestrator must independently confirm the obstruction.
 
 ## [child]
 
-You are proving a delegated lemma. Read human_help/brief_files/parent-context.md for definitions, constraints and failed work. Treat it as unverified background. Do not assume the parent goal.
+This is a delegated lemma. human_help/brief_files/parent-context.md has the definitions, constraints and failed work; it is unverified background, and the parent goal is not assumed.
 
 ## [result]
 
-Child results. Check hypotheses and proof independently before using:
+Child results (their hypotheses and proofs need an independent check before use):

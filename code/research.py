@@ -154,9 +154,9 @@ async def _step(state, config, tracker, packet):
         actor, key = LEGACY_PANEL[len(packet["progress"])]
         task_prompt = prompt_text.load(key)
     elif kind == "adversarial":
-        actor, task_prompt = "critic", prompt_text.load("adversarial_reviewer#research")
+        actor, task_prompt = "critic", prompt_text.load("agents/adversarial_reviewer#research")
     elif kind in ("residency", "competing"):
-        actor, task_prompt = "researcher", prompt_text.load("loose_researcher")
+        actor, task_prompt = "researcher", prompt_text.load("agents/loose_researcher")
     else:
         return {"stopped": "Unknown assignment."}
     if actor == "seminar":
@@ -380,7 +380,7 @@ def orders(out):
     import investigations
     brief = knowledge.question_brief(out)
     if investigations.portfolio(out) or brief["unassigned"] or brief["still_open"]:
-        return prompt_text.load("investigations#orders")
+        return prompt_text.load("shared/investigations#orders")
     return prompt_text.load("orchestrator/research_review#no_orders")
 
 
@@ -443,7 +443,7 @@ async def _challenge(state, config, tracker, previous, failure, key, sid, path, 
             return
         offered = [k for k in record.get("offered", []) if k != "seminar"]
         task = review_task(chain, offered) + "\n" + orders(out)
-        task += "\n" + prompt_text.load("investigations#tight") + "\n" + prompt_text.load("shared/research_projects#tight") + "\n" + prompt_text.load("orchestrator/reconsider#review")
+        task += "\n" + prompt_text.load("shared/investigations#tight") + "\n" + prompt_text.load("shared/research_projects#tight") + "\n" + prompt_text.load("orchestrator/reconsider#review")
         if chain:
             task += " " + prompt_text.load("orchestrator/reconsider#delegated")
         decision = await family_chair.consult(out, config, tracker, "pause challenge", task,
@@ -518,7 +518,7 @@ async def checkpoint(state, config, tracker, *, previous=None, failure=None):
         if "seminar" in kinds:
             packet["seminar_cost"] = seminar.estimate(agenda)
         task = review_task(chain, kinds) + "\n" + orders(out)
-        task += "\n" + prompt_text.load("investigations#tight") + "\n" + prompt_text.load("shared/research_projects#tight")
+        task += "\n" + prompt_text.load("shared/investigations#tight") + "\n" + prompt_text.load("shared/research_projects#tight")
         if chain:
             task += "\n" + prompt_text.load("orchestrator/review_options#delegated")
         if "seminar" in kinds:

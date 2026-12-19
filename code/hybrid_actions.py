@@ -15,6 +15,7 @@ import hybrid_dispatch as dispatch
 import hybrid_store as db
 import knowledge
 import method_observations
+import research_network as network
 import settings
 import subprojects as sp
 
@@ -22,7 +23,7 @@ import subprojects as sp
 def targets(out,cfg,names, *, broadcast=True):
     roster = db.rows(out,"roster")
     known = {r["seat"]:r["address"] for r in roster}
-    allowed = set(dialogue.eligible(cfg,out)) | {"human"}
+    allowed = set(dialogue.eligible(cfg,out)) | {"human","network"}
     addresses = []
     for name in names:
         requested = name.lstrip("@")
@@ -31,11 +32,11 @@ def targets(out,cfg,names, *, broadcast=True):
             raise ValueError(f"Unknown address {name}. See who.")
         for handle in found:
             if handle == "all":
-                addresses.extend(r["address"] for r in roster)
+                addresses.extend(r["address"] for r in roster if not r.get("historical"))
             elif board.base_handle(handle) not in allowed:
                 raise ValueError(f"Unavailable colleague {name}.")
             else:
-                active = [r["address"] for r in roster if r["role"]==handle]
+                active = [r["address"] for r in roster if r["role"]==handle and not r.get("historical")]
                 addresses.extend((active or [handle]) if broadcast else [handle])
     return list(dict.fromkeys(addresses))
 
@@ -149,15 +150,21 @@ def conversation(out,cfg,row,verb,d,source):
         else:
             raise ValueError("Use thread open, close or reopen.")
     else:
+        if verb=="invite" and len(args)==1 and args[0].startswith("family/") and text:
+            args=[network.recall(out,args[0][7:])]
         to = targets(out,cfg,args)
     if not text or (verb not in ("post","thread") and not to):
         raise ValueError("Supply an address and a message body.")
     request = verb in ("ask","invite") or (verb=="thread" and not reply)
+    if "network" in to and (len(to)!=1 or verb!="ask"):
+        raise ValueError("Use ask @network for a single Messenger request.")
     if request and not set(to)-{sender}:
         raise ValueError("Choose a colleague other than yourself.")
     if d.get("wait") and not request:
         raise ValueError("Only a question can wait for an answer.")
     decision=verb=="ask" and d.get("decision")
+    if decision and not family_chair.human_review(out,cfg):
+        raise ValueError("Auto cannot wait on a director decision. Record a proposal or pursue eligible work.")
     if decision and (to!=["human"] or row["role"]!="strategist"):
         raise ValueError("Only an Orchestrator can ask the director for a decision.")
     if request and not decision and "human" in to and not db.profile(out,cfg).get("available"):
@@ -193,6 +200,31 @@ async def execute(out,cfg,row,verb,d,source):
         raise ValueError("The selected pipeline or lead prover controls this project. Send advice on the Board.")
     if verb in db.CONTROL and row["role"]!="strategist":
         raise ValueError("Only the Orchestrator can issue that decision.")
+    if verb in network.QUERIES:
+        return network.query(out,verb,args,d.get("exploratory",False),d.get("all-active-succeed",False)),True
+    if d.get("now") and verb in {"start","summon","prove"}|cmd.PRIVATE:
+        import family_capacity
+        root=db.root(out)
+        config=cfg if root==Path(out).resolve() else family_chair.config_for(root)
+        slot=family_capacity.reserve(root/"research"/".capacity",settings.parallel(config)["max_concurrent_agents"])
+        if not slot:
+            raise ValueError("No research slot available. Omit --now to queue.")
+        slot.close()
+    if verb=="withdraw":
+        if not args:
+            raise ValueError("Supply your pending execution ID.")
+        with db.lock(out):
+            pending=db.job(out,args[0])
+            if not pending or pending["actor"]!=actor or pending.get("started") or pending["state"] not in ("ready","approval"):
+                raise ValueError("Only the initiator can withdraw a pending start.")
+            db.save(out,dict(pending,state="withdrawn",result="Withdrawn before launch."))
+        return pending["id"],False
+    if verb=="summon":
+        return network.summon(out,cfg,row,d,source),True
+    if verb=="argument":
+        return network.argument(out,row,d,source),True
+    if verb in network.ACTIONS:
+        return network.record(out,row,verb,d,source),True
     if verb=="mail":
         return cmd.mailbox(out,row,args),True
     if verb=="context":
@@ -283,6 +315,23 @@ async def execute(out,cfg,row,verb,d,source):
                 if not item or item["status"]!="verified":
                     raise ValueError("A prerequisite needs a verified local Bank record.")
                 d["prerequisites"].append(item)
+    if verb=="project":
+        if knowledge.independent(out):
+            d["independent"]=True
+        panel=d.get("panel","0")
+        if panel not in ("inherit","0","1","2","3","4","5"):
+            raise ValueError("Choose --panel 0..5 or inherit.")
+        if d.get("independent") and any(d.get(k) for k in ("thread","with","depends")):
+            raise ValueError("Use a self-contained question and context for independent inquiry.")
+    if verb=="submit" and d.get("depends"):
+        import lemma_bank, hybrid_evidence
+        deps = {}
+        for ref in d["depends"].split(","):
+            item=lemma_bank.get(out,ref)
+            if not item or item["status"]!="verified":
+                raise ValueError("Only current verified prerequisites can support acceptance.")
+            deps[ref]=hybrid_evidence.revision(item)
+        d["support"]=deps
     if verb=="submit" and not d.get("proof"):
         raise ValueError("submit requires proof:.")
     address=""

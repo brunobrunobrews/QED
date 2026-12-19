@@ -125,7 +125,7 @@ async def observe(state, config, tracker, documents):
     registry = gaps(out, exclude=source)
     if not registry:
         return
-    hit = await review.ask(out, config, tracker, "monitor", prompt_text.load("connector"),
+    hit = await review.ask(out, config, tracker, "monitor", prompt_text.load("agents/connector"),
                            dict(work=documents, gaps=registry))
     if not enabled(config, out):
         return

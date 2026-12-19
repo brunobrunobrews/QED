@@ -584,6 +584,7 @@ AGENTS = {
     "literature_survey": ("Literature Survey", "librarian"),
     "strategy_judge": ("Strategy Judge", "strategist"),
     "teacher": ("Teacher", "librarian"),
+    "messenger": ("Messenger", "worker"),
     "methodologist": ("Methodologist", "architect"),
     "connector": ("Connector", "librarian"),
     "cartographer": ("Cartographer", "architect"),
@@ -741,6 +742,9 @@ def quick(cfg: dict) -> dict:
         out[f"{k}_effort"] = _effort_of(cfg, tc)
     out["branches"] = settings.parallel(cfg)["branches"]
     out.update(settings.research(cfg))
+    network = cfg.get("network") or {}
+    out["communication_capacity"]=network.get("communication_capacity",True)
+    out["opening_readings"]=network.get("opening","inherit") != 0
     out["lightbulb"] = settings.parallel(cfg)["lightbulb"]
     out.update(settings.plans(None, cfg))
     out["loose_verify_rounds"] = settings.clamp(
@@ -820,6 +824,15 @@ def apply_quick(
     without a tier (single prover, verifiers). ``branches`` is the number of strategies attempted at once."""
     import settings  # code/ is on the path once the server or runner starts
     with_orchestrator(cfg)
+    if chips.pop("openai_profile",False) is True:
+        import openai_profile
+        updated=openai_profile.apply(cfg)
+        cfg.clear()
+        cfg.update(updated)
+    if "communication_capacity" in chips:
+        cfg.setdefault("network",{})["communication_capacity"]=bool(chips.pop("communication_capacity"))
+    if "opening_readings" in chips:
+        cfg.setdefault("network",{})["opening"]="inherit" if chips.pop("opening_readings") else 0
     if any(key in chips for key in ("librarian", "all_agents")):
         with_agent_roles(cfg)
     all_model = chips.pop("all_agents", None)

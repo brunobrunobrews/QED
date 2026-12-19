@@ -31,10 +31,10 @@ def guidance(out, db, read_only, full=False):
 
 # Each call carries one line per capability (shared/index); the full rules arrive on request.
 HELP = {"records": "shared/research_projects#record", "residency": "shared/residency",
-        "knowledge": "shared/knowledge", "question": "investigations#propose",
+        "knowledge": "shared/knowledge", "question": "shared/investigations#propose",
         "messages": "collaboration/dialogue#guidance", "observe": "shared/observe",
         "planning": "shared/planning#request", "verify": "shared/on_demand#verify",
-        "adversarial": "shared/on_demand#adversarial", "investigate": "investigations#orders"}
+        "adversarial": "shared/on_demand#adversarial", "investigate": "shared/investigations#orders"}
 
 
 def help_text(out, db, read_only, topic, cfg=None):

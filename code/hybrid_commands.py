@@ -5,6 +5,7 @@ import re
 import shlex
 
 import assignment_directory
+import research_network as network
 import board
 import dialogue
 import family_chair
@@ -17,14 +18,14 @@ import subprojects as sp
 BLOCK = re.compile(r"^```qed[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.M | re.S)
 FIELDS = re.compile(r"^(question|statement|proof|context|focus|resume|why|success|stop_if|conditions|"
                     r"evidence|next|artifacts|obstruction|resume_when|claim|agenda|topic|sketch|facts|signal|"
-                    r"established|test|failure):[ \t]*", re.M)
-FLAGS = {"decision", "wait", "independent", "progress", "wait-only", "all", "any"}
-OPTIONS = {"n", "seat", "depends", "refs", "await", "mode", "thread", "note", "with", "draft", "kind", "scope", "step"}
-READS = {"mail","context","help","who","knowledge","graph","projects","history","board","status"}
+                    r"established|test|failure|specialty):[ \t]*", re.M)
+FLAGS = {"now","repeat","wake","exploratory","all-active-succeed","decision", "wait", "independent", "progress", "wait-only", "all", "any"}
+OPTIONS = {"confidence","objective","replaces","panel","n", "seat", "depends", "refs", "await", "mode", "thread", "note", "with", "draft", "kind", "scope", "step"}
+READS = network.QUERIES | {"mail","context","help","who","knowledge","graph","projects","history","board","status"}
 PRIVATE = {"verify","adversarial","decompose","strategize","literature"}
 RECORD = {"finding","note","checkpoint","observe"}
 PUBLIC = {"post","ask","invite","reply","escalate","cannot-follow","ack","cancel","wait","thread"}
-VERBS = READS | PRIVATE | RECORD | PUBLIC | db.CONTROL | {"start","volunteer","park","resume","python","sql","pipeline","prove","milestone"}
+VERBS = network.ACTIONS | READS | PRIVATE | RECORD | PUBLIC | db.CONTROL | {"start","volunteer","park","resume","python","sql","pipeline","prove","milestone"}
 
 
 def parse(text):
@@ -55,7 +56,7 @@ def parse(text):
     if verb not in ("python","sql","note","post","reply","ask","invite","observe","milestone"):
         markers = list(FIELDS.finditer(body))
         for i, m in enumerate(markers):
-            if m[1] in fields:
+            if m[1] in fields or m[1] in opts:
                 raise ValueError("Repeated field " + m[1])
             fields[m[1]] = body[m.end():markers[i+1].start() if i+1 < len(markers) else None].strip()
     return verb, dict(args=args, body=body.strip(), **fields, **opts)
@@ -67,6 +68,8 @@ def extract(raw):
 
 
 def guide(verb):
+    if verb in network.ACTIONS | network.QUERIES:
+        return prompt_text.load("hybrid/network#operations")
     if verb in ("mail","context"):
         return prompt_text.load("hybrid/help#lookups")
     if verb=="orchestrator":
@@ -79,17 +82,24 @@ def guide(verb):
 
 
 def lookup(out, cfg, actor, verb, args):
+    if verb in network.QUERIES:
+        return network.query(out,verb,args)
     if verb == "help":
         return guide(args[0] if args else "")
     if verb == "who":
         import seminar
         return dict(seminar=seminar.estimate(seminar.agenda(out,cfg)), roles=dialogue.specialties(cfg, out), addresses=assignment_directory.describe(out),
-                    roster=db.rows(out,"roster"), human=db.profile(out,cfg))
+                    roster=db.rows(out,"roster"), family=network.family_roster(out), human=db.profile(out,cfg))
     if verb == "projects":
         return [dict(project=p.name, question=sp.read(p/"problem.tex"),
                      children=[{k:r.get(k) for k in ("id","theorem","report","state","mode")}
-                               for r in sp.requests(p)]) for p in knowledge.family(out)]
+                               for r in sp.requests(p)]) for p in knowledge.visible(out)]
     if verb == "history":
+        if args and args[0].startswith("family/"):
+            person=args[0][7:]
+            seats={(r["project"],r["seat"]) for r in network.family_roster(out) if r["identity"]==person}
+            return [dict(r,project=p.name) for p in knowledge.visible(out) for r in db.rows(p,"pages")
+                    if (p.name,r["seat"]) in seats]
         return [r for r in db.rows(out,"pages") if r["seat"] == (args[0].lstrip("@") if args else actor) or (args and r["address"] == args[0].lstrip("@"))]
     if verb == "status":
         if not args:
@@ -101,7 +111,7 @@ def lookup(out, cfg, actor, verb, args):
     if verb == "knowledge":
         if args[:1] == ["history"]:
             name = args[-1]
-            return [v for p in knowledge.family(out) for v in db.rows(p,"versions")
+            return [v for p in knowledge.visible(out) for v in db.rows(p,"versions")
                     if name in (v["id"], p.name+"/"+v["id"])]
         return knowledge.search(out," ".join(args[1:] if args[:1] == ["search"] else args))
     posts = board.read_all(out)
@@ -206,15 +216,17 @@ def mail(out, row):
 def context(out, cfg, row, args):
     """Public reference material for this seat. Private reviews bypass this interface."""
     if list(args)==["teacher"]:
-        return db.read(db.root(out),"account")
+        return db.read(out if knowledge.independent(out) else db.root(out),"account")
     if list(args)==["recent"]:
         return knowledge.recent(out,4)
     if row["role"]!="strategist":
         raise ValueError("Available here: context teacher, context recent.")
     if list(args)==["family"]:
         return [dict(project=p.name, **{k:v for k,v in db.overview(p,cfg,include_profile=False).items()
-                     if k in ("work","capacity","colleagues")}) for p in knowledge.family(out)
+                     if k in ("work","capacity","colleagues")}) for p in knowledge.visible(out)
                      if p==Path(out).resolve() or db.root(out)==Path(out).resolve()]
+    if knowledge.independent(out):
+        raise ValueError("Independent inquiry has local evidence only.")
     import hybrid_chair
     programme=dict(hybrid_chair.snapshot(out,cfg,db.folder(out),row["number"]))
     programme.pop("resources",None)
@@ -234,6 +246,14 @@ def prompt(out, cfg, row):
     question=data.get("question") or data.get("body") or ""
     inputs={k:v for k,v in data.items() if k not in ("question","delivery","args")
             and not (k=="body" and (v==question or parse_fields(v,data)))}
+    identity=next((r for r in db.rows(out,"roster") if r["seat"]==row["seat"]),{})
+    if identity.get("specialty"):
+        inputs["specialty"]=identity["specialty"]
+    if identity.get("origin"):
+        inputs["handoff"]=dict(origin=identity["origin"],history="history family/"+identity["identity"])
+    interests=[r["text"] for r in network.records(out) if r["author"]==row["target"] and r["kind"]=="specialize"]
+    if interests:
+        inputs["interests"]=interests
     inbox=mailbox(out,row)
     profile=db.profile(out,cfg)
     material=dict(theorem=theorem,brief=board.brief(out),inputs=inputs,
@@ -254,7 +274,7 @@ def prompt(out, cfg, row):
         if material["latest"] and material["prior"][-1].get("effects")==material["latest"]:
             material["prior"][-1].pop("effects")
     mode=settings.research_mode(cfg)
-    reference=[prompt_text.load("hybrid/opening#colleague",address=board.public_handle(row["target"]),
+    reference=[prompt_text.load("hybrid/network#orientation"),prompt_text.load("hybrid/opening#colleague",address=board.public_handle(row["target"]),
                                 seat=row["seat"],mode=mode.title(),workspace=out)]
     if profile.get("available"):
         reference.append(prompt_text.load("hybrid/help#human"))
@@ -263,17 +283,23 @@ def prompt(out, cfg, row):
     if role in roles.PROVERS:
         focused=not settings.research(cfg,out)["prover_residency"]
         reference.append(prompt_text.load("hybrid/opening#focused" if focused else "hybrid/opening#residency"))
+    if role=="strategist" and not previous_sitting(out,row) and db.read(out,"migration"):
+        import institution
+        material["prior_research"]=institution.recall(out,question or theorem)
+        material["previous_handoffs"]=[dict(id=m["id"],author=m["from"],text=m["text"])
+            for m in board.read_all(out) if m["type"]=="answer" or board.address(m["from"])][-3:]
     if role=="strategist":
         # Tight's state is a lookup (context tight); a blocked pipeline or a result arrives as an event.
         # What changed is enough to start; the work list and records are lookups (status, context).
         material["changed"]=changes(out,row)
         material["action_number"]=row["number"]
-        material["teacher_account"]=teacher_change(out,row)
+        if change := teacher_change(out,row):
+            material["teacher_account"]=change
         reference.append(prompt_text.load("hybrid/opening#orchestrator"))
     elif row.get("watch"):
         reference.append(prompt_text.load("hybrid/watch#"+row["watch"]))
         if row["watch"]=="teacher":
-            material["previous_account"]=db.read(db.root(out),"account")
+            material["previous_account"]=db.read(out if knowledge.independent(out) else db.root(out),"account")
     asker=None
     if data.get("message_from") and data.get("message"):
         asker=f"@{board.public_handle(data['message_from'])} asks (M{data['message']})"
@@ -311,7 +337,7 @@ def changes(out,row,limit=12):
 
 def teacher_change(out,row):
     """The Teacher's account only when it changed since the previous sitting or may be stale."""
-    account=db.read(db.root(out),"account")
+    account=db.read(out if knowledge.independent(out) else db.root(out),"account")
     last=previous_sitting(out,row)
     if not account or not account.get("stale") and account.get("created",0)<=last:
         return None
