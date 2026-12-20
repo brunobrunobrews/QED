@@ -140,14 +140,8 @@ def instance(handle: str) -> str:
 # ---------------------------------------------------------------------------
 
 def load_prompt(prompts_dir: str, name: str, **kwargs) -> str:
-    """Load a prompt template and fill placeholders via ``str.format``.
-
-    Uses the same renderer as ``pipeline.load_prompt`` so that ``{{...}}``
-    escapes in the templates (used for literal braces inside LaTeX/math
-    examples) are correctly unescaped to ``{...}`` in the rendered prompt.
-    """
-    # A listed input with no file this time (e.g. no previous proof yet) is left out, not shown empty.
-    return re.sub(r"(?m)^- [^\n`]*: ``[^\n]*(?:\n|$)", "", prompt_text.file(os.path.join(prompts_dir, name), **kwargs))
+    """Render optional inputs consistently with the pipeline."""
+    return prompt_text.file(os.path.join(prompts_dir, name), **kwargs)
 
 
 _VERDICT_WORD = re.compile(r"\b(PASS|FAIL|UNCERTAIN|UNABLE_TO_VERIFY)\b")

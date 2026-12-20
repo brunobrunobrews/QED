@@ -17,7 +17,11 @@ def _read(path, modified, size):
 def file(path, **values) -> str:
     """A whole template from any folder (a pipeline's prompts_dir), filled like load()."""
     path = Path(path)
-    return fill(str(path), _read(path, *_stamp(path)), values)
+    template = _read(path, *_stamp(path))
+    # Drop optional input rows before substitution so inserted research stays intact.
+    template = re.sub(r"(?m)^- [^\n`]*: `<<([a-zA-Z_]\w*)>>`[^\n]*(?:\n|$)",
+                      lambda m: "" if values.get(m[1]) == "" else m[0], template)
+    return fill(str(path), template, values)
 
 
 def _stamp(path):

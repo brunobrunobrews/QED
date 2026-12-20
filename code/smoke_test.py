@@ -262,7 +262,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
 
     # decomposition_prover.load_prompt MUST render the same output as
     # pipeline.load_prompt for the templates that the prover uses (these
-    # templates rely on {{...}} escapes intended for str.format).
+    # templates omit rows for absent inputs).
     try:
         a = load_prompt(
             prompts_dir, "tight/regulator.md",
@@ -281,7 +281,8 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
             verification_phase="structural",
         )
         check("decomposition_prover.load_prompt matches pipeline.load_prompt",
-              a == b, "Renderer divergence — escapes will not resolve at runtime")
+              a == b and "Verification report: ``" not in a and "Attempt history: ``" not in a,
+              "Inconsistent rendering of optional prompt inputs")
         check("regulator.md {{N}} escape resolves to {N}",
               "{N}" in b and "{{N}}" not in b,
               "Literal '{{N}}' would be sent to the model")
