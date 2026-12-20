@@ -59,7 +59,7 @@ def send(out, n, run, kind, text, *, board_id=None):
     if kind not in KINDS or not isinstance(text, str) or (kind == "message" and not text.strip()):
         raise ValueError("Choose a request and include a message when writing to the Orchestrator.")
     if kind != "message":
-        text = prompt_text.load("orchestrator/intervention#" + kind) + "\n" + text
+        text = prompt_text.load("tight/orchestrator/intervention#" + kind) + "\n" + text
     def post(row):
         if not run or not row.get("open") or row.get("run") != run:
             raise ValueError("That decision is no longer active. Refresh Activity.")
@@ -98,9 +98,9 @@ def count_tool(out, n, tool):
 def instructions(out, n):
     row = sp.read_object(path(out,n))
     pending = [m for m in row.get("messages",[]) if not m.get("acknowledged")]
-    return prompt_text.load("orchestrator/intervention#live", number=n,
+    return prompt_text.load("tight/orchestrator/intervention#live", number=n,
                             pending=json.dumps(pending,ensure_ascii=False)) + "\n" + prompt_text.load(
-                                "collaboration/live_reply#instructions", field="board_id")
+                                "shared/live_reply#instructions", field="board_id")
 
 
 def view(out, n):

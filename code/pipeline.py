@@ -320,7 +320,13 @@ class TokenTracker:
         except (OSError, ValueError):
             return
         self.start_time = previous.get("started", self.start_time)
-        for c in previous.get("calls", []):
+        import codex_usage
+        calls = previous.get("calls", [])
+        if previous.get("usage_format") != "incremental-v1":
+            calls = codex_usage.restore(self.output_dir, calls)
+        for c in calls:
+            if not isinstance(c, dict):
+                continue
             self._aggregate(c.get("name", "agent"), c.get("input_tokens", 0),
                             c.get("output_tokens", 0), c.get("elapsed_s", 0.0),
                             c.get("provider", "claude"), c.get("model", ""), c)
@@ -328,6 +334,8 @@ class TokenTracker:
     @staticmethod
     def agent_role(call_name: str) -> str:
         """Group calls like 'single_prover_a1_r2_p3' under 'single_prover'."""
+        if match := re.fullmatch(r"(?:turn|investigation|hybrid)_(.+)_\d+", call_name or ""):
+            return match[1]
         name = re.sub(r"_a\d+.*$", "", call_name or "agent")
         m = re.match(r"^(decomposer|regulator|verdict)_", name)
         return m.group(1) if m else name
@@ -336,6 +344,11 @@ class TokenTracker:
                elapsed: float, provider: str = "claude", model: str = "",
                extra: dict | None = None):
         with self._lock:
+            if provider == "codex" and extra and extra.get("codex_meter"):
+                import codex_usage
+                delta = codex_usage.incremental(self.calls, extra["codex_meter"])
+                input_tokens, output_tokens = delta["input_tokens"], delta["output_tokens"]
+                extra = {**extra, **delta}
             self._aggregate(call_name, input_tokens, output_tokens, elapsed,
                             provider, model, extra or {})
             self._save()
@@ -381,6 +394,7 @@ class TokenTracker:
             "cumul_input": self.total_input,
             "cumul_output": self.total_output,
             "timestamp": extra.get("timestamp") or datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            **({"codex_meter": extra["codex_meter"]} if extra.get("codex_meter") else {}),
         })
 
     def _save(self):
@@ -446,7 +460,14 @@ class TokenTracker:
             f.write("\n".join(lines))
         replace_file(md_tmp, self.md_path)
 
-        data = {
+        js_tmp = self.json_path + f".tmp.{os.getpid()}"
+        with open(js_tmp, "w", encoding="utf-8") as f:
+            json.dump(self.snapshot(), f, indent=2)
+        replace_file(js_tmp, self.json_path)
+
+    def snapshot(self):
+        return {
+            "usage_format": "incremental-v1",
             "model": self.model,
             "started": self.start_time,
             "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -459,10 +480,7 @@ class TokenTracker:
             "per_agent": self.per_agent,
             "calls": self.calls,
         }
-        js_tmp = self.json_path + f".tmp.{os.getpid()}"
-        with open(js_tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-        replace_file(js_tmp, self.json_path)
+
 
 
 # ---------------------------------------------------------------------------
@@ -510,6 +528,19 @@ async def run_auxiliary_agent(
 # Literature survey
 # ---------------------------------------------------------------------------
 
+def save_literature_notes(output_dir):
+    import knowledge
+    folder=Path(output_dir,"related_info")
+    for name in ("related_work_digest.md","related_work.md"):
+        path=folder/name
+        if not path.is_symlink() and _file_nonempty(str(path)):
+            source="related_info/"+name
+            if name=="related_work_digest.md":
+                source+=" (full report in related_info/related_work.md)"
+            knowledge.record_literature(output_dir,path.read_text(encoding="utf-8"),source=source)
+            break
+
+
 async def run_literature_survey(
     output_dir: str,
     problem_file: str,
@@ -541,7 +572,7 @@ async def run_literature_survey(
 
     proof_file = os.path.join(output_dir, "proof.md")
     survey_prompt = load_prompt(
-        prompts_dir, "agents/literature_survey.md",
+        prompts_dir, "roles/literature_survey.md",
         problem_file=problem_file,
         related_info_dir=related_info_dir,
         output_dir=output_dir,
@@ -560,6 +591,10 @@ async def run_literature_survey(
         call_name="Literature Survey",
         instructions=math_skill or None,
     )
+
+    import knowledge
+    # Structured entries remain provisional even when the source was opened.
+    response = knowledge.collect(output_dir,"literature_survey",response or "",address="literature_survey")
 
     # Required output depends on the difficulty the agent chose. Easy → the
     # agent must produce proof.md directly and may skip related_work.md;
@@ -594,6 +629,8 @@ async def run_literature_survey(
     )
     _check_expected_files(expected_files, logger, "Literature Survey")
 
+    if literature_survey_complete(output_dir):
+        save_literature_notes(output_dir)
     logger.finalize(1, 1, "FINISHED", "Literature survey complete.")
     return related_info_dir
 
@@ -853,10 +890,33 @@ async def main():
 
         return verified
 
+    async def opening_survey():
+        # Reuse Stage 0's durable outputs. A survey draft is never an acceptance.
+        set_stage("literature survey")
+        try:
+            if not literature_survey_complete(output_dir):
+                await run_literature_survey(output_dir,problem_file,claude_opts,prompts_dir,
+                                             config=config,tracker=tracker)
+            if not literature_survey_complete(output_dir):
+                raise RuntimeError("Literature Survey did not produce a usable report. Check related_info before Continue.")
+            folder=Path(output_dir,"related_info")
+            save_literature_notes(output_dir)
+            result=dict(difficulty=_parse_difficulty(output_dir))
+            for name in ("related_work_digest.md","related_work.md"):
+                path=folder/name
+                if _file_nonempty(str(path)):
+                    result["literature"]=path.read_text(encoding="utf-8").strip()
+                    break
+            if result["difficulty"]=="easy":
+                result["draft"]="proof.md is an unverified survey draft."
+            return result
+        finally:
+            set_stage("hybrid chair")
+
     if mode == "hybrid":
         set_stage("hybrid chair")
     verified = await hybrid_engine.run(output_dir, config, tracker, prompts_dir, claude_opts,
-                                       None, lead)
+                                       opening_survey, lead)
 
     # The prover returns the proof only when it was verified. proof.md alone is not
     # enough: it is written for every proof attempt, verified or not.
@@ -935,7 +995,7 @@ async def main():
 
         max_attempts = strategies.plan_budget(output_dir, config)["limit"] or "quota-based"
         summary_prompt = load_prompt(
-            prompts_dir, "agents/proof_summary.md",
+            prompts_dir, "roles/proof_summary.md",
             output_dir=output_dir,
             outcome=outcome,
             total_attempts=attempts,

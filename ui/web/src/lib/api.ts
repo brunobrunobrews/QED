@@ -76,8 +76,8 @@ export const api = {
     req<{child:string}>('/api/project/subproject', jsonInit('POST', {id, number, from_assignment, question, mode, action:'promote_assignment'})),
   orchestrator: (id: string, number: number) => req<{
     numbers: number[]; files?: string[]; current?: DecisionGuidance; guidance?: DecisionGuidance;
-    steps?: { number: number; action: string; done: boolean; reason: string; received?: number; expected?: number }[];
-    action: null | { number: number; action: string; done: boolean; reason?: string; memo?: string; question?: string; result?: string; assignment?: unknown; reports?: unknown; assignments?: {address:string; question:string}[] };
+    steps?: { number: number; action: string; caption?: string; agent?: string; state?: string; sitting?: number; done: boolean; reason: string; received?: number; expected?: number }[];
+    action: null | { number: number; action: string; choices?: {label:string;target?:string;state?:string;question?:string}[]; done: boolean; reason?: string; memo?: string; question?: string; result?: string; assignment?: unknown; reports?: unknown; assignments?: {address:string; question:string}[] };
   }>('/api/project/orchestrator?id=' + encodeURIComponent(id) + '&number=' + number),
   methodology: (id: string, review: string) => req<{
     observations: { id: string; author: string; call: string; text: string }[];

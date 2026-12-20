@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AgentVisualizer } from '../../vendor/agent-flow/components/agent-visualizer';
 import { QedEventStream, useQedBridge } from '../../vendor/agent-flow/qed-bridge';
 import { applyQedTheme } from '../../vendor/agent-flow/qed-theme';
@@ -59,9 +59,22 @@ export default function RunFlow({projectId, activity}: Props) {
   const child = projects.find((p:any) => scope === 'child/'+p.id);
   const recording = logs.find((_, i) => scope === 'log/'+i);
   const selected = child || recording || scope === 'root' ? scope : 'family';
-  const snapshot = child ? {swimlane:{events:child.events}, messages:child.messages, flowUsage:child.usage,
+  const snapshot = child ? {swimlane:{events:child.events}, messages:child.messages, flowUsage:child.usage,flowActions:child.actions,
     heartbeat:{state:child.active?'active':'ended'}} : selected === 'root' ? {...activity, familyFlow:undefined} : activity;
 
+  const [logOpen,toggleLog]=useState(false);
+  const [needle,find]=useState('');
+  const [actionLimit,setActionLimit]=useState(200);
+  const actionCount = (snapshot?.flowActions?.length ?? 0) +
+    (snapshot?.familyFlow?.projects ?? []).reduce((n: number, p: any) => n + (p.actions?.length ?? 0), 0);
+  const filteredActions = useMemo(() => {
+    if (!logOpen) return [];
+    const list = [...(snapshot?.flowActions??[]), ...(snapshot?.familyFlow?.projects??[]).flatMap((p:any)=>
+      (p.actions??[]).map((e:any)=>({...e,project:p.label})))]
+      .sort((a,b)=>b.at-a.at);
+    const q = needle.trim().toLowerCase();
+    return q ? list.filter(a=>[a.actor,a.tool,a.label,a.phase,a.project].join(' ').toLowerCase().includes(q)) : list;
+  }, [logOpen, snapshot?.flowActions, snapshot?.familyFlow?.projects, needle]);
   const [watch, setWatch] = useState<{handle: LogHandle; text: string}>();
   useEffect(() => {
     if (!watch) return;
@@ -143,6 +156,7 @@ export default function RunFlow({projectId, activity}: Props) {
           {projects.map((p:any) => <option key={p.id} value={'child/'+p.id}>{p.label} · {p.mode} · {p.state} · {p.id.slice(-7)}</option>)}
           {logs.map((log,i) => <option key={i} value={'log/'+i}>{watch ? 'Watching' : 'Replay'} · {log.id}</option>)}
         </select>
+        {!recording&&<button aria-expanded={logOpen} onClick={()=>{toggleLog(!logOpen);setActionLimit(200);}}>Actions ({actionCount})</button>}
         <input hidden ref={picker} type="file" accept=".jsonl,.ndjson" onChange={e => {
           const file = e.target.files?.[0];
           e.target.value = '';
@@ -156,6 +170,21 @@ export default function RunFlow({projectId, activity}: Props) {
             disabled={!snapshot?.messages?.length && !snapshot?.swimlane?.events?.length && !snapshot?.familyFlow?.projects?.length && !snapshot?.flowUsage?.length}>Export</button>}
         {error && <button role="alert" onClick={() => setError('')}>{error} ×</button>}
       </div>
+      {logOpen&&!recording&&<aside className="qed-action-log" aria-label="Action log">
+        <header><strong>Actions</strong><button onClick={()=>toggleLog(false)} aria-label="Close actions">×</button></header>
+        <input aria-label="Search actions" placeholder="Agent, file or tool" value={needle} onChange={e=>{find(e.target.value);setActionLimit(200);}}/>
+        <small>Observed files show their latest modification. Shell arguments and private reviews are omitted.</small>
+        {!filteredActions.length&&<p>{actionCount ? 'No matching actions.' : 'No public actions recorded yet.'}</p>}
+        {filteredActions.slice(0, actionLimit).map(a=>
+          <details key={(a.project??'')+a.id}><summary><time>{new Date(a.at*1000).toLocaleTimeString()}</time> {a.project} {a.actor==='strategist'?'Orchestrator':a.actor}
+            <span className="qed-action-phase" data-phase={a.phase}>{a.phase}</span>
+            <b>{a.tool} · {a.label}</b></summary>{new Date(a.at*1000).toLocaleString()} · {a.call||'Workspace'}</details>)}
+        {filteredActions.length > actionLimit && (
+          <button type="button" onClick={() => setActionLimit(n => n + 200)}>
+            Show more ({filteredActions.length - actionLimit} remaining)
+          </button>
+        )}
+      </aside>}
       <FlowSession key={JSON.stringify([projectId,selected,generation])} projectId={child?.projectId || projectId}
         activity={snapshot} recording={recording} watching={!!watch}/>
     </div>

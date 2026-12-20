@@ -1,0 +1,799 @@
+"""Hybrid execution loop: Stage 0 opening, demand-driven wakes, worker/coordinator/referee execution,
+and proof closeout.
+
+Layer 2 (hybrid): top of the Hybrid DAG — imports store/*, kernel/*, hybrid.{opening,review,wakes,commands,mailbox}.
+Zero circular imports and zero Tight/Loose prover imports.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+import time
+
+import agent_runner
+import board
+import family_capacity
+import family_chair
+import flow_events
+import hitl
+from hybrid import commands
+from hybrid import mailbox as qed_mailbox
+from hybrid import opening as network
+from hybrid import review
+from hybrid import wakes
+from hybrid import actions
+from hybrid import initiative
+import interim_report
+import kernel
+import knowledge
+import ledger
+import lemma_bank
+import model_runner
+from hybrid import events as network_events
+from hybrid import mail as network_mail
+import private_review
+import prompt_text
+import proof_writeup
+import qed_tool
+import research_projects as projects
+import safe_stop
+import seminar
+import settings
+from store import jobs as db
+import strategist_panel
+import subprojects as sp
+
+
+def _stop_safely(out, message, decision=None):
+    interim_report.announce(out, message, decision, None)
+    if sp.origin(out):
+        path = knowledge.folder(out) / "renewal.json"
+        previous = sp.read_object(path)
+        sp.write(path, dict(key=previous.get("key", 0) + 1, reason=message))
+    run_id = model_runner.run_id(out)
+    if run_id:
+        safe_stop.request(out, run_id)
+    raise safe_stop.SafeStop()
+
+
+def number(out):
+    state = db.read(out, "sitting")
+    state["number"] += 1
+    db.write(out, "sitting", state)
+    return state["number"]
+
+
+journal = db.journal
+
+
+def launch_child(out, cfg, row):
+    if not sp.research_enabled(out, cfg):
+        raise ValueError("Research subprojects are disabled.")
+    data = row["data"]
+    if data.get("prerequisites"):
+        if any(lemma_bank.get(out, item["id"]) != item for item in data["prerequisites"]):
+            raise ValueError("A prerequisite changed. Please reassess the question.")
+    if row["kind"] == "prove":
+        data = dict(
+            data,
+            question=data.get("statement"),
+            context=data.get("sketch") or data.get("why") or "Independent proof",
+            mode="tight",
+            success="Verified proof of this statement",
+        )
+    child = projects.propose(out, row["actor"], dict(data, _origin=row["id"]))
+    rid = child["id"]
+    family_chair.authority(out)
+    with sp.lock(out):
+        child = next(c for c in sp.requests(out) if c["id"] == rid)
+        if child.get("execution") == row["id"]:
+            return rid
+        if child["state"] != "proposed":
+            raise ValueError("This objective already has a project. See projects for its status.")
+        slot = "i" + rid
+        reason = data.get("why") or data["question"]
+        child.update(
+            independent=knowledge.independent(out) or bool(data.get("independent")),
+            panel=data.get("panel", "0"),
+            execution=row["id"],
+            slot=slot,
+            branch=slot,
+            mode=data["mode"],
+            state="queued",
+            launch_requested=time.time(),
+            approved=bool(row.get("approved")),
+            justification={"reduction": reason},
+            reason=reason,
+        )
+        child["history"].append(dict(source=row["id"], op="activate", mode=data["mode"], reason=reason, ts=time.time()))
+        packet = dict(
+            objective=data["question"],
+            context=data["context"],
+            success=data["success"],
+            discussion=data.get("history", []),
+            prerequisites=data.get("prerequisites", []),
+            invited=data.get("invited", []),
+            source=row["id"],
+            parent=sp.read(Path(out, "problem.tex")),
+            checkpoints=projects.checkpoints(out, 3),
+            evidence=knowledge.recent(out, 4),
+        )
+        if child["independent"]:
+            packet = {k: packet[k] for k in ("objective", "context", "success")}
+        Path(out, "subprojects", rid + ".md").write_text(json.dumps(packet, ensure_ascii=False, indent=2), "utf8")
+        sp.save(out, child)
+    invited = [v for v in data.get("invited", []) if v != "human" or db.profile(out, cfg).get("available")]
+    if invited:
+        board.post(
+            out,
+            row["actor"],
+            "Can you contribute to " + child["step"] + "? " + child["theorem"],
+            to=invited,
+            type="question",
+            parse_mentions=False,
+            context=dict(request=True, chair_dispatch=row["id"] + "/invite"),
+        )
+    db.post(out, row["actor"], "Opened " + child["step"] + " · " + child["theorem"], row["id"])
+    return rid
+
+
+async def turn(out, cfg, tracker, row):
+    wakes.seat(out, row)
+    data = row["data"]
+    seq = len(row.get("conversation", []))
+    source = row["id"] + "/" + str(seq)
+    for ref in data.get("delivery", []):
+        db.advance(out, ref, "delivered")
+    db.save(out, row)
+    filename = "turns/" + db.key(source)
+    cached = db.read(out, filename)
+    if not cached:
+        await safe_stop.checkpoint()
+        await asyncio.to_thread(qed_tool.init_db, out, settings.harness_mode(cfg))
+        q_scope = row.get("line") if row["kind"] == "investigation" else ""
+        answer = await ask(
+            out,
+            cfg,
+            tracker,
+            row["role"],
+            f"turn_{row['target']}_{row['number']}",
+            commands.prompt(out, cfg, row),
+            data.get("question") or row.get("watch") or row["kind"],
+            row=row,
+            address=row["target"],
+            assignment=row["kind"],
+            **({"question_scope": q_scope} if q_scope else {}),
+        )
+        cached = dict(text=answer or "", practices=row.get("practice_revisions", []))
+        db.write(out, filename, cached)
+    plain, blocks = commands.extract(cached["text"])
+    if db.read(out, "closure").get("state") == "closing":
+        actions.page(out, row, dict(closeout=cached["text"]), source)
+        row.update(state="done", result=cached["text"])
+        return
+    if not blocks and not row.get("watch"):
+        plain, blocks = commands.legacy(cached["text"], row["role"])
+    plain = initiative.record_choice(row, plain)
+    responses = []
+    follow = False
+    for i, block in enumerate(blocks):
+        if row["role"] != "strategist" and block == "end-sitting" and (plain or len(blocks) > 1):
+            continue
+        rid = source + "/" + str(i)
+        token = "effects/" + db.key(rid)
+        record = db.read(out, token)
+        if not record:
+            try:
+                verb, parsed = commands.parse(block)
+                if verb == "sql" and db.read(out, token + "-pending"):
+                    raise ValueError("Uncertain SQL receipt after interruption. Check the database before repeating.")
+                if verb == "sql":
+                    db.write(out, token + "-pending", dict(started=True))
+                value, again = await actions.execute(out, cfg, row, verb, parsed, rid)
+                record = dict(result=value, follow=again, action=verb)
+            except (ValueError, TypeError, IndexError) as e:
+                record = dict(error=str(e), follow=True)
+            flow_events.command(out, row["target"], block, "failed" if "error" in record else "processed")
+            record["continuation"] = {
+                k: row[k] for k in ("wait", "match", "pending", "pause", "end", "continuation", "yield") if k in row
+            }
+            db.write(out, token, record)
+        row.update(record["continuation"])
+        responses.append({k: v for k, v in record.items() if k != "continuation"})
+        if record.get("action") == "anomaly-stop":
+            row.setdefault("conversation", []).append(dict(answer=cached["text"], effects=responses))
+            row.update(state="done", result="Anomaly stop requested. See the Board.")
+            return
+        follow |= record["follow"]
+    row.setdefault("conversation", []).append(
+        dict(answer=cached["text"], effects=responses, practices=cached.get("practices", []))
+    )
+    row.pop("practice_revisions", None)
+    row["result"] = plain or responses
+    if row.get("pending") or row.get("wait"):
+        row.pop("end", None)
+        row["state"] = "waiting"
+        return
+    if "end" in row and row["end"]:
+        name = row["end"]
+        if wakes.awaitable(out, name, board.read_all(out)):
+            db.write(out, "sitting", dict(db.read(out, "sitting"), waiting=name))
+        else:
+            responses.append(dict(error="Name an event with an available source, or pause."))
+            row.pop("end")
+            follow = True
+    if (
+        "end" in row
+        and not row["end"]
+        and not any(
+            r["id"] != row["id"] and r["state"] not in db.FINAL | {"parked"} and r["rank"] < 4
+            for r in db.current_jobs(out, cfg)
+        )
+    ):
+        responses.append(dict(error="Nothing scheduled. Start work, await a real event or pause with reasons."))
+        row.pop("end")
+        follow = True
+    if row["role"] == "strategist" and not blocks:
+        responses.append(dict(error="A sitting requires a qed action fence."))
+        follow = True
+    if not any("error" in r for r in responses):
+        row["errors"] = 0
+    message = data.get("message")
+    if message:
+        sent = [m for m in board.read_all(out) if m["from"] == row["target"] and m.get("reply_to") == message]
+        if sent and all(m["context"].get("progress") for m in sent):
+            responses.append(dict(awaiting="A final answer, clarification or decline is still due."))
+            follow = True
+    if any(r.get("active") and r["execution"] == row["id"] for r in db.rows(out, "human_waits")):
+        follow = True
+    if row.get("yield") == "park":
+        row["state"] = "ready"
+        return
+    if follow and not row.get("pause"):
+        if len(row.get("conversation", [])) >= 20:
+            row.update(state="failed", result="Turn exceeded 20 follow-up rounds without completing.")
+            if row["role"] == "strategist":
+                row["pause"] = row["result"]
+            return
+        row.update(state="ready", answers=responses)
+        if any("error" in r for r in responses):
+            row["errors"] = row.get("errors", 0) + 1
+            if row["errors"] >= 3:
+                row.update(state="failed", result="Repeated unreadable command. " + str(responses[-1]))
+                if row["role"] == "strategist":
+                    row["pause"] = row["result"]
+        return
+    if data.get("sample") and plain and plain.split(maxsplit=1)[0].rstrip(".:") == "PASS":
+        actions.page(out, row, dict(report=plain), source)
+        row.update(state="done", declined=True)
+        return
+    if row["role"] == "literature_survey" and plain:
+        plain = knowledge.record_literature(out, plain, source=source, question=data.get("question"))
+        row["result"] = plain
+    if row.get("watch"):
+        wakes.publish(out, row, plain)
+    elif row["role"] != "strategist" and plain:
+        i = data.get("message")
+        if i:
+            replies = [
+                m
+                for m in board.read_all(out)
+                if m["from"] == row["target"] and m.get("reply_to") == i and not m["context"].get("progress")
+            ]
+            if not replies:
+                board.post(
+                    out,
+                    row["target"],
+                    plain,
+                    to=[data["message_from"]],
+                    type="answer",
+                    reply_to=i,
+                    parse_mentions=False,
+                    context=dict(chair_dispatch=source),
+                )
+        else:
+            posted = db.post(
+                out,
+                row["target"],
+                plain,
+                source,
+                research=row["role"] != "methodologist",
+                derived=row["role"] == "methodologist",
+            )
+            if data.get("sample") and posted:
+                row["report_ref"] = "M" + str(posted["id"])
+        actions.page(out, row, dict(report=plain), source)
+    for ref in data.get("delivery", []):
+        r = db.read(out, ref)
+        if r and r["state"] not in ("answered", "cancelled"):
+            replied = any(
+                m.get("reply_to") == r["message"]
+                and m["from"] == row["target"]
+                and not m["context"].get("progress")
+                for m in board.read_all(out)
+            )
+            db.write(out, ref, dict(r, state="answered" if replied else "acknowledged"))
+    row["state"] = "done"
+
+
+async def perform(out, cfg, tracker, prompts, opts, row, pipeline):
+    kind, d, n = row["kind"], row["data"], row["number"]
+    if kind in ("tight", "loose"):
+        token = qed_mailbox.LEADER.set((out, cfg, row))
+        try:
+            proof = await pipeline()
+        finally:
+            qed_mailbox.LEADER.reset(token)
+        if hitl.active_gate(out) or db.paused(out):
+            row.update(state="pipeline_wait", result="Awaiting a pipeline decision.")
+        elif proof and proof.strip():
+            if sp.read(Path(out, "proof.md")) != proof.strip():
+                raise ValueError("The verified manuscript differs from the saved proof.")
+            row.update(state="done", verified=proof, result="Independent verification passed.")
+        else:
+            row.update(state="done", result="Stopped without a verified proof.")
+        return
+    if kind == "messenger":
+        return await network_mail.respond(out, cfg, tracker, row)
+    if kind == "reading":
+        wakes.seat(out, row)
+        seat = d["seat"]
+        lens, perspective = strategist_panel.lenses_for_count(d["packet"]["count"])[seat - 1]
+        result = await private_review.ask(
+            out,
+            cfg,
+            tracker,
+            "idea" + str(seat),
+            prompt_text.load("shared/planning#independent"),
+            dict(d["packet"], independent=True, lens=lens, perspective=perspective),
+        )
+        unavailable = isinstance(result, dict) and bool(result.get("unavailable"))
+        db.post(
+            out,
+            row["target"],
+            json.dumps(result, ensure_ascii=False),
+            row["id"],
+            research=not unavailable,
+            derived=unavailable,
+        )
+        row.update(state="failed" if unavailable else "done", result=result)
+        return
+    if kind == "investigation" and d.get("challenge_lead"):
+        return await challenge_lead(out, cfg, tracker, row)
+    if kind in ("turn", "investigation"):
+        return await turn(out, cfg, tracker, row)
+    if kind in ("project", "prove"):
+        row.update(child=launch_child(out, cfg, row), state="child")
+        return
+    if kind == "pipeline":
+        import importlib
+        pipeline_advice = importlib.import_module("pipeline_advice")
+        with pipeline_advice.handoff(
+            out, dict(number=n, text=d.get("question") or d.get("body", ""), reason=d.get("why", ""))
+        ):
+            verified = await pipeline()
+        if hitl.active_gate(out) or db.paused(out):
+            row.update(state="pipeline_wait")
+            return
+        if verified and sp.read(Path(out, "proof.md")) == verified.strip():
+            row["verified"] = verified
+        result = "Tight returned. See the current plan and proof records."
+    elif kind == "submit":
+        passed, result = await review.verify_proof(out, cfg, tracker, prompts, opts, d["proof"], db.folder(out), n)
+        if passed and any(
+            not (item := lemma_bank.get(out, ref)) or wakes.revision(item) != stamp
+            for ref, stamp in d.get("support", {}).items()
+        ):
+            raise ValueError("A cited dependency changed during review.")
+        if passed:
+            row["verified"] = d["proof"]
+    elif kind == "report":
+        if not projects.is_research_child(out) or not d.get("evidence"):
+            raise ValueError("Only a child can return a report with evidence.")
+        projects.report(
+            out,
+            d.get("claim") or d["body"],
+            d.get("why") or d["body"],
+            conditions=d.get("conditions"),
+            evidence=d["evidence"],
+        )
+        result = "Reported to parent."
+    elif kind in commands.PRIVATE:
+        result = await private(out, cfg, tracker, n, kind, d)
+    elif kind == "seminar":
+        import importlib
+        research_mod = importlib.import_module("research")
+        spec = {}
+        peers = d.get("with", [])
+        speakers = [p for p in peers if p.lstrip("@") != "human"]
+        if speakers:
+            spec["agents"] = speakers
+        plan = research_mod.session_plan(out, cfg, row["id"], request=spec)
+        if len(speakers) < len(peers) and db.profile(out, cfg).get("available"):
+            invitation = board.post(
+                out,
+                row["actor"],
+                "Seminar · " + d["agenda"] + "\nReply here to share a short presentation, question or Coffee contribution.",
+                type="question",
+                to=["human"],
+                parse_mentions=False,
+                context=dict(request=True, seminar=True, chair_dispatch=row["id"] + "/human"),
+            )
+            plan = dict(plan, human_thread=invitation["id"])
+        result = await research_mod.hold_seminar(out, cfg, tracker, d["agenda"], plan, row["id"])
+    else:
+        raise ValueError("Unknown execution kind " + kind)
+    row.update(result=result, state="done")
+
+
+async def challenge_lead(out, cfg, tracker, row):
+    """Public, voluntary counterexample search. Direct private consultations stay private."""
+    if not settings.research(cfg, out)["adversarial"]:
+        row.update(state="withdrawn", result="Adversarial review disabled.")
+        return
+    q = row["data"]["sample"][0]
+    packet = dict(
+        statement=q["question"],
+        focus="\n".join(q["challenge_focus"]),
+        proof=json.dumps({k: q[k] for k in ("conditions", "evidence", "why") if q.get(k)}, ensure_ascii=False),
+    )
+    result = await private(out, cfg, tracker, row["number"], "adversarial", packet)
+    row.update(state="done", result=result, choices={q["key"]: "open"})
+    if result.get("outcome") == "INCONCLUSIVE":
+        row["declined"] = True
+        return
+    report = f'{q["source"]} · {result["outcome"]} (provisional)\n{result["evidence"]}\nLimitations: {result["limitations"]}'
+    post = db.post(out, "adversarial", report, row["id"] + "/challenge", research=True)
+    row["report_ref"] = "M" + str(post["id"])
+    if result["outcome"] == "CANDIDATE" and settings.bank(cfg)["enabled"] and settings.bank(cfg)["independent_verify"]:
+        statement = (
+            f'Counterexample for {q["source"]}: the following witness meets the stated hypotheses '
+            f'and refutes the targeted assertion.\nQuestion: {q["question"]}\n'
+            f'Target: {packet["focus"]}\nWitness: {result["evidence"]}'
+        )
+        check = db.enqueue(
+            out,
+            "counterexample/" + row["id"],
+            "verify",
+            "adversarial",
+            dict(statement=statement, proof=report + "\n" + packet["proof"] + "\n" + packet["focus"]),
+            rank=1,
+        )
+        row["witness_review"] = check["id"]
+
+
+async def private(out, cfg, tracker, n, kind, d):
+    """A private check, queued by a final fence or requested live through the mailbox."""
+    return await review.private_check(out, cfg, tracker, n, kind, d, ask_fn=ask, assemble_fn=commands.assemble)
+
+
+def deliver_saved_review(out, row):
+    """Repair a missing delivery after a restart without repeating the check."""
+    if (
+        row["kind"] != "verify"
+        or row["state"] not in db.FINAL
+        or not row.get("origin", "").startswith("mailbox-verify/")
+        or row.get("delivered_review")
+    ):
+        return
+    name = row["data"]["mailbox_key"]
+    result = json.dumps(row.get("result", row["state"]), ensure_ascii=False, default=str)
+    board.post(
+        out,
+        "orchestrator",
+        f"Saved verification {name} ({row['state']})\n{result}",
+        to=[row["actor"]],
+        parse_mentions=False,
+        context=dict(mailbox=name, late=True, chair_dispatch="review-result/" + row["id"]),
+    )
+    db.save(out, dict(row, delivered_review=True))
+
+
+async def run_one(out, cfg, tracker, prompts, opts, pipeline, row):
+    writer = network.writer(out, row)
+    if writer is False:
+        if row.get("state") != "ready" or row.get("reason") != "Colleague active elsewhere":
+            row.update(state="ready", reason="Colleague active elsewhere")
+            db.save(out, row)
+        await safe_stop.delay(2.0)
+        return row
+    lane = family_capacity.CHANNEL.set(network_mail.lane(row))
+    priority = family_capacity.PRIORITY.set((row.pop("dispatch_rank", row["rank"]), row["line"]))
+    try:
+        await safe_stop.checkpoint()
+        try:
+            await perform(out, cfg, tracker, prompts, opts, row, pipeline)
+        except ValueError as exc:
+            if row["kind"] in ("tight", "loose") or (row["kind"] == "turn" and row["target"] == "strategist"):
+                raise
+            row.update(state="failed", result=str(exc))
+    finally:
+        if writer:
+            writer.close()
+        family_capacity.CHANNEL.reset(lane)
+        family_capacity.PRIORITY.reset(priority)
+        current = db.job(out, row["id"])
+        if current.get("data", {}).get("direction"):
+            row["data"]["direction"] = current["data"]["direction"]
+        for k in ("yield", "interventions", "hold", "rank"):
+            if k in current:
+                row[k] = current[k]
+        if row.pop("yield", None) == "park" and row["state"] not in db.FINAL:
+            row.update(before_park=row["state"], state="parked")
+        if row["state"] in db.FINAL:
+            row["finished"] = time.time()
+            should_wake = not row.get("declined") and (
+                row["kind"] in ("project", "prove", "pipeline", "seminar", "submit")
+                or (row["kind"] == "investigation" and row["state"] == "failed")
+            )
+            if should_wake:
+                db.wake(out, dict(execution=row["id"], result=row.get("result")))
+        row["served"] = time.time()
+        db.save(out, row)
+        deliver_saved_review(out, row)
+        journal(out, row, verified=row.get("verified", ""))
+    return row
+
+
+async def close(out, cfg, tracker, row):
+    proof = row["verified"]
+    if row["kind"] == "submit":
+        receipt = db.read(out, "verification-" + str(row["number"]))
+        reports = receipt.get("reports", {})
+        if (
+            not receipt.get("passed")
+            or receipt.get("proof") != proof
+            or not {"structural", "detailed"}.issubset(reports)
+            or not all(map(review.accepted, reports.values()))
+        ):
+            raise ValueError("Missing or inconsistent independent verification receipt.")
+    elif row["kind"] not in ("pipeline", "tight", "loose") or sp.read(Path(out, "proof.md")) != proof.strip():
+        raise ValueError("Missing verified manuscript.")
+    closure = db.read(out, "closure")
+    if closure.get("state") == "complete":
+        return proof
+    db.write(out, "closure", dict(state="closing", execution=row["id"]))
+    receipt = "accepted/" + db.key(row["id"])
+    if not db.read(out, receipt):
+        support = network.pin_support(out, proof, row["data"].get("support", {}))
+        db.write(out, receipt, dict(execution=row["id"], proof=proof, support=support, created=time.time()))
+    Path(out, "proof.md").write_text(proof, "utf8")
+    db.post(
+        out,
+        "orchestrator",
+        "Proof accepted. Research is closing. Preserve unfinished discoveries.",
+        "accepted/" + row["id"],
+    )
+    for item in db.rows(out):
+        if item["state"] not in db.FINAL:
+            item.update(state="withdrawn", reason="Original goal verified")
+            db.save(out, item)
+            if item.get("number"):
+                journal(out, item)
+    report_path = Path(out, "research", "final-report.md")
+    if not report_path.exists():
+        await safe_stop.checkpoint()
+        report = await ask(
+            out,
+            cfg,
+            tracker,
+            "teacher",
+            "turn_teacher_closeout",
+            commands.assemble(
+                "teacher",
+                prompt_text.load("hybrid/watch#close"),
+                dict(
+                    proof=proof,
+                    account=db.read(out if knowledge.independent(out) else db.root(out), "account"),
+                    recent=knowledge.recent(out, 12),
+                    outstanding=[r["data"] for r in db.rows(out) if r["state"] == "withdrawn"],
+                ),
+                "Research report in Markdown.",
+            ),
+            "Consolidating final research report",
+        )
+        if not report:
+            raise ValueError("Empty final Teacher report. Continue to retry closeout.")
+        report_path.write_text(report, "utf8")
+    db.write(out, "closure", dict(state="complete", execution=row["id"], report=report_path.name))
+    network.capture(out)
+    return proof
+
+
+async def prepare_opening(out, cfg, survey):
+    """Fresh roots only. Never insert Stage 0 into an existing panel or a migrated run."""
+    state = db.read(out, "sitting")
+    if (
+        survey
+        and state.get("mode") == "hybrid"
+        and not state.get("number")
+        and not state.get("serial")
+        and not db.read(out, "opening")
+        and not db.read(out, "migration")
+        and not sp.origin(out)
+    ):
+        if not db.read(out, "opening-survey"):
+            await safe_stop.checkpoint()
+            with agent_runner.activity(handle="literature_survey", mode="hybrid", task="Opening literature survey"):
+                report = await survey()
+            db.write(out, "opening-survey", dict(complete=True, report=report if isinstance(report, dict) else {}))
+        await safe_stop.checkpoint()
+    network.opening(out, cfg)
+
+
+async def supervise(out, cfg, tracker, prompts, opts, pipeline, survey=None):
+    wakes.initialize(out, cfg)
+    for saved in db.current_jobs(out, cfg):
+        deliver_saved_review(out, saved)
+    active = {}
+    accepted = next((r for r in db.rows(out) if r.get("verified")), None)
+    if accepted and network.acceptance(out) in ("Acceptance under review", "Acceptance withdrawn"):
+        raise ValueError("An accepted prerequisite changed. Reassess support before relying on this proof.")
+    if accepted:
+        return await close(out, cfg, tracker, accepted)
+    mode = settings.research_mode(cfg)
+    await prepare_opening(out, cfg, survey)
+    if mode != "hybrid":
+        jobs_list = db.current_jobs(out, cfg)
+        leader = next((r for r in jobs_list if r["kind"] == mode and r["state"] not in db.FINAL), None)
+        if leader is None:
+            count = sum(r["kind"] == mode for r in jobs_list)
+            leader = db.enqueue(
+                out,
+                f"leader/{mode}/{count}",
+                mode,
+                "human",
+                dict(question=sp.read(Path(out, "problem.tex"))),
+                target="key_prover" if mode == "loose" else "",
+                rank=0,
+            )
+        if leader["state"] == "pipeline_wait":
+            if hitl.active_gate(out) or db.paused(out):
+                return None
+            db.save(out, dict(leader, state="ready"))
+    last_scan = 0
+    try:
+        while True:
+            await safe_stop.checkpoint()
+            for jid, t in list(active.items()):
+                if t.done():
+                    del active[jid]
+                    r = t.result()
+                    if r.get("verified"):
+                        db.write(out, "closure", dict(state="closing", execution=jid))
+                        if active:
+                            await asyncio.gather(*active.values(), return_exceptions=True)
+                        return await close(out, cfg, tracker, r)
+                    if r["kind"] in ("tight", "loose"):
+                        return None
+                    if r.get("pause"):
+                        _stop_safely(out, r["pause"], dict(action="pause", reason=r["pause"]))
+            db.reconcile_gates(out, cfg)
+            messages = wakes.route(out, cfg)
+            rows = db.current_jobs(out, cfg)
+            for r in rows:
+                if r["state"] == "pipeline_wait" and not hitl.active_gate(out) and not db.paused(out):
+                    db.save(out, dict(r, state="ready"))
+            wakes.resume(out, cfg, rows, messages)
+            scan_due = time.monotonic() - last_scan >= 3 or not active
+            if scan_due:
+                network_events.notify(out, messages, cfg)
+                wakes.scan(out, cfg)
+                await asyncio.to_thread(network.capture, out)
+                wakes.batch(out, flush=not active)
+                last_scan = time.monotonic()
+            limit = settings.parallel(cfg)["max_concurrent_agents"]
+            lanes = {network_mail.lane(r) for r in rows if r["id"] in active}
+            ordinary = sum(not network_mail.lane(r) and r["kind"] not in ("tight", "loose") for r in rows if r["id"] in active)
+            maintenance = sum(wakes.routine(r) for r in rows if r["id"] in active)
+            competing = any(not wakes.routine(r) and r["state"] in ("running", "ready") and r["rank"] < 4 for r in rows)
+            candidates = list(wakes.ready(out, cfg, messages, active))
+            if mode == "hybrid" and ordinary < limit and (scan_due or any(initiative.commission(j) for j in candidates)):
+                await asyncio.to_thread(initiative.schedule, out, cfg, messages, candidates, limit - ordinary, maintenance)
+            for candidate in candidates:
+                if competing and maintenance and wakes.routine(candidate) and candidate["rank"] == 3:
+                    continue
+                driver = candidate["kind"] in ("tight", "loose")
+                channel = network_mail.lane(candidate)
+                if channel and channel in lanes:
+                    continue
+                if not driver and not channel and ordinary >= limit:
+                    continue
+                if candidate["data"].get("sample") and not candidate.get("started"):
+                    if not initiative.revalidate(out, candidate, messages):
+                        continue
+                row = db.claim(out, candidate["id"], cfg)
+                if not row:
+                    continue
+                if wakes.routine(row):
+                    maintenance += 1
+                elif row["rank"] < 4:
+                    competing = True
+                if not row.get("number"):
+                    row.update(
+                        number=number(out), sitting=db.read(out, "sitting")["serial"] if mode == "hybrid" else None
+                    )
+                db.save(out, row)
+                journal(out, row)
+                if channel:
+                    lanes.add(channel)
+                elif not driver:
+                    ordinary += 1
+                row["dispatch_rank"] = 3 if driver else candidate.get("dispatch_rank", row["rank"])
+                active[row["id"]] = asyncio.create_task(run_one(out, cfg, tracker, prompts, opts, pipeline, row))
+            if active:
+                await asyncio.wait(active.values(), timeout=0.5, return_when=asyncio.FIRST_COMPLETED)
+            else:
+                await safe_stop.delay(0.75)
+    finally:
+        if active:
+            await asyncio.gather(*active.values(), return_exceptions=True)
+
+
+async def ask(out, cfg, tracker, role, call_name, prompt, task, *, row=None, **activity):
+    """Every engine agent call. Workers get a live mailbox; Hybrid coordinators run tool-free."""
+    mode = settings.research_mode(cfg)
+    params = dict(
+        agent_role_cfg=seminar.model(cfg, role),
+        config=cfg,
+        working_dir=out,
+        prompt=prompt,
+        tracker=tracker,
+        call_name=call_name,
+        instructions=None,
+    )
+    if level := wakes.effort_reading(row):
+        activity["watch_level"] = level
+    coordinator = bool(row and mode == "hybrid" and role in kernel.COORDINATOR_HANDLES)
+    if coordinator:
+        params["agent_role_cfg"] = dict(params["agent_role_cfg"], tools=[], permission_mode="plan")
+    with agent_runner.activity(handle=role, mode=mode, task=task, **activity):
+        if row and not coordinator:
+            return await qed_mailbox.call(out, cfg, row, params, agent_runner.current(), ask_fn=ask)
+        return await agent_runner.current()(**params)
+
+
+def accepted_before_upgrade(out, folder, n, row):
+    if row.get("action") == "submit":
+        check = sp.read_object(folder / f"verification-{n}.json")
+        if (
+            check.get("proof") != row["verified"]
+            or not proof_writeup.parse_verdict(check.get("report"))
+            or not all(map(review.accepted, (check.get("reports") or {}).values()))
+        ):
+            raise ValueError("The independent verification record is missing or inconsistent.")
+        Path(out, "proof.md").write_text(row["verified"], "utf8")
+    elif row.get("action") != "pipeline" or sp.read(Path(out, "proof.md")) != row["verified"].strip():
+        raise ValueError("Missing verified Tight proof.")
+    return row["verified"]
+
+
+async def run(out, cfg, tracker, prompts, opts, survey, pipeline):
+    family_chair.authority(out)
+    folder = db.folder(out)
+    folder.mkdir(parents=True, exist_ok=True)
+    if not db.read(out, "sitting"):
+        for file in sorted(folder.glob("[0-9]*.json")):
+            if not file.stem.isdigit():
+                continue
+            value = sp.read_object(file)
+            if value.get("verified"):
+                return accepted_before_upgrade(out, folder, file.stem, value)
+            if value and not value.get("done"):
+                sp.write(file, dict(value, done=True, result="Retired on upgrade to the Hybrid engine."))
+    runner = agent_runner.current()
+    if settings.research_mode(cfg) == "hybrid":
+        runner = ledger.with_ledger(runner, out)
+    with agent_runner.use(runner):
+        for attempt in range(2):
+            try:
+                db.write(out, "health", dict(started=time.time(), attempt=attempt + 1))
+                return await supervise(out, cfg, tracker, prompts, opts, pipeline, survey)
+            except Exception as error:
+                if isinstance(error, model_runner.UsageLimitError):
+                    raise
+                db.write(out, "health", dict(failed=time.time(), error=str(error), attempt=attempt + 1))
+                if attempt or not isinstance(error, OSError):
+                    safe_stop.crash_stop(error)
+                    _stop_safely(out, "Research dispatcher stopped safely: " + str(error))

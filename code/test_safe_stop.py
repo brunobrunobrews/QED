@@ -54,6 +54,19 @@ class PrivateStop(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.root / ".qed-stop").read_text(), mr.run_id())
         self.assertFalse(safe_stop.requested(self.root, self.run))
 
+    async def test_queued_verification_releases_waiting_caller_without_committing(self):
+        import qed_mailbox
+        import hybrid_store as db
+        token=safe_stop.request(self.root,self.run,reversible=True)
+        async def queued(*args):
+            await safe_stop.checkpoint()
+        with patch.object(qed_mailbox,"check",queued):
+            reply=await asyncio.wait_for(qed_mailbox.live_check(self.root,{},dict(id="parent",target="researcher"),
+                {}, "verify",dict(statement="P",proof="evidence"),"sample"),timeout=1)
+        self.assertEqual(db.job(self.root,reply["execution"])["state"],"ready")
+        self.assertFalse(safe_stop.defer_mailbox_verify.get())
+        self.assertTrue(safe_stop.abort(self.root,self.run,token))
+
     def test_no_fallback_when_control_location_is_unsafe(self):
         with patch.object(safe_stop, "_control_base", return_value=self.root):
             with self.assertRaises(ValueError):

@@ -1568,8 +1568,9 @@ existing capabilities. A named mode's human-selected obligations, manuscript
 authority and verification rules survive local experiments. A changed working
 practice cannot silently switch the project's execution mode.
 
-For a fresh Hybrid root the default opening launches the configured N Strategists
-for independent first readings alongside the Orchestrator, subject to capacity.
+For a fresh Hybrid root, Literature Survey goes first and contributes provisional
+source notes to the Knowledge Bank. The configured N Strategists then consult
+the same frozen Bank evidence in independent first readings, subject to capacity.
 For a Hybrid child the initiator chooses the opening (§16). Freeze the original
 sources and each reader's permitted selection before proposals circulate.
 Seat count and concurrent calls are separate. A delayed reader gets
@@ -1578,8 +1579,12 @@ includes workspace and provider history. Any permitted tools operate on the
 opening material. A clean opening does not require hiding later public history
 from the researcher forever.
 
-The Orchestrator can work immediately. No launch barrier, prescribed map,
-minimum number of routes, mandatory critique or synthesis follows. An opening
+Once all selected readings have a recorded outcome, the Orchestrator and
+two ordinary researchers receive the available contributions together.
+A failed reading is marked unavailable. The researchers choose their own
+questions. Neither a Strategist nor the Orchestrator needs to recruit them.
+The operator can change the number of researchers or disable them. No
+prescribed map, minimum number of routes, critique or synthesis follows. An opening
 contribution can be a counterexample, experiment, alternative formulation,
 literature lead or question. The researcher remains available afterwards.
 Continue resumes unfinished work without repeating completed openings.
@@ -2425,7 +2430,7 @@ Examples and checks illustrate the contracts. They are not additional gates.
 
 | Topic | Decision for the rewrite |
 |---|---|
-| Opening (§6, §12.5) | Offer independent first readings by default on a fresh Hybrid root. A child defaults to no automatic panel. The Orchestrator can proceed immediately. Continue does not repeat openings. |
+| Opening (§6, §12.5) | Run Literature Survey before independent first readings on a fresh Hybrid root. A child defaults to no automatic panel. After the panel, ordinary researchers and the Orchestrator start together. Continue does not repeat openings. |
 | Duplicate work (§2, §14.2) | Reuse the receipt for a retry. Warn about similar work. Permit intentional independent research on the same question. |
 | Capacity (§6, §8, §12.11) | A new immediate start can fail with an option to queue. Work already accepted and eligible continuations queue fairly. A waiting caller releases capacity only after its provider call yields. |
 | Consultations (§4, §12.11) | Privacy governs who sees an answer. Blocking governs when a caller can continue. A caller awaiting a private answer can yield its slot. A nonblocking live request can return later to the same authorized conversation. |
@@ -2667,3 +2672,11 @@ idle alarm or automatic retry ladder.
   narrow job (section 3); and the budget decision in section 7 and
   [ADR 0003](adr/0003-budget-as-words.md), which weighs the article's case for
   showing agents their real budget against what QED can measure reliably.
+
+## Shared awareness of unfinished work
+
+Researchers decide when to share an obstacle, conjecture, observation or experiment. An update belongs to one active investigation. The Board preserves the public record. Peers can compare current approaches through shared references, direct introductions and public replies. A conversation with repeated participation can become a persistent community without a separate organizer. Participation, membership and invitations remain different decisions. No mandatory reviews, polling calls or collaboration targets accompany a work update. See [work in progress](research-network.md#work-in-progress).
+
+## Independent work from open questions
+
+This decision supersedes a fixed population of potential researchers and any coin toss between a new and an existing colleague. The opening count seeds Hybrid. Thereafter open questions can support additional investigations directly. The ordinary Teacher and Connector readings can suggest candidates. The scheduler prefers those eligible colleagues, then relevant idle interests, then a new researcher. An agent chooses the intellectual direction and can decline. A reviewer keeps independent sessions. Watchers continue their primary work. See [the live rules](research-network.md#open-questions) and [the diagram](hybrid-map.svg#initiative).

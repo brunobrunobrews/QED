@@ -39,8 +39,8 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
                 args = dict.fromkeys(prompt_text.FIELD.findall(body), "marker")
                 self.assertTrue(prompt_text.load(key, **args), key)
         root = prompt_text.ROOT.parent
-        for path in [*root.glob("code/*.py"), *root.glob("ui/*.py")]:
-            if path.name.startswith("test"):
+        for path in [*root.glob("code/**/*.py"), *root.glob("ui/*.py"), *root.glob("ui/routes/*.py")]:
+            if path.name.startswith("test") or "__pycache__" in path.parts:
                 continue
             for call in ast.walk(ast.parse(path.read_text("utf-8-sig"))):
                 if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
@@ -49,6 +49,55 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
                     key = call.args[0].value
                     with self.subTest(file=path.name, prompt=key):
                         prompt_text.load(key, **{kw.arg: "data" for kw in call.keywords})
+
+    def test_standing_questions_for_every_agent(self):
+        import hybrid_commands as commands
+        for role in board.ROLES:
+            if role == "human":
+                continue
+            with self.subTest(role=role):
+                questions = prompt_text.standing(role)
+                self.assertIn("?", questions)
+                body = commands.assemble(role, "Task", {}, "Help")
+                self.assertIn(questions, body.split(commands.ANSWERS)[0])
+                instructions = model_runner._standing_instructions("board_chat_"+role+"_7", {}, body, None)
+                self.assertIsNone(instructions)
+                self.assertIn(questions, model_runner._standing_instructions("board_chat_"+role+"_7", {}, "Task", None))
+
+    def test_notebook_questions_before_reference(self):
+        import hybrid_commands as commands
+        cases = {
+            "strategist": ("our understanding of the original problem", "starting from scratch",
+                           "momentum of their own", "independent checking", "what else has to wait"),
+            "strategist_3": ("maximize what we learn", "never pursued our current approach"),
+            "researcher": ("small experiment", "shared obstacle", "leave the question open"),
+            "teacher": ("raised and left unresolved", "through repetition", "parent reduction"),
+            "cartographer": ("earlier obstacle", "just renamed", "survives its refutation"),
+            "connector": ("technique transfer", "jointly remove"),
+            "methodologist": ("decreasing relevance", "How horizontal", "become dormant"),
+            "extractor": ("implicit mathematical question", "failed attempts"),
+        }
+        for role, phrases in cases.items():
+            with self.subTest(role=role):
+                text = commands.assemble(role, "Task", {}, "Help").split(commands.ANSWERS)[0]
+                for phrase in phrases:
+                    self.assertIn(phrase, text)
+
+    def test_pipeline_guidance_and_independence(self):
+        import hybrid_commands as commands
+        for call, role in (("strategist_1_map", "orchestrator"), ("strategist_1_map_ideate", "panel"),
+                           ("loose_prover_main_r1", "key_prover"), ("private_structure_abc", "decomposer"),
+                           ("easy_path_confirm_2", "detailed_verifier"), ("private_critic_abc", "adversarial"),
+                           ("key_prover_subagent", "subagent"), ("methodologist_4", "methodologist")):
+            with self.subTest(call=call):
+                text = model_runner._standing_instructions(call, {}, "Task", "Format")
+                self.assertIn(prompt_text.standing(role), text)
+                self.assertTrue(text.endswith("Format"))
+        for role in ("adversarial", "lemma_verifier", "structural_verifier"):
+            body = commands.assemble(role, "", {"claim": "X"}, "Format", private=True)
+            self.assertIn(prompt_text.standing(role), body)
+            self.assertNotIn("knowledge search", body)
+            self.assertNotIn("colleague", body)
 
     def test_role_catalog_follows_the_actual_panel(self):
         self.cfg["decomposition"]["research"]["adversarial"] = False

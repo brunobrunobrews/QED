@@ -334,6 +334,7 @@ ui/web/node_modules/
 ui/eva/web/node_modules/
 !ui/web/src/lib/api.ts
 !ui/eva/web/src/lib/api.ts
+!ui/routes/projects_api.py
 .config_smoke_tmp.yaml
 .config_run_active.yaml
 

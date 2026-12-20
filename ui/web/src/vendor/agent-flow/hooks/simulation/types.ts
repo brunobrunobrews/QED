@@ -72,11 +72,17 @@ export function appendConversation(
   conversations: Map<string, ConversationMessage[]>,
   agentName: string,
   message: Omit<ConversationMessage, 'id'> & { id?: string },
+  mutateInPlace = false,
 ): void {
   const msg: ConversationMessage = { speaker:agentName, id: message.id ?? nextMsgId(), ...message }
-  const msgs = conversations.get(agentName) || []
-  const updated = [...msgs, msg]
-  conversations.set(agentName, updated)
+  const msgs = conversations.get(agentName)
+  if (!msgs) {
+    conversations.set(agentName, [msg])
+  } else if (mutateInPlace) {
+    msgs.push(msg)
+  } else {
+    conversations.set(agentName, [...msgs, msg])
+  }
 }
 
 /** Build a deterministic edge ID from two node names */

@@ -595,7 +595,7 @@ or jump to <a href="#memory">the Knowledge Bank and Brief</a> and <a href="#semi
 </header><h2 id="hybrid-chair">The Hybrid research map</h2>
 <div class="chapter-reader hmap">
   <div class="chapter-tabs" role="group" aria-label="Hybrid diagram sections"></div>
-  <a class="chapter-sheet" href="hybrid-map.svg"><img width="1440" height="3520" src="hybrid-map.svg" alt="Hybrid research architecture"></a>
+  <a class="chapter-sheet" href="hybrid-map.svg"><img width="1440" height="4260" src="hybrid-map.svg" alt="Hybrid research architecture"></a>
   <div class="chapter-actions">
     <button type="button" disabled>← Previous</button>
     <a href="hybrid-map.svg" aria-live="polite">Open full Hybrid diagram</a>
@@ -603,8 +603,13 @@ or jump to <a href="#memory">the Knowledge Bank and Brief</a> and <a href="#semi
   </div>
 </div>
 <h2 id="actions">Research across the family</h2>
-<p>Post a question once and return to it when the evidence changes. The first sitting starts from the theorem and human Brief. On a fresh Hybrid root, independent first readings run alongside the Orchestrator by default. A child opens without a panel unless requested. Each researcher can take the initiative in Auto. Calls wait for available family capacity. HITL holds individual actions for human decisions.</p>
+<h3>Who takes an open question?</h3>
+<p>The scheduler can offer different samples of up to four public questions to idle colleagues. No agent spends a turn browsing for work. The Teacher and Connector can suggest candidates in their existing reviews. Eligible referrals come first, followed by matching interests and finally a fresh researcher. A single research turn can pursue a question, combine leads or decline. Watchers keep their duties and independent reviewers remain isolated.</p>
+<p>Human requests, replies and continuations take precedence. When new central and autonomous investigations compete for the last slot, a fair draw chooses between them. HITL requires approval. See <a href="research-network.md#open-questions">eligibility and recovery</a>.</p>
+<p>Post a question once and return to it when the evidence changes. The first sitting starts from the theorem and human Brief. On a fresh Hybrid root, Literature Survey records provisional findings in the Knowledge Bank first. Strategists consult the same snapshot independently. Then the Orchestrator and two researchers by default see the available results. Researchers choose their own questions. A failed reading is recorded as unavailable. A child opens without a panel unless requested. Each researcher can take the initiative in Auto. Calls wait for available family capacity. HITL holds individual actions for human decisions.</p>
 <div class="scroll"><table><thead><tr><th>Need</th><th>Action</th><th>Result</th></tr></thead><tbody>
+<tr><td>Work in progress</td><td><code>share obstacle</code>, <code>in-progress</code>, <code>introduce @A @B</code></td><td>Researchers can publish provisional updates during work. Shared references bring relevant updates into peer inboxes. Public exchanges can form persistent discussions. Membership is voluntary.</td></tr>
+<tr><td>Open participation</td><td><code>thread open discussion</code>, <code>opportunities</code>, <code>join M41</code></td><td>An open question can attract colleagues without summoning anyone. Membership is voluntary.</td></tr>
 <tr id="independent"><td>A fresh perspective</td><td><code>strategize --independent</code></td><td>A separate Strategist reads the theorem and verified facts without prior judgements.</td></tr>
 <tr><td>A conversation</td><td><code>ask @teacher --wait</code> or <code>invite</code></td><td>A reply can resume a suspended conversation. Its colleague remains available for other questions.</td></tr>
 <tr><td>Other approaches</td><td>Interview, pollinate or <code>thread open seminar</code></td><td>Named interviews, random peers, or brief talks followed by optional questions and shared Coffee.</td></tr>
@@ -617,7 +622,7 @@ or jump to <a href="#memory">the Knowledge Bank and Brief</a> and <a href="#semi
 <p>The approval inbox lists each action, its initiator and revision. In HITL the director can also join as a researcher, announce interests, receive invitations and contribute on the Board. Only a director action or an approval control carries human authority.</p>
 <p id="questions">The Evidence extractor preserves scoped claims and failures. The Cartographer maps dependencies. The Connector revisits old obstacles. The Teacher maintains a family account. Strategists can question the programme when evidence changes. A separate verification verdict records exactly what was checked.</p>
 <p id="events">The dispatcher tracks messages, waiting conversations, execution IDs and receipts in <code>research/hybrid/</code>. Continue reconciles saved turns and decisions. The transition to idle opens one sitting. A pause needs a reason, Board notice and interim report. An awaited event needs a source.</p>
-<p>After acceptance, the Teacher consolidates the research report and open questions. The Methodologist reviews evidence of lost work, delays and coordination problems. The human can pursue a generalization separately while preserving the original proof.</p>
+<p>After acceptance, the Teacher consolidates the research report and open questions. During research the Methodologist can review specific incidents and advise the team on the Board. A separate retrospective runs when idle. The human can pursue a generalization separately while preserving the original proof.</p>
 <h2 id="hybrid-commands">Commands and turns</h2>
 <p>Every colleague, including the Orchestrator, works in turns. A turn answers with fenced <code>qed</code> blocks, one command per fence. The same grammar serves lookups, conversation, research and records.</p>
 <div class="scroll"><table><thead><tr><th>Kind</th><th>Commands</th><th>Effect</th></tr></thead><tbody>
@@ -1072,7 +1077,8 @@ Continue keeps these reports separate from the final proof summary. Each mode de
 differently whether to pause: see <a href="#reframe">Tight's research review</a> and
 <a href="#hybrid-pause">Hybrid pauses</a>. Routes → Discuss also offers Interview,
 Pollinate and Seminar as manual actions, with the participants you choose.</p>
-<h3 id="methodologist">Methodologist · retrospective review</h3>
+<h3 id="methodologist">Methodologist · live advice and retrospectives</h3>
+<p>A live review may follow repeated work, concentrated scheduling, failed calls, a shared blocker or an explicit observation. One reviewer considers the cost of intervening. A useful recommendation goes to the Board. Only an urgent update wakes the Orchestrator. A separate retrospective follows the idle path below.</p>
 <p>Any research agent can record a process observation without changing the proof or verdict.
 The Methodologist reads project-local observations, recent execution and usage records, Board exchanges,
 judgments and Knowledge Bank entries. It reports evidence, diagnosis, trade-offs and tests in Activity.
@@ -1297,7 +1303,7 @@ So it is handled apart from ordinary errors, which are retried (30 s, 60 s, 120 
   const image = sheet.querySelector('img');
   const detail = root.querySelector('.chapter-actions a');
   const [previous, next] = root.querySelectorAll('.chapter-actions button');
-  const chapters = hybrid ? [['Opening', 244, 819], ['Capacity', 819, 1290], ['Research', 1300, 1712], ['Memory', 1720, 2160], ['Authority', 2170, 2580], ['Outcomes', 2590, 3510]] : [
+  const chapters = hybrid ? [['Opening', 244, 819], ['Capacity', 819, 1290], ['Research', 1300, 1712], ['Memory', 1720, 2160], ['Authority', 2170, 2580], ['Outcomes', 2590, 3510], ['Open questions', 3520, 4250]] : [
     ['Project setup',458], ['Strategy map',1726], ['Proof attempt',2994],
     ['Full verification',4262], ['Regulator',5254], ['Route choice',6246],
     ['Subprojects',7514], ['Connector',8230], ['Knowledge Bank',9498], ['Outcomes & stops',10766], ['Research decisions',12034],

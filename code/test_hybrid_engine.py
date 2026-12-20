@@ -387,6 +387,38 @@ class Institution(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(late["to"],["teacher"])
         self.assertIn("VERIFIED",late["text"])
 
+    async def test_checkpointed_mailbox_verifications_replay_and_deliver_once(self):
+        import qed_mailbox
+        dispatch.initialize(self.out,self.cfg)
+        owner=db.enqueue(self.out,"caller","investigation","human",{},target="researcher_j1")
+        owner.update(number=1,state="done",role="researcher")
+        db.save(self.out,owner)
+        params=dict(call_name="turn_researcher_j1_1")
+        with patch("hybrid_engine.private",side_effect=safe_stop.SafeStop()):
+            for name in ("first","second","first"):
+                slow={}
+                await qed_mailbox.answer(self.out,self.cfg,owner,params,
+                    f"verify --depends L1\nstatement: {name}\nproof: saved proof",name,slow)
+                self.assertEqual((await slow[name])["state"],"ready")
+        reviews=[j for j in db.rows(self.out) if j["kind"]=="verify"]
+        self.assertEqual(len(reviews),2)
+        # A second stop during the retry must leave the same job recoverable.
+        db.claim(self.out,reviews[0]["id"],self.cfg)
+        dispatch.initialize(self.out,self.cfg)
+        with patch("hybrid_engine.private",return_value=dict(verdict="VERIFIED")) as check:
+            for n,job in enumerate(reviews,2):
+                retry=db.claim(self.out,job["id"],self.cfg)
+                retry.update(number=n,sitting=1)
+                self.assertEqual(retry["data"]["depends"],"L1")
+                self.assertEqual(retry["data"]["proof"],"saved proof")
+                await engine.run_one(self.out,self.cfg,None,None,{},self.pipeline,retry)
+                engine.deliver_saved_review(self.out,retry)  # replay between Board post and receipt
+            self.assertEqual(check.await_count,2)
+        answers=[m for m in board.read_all(self.out) if m["context"].get("mailbox")]
+        self.assertEqual(len(answers),2)
+        self.assertTrue(all(m["to"]==["researcher_j1"] and "VERIFIED" in m["text"] for m in answers))
+        self.assertEqual(db.job(self.out,owner["id"])["state"],"done")
+
     async def test_volunteer(self):
         import hybrid_actions
         dispatch.initialize(self.out,self.cfg)

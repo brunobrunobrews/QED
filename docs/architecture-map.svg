@@ -1643,9 +1643,9 @@ svg:root{width:100%;height:auto}
 </g>
 <g id="part12">
 <rect x="33" y="13313" width="1496" height="669" rx="22" fill="#0d1b2c" stroke="#374b62"/>
-<text x="57" y="13368" font-size="30" font-weight="700" fill="#64dfcb">12　Methodologist · retrospective review</text>
+<text x="57" y="13368" font-size="30" font-weight="700" fill="#64dfcb">12　Methodologist · live advice and retrospective review</text>
 <a href="#index" xlink:href="#index"><text x="1394" y="13368" font-size="18" fill="#a8bbcf" font-weight="700">↑ Index</text></a>
-<text x="58" y="13406" font-size="18" fill="#aabdd4">All research modes · Project-local evidence · Separate from the proof and its verdict</text>
+<text x="58" y="13406" font-size="18" fill="#aabdd4">Live incidents → one Watcher → Board advice or PASS · Idle retrospective path below · Neither changes proof status</text>
 <g class="station" id="ME1"><title>ME1 · Observe</title><rect x="57" y="13442" width="400" height="202" rx="14" fill="#16263b" class="face" stroke="#374b62"/>
 <text x="79" y="13484" font-size="21" font-weight="700" fill="#87baff">ME1　Observe</text>
 <text x="79" y="13527" font-size="17" fill="#ccd8e8">Any agent can leave a process note.</text>

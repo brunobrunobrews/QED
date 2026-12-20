@@ -32,7 +32,7 @@ def guidance(out, db, read_only, full=False):
 # Each call carries one line per capability (shared/index); the full rules arrive on request.
 HELP = {"records": "shared/research_projects#record", "residency": "shared/residency",
         "knowledge": "shared/knowledge", "question": "shared/investigations#propose",
-        "messages": "collaboration/dialogue#guidance", "observe": "shared/observe",
+        "messages": "shared/dialogue#guidance", "observe": "shared/observe",
         "planning": "shared/planning#request", "verify": "shared/on_demand#verify",
         "adversarial": "shared/on_demand#adversarial", "investigate": "shared/investigations#orders"}
 
@@ -45,7 +45,7 @@ def help_text(out, db, read_only, topic, cfg=None):
     if topic == "tools":
         return guidance(out, db, read_only, full=True)
     if topic == "addresses":
-        return prompt_text.load("collaboration/addresses", assignments="(The directory is in your prompt.)")
+        return prompt_text.load("shared/addresses", assignments="(The directory is in your prompt.)")
     if topic in HELP:
         return prompt_text.load(HELP[topic])
     return "Unknown topic. Topics: tools, " + ", ".join(sorted([*HELP, "addresses"]))
@@ -202,7 +202,8 @@ async def call(runner, *args, read_only=False, **kwargs):
         if not read_only:
             response = research_projects.collect(out, sender or name or "agent", response, job.get("route") or "")
             response = investigations.collect(out, sender or name or "agent", name, response, job.get("route") or "")
-            response = knowledge.collect(out, name or "agent", response, address=sender, route=job.get("route"))
+            author = "literature_survey" if sender=="literature_survey" else name or "agent"
+            response = knowledge.collect(out, author, response, address=sender, route=job.get("route"))
         if decision and (update := re.fullmatch(r"```qed-progress\s*\n(.*?)\n```", (response or "").strip(), re.S)):
             try:
                 status = decision_inbox.progress(out,int(decision[1]),json.loads(update[1]))

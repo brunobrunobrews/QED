@@ -3,6 +3,7 @@ import { useBoard } from '../../Workspace';
 import { publicHandle, roleName } from '../roles';
 import { KnowledgeBank } from '../views/RoutesView';
 import { MathText } from './MathText';
+import { ResearchListSkeleton } from './Skeleton';
 import { Discuss } from './Discuss';
 import { ResearchInbox } from './Institution';
 
@@ -16,7 +17,7 @@ type Work = {
 type Seat = {seat:string;address:string;question:string};
 type Member = {id:string;label:string;current:boolean;root:boolean;live:boolean;mode:string;calls:number};
 type Snapshot = {
-  work:Work[];history:Work[];family:{limit:number;queued:number;calls:number;projects:Member[]};
+  work:Work[];history:Work[];family:{limit:number;queued:number;calls:number;communication?:{messenger:number;reply:number};communicationQueued?:number;projects:Member[]};
   pages:{id:string;seat:string;created:number}[];
   account?:{statement:string;stale:boolean;sources:string[];created:number};report?:string;
   deliveries:{message:number;target:string;state:string}[];
@@ -74,11 +75,15 @@ function useResearch<T>(id:string,key='',version=0) {
   return {data,error};
 }
 
-export function BoardThread({id,message}:{id:string;message:number}) {
+export function BoardThread({id,message,links=[]}:{id:string;message:number;links?:{kind:string;state:string}[]}) {
   const [open,show]=useState(false);
   const {setTarget,setReplyTo}=useBoard();
   return <details className="research-thread" onToggle={e=>show(e.currentTarget.open)}>
-    <summary>Discussion · M{message}</summary>
+    <summary>Discussion · M{message}
+      {links.some(l=>l.kind==='investigation') && <> · Investigations {links.filter(l=>l.kind==='investigation').length}</>}
+      {links.some(l=>l.state==='running') && <> · {links.filter(l=>l.state==='running').length} running</>}
+      {links.some(l=>l.kind==='connector') && <> · Connector findings {links.filter(l=>l.kind==='connector').length}</>}
+    </summary>
     {open && <Reading id={id} thread={message} contact={(from,n)=>{
       setTarget(from);
       if(n) setReplyTo({id:n,from});
@@ -94,6 +99,11 @@ function Reading({id,page,thread,contact}:{id:string;page?:string;thread?:number
   return <div className="rs-discussion">{data.map((m:any)=><div key={m.id}>
     <small>M{m.id} · {name(m.from)} {m.context?.progress && '· Progress'}</small>
     <MathText text={m.text} block />
+    {m.linkedWork?.map((w:any)=><details key={w.id} className="research-thread">
+      <summary>{w.number ? '#'+w.number+' · ' : ''}{w.kind==='connector'?'Connector · Advisory':w.seat+' · '+(labels[w.state]||w.state)}{w.report?' · Report M'+w.report:''}</summary>
+      {w.text && <MathText text={w.text} block />}
+      {w.answer && <MathText text={w.answer} block />}
+    </details>)}
     {contact && !['human','orchestrator'].includes(m.from) &&
       <button type="button" onClick={()=>contact(m.from,m.id)}>Reply on Board ↗</button>}
   </div>)}</div>;
@@ -200,7 +210,8 @@ export function Institution({project,refresh,openProject,onBoard}:{
         <h2>Research</h2><span className="rs-sub">{title}{state.hitl?' · '+(state.human.joined?(state.human.available?'Researcher':'Away'):'Director'):' · Auto'}</span>
       </div>
       {family && <div className="rs-capacity" title="Concurrent model calls across the parent and linked subprojects, from the latest activity reports. Waiting conversations release their slot.">
-        <div><b>{family.calls} / {family.limit}</b> active model calls across family <span>{family.queued} queued</span></div>
+        <div><b>{family.calls} / {family.limit}</b> research calls across family <span>{family.queued} queued</span></div>
+        {family.communication&&<div>Messenger {family.communication.messenger} / 1 · Direct replies {family.communication.reply} / 1 <span>{family.communicationQueued} queued</span></div>}
         <div className="rs-meter">{Array.from({length:family.limit},(_,i)=><i className={i<family.calls?'used':''} key={i}/>)}</div>
       </div>}
     </header>
@@ -225,7 +236,7 @@ export function Institution({project,refresh,openProject,onBoard}:{
           {filtered.slice(0,limit).map(w=><WorkRow key={w.id} item={w} id={id} running={running} contact={contact} deliveries={data!.deliveries}/>)}
           {filtered.length>limit && <button className="rs-morebtn" onClick={()=>more(limit+30)}>Show more · {filtered.length-limit} remaining</button>}
         </>}
-        {!data && !error && <p role="status" className="rs-empty">Reading the research journal…</p>}
+        {!data && !error && <ResearchListSkeleton />}
         {section==='People' && data && <People id={id} seats={seats} contact={contact} data={data}/>}
         {section==='Memory' && <div className="rs-memory">
           {data?.report && <details open><summary>Final research report</summary><MathText block text={data.report}/></details>}

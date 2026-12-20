@@ -75,6 +75,9 @@
 .qed-flow-tools [role=alert] { width: 100%; overflow-wrap: anywhere; }
 .qed-flow-usage { position: absolute; top: 54px; right: 12px; z-index: 55; font-size: 12px;
   width: min(320px, calc(100% - 24px)); max-height: calc(100% - 70px); overflow: auto; overflow-wrap: anywhere; }
+.qed-usage-tabs { display:flex; margin: 10px 0 6px; gap: 5px; }
+.qed-usage-tabs button { flex:1; padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; color:var(--text-dim); }
+.qed-usage-tabs button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
 .qed-flow-row { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
 .qed-flow-row span { display: block; color: var(--text-dim); }
 .qed-flow-row progress { width: 100%; height: 6px; accent-color: var(--accent); }
@@ -90,3 +93,15 @@
   .qed-flow-controls .glass-card { flex-wrap: wrap; gap: 6px; padding: 6px; }
   .qed-flow-controls .glass-card > .flex-1 { min-width: 100px; }
 }
+
+.qed-agent-flow {position:relative}
+.qed-action-log{position:absolute;z-index:60;right:.7rem;top:3.5rem;max-height:calc(100% - 4.5rem);width:min(24rem,94%);overflow:auto;overflow-wrap:anywhere;border-radius:.7rem;border:1px solid var(--border);background:var(--surface);color:var(--text);padding:1rem;font:13px/1.55 var(--font-mono)}
+.qed-action-log header{display:flex;justify-content:space-between;align-items:center}
+.qed-action-log input{width:100%;margin:.5rem 0;padding:.45rem;background:var(--bg);color:inherit;border:1px solid var(--border)}
+.qed-action-log details{border-top:1px solid var(--border);padding:.55rem 0}
+.qed-action-log summary{cursor:pointer}
+.qed-action-log b{display:block;color:var(--accent-text)}
+.qed-action-log small,.qed-action-log time{color:var(--text-secondary)}
+.qed-action-phase{float:right;border-radius:4px;padding:0 .4rem;background:var(--bg);color:var(--text-secondary);font-size:.88em}
+.qed-action-phase[data-phase=done],.qed-action-phase[data-phase=processed]{color:var(--accent-text)}
+.qed-action-phase[data-phase=failed]{color:#f77}

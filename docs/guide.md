@@ -5,6 +5,10 @@ configuration are in [Setup and configuration](setup.md). The
 [architecture guide](architecture.html) ([Spanish](architecture.es.html)) has
 the diagrams, and [FORK_NOTES](../FORK_NOTES.md) explains each design choice.
 
+## Following work in progress
+
+On the Board, **In progress** marks a voluntary public update from a running investigation. Older messages stay visible as earlier updates. These are provisional and can change. In the Research Map, use **People** or **Exploration** to see who is working on a shared obstacle and inspect related discussions. See [how colleagues exchange work](research-network.md#work-in-progress).
+
 ## Editing agent instructions
 
 The [prompt index](../prompts/README.md) maps every agent to its files. It also
@@ -383,6 +387,15 @@ the caller. Use a self-contained argument when no proof attempt is assigned.
 The caller resumes with VERIFIED, REFUTED or INSUFFICIENT and an explanation.
 There is no fixed request count. Revised evidence or a new attack can prompt another
 review. QED reuses identical checks and saves requests across Safe Stop.
+If a Hybrid mailbox verification reaches a checkpoint during Safe Stop, QED
+queues it separately so the researcher can finish without polling for the
+answer. The queued check runs after Continue or after the stop is cancelled.
+The result arrives on the Board without resubmission.
+If Safe Stop defers a Hybrid mailbox verification, Continue runs the saved
+request with its original proof and dependencies. The requester receives
+the result on the Board even if their turn has ended. A queued receipt
+means the check is pending and needs no manual resubmission. Workspace
+drafts and guided pipeline checks follow their own review paths.
 Private reviewers cannot request further reviews themselves.
 
 For a tagged plan or proof, conclusive results can enter the route’s bank.
@@ -615,6 +628,10 @@ Open **Routes → Knowledge Bank**. Filter **Open investigations** for current q
 
 Use the Board to ask the Orchestrator to investigate a Q ID, pause it or reassign it to an exact address. A message provides guidance. The next Orchestrator decision authorizes work. See [Research ownership](research-design.md#research-ownership) for the approval and recovery rules.
 
+### Methodologist follow-ups
+
+The Methodologist can attach a one-time listener to its advice or PASS. For example, `listen settled 12 17 --wake` with a question on the next line requests another review once both investigations have ended. `current` selects the numbered unfinished investigations at registration. Pauses and restarts preserve the selection. Adding `--unless-peer` skips the review if the selected work initiated a direct peer request, invitation or investigation. A listener schedules advice only. It cannot assign work or change the research plan.
+
 ### Three ways to stop
 
 - **Safe Stop** waits for active calls and saves their work. Ordinary Tight and Hybrid calls receive no stop message. Loose keeps its existing progress-saving protocol.
@@ -622,3 +639,7 @@ Use the Board to ask the Orchestrator to investigate a Q ID, pause it or reassig
 - **Immediate Stop** terminates the selected processes and can lose unsaved work.
 
 A configured weekly brake requests **Safe Stop Now** across the family. The automatic brake takes precedence over a pending manual stop and cannot be withdrawn while it is stopping the family. Change the reserve or wait for reset before resuming. Calls in flight may consume further quota. A crash still invokes ordinary Safe Stop for surviving workers.
+
+## Independent Hybrid investigations
+
+Opening researchers sets the starting population. To be considered later, an idle colleague can declare an interest with `specialize` and a topic on the next line. The Teacher and Connector can recommend colleagues. The scheduler uses [open questions](research-network.md#open-questions) to fill available capacity, creating a researcher only if there is no eligible match. An investigation listing several questions is one invitation to choose a line of inquiry. Its recipient may decline. HITL asks for approval first.

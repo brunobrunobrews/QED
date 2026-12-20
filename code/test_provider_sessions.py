@@ -59,21 +59,56 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         return await mr.run_model(provider,question,str(root or self.root),config,call_name=name,
                                   claude_opts=config[provider] if provider=="claude" else None,**kw)
 
+    async def test_edited_standing_questions_arrive_in_a_warm_session(self):
+        import hybrid_commands
+        import prompt_text
+        with agent_runner.activity(handle="teacher", address="teacher"):
+            async def send(n):
+                text = hybrid_commands.assemble("teacher", f"Update {n}", {"theorem": "Goal"}, "")
+                await self.call(f"turn_teacher_{n}", text)
+                return self.calls[-1][2]
+
+            original = prompt_text.standing("teacher")
+            self.assertEqual((await send(1)).count(original), 1)
+            self.assertNotIn(original, await send(2))
+            with patch.object(prompt_text, "standing", return_value=original + "\nWhat changed today?"):
+                self.assertEqual((await send(3)).count("What changed today?"), 1)
+            self.assertEqual(self.calls[0][1], self.calls[-1][0])
+
+    async def test_dynamic_effort_resumes_the_same_watcher(self):
+        role=dict(provider="codex",model="gpt-6.3-astra",reasoning_effort="xhigh")
+        cfg=dict(codex=dict(cli_path="codex",model=role["model"]))
+        for n,(level,expect) in enumerate([("routine","medium"),("deep","high"),("","xhigh")]):
+            with agent_runner.activity(handle="teacher", address="teacher", watch_level=level):
+                await mr.run_model_for_agent(role,"Check "+str(n),str(self.root),cfg,call_name="turn_teacher_"+str(n))
+                self.assertEqual(mr.run_codex_cli.call_args.args[1]["reasoning_effort"],expect)
+                self.assertEqual(self.calls[-1][0],self.calls[0][1] if n else "")
+
     async def test_providers_and_conversation_vs_interruption(self):
         for provider in ("claude","codex","gemini","agy"):
             with self.subTest(provider=provider),agent_runner.activity(handle="teacher",address="teacher"):
                 await self.call("hybrid_teacher_2","First",provider)
                 self.assertEqual(self.calls[-1][0],"")
+                question = "Whose interpretation or dissent is missing?"
+                if provider == "claude":
+                    self.assertIn(question, " ".join(mr._spawn_cli.call_args.args[0]))
+                else:
+                    self.assertIn(question, self.calls[-1][2])
                 sid=self.calls[-1][1]
                 self.assertFalse(mr._resume_load())
                 with patch.dict(mr._HB,switch_run="after-continue"):
                     await self.call("hybrid_teacher_7","Next question",provider)
-                self.assertEqual(self.calls[-1],(sid,sid,"Next question"))
+                self.assertEqual(self.calls[-1][:2], (sid, sid))
+                followup = self.calls[-1][2]
+                self.assertNotIn(question, followup)
+                self.assertEqual(followup.split("# Assigned task\n\n")[-1], "Next question")
                 self.failure="No conversation found for "+sid
                 await self.call("hybrid_teacher_8","New evidence",provider)
                 self.assertEqual(self.calls[-2][0],sid)
                 self.assertEqual(self.calls[-1][0],"")
                 self.assertIn("New evidence",self.calls[-1][2])
+                if provider != "claude":
+                    self.assertIn(question, self.calls[-1][2])
                 fresh=self.calls[-1][1]
                 self.assertNotEqual(fresh,sid)
                 await self.call("hybrid_teacher_9","Continue",provider)
@@ -132,7 +167,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("old",self.calls[-1][2])
             self.assertNotIn("Reference",self.calls[-1][2])
             self.assertIn("Next question",self.calls[-1][2])
-            self.assertIn("not repeated: Theorem; Prior; What answers it",self.calls[-1][2])
+            self.assertIn("not repeated: Shared guidance; Standing questions; Assigned task; Theorem; Prior; What answers it",self.calls[-1][2])
             self.assertTrue(self.calls[-1][2].endswith("b"))
             self.failure="Session not found"
             await self.call("hybrid_key_prover_j1_3",prompt("c"))

@@ -1,0 +1,90 @@
+/* Calm, theme-aware skeleton loaders respecting reduced motion */
+@keyframes qed-sk-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.sk-box {
+  display: block;
+  border-radius: 0.45rem;
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    var(--hover) 45%,
+    var(--surface-2) 90%
+  );
+  background-size: 220% 100%;
+  animation: qed-sk-shimmer 1.5s ease-in-out infinite;
+}
+
+.sk-pill {
+  border-radius: 999px;
+}
+
+.sk-circle {
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk-box { animation: none; }
+}
+:root[data-motion='off'] .sk-box {
+  animation: none;
+}
+
+.sk-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.sk-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.sk-card {
+  padding: 1rem 1.15rem;
+  border-radius: 0.9rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.sk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 0.85rem;
+}
+
+.sk-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+  padding: 1rem 1.25rem;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sk-topbar {
+  height: 3.3rem;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 1.2rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.sk-sb-item {
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.62rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}

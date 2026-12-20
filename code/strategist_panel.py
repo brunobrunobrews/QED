@@ -398,7 +398,7 @@ async def run_panel(
     ideas_path = ideas_file(out)
     synth_prompt = load_prompt_fn(
         prompts_dir,
-        "orchestrator/synthesis.md",
+        "tight/orchestrator/synthesis.md",
         count=n,
         mode=mode,
         problem_file=problem_file,

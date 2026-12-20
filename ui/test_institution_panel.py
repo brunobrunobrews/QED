@@ -29,6 +29,18 @@ class ResearchPanel(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code,200,response.body)
         return json.loads(response.body)
 
+    async def test_linked_work_public_only(self):
+        m=board.post(self.out,"strategist","Question",context=dict(thread="discussion"))
+        key="M"+str(m["id"])
+        j=db.enqueue(self.out,"test","investigation","strategist",dict(thread=key,question="Check X"),target="researcher")
+        w=db.enqueue(self.out,"watch","turn","orchestrator",dict(watch="connector"),target="connector")
+        db.save(self.out,dict(w,state="done",watch="connector",result=key+" precise citation"))
+        db.write(self.out,"insights/"+w["id"],dict(role="connector",statement="Published"))
+        db.save(self.out,dict(j,result="not a Board report"))
+        thread=panel.thread(self.out,str(m["id"]))
+        self.assertEqual({v["text"] for v in thread[0]["linkedWork"]},{"Check X","Published"})
+        self.assertNotIn("not a Board report",str(thread))
+
     async def test_state(self):
         row=db.enqueue(self.out,"job","turn","strategist",dict(question="Which proof?"),target="researcher_j1")
         check=db.enqueue(self.out,"check","verify","researcher_j1",dict(statement="Claim",proof="private evidence"),parent=row)

@@ -16,6 +16,8 @@ mechanism is worth keeping, with a small test that would teach us something even
 route fails. Ideation is independent: no convergence with peers, and no solving the theorem.
 The proposal has 3–5 concrete, genuinely distinct proof routes inspired by your lens (or, in `REFRAME` / `EXPAND` mode, routes that break the shared assumptions of failed attempts).
 
+Stop once the requested routes have a distinguishing test and a failure condition. Hand off the tests unexecuted and leave proof work to the team. If the sources rule out a route, name the obstruction and leave repairs to the team.
+
 The reply is Markdown covering, for each route:
 - **Name & family**
 - **Core idea & 3–5 step outline**

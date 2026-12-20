@@ -214,7 +214,7 @@ async def run_proof_writeup(
         )
         prompt = _load_prompt(
             prompts_dir,
-            "agents/proof_writeup.md",
+            "roles/proof_writeup.md",
             problem_file=problem_file,
             raw_proof_file=raw_file,
             deps_file=deps_file or "(none)",
@@ -257,7 +257,7 @@ async def run_proof_writeup(
         if passed:
             break
         repair_note = (
-            "\n" + prompt_text.load("agents/proof_writeup_revision", report_file=report_file) + "\n"
+            "\n" + prompt_text.load("roles/proof_writeup_revision", report_file=report_file) + "\n"
         )
 
     proof_out = os.path.join(output_dir, "proof.md")

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="3520" viewBox="0 0 1440 3520" role="img" aria-labelledby="title desc"><title id="title">QED · Hybrid research network</title><desc id="desc">From the Board to autonomous research, shared capacity, verification and return.</desc><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#82baff"/></marker></defs><rect width="1440" height="3520" fill="#091321"/><g font-family="Segoe UI, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="4260" viewBox="0 0 1440 4260" role="img" aria-labelledby="title desc"><title id="title">QED · Hybrid research network</title><desc id="desc">From the Board to autonomous research, shared capacity, verification and return.</desc><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#82baff"/></marker></defs><rect width="1440" height="4260" fill="#091321"/><g font-family="Segoe UI, sans-serif">
 <text x="48" y="63" font-size="20" fill="#6be2c9" font-weight="700">Q.E.D.    /    HYBRID                                      RESEARCH ARCHITECTURE     •     19 DEC 2026</text>
 <text x="45" y="136" font-size="52" fill="#f3f7fd" font-weight="700">A network of researchers</text>
 <text x="49" y="193" font-size="24" fill="#c4d6ec" font-weight="400">Follow a question across the family. Arrows indicate handoffs. Parallel activities share capacity.</text>
@@ -33,9 +33,9 @@
 <path d="M474 552h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
 <rect x="972" y="480" width="415" height="144" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
 <text x="990" y="513" font-size="22" fill="#e5bd79" font-weight="650">Independent reading</text>
-<text x="990" y="543" font-size="18" fill="#c4d6ec" font-weight="400">Fresh root readers see a frozen</text>
-<text x="990" y="565" font-size="18" fill="#c4d6ec" font-weight="400">packet alongside the Orchestrator,</text>
-<text x="990" y="587" font-size="18" fill="#c4d6ec" font-weight="400">independently by default.</text>
+<text x="990" y="543" font-size="18" fill="#c4d6ec" font-weight="400">Survey → Bank → Strategists.</text>
+<text x="990" y="565" font-size="18" fill="#c4d6ec" font-weight="400">Then peers and Orchestrator see</text>
+<text x="990" y="587" font-size="18" fill="#c4d6ec" font-weight="400">the results and choose their work.</text>
 <path d="M933 552h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
 <rect x="54" y="638" width="415" height="144" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
 <text x="72" y="671" font-size="22" fill="#82baff" font-weight="650">Private check</text>
@@ -242,9 +242,66 @@
 <path d="M474 3378h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
 <rect x="972" y="3283" width="415" height="191" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
 <text x="990" y="3316" font-size="22" fill="#e5bd79" font-weight="650">Methodologist</text>
-<text x="990" y="3346" font-size="18" fill="#c4d6ec" font-weight="400">Inspect handoffs, delays, repeated</text>
-<text x="990" y="3368" font-size="18" fill="#c4d6ec" font-weight="400">work and reuse. These are clues, never</text>
-<text x="990" y="3390" font-size="18" fill="#c4d6ec" font-weight="400">scores.</text>
+<text x="990" y="3346" font-size="18" fill="#c4d6ec" font-weight="400">Review every 10 investigations,</text>
+<text x="990" y="3368" font-size="18" fill="#c4d6ec" font-weight="400">on incidents or listener alerts.</text>
+<text x="990" y="3390" font-size="18" fill="#c4d6ec" font-weight="400">Safe Stop Now for serious anomalies.</text>
 <path d="M933 3378h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
 </g>
-</g></svg>
+</g><g transform="translate(100 3520)"><g id="initiative" font-family="Segoe UI, sans-serif">
+<text x="54" y="48" fill="#6be2c9" font-size="19" font-weight="700">HYBRID   /   INDEPENDENT EXPLORATION</text>
+<text x="54" y="94" fill="#f4f8ff" font-size="32" font-weight="600">How an open question reaches an idle colleague</text>
+<g transform="translate(54 130)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#82baff" stroke-opacity=".64"/><text x="17" y="34" fill="#82baff" font-size="19" font-weight="650">01  Public sources</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">Open Board questions, discussions</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">and Bank findings. Group shared</text>
+<text x="17" y="118" fill="#d3deee" font-size="16">dependencies where known.</text>
+</g>
+<g transform="translate(446 130)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#82baff" stroke-opacity=".64"/><text x="17" y="34" fill="#82baff" font-size="19" font-weight="650">02  A free research slot</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">Human work, checks and resumes</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">go first. Draw lots for the last slot</text>
+<text x="17" y="118" fill="#d3deee" font-size="16">against a new central investigation.</text>
+</g>
+<g transform="translate(838 130)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#82baff" stroke-opacity=".64"/><text x="17" y="34" fill="#82baff" font-size="19" font-weight="650">03  A varied sample</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">Up to four leads per slot. Different</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">agents get disjoint samples. Skip</text>
+<text x="17" y="118" fill="#d3deee" font-size="16">active or already exposed work.</text>
+</g>
+<g transform="translate(54 332)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#6be2c9" stroke-opacity=".64"/><text x="17" y="34" fill="#6be2c9" font-size="19" font-weight="650">06  One research turn</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">Choose, combine, reframe or pass.</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">Share a live obstacle or experiment.</text>
+<text x="17" y="118" fill="#d3deee" font-size="16">Peers can reply or introduce others.</text>
+</g>
+<g transform="translate(446 332)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#6be2c9" stroke-opacity=".64"/><text x="17" y="34" fill="#6be2c9" font-size="19" font-weight="650">05  Select a colleague</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">First an idle referral, then matching</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">interests, then a fresh researcher.</text>
+<text x="17" y="118" fill="#d3deee" font-size="16">Randomize ties. HITL can decline.</text>
+</g>
+<g transform="translate(838 332)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#6be2c9" stroke-opacity=".64"/><text x="17" y="34" fill="#6be2c9" font-size="19" font-weight="650">04  Advice on existing calls</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">Teacher and Connector may refer</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">colleagues. Preserve Watcher duties</text>
+<text x="17" y="118" fill="#d3deee" font-size="16">and independent reviewer isolation.</text>
+</g>
+<g transform="translate(54 534)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#ffcf83" stroke-opacity=".64"/><text x="17" y="34" fill="#ffcf83" font-size="19" font-weight="650">07  Share the result</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">Public exchanges form discussions.</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">Joining is voluntary. Verification</text>
+<text x="17" y="118" fill="#d3deee" font-size="16">remains independent.</text>
+</g>
+<g transform="translate(446 534)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#ffcf83" stroke-opacity=".64"/><text x="17" y="34" fill="#ffcf83" font-size="19" font-weight="650">08  Keep the history</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">Release unused leads. OPEN returns</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">with a report. PASS stays private.</text>
+<text x="17" y="118" fill="#d3deee" font-size="16">RESOLVED retires this revision.</text>
+</g>
+<g transform="translate(838 534)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#ffcf83" stroke-opacity=".64"/><text x="17" y="34" fill="#ffcf83" font-size="19" font-weight="650">09  Consider again</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">After two attempts, wait for a match</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">or a change. Methodologist traces</text>
+<text x="17" y="118" fill="#d3deee" font-size="16">how peers use each other’s work.</text>
+</g>
+<path d="M407 205h33" stroke="#82baff" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+<path d="M799 205h33" stroke="#82baff" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+<path d="M1012 285v41" stroke="#82baff" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+<path d="M833 407h-33" stroke="#82baff" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+<path d="M441 407h-33" stroke="#82baff" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+<path d="M228 487v41" stroke="#82baff" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+<path d="M407 609h33" stroke="#82baff" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+<path d="M799 609h33" stroke="#82baff" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+<path d="M1186 609h28V112H228v14" stroke="#6be2c9" stroke-dasharray="6 6" stroke-width="2" fill="none" marker-end="url(#arr)"/></g></g>
+</svg>

@@ -58,7 +58,7 @@ function Harness() {
   return (
     <ThemeContext.Provider value={{ theme, change }}>
       <DraftContext.Provider value={draft}>
-        <Workspace key={session.project?.meta.id ?? 'home'}>
+        <Workspace key={session.project?.meta?.id ?? 'home'}>
           {theme === 'eva' ? <EvaApp session={session}/> : <App session={session}/>}
         </Workspace>
       </DraftContext.Provider>

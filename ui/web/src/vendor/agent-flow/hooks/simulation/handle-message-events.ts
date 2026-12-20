@@ -1,12 +1,13 @@
 import type { ContextBreakdown } from '../../lib/agent-types'
 import type { ConversationMessage } from './types'
 import { appendConversation, asString, asNumber, LABEL_LEN_NAME, LABEL_LEN_TASK, LABEL_LEN_BUBBLE, MAX_BUBBLES } from './types'
-import type { MutableEventState } from './process-event'
+import type { MutableEventState, ProcessEventContext } from './process-event'
 
 export function handleMessage(
   payload: Record<string, unknown>,
   currentTime: number,
   state: MutableEventState,
+  ctx?: ProcessEventContext,
 ): void {
   const agentName = asString(payload.agent)
   const content = asString(payload.content)
@@ -54,7 +55,7 @@ export function handleMessage(
     }
   }
 
-  appendConversation(state.conversations, agentName, { type: msgType, content, timestamp: currentTime })
+  appendConversation(state.conversations, agentName, { type: msgType, content, timestamp: currentTime }, Boolean(ctx?.bulkReplay))
 }
 
 export function handleContextUpdate(

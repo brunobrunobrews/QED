@@ -1,0 +1,364 @@
+"""Blind verification, independent strategist readings, and whole-proof acceptance.
+
+Layer 2 (hybrid): imports store/* and core review helpers only (zero Tight/Loose imports).
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import re
+import tempfile
+
+import agent_runner
+import knowledge
+import lemma_bank as bank
+import private_review
+import prompt_text
+import proof_writeup
+import roles
+import settings
+from store import jobs as db
+from store import map as research_map
+from store import records as evidence
+import strategist_panel
+import subprojects as sp
+
+UNFOLLOWED = re.compile(r"^[ \t>*-]*CANNOT FOLLOW:.*$", re.M)
+
+
+def accepted(report: str | None) -> bool:
+    """A pass accepts only with an explicit PASS and no step left unfollowed."""
+    return proof_writeup.parse_verdict(report) and not UNFOLLOWED.search(report or "")
+
+
+async def independent(out, cfg, tracker, number, seat):
+    """An independent reading uses a Harness-built packet, never an Orchestrator-written brief."""
+    lenses = strategist_panel.lenses_for_count(settings.strategist_count(out, cfg))
+    if type(seat) is not int or not 1 <= seat <= len(lenses):
+        return {"error": f"Choose one enabled Strategist seat, 1 to {len(lenses)}."}
+    lens, perspective = lenses[seat - 1]
+    facts = []
+    for entry in bank.load(str(out)):
+        if entry.get("status") != "verified" or entry.get("kind") not in ("lemma", "partial", "counterexample"):
+            continue
+        facts.append(dict(kind=entry["kind"], scope=entry.get("scope"), statement=entry["statement"]))
+    packet = dict(
+        independent=True,
+        theorem=sp.read(Path(out, "problem.tex")),
+        lens=lens,
+        perspective=perspective,
+        established=facts,
+        knowledge_bank=knowledge.strategy_reading(out),
+    )
+    result = await private_review.ask(
+        out,
+        cfg,
+        tracker,
+        f"idea{seat}",
+        prompt_text.load("shared/planning#independent"),
+        packet,
+    )
+    if "phenomenon" in result:
+        record = dict(
+            assignment=dict(kind="independent", agent=f"strategist_{seat}", question=result["phenomenon"]),
+            status="done",
+            result=result,
+        )
+        sp.write(knowledge.folder(out) / f"finding-independent-{number}.json", record)
+    return result
+
+
+async def verify_proof(out, cfg, tracker, prompts, opts, proof, folder, number):
+    """Accept the literal submitted proof via structural + detailed blind verification passes,
+    one escalated re-run when a verifier cannot follow a step, and any confirmation passes."""
+    if not isinstance(proof, str) or not proof.strip():
+        return False, "Supply a complete standalone proof."
+    escalate = roles.escalation_override(cfg)
+    stronger = {k: v for k, v in (escalate or {}).items() if k != "tier_name"}
+    cascade = (cfg.get("decomposition") or {}).get("verification_cascade") or {}
+    passes = max(1, int(cascade.get("confirm_passes", 1) or 1))
+    reports = {}
+    with tempfile.TemporaryDirectory(prefix="qed-candidate-") as tmp:
+        root = Path(tmp)
+        for rel in ("problem.tex", "human_help/additional_verify_rule_global.md"):
+            text = sp.read(Path(out, rel))
+            if text:
+                (root / rel).parent.mkdir(exist_ok=True)
+                (root / rel).write_text(text, "utf8")
+        candidate = root / "candidate.md"
+        candidate.write_text(proof, "utf8")
+        problem = sp.read(root / "problem.tex")
+        rules = sp.read(root / "human_help/additional_verify_rule_global.md") or ""
+
+        async def structural(name, role_extra, instructions):
+            role = {**roles.agent(cfg, "structural_verifier"), **role_extra}
+            prompt = prompt_text.load("roles/structural_verifier", problem=problem, proof=proof)
+            run_opts = (
+                proof_writeup.claude_opts_for_role(cfg, role, tmp) if role.get("provider") == "claude" else opts
+            )
+            return (
+                await agent_runner.call(
+                    agent_role_cfg=role,
+                    prompt=prompt,
+                    working_dir=tmp,
+                    config=cfg,
+                    claude_opts=run_opts,
+                    tracker=tracker,
+                    call_name=name,
+                    instructions="\n\n".join(t for t in (rules, instructions) if t) or None,
+                )
+                or ""
+            )
+
+        async def detailed(name, role_extra, instructions):
+            _, report = await proof_writeup.run_independent_verifier(
+                output_dir=tmp,
+                problem_file=str(root / "problem.tex"),
+                proof_file=str(candidate),
+                report_file=str(root / f"{name}.md"),
+                prompts_dir=prompts,
+                config=cfg,
+                claude_opts=opts,
+                role_cfg={**roles.agent(cfg, "detailed_verifier"), **role_extra},
+                tracker=tracker,
+                call_name=name,
+                instructions=instructions or None,
+            )
+            return report
+
+        async def confirm(run, name):
+            report = await run(name, {}, prompt_text.load("roles/verification#unclear") if escalate else "")
+            sp.write(folder / f"review-{number}-{name}.json", dict(stage=name, report=report, proof=proof))
+            lost = UNFOLLOWED.findall(report or "")
+            if escalate and lost:
+                report = await run(
+                    name + "_escalated",
+                    stronger,
+                    prompt_text.load("tight/escalation_verifier", messages="\n".join(lost)),
+                )
+            return report
+
+        reports["structural"] = await confirm(structural, "easy_path_structural")
+        ok = accepted(reports["structural"])
+        if ok:
+            reports["detailed"] = await confirm(detailed, "easy_path_verify")
+            ok = accepted(reports["detailed"])
+        for i in range(2, passes + 1) if ok else ():
+            reports[f"confirm_{i}"] = await confirm(detailed, f"easy_path_confirm_{i}")
+            ok = accepted(reports[f"confirm_{i}"])
+            if not ok:
+                break
+        if candidate.read_text("utf8") != proof or sp.read(root / "problem.tex") != sp.read(Path(out, "problem.tex")):
+            return False, "Verification inputs changed. Submit again."
+    report = list(reports.values())[-1]
+    for stage, content in reports.items():
+        evidence.record_review(
+            out, problem, proof, {}, "PASS" if accepted(content) else "UNRESOLVED", content, scope=stage
+        )
+    sp.write(folder / f"verification-{number}.json", dict(proof=proof, report=report, passed=ok, reports=reports))
+    if ok:
+        return ok, report
+    return ok, "\n\n---\n\n".join(
+        f"# {kind.replace('_', ' ').capitalize()} verification\n\n{text}" for kind, text in reports.items()
+    )
+
+
+def _extract_fields(note, *keys):
+    if not isinstance(note, dict):
+        return []
+    return [note[k].strip() for k in keys if isinstance(note.get(k), str) and note[k].strip()]
+
+
+async def verify_source(out, cfg, tracker, source: str):
+    """Independently verify one local proposed Bank record or research note."""
+    if not settings.bank(cfg)["enabled"] or not settings.bank(cfg)["independent_verify"]:
+        return {"error": "Independent lemma verification is disabled."}
+    root = Path(out).resolve()
+    if not isinstance(source, str) or not source.startswith(root.name + "/"):
+        return {"error": "Check a local record. Restate sibling results locally first."}
+
+    def current():
+        return next((r for r in knowledge.records(root, local=True) if r["id"] == source), None)
+
+    entry = current()
+    if not entry:
+        return {"error": "Unknown source."}
+    deps = {}
+    candidate = None
+    note = None
+    path = None
+    if (
+        entry["kind"] in ("question", "finding", "observation", "conjecture", "technique", "negative_result", "counterexample")
+        and "/note-" in source
+    ):
+        note = entry["statement"]
+        if len(_extract_fields(note, "conditions", "claim", "evidence")) != 3:
+            return {"error": "Supply a precise claim with assumptions and evidence."}
+        statement = note["conditions"] + "\n" + note["claim"]
+        proof = note["evidence"]
+        for existing in bank.load(str(root)):
+            if (
+                existing["source"].get("step") == source
+                and existing["statement"] == statement
+                and existing.get("independent", {}).get("evidence") == proof
+                and existing["status"] in ("verified", "refuted")
+            ):
+                return dict(
+                    source=source,
+                    verdict=existing["status"].upper(),
+                    bank_id=existing["id"],
+                    reason=existing["independent"]["reason"],
+                )
+    elif entry["kind"] in ("partial", "lemma", "counterexample") and entry["status"] == "proposed":
+        candidate = bank.get(str(root), source.split("/", 1)[1])
+        if not candidate:
+            return {"error": "Candidate withdrawn."}
+        statement = candidate["statement"]
+        for lid in candidate.get("depends", []):
+            dep = bank.get(str(root), lid)
+            if not dep or dep["status"] != "verified":
+                return {"error": "Unverified dependency."}
+            deps[lid] = dep["statement"]
+        path = bank.source_file(str(root), candidate)
+        if not path or not Path(path).is_file() or not Path(path).resolve().is_relative_to(root):
+            return {"error": "No local evidence file. Request a self-contained finding."}
+        proof = sp.read(Path(path))
+    else:
+        return {"error": "This record is not a proposed mathematical result."}
+    if not proof:
+        return {"error": "Missing evidence."}
+    verdict, reason = await private_review.check_claim(str(root), cfg, tracker, statement, proof, deps)
+    if current() != entry or (candidate is not None and sp.read(Path(path)) != proof):
+        return {"error": "The source changed. Reassess before checking again."}
+    result = dict(source=source, verdict=verdict, reason=reason)
+    if verdict in ("VERIFIED", "REFUTED"):
+        if candidate is None:
+            candidate = bank.add(
+                str(root),
+                "teacher",
+                statement,
+                0,
+                0,
+                0,
+                step=source,
+                scope="general",
+                kind="counterexample" if (note or {}).get("category") == "counterexample" else "lemma",
+            )
+        if candidate["statement"] != statement or not bank.independent_result(
+            str(root), candidate, verdict, reason, proof, deps
+        ):
+            return {"error": "Existing decision or dependency changed. Inspect the current Bank."}
+        result["bank_id"] = candidate["id"]
+    return result
+
+
+async def verify_claim(out, cfg, tracker, data):
+    """Verify a self-contained claim + proof, a local Bank ID, or a visible family Bank ID."""
+    if not settings.bank(cfg)["enabled"] or not settings.bank(cfg)["independent_verify"]:
+        return {"error": "Independent verification is disabled."}
+    if data.get("args"):
+        source = data["args"][0]
+        if "/" not in source:
+            source = Path(out).name + "/" + source
+        base, _, version = source.partition("@")
+        if not base.startswith(Path(out).name + "/"):
+            other, item, packet = evidence.copy_record(out, base)
+            stamp = evidence.revision(item)
+            if version and stamp != version:
+                raise ValueError("That family revision is stale.")
+            prior = bank.load(out)
+            answer = await verify_claim(out, cfg, tracker, packet)
+            local = answer.get("bank_id")
+            if local and not any(v["id"] == local and v["status"] == "verified" for v in prior):
+                k = db.key(local, base, stamp)
+                db.write(
+                    out,
+                    "copies/" + k,
+                    dict(key=k, source=base, revision=stamp, local=local, local_revision=answer["revision"]),
+                )
+                evidence.reconcile_copies(out)
+                if db.read(out, "copies/" + k).get("stale"):
+                    return {"verdict": "UNRESOLVED", "reason": "Family source changed during review."}
+            return answer
+        if version:
+            entry = bank.get(out, base.split("/", 1)[-1])
+            if not entry or evidence.revision(entry) != version:
+                return {"error": "That revision is no longer current."}
+        return await verify_source(out, cfg, tracker, base)
+    claim, proof = data.get("statement"), data.get("proof")
+    if not claim or not proof:
+        raise ValueError("verify needs statement: and proof: or a Bank ID.")
+    ids = [v.strip().upper() for v in data.get("depends", "").split(",") if v.strip()]
+    before = {d: bank.get(out, d) for d in ids}
+    if any(not v or v["status"] != "verified" or v["kind"] == "failed_approach" for v in before.values()):
+        raise ValueError("Every prerequisite must be a verified Bank result.")
+    deps = {k: v["statement"] for k, v in before.items()}
+    verdict, reason = await private_review.check_claim(out, cfg, tracker, claim, proof, deps)
+    if any(before[k] != bank.get(out, k) for k in ids):
+        return {"verdict": "UNRESOLVED", "reason": "Prerequisite changed during review."}
+    item = bank.add(out, "detailed_verifier", claim, 0, 0, 0, scope="general", depends=ids)
+    if item["statement"] != claim or item.get("depends") != ids:
+        return {"verdict": "UNRESOLVED", "reason": "A similar record has different assumptions."}
+    if item["status"] == "proposed":
+        bank.independent_result(out, item, verdict, reason, proof, deps)
+    elif verdict == "REFUTED" and item["status"] == "verified":
+        with bank._lock(out):
+            entries = bank.load(out)
+            for old in entries:
+                if old == item:
+                    evidence.archive(out, old)
+                    old.update(
+                        status="refuted",
+                        note=reason,
+                        independent=dict(evidence=proof, reason=reason, dependencies=deps),
+                    )
+                    bank._demote_dependents(entries, old["id"])
+                    bank._save(out, entries)
+                    break
+    current = bank.get(out, item["id"])
+    return dict(
+        bank_id=item["id"],
+        revision=evidence.archive(out, current),
+        status=current["status"],
+        verdict=verdict,
+        reason=reason,
+    )
+
+
+async def private_check(out, cfg, tracker, n, kind, d, *, ask_fn=None, assemble_fn=None):
+    """Run a private check (verify, adversarial, strategize, decompose, or literature)."""
+    if kind == "verify":
+        if d.get("args") and d["args"][0].startswith("R"):
+            if not settings.bank(cfg)["enabled"] or not settings.bank(cfg)["independent_verify"]:
+                raise ValueError("Independent review is disabled.")
+            rid = d["args"][0]
+            arg = next((a for a in research_map.graph(out)["arguments"] if a["id"] == rid and a["current"]), None)
+            if not arg:
+                raise ValueError("Unknown or stale implication.")
+            verdict, reason = await private_review.check_claim(out, cfg, tracker, arg["statement"], arg["proof"], {})
+            review = dict(verdict=verdict, reason=reason, id=rid)
+            db.write(out, "argument-checks/" + db.key(rid), review)
+            return review
+        return await verify_claim(out, cfg, tracker, d)
+    if kind == "adversarial":
+        if not settings.research(cfg, out)["adversarial"]:
+            raise ValueError("Adversarial review disabled.")
+        return await private_review.challenge(dict(working_dir=out, config=cfg, tracker=tracker), d)
+    if kind == "strategize" and d.get("independent"):
+        return await independent(out, cfg, tracker, n, d.get("seat", 1))
+    if kind in ("strategize", "decompose"):
+        return await private_review.plan(out, cfg, tracker, kind, d)
+    if not d.get("question"):
+        raise ValueError("Supply question: and context:.")
+    role = "literature_survey"
+    if ask_fn is None or assemble_fn is None:
+        raise ValueError("Literature consultation requires a live ask runner.")
+    response = await ask_fn(
+        out,
+        cfg,
+        tracker,
+        role,
+        f"turn_literature_survey_{n}",
+        assemble_fn(role, d["question"], d, prompt_text.load("hybrid/questions#sources")),
+        d["question"],
+    )
+    return knowledge.record_literature(out, response, source=f"Literature consultation {n}", question=d["question"])

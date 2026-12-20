@@ -7,6 +7,8 @@ Your own proposal: `<<own_file>>`
 Peer proposals to review:
 <<peer_files>>
 
+Stop when you have identified the material strengths, risks and decisive checks for the supplied proposals. Hand those checks back to the team. Do not pursue a proof or a replacement route yourself.
+
 The reply is a crisp Markdown critique of the supplied proposals, covering:
 1. **Endorsements:** Which peer routes look strongest and why?
 2. **Challenges & hidden assumptions:** Which routes rely on dubious claims, circularity, or unstated assumptions? What concrete counterexample or obstruction threatens them?

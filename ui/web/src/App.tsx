@@ -11,6 +11,7 @@ import { api } from './lib/api';
 import { useSlidingPill } from './lib/useSlidingPill';
 import { Accordion } from './lib/components/Accordion';
 import { MathText } from './lib/components/MathText';
+import { SidebarListSkeleton, WorkspaceSkeleton } from './lib/components/Skeleton';
 import { ComposerDock, type ComposerDockHandle } from './lib/components/ComposerDock';
 import { OverviewView } from './lib/views/OverviewView';
 import { RoutesView } from './lib/views/RoutesView';
@@ -48,7 +49,7 @@ function statusTone(stt: string): string {
 
 export default function App({session}: {session: HarnessSession}) {
   const {
-    projectsList, activeId, setActiveId, activeIdRef, project, setProject, defaults, prefs, ready,
+    projectsList, listLoaded, activeId, setActiveId, activeIdRef, project, setProject, loadingProject, defaults, prefs, ready,
     screen, setScreen, lens, setLens, search, setSearch, filter, setFilter, inboxOpen, setInboxOpen,
     titleDraft, setTitleDraft, pauseExtra, setPauseExtra, inboxReplies, setInboxReplies,
     draftPrompt, setDraftPrompt, refreshList, refreshProject, refreshDefaults, openProject, updatePrefs,
@@ -63,6 +64,11 @@ export default function App({session}: {session: HarnessSession}) {
   const composerRef = useRef<ComposerDockHandle | null>(null);
   const institution = project?.controls?.institution;
   const showResearch = !!institution;
+  const showRoutes = !(project?.meta?.harness_mode === 'hybrid' && !project?.routes?.has_map);
+  const visibleLenses = useMemo(
+    () => LENSES.filter((item) => (item.id !== 'research' || showResearch) && (item.id !== 'routes' || showRoutes)),
+    [showResearch, showRoutes],
+  );
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
   const filterPillRef = useSlidingPill(filter);
   const lensPillRef = useSlidingPill(screen === 'workspace' ? lens : '');
@@ -89,10 +95,10 @@ export default function App({session}: {session: HarnessSession}) {
         e.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
-      } else if (activeIdRef.current && e.key >= '1' && e.key <= String(LENSES.length - (showResearch ? 0 : 1))) {
+      } else if (activeIdRef.current && e.key >= '1' && e.key <= String(visibleLenses.length)) {
         e.preventDefault();
         setScreen('workspace');
-        setLens(LENSES[Number(e.key) - 1].id);
+        setLens(visibleLenses[Number(e.key) - 1].id);
       } else if (activeIdRef.current && e.key === ',') {
         e.preventDefault();
         setScreen((s) => (s === 'settings' ? 'workspace' : 'settings'));
@@ -107,7 +113,7 @@ export default function App({session}: {session: HarnessSession}) {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('click', onClick);
     };
-  }, [showResearch]);
+  }, [visibleLenses]);
 
   const filteredProjects = useMemo(
     () =>
@@ -216,7 +222,9 @@ export default function App({session}: {session: HarnessSession}) {
 
           <div className="sb-cap">Projects</div>
           <div className={`sb-list${activeId ? ' has-active' : ''}`}>
-            {!filteredProjects.length ? (
+            {!listLoaded ? (
+              <SidebarListSkeleton />
+            ) : !filteredProjects.length ? (
               <div className="sb-empty">{search || filter !== 'all' ? 'No projects match.' : 'No projects yet.'}</div>
             ) : (
               filteredProjects.map((p) => {
@@ -278,6 +286,8 @@ export default function App({session}: {session: HarnessSession}) {
                 onOpenProject={openProject}
               />
             </div>
+          ) : activeId && (!project || loadingProject) ? (
+            <WorkspaceSkeleton title={projectsList.find((p) => p.id === activeId)?.name} />
           ) : !activeId || !project ? (
             <>
               <div className="hero-wrap">
@@ -366,7 +376,7 @@ export default function App({session}: {session: HarnessSession}) {
 
                 <nav className="tb-center" aria-label="Workspace views">
                   <div className="seg-track" ref={lensPillRef}>
-                    {LENSES.map((item, i) => (item.id !== "research" || showResearch) && (
+                    {visibleLenses.map((item, i) => (
                       <button
                         key={item.id}
                         type="button"

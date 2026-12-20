@@ -34,9 +34,9 @@ def specialties(cfg, out):
             continue
         if handle.startswith("strategist_"):
             name, focus = lenses[int(handle[-1]) - 1]
-            result[handle] = prompt_text.load("agents/roles#strategist", lens=name, focus=focus)
+            result[handle] = prompt_text.load("roles/roles#strategist", lens=name, focus=focus)
         else:
-            result[handle] = prompt_text.load("agents/roles#" + handle)
+            result[handle] = prompt_text.load("roles/roles#" + handle)
     return result
 
 
@@ -46,24 +46,24 @@ def recipients(out, cfg, full=False):
     jobs = specialties(cfg, out)
     rows = []
     for handle in roles:
-        what = prompt_text.load("collaboration/dialogue#orchestrator") if handle == "strategist" else jobs[handle]
+        what = prompt_text.load("shared/dialogue#orchestrator") if handle == "strategist" else jobs[handle]
         first = re.split(r"(?<=\.)\s", " ".join(what.split()), maxsplit=1)[0]
         rows.append("- @" + board.public_handle(handle) + "\n  " + first)
     if not full:
         return prompt_text.load("shared/index#recipients",
                                 recipients=", ".join("@" + board.public_handle(h) for h in roles))
-    return prompt_text.load("collaboration/dialogue#recipients", recipients="\n".join(rows))
+    return prompt_text.load("shared/dialogue#recipients", recipients="\n".join(rows))
 
 
 def guidance(out, sender, cfg=None, *, private=False, hybrid_decision=False, live=False):
-    key = "collaboration/dialogue#private" if private else "shared/index#messages"
+    key = "shared/dialogue#private" if private else "shared/index#messages"
     if hybrid_decision:
-        key = "collaboration/dialogue#hybrid"
+        key = "shared/dialogue#hybrid"
     hints = "" if live else "\n" + prompt_text.load(key) + "\n"  # the mailbox text covers messages
     if not hybrid_decision:
         hints += recipients(out, cfg, full=private) + "\n"  # private calls have no help lookup
     if board.base_handle(sender) == "strategist":
-        hints += prompt_text.load("collaboration/dialogue#interview") + "\n"
+        hints += prompt_text.load("shared/dialogue#interview") + "\n"
     return hints + "Your address: @" + board.public_handle(sender) + "\n"
 
 
@@ -171,13 +171,13 @@ async def discuss(out, cfg, tracker, sender, kind, data, source, runner=None):
             section = "answer"
             if kind == "pollinate":
                 section = "pollinate" if i else "open_exchange"
-            task = prompt_text.load("collaboration/dialogue#" + section)
+            task = prompt_text.load("shared/dialogue#" + section)
             payload = dict(theorem=sp.read(Path(out, "problem.tex")), question=question,
                            sender=board.public_handle(sender), participant=context(out, target), conversation=steps,
                            participants=assignment_directory.describe(out, only={sender, *attendees}),
                            specialty=specialties(cfg, out).get(role, "Orchestrator"),
                            sources=knowledge.search(out, question, limit=3, evidence=False) if question else [])
-            instructions = prompt_text.load("collaboration/dialogue#participant", target=board.public_handle(target), kind=kind, task=task)
+            instructions = prompt_text.load("shared/dialogue#participant", target=board.public_handle(target), kind=kind, task=task)
             instructions += "\n" + prompt_text.load("shared/observe")
             import provider_sessions
             with agent_runner.activity(handle=role, address=target, mode=kind, task=kind.upper() + " · @" + target,

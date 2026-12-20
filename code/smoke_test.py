@@ -111,10 +111,10 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     # -------------------------------------------------------
     print("\n=== Test 1: Prompt files ===")
     prompt_files = [
-        "agents/literature_survey.md",
-        "agents/proof_summary.md",
+        "roles/literature_survey.md",
+        "roles/proof_summary.md",
         "loose/loose_prover.md",
-        "agents/proof_writeup.md",
+        "roles/proof_writeup.md",
         "loose/loose_verifier.md",
     ]
     for pf in prompt_files:
@@ -123,9 +123,9 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
 
     # Decomposition & strategist panel prompts
     decomposition_prompt_files = [
-        "orchestrator/family.md",
-        "orchestrator/tight_pipeline.md",
-        "agents/roles.md",
+        "tight/orchestrator/family.md",
+        "tight/orchestrator/tight_pipeline.md",
+        "roles/roles.md",
         "tight/decomposer.md",
         "tight/strategy_judge.md",
         "tight/detail_prover.md",
@@ -134,10 +134,10 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
         "tight/regulator.md",
         "tight/structural_verifier.md",
         "tight/detailed_verifier.md",
-        "orchestrator/map.md",
+        "tight/orchestrator/map.md",
         "tight/strategist_ideate.md",
         "tight/strategist_critique.md",
-        "orchestrator/synthesis.md",
+        "tight/orchestrator/synthesis.md",
     ]
     for pf in decomposition_prompt_files:
         exists = os.path.exists(os.path.join(prompts_dir, pf))
@@ -158,7 +158,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     print("\n=== Test 3: Prompt loading ===")
     try:
         prompt = load_prompt(
-            prompts_dir, "agents/literature_survey.md",
+            prompts_dir, "roles/literature_survey.md",
             problem_file="/tmp/test_problem.tex",
             related_info_dir="/tmp/test_output/related_info",
             output_dir="/tmp/test_output",
@@ -171,7 +171,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
 
     try:
         prompt = load_prompt(
-            prompts_dir, "agents/proof_summary.md",
+            prompts_dir, "roles/proof_summary.md",
             output_dir="/tmp/test_output",
             outcome="PASS",
             total_attempts=2,

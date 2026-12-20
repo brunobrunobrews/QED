@@ -41,10 +41,10 @@ from model_runner import (CLAUDE_MODEL, claude_cli_flags, claude_environment, cl
                           make_claude_options, parse_codex_result, parse_gemini_result,
                           resolve_agent_provider_config, run_codex_cli, run_gemini_cli)
 
-PROMPT_JUDGE = os.path.join(REPO_ROOT, "prompts", "standalone", "judge.md")
-PROMPT_STRUCTURAL = os.path.join(REPO_ROOT, "prompts", "standalone", "structural_verifier.md")
-PROMPT_DETAILED = os.path.join(REPO_ROOT, "prompts", "standalone", "detailed_verifier.md")
-PROMPT_CHECK_PROBLEM = os.path.join(REPO_ROOT, "prompts", "standalone", "problem_check.md")
+PROMPT_JUDGE = os.path.join(REPO_ROOT, "prompts", "roles", "judge.md")
+PROMPT_STRUCTURAL = os.path.join(REPO_ROOT, "prompts", "roles", "structural_verifier.md")
+PROMPT_DETAILED = os.path.join(REPO_ROOT, "prompts", "roles", "detailed_verifier.md")
+PROMPT_CHECK_PROBLEM = os.path.join(REPO_ROOT, "prompts", "roles", "problem_check.md")
 
 
 # ---------------------------------------------------------------------------

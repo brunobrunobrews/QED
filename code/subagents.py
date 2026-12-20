@@ -194,7 +194,8 @@ async def call(runner, args, kwargs) -> str:
     seen = set()
     integrations = set()
     round_no = 0
-    while mandate or round_no < cfg["max_rounds"]:
+    max_mandate_rounds = max(cfg["max_rounds"], 10)
+    while (mandate and round_no < max_mandate_rounds) or round_no < cfg["max_rounds"]:
         tasks = requests(response, cfg["max_per_call"])
         if not tasks:
             return response

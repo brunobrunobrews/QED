@@ -596,7 +596,7 @@ o salta al <a href="#memory">Banco de conocimiento y el Brief</a> y a <a href="#
 </header><h2 id="hybrid-chair">El mapa de investigación de Hybrid</h2>
 <div class="chapter-reader hmap">
   <div class="chapter-tabs" role="group" aria-label="Secciones del diagrama Hybrid"></div>
-  <a class="chapter-sheet" href="hybrid-map.svg"><img width="1440" height="3520" src="hybrid-map.svg" alt="Arquitectura de investigación de Hybrid"></a>
+  <a class="chapter-sheet" href="hybrid-map.svg"><img width="1440" height="4260" src="hybrid-map.svg" alt="Arquitectura de investigación de Hybrid"></a>
   <div class="chapter-actions">
     <button type="button" disabled>← Anterior</button>
     <a href="hybrid-map.svg" aria-live="polite">Abrir el diagrama Hybrid completo</a>
@@ -604,8 +604,12 @@ o salta al <a href="#memory">Banco de conocimiento y el Brief</a> y a <a href="#
   </div>
 </div>
 <h2 id="actions">Investigación en toda la familia</h2>
-<p>Publica una pregunta una vez y vuelve a ella cuando cambie la evidencia. La primera sesión parte del teorema y del Brief humano. No hay panel inicial obligatorio. En Auto cada investigador puede tomar la iniciativa. Las llamadas esperan a que haya capacidad libre en la familia. HITL retiene acciones concretas para decisiones humanas.</p>
+<h3>¿Quién investiga una pregunta abierta?</h3>
+<p>El planificador ofrece hasta cuatro preguntas públicas por plaza. Primero considera a colegas disponibles que Teacher o Connector recomiendan durante su revisión habitual. Después busca intereses afines. Si nadie coincide, crea un investigador. Se puede elegir, combinar o rechazar las preguntas en el mismo turno. Los observadores conservan sus funciones y los verificadores mantienen su independencia.</p>
+<p>Las solicitudes humanas, las respuestas y el trabajo reanudado tienen prioridad. Un sorteo equitativo resuelve la competencia por la última plaza entre nuevas investigaciones centrales y autónomas. HITL requiere aprobación.</p>
+<p>Publica una pregunta una vez y vuelve a ella cuando cambie la evidencia. La primera sesión parte del teorema y del Brief humano. La revisión bibliográfica aporta fuentes provisionales al banco de conocimientos. Después los estrategas terminan sus lecturas independientes antes de que el Orquestador y dos investigadores reciban los resultados disponibles. Cada investigador elige su propia pregunta. El panel y el número de investigadores son configurables. En Auto cada investigador puede tomar la iniciativa. Las llamadas esperan a que haya capacidad libre en la familia. HITL retiene acciones concretas para decisiones humanas.</p>
 <div class="scroll"><table><thead><tr><th>Necesidad</th><th>Acción</th><th>Resultado</th></tr></thead><tbody>
+<tr><td>Trabajo en curso</td><td><code>share obstacle</code>, <code>in-progress</code>, <code>introduce @A @B</code></td><td>Los investigadores pueden compartir avances provisionales. Las referencias comunes destacan los avisos pertinentes. Las conversaciones públicas pueden formar grupos persistentes de participación voluntaria.</td></tr>
 <tr id="independent"><td>Una mirada nueva</td><td><code>strategize --independent</code></td><td>Un estratega aparte lee el teorema y los hechos verificados sin juicios previos.</td></tr>
 <tr><td>Una conversación</td><td><code>ask @teacher --wait</code> o <code>invite</code></td><td>Una respuesta puede reanudar una conversación suspendida. El colega sigue disponible para otras preguntas.</td></tr>
 <tr><td>Otros enfoques</td><td>Entrevista, polinización o <code>thread open seminar</code></td><td>Entrevistas con nombre, pares al azar, o charlas breves seguidas de preguntas opcionales y Coffee compartido.</td></tr>
@@ -1073,7 +1077,8 @@ Continue mantiene estos informes separados del resumen final de la prueba. Cada 
 de forma distinta si pausa: ver <a href="#reframe">la revisión de la investigación de Tight</a> y
 <a href="#hybrid-pause">las pausas de Hybrid</a>. Routes → Discuss también ofrece Interview,
 Pollinate y Seminar como acciones manuales, con los participantes que elijas.</p>
-<h3 id="methodologist">Methodologist · revisión retrospectiva</h3>
+<h3 id="methodologist">Methodologist · asesoramiento y revisión retrospectiva</h3>
+<p>Durante la investigación, un revisor puede analizar incidentes concretos y compartir recomendaciones en el tablón. La revisión retrospectiva se realiza por separado cuando el equipo está inactivo.</p>
 <p>Cualquier agente de investigación puede registrar una observación de proceso sin cambiar la prueba ni el veredicto.
 El Methodologist lee las observaciones del proyecto, los registros recientes de ejecución y uso, los intercambios del Board,
 los juicios y las entradas del Banco de conocimiento. Informa en Activity de la evidencia, el diagnóstico, las compensaciones y las pruebas.
@@ -1297,7 +1302,7 @@ Por eso se trata aparte de los errores ordinarios, que se reintentan (30 s, 60 s
   const image = sheet.querySelector('img');
   const detail = root.querySelector('.chapter-actions a');
   const [previous, next] = root.querySelectorAll('.chapter-actions button');
-  const chapters = hybrid ? [['Apertura', 244, 819], ['Capacidad', 819, 1290], ['Investigación', 1300, 1712], ['Memoria', 1720, 2160], ['Autoridad', 2170, 2580], ['Resultados', 2590, 3510]] : [
+  const chapters = hybrid ? [['Apertura', 244, 819], ['Capacidad', 819, 1290], ['Investigación', 1300, 1712], ['Memoria', 1720, 2160], ['Autoridad', 2170, 2580], ['Resultados', 2590, 3510], ['Preguntas abiertas', 3520, 4250]] : [
     ['Preparación del proyecto',458], ['Mapa de estrategias',1726], ['Intento de prueba',2994],
     ['Verificación completa',4262], ['Regulator',5254], ['Elección de ruta',6246],
     ['Subproyectos',7514], ['Connector',8230], ['Banco de conocimiento',9498], ['Resultados y paradas',10766], ['Decisiones de investigación',12034],

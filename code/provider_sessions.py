@@ -15,6 +15,14 @@ _SCOPE = ContextVar("qed_session_scope", default=None)
 CURRENT = ContextVar("qed_provider_turn", default=None)
 INDEPENDENT = {"strategy_judge", "adversarial", "adversarial_reviewer", "lemma_verifier", "structural_verifier",
                "detailed_verifier", "loose_verifier", "escalated_verifier"}
+WATCHER_AGENTS = {"research/teacher", "research/connector", "research/cartographer",
+                  "research/extractor", "research/methodologist"}
+COORDINATOR_AGENTS = {"research/strategist", "research/teacher", "research/methodologist",
+                      "discussion/strategist", "discussion/teacher", "discussion/methodologist"}
+WATCHER_MAX_TURNS = 4
+COORDINATOR_MAX_TURNS = 4
+WORKER_MAX_TURNS = 10
+DEFAULT_MAX_TURNS = 16
 
 
 def digest(*parts):
@@ -73,6 +81,9 @@ def identity(name, cwd):
             target = match[1]
         if not target or independent(target) or job.get("handle") in INDEPENDENT:
             return None
+        scope = job.get("question_scope") or ""
+        if scope and target not in ("strategist", "teacher", "methodologist", "connector", "cartographer", "extractor"):
+            return folder, f"research/{target}/{scope}"
         return folder, "research/"+target
     if name.startswith("loose_prover_"):
         return folder, "loose/"+name.rsplit("_r", 1)[0]
@@ -114,10 +125,15 @@ def lost(message):
 
 
 class Turn:
-    def __init__(self, path, record, fingerprint):
+    def __init__(self, path, record, fingerprint, *, max_turns=0):
         self.path = path
         self.fingerprint = fingerprint
         self.old = record if record.get("fingerprint") == fingerprint else {}
+        self.turns = int(self.old.get("turns") or 0)
+        if max_turns and self.turns >= max_turns:
+            # Rotate long-lived threads cleanly before provider compaction busts prompt caches.
+            self.old = {}
+            self.turns = 0
         self.previous = self.old.get("session", "")
         if not valid(self.previous):
             self.previous = ""
@@ -125,9 +141,13 @@ class Turn:
         self.session = ""
         self.sent = list(self.old.get("sent") or [])
 
-    def save(self, sid):
+    def save(self, sid, *, completed=False):
+        if sid and completed:
+            self.turns += 1
+        elif not sid:
+            self.turns = 0
         data = dict(fingerprint=self.fingerprint, generation=self.generation,
-                    session=sid, sent=self.sent if sid else [])
+                    session=sid, sent=self.sent if sid else [], turns=self.turns)
         temp = self.path.with_suffix("."+uuid.uuid4().hex+".tmp")
         temp.write_text(json.dumps(data), encoding="utf8")
         replace_file(temp, self.path)
@@ -163,13 +183,20 @@ class Turn:
 
 
 @asynccontextmanager
-async def conversation(name, cwd, provider, model, options, progress=None):
+async def conversation(name, cwd, provider, model, options, progress=None, *, max_turns=None):
     import family_capacity
     who = identity(name, cwd) if not (progress or {}).get("saving") else None
     if not who:
         yield None
         return
     project, agent = who
+    if max_turns is None:
+        if agent in COORDINATOR_AGENTS or agent in WATCHER_AGENTS:
+            max_turns = COORDINATOR_MAX_TURNS
+        elif agent.startswith("research/"):
+            max_turns = WORKER_MAX_TURNS
+        else:
+            max_turns = DEFAULT_MAX_TURNS
     directory = project / "research" / "provider-sessions" / digest(agent)[:32]
     path = directory / "current.json"
     goal = project / "problem.tex"
@@ -187,7 +214,7 @@ async def conversation(name, cwd, provider, model, options, progress=None):
             data = read_json(path)
         except (FileNotFoundError, ValueError):
             data = {}
-        turn = Turn(path, data if isinstance(data,dict) else {}, fingerprint)
+        turn = Turn(path, data if isinstance(data,dict) else {}, fingerprint, max_turns=max_turns)
         if not turn.old:
             # Only an existing in-place Loose checkpoint predating this registry can seed it.
             legacy = (progress or {}).get("session_id")
@@ -199,7 +226,7 @@ async def conversation(name, cwd, provider, model, options, progress=None):
         token = CURRENT.set(turn)
         try:
             yield turn
-            turn.save(turn.session if valid(turn.session) else "")
+            turn.save(turn.session if valid(turn.session) else "", completed=True)
         finally:
             CURRENT.reset(token)
     finally:

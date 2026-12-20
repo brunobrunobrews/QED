@@ -1,0 +1,495 @@
+"""Hybrid opportunity sampling. Only the ordinary investigation consumes a provider call."""
+from collections import defaultdict
+from pathlib import Path
+import random
+import re
+
+import board
+import family_chair
+from store import jobs as db
+from hybrid import events as network_events
+import provider_sessions
+import settings
+import subprojects as sp
+
+# These addresses have ongoing service obligations or a privileged coordination role.
+SERVICE = {"strategist","orchestrator","human","network","methodologist","connector","extractor",
+           "teacher","cartographer","seminar","subagent"}
+RNG = random.SystemRandom()
+
+
+def norm(text):
+    # Preserve case, punctuation and operators in mathematical questions.
+    return " ".join(text.split())
+
+
+def public_questions(messages):
+    """Only ordinary public research and open discussions, never inbox contents."""
+    closed, editions = set(), {}
+    posts = {m["id"]:m for m in messages}
+    for m in messages:
+        parent = posts.get(m.get("reply_to"))
+        if parent and m["context"].get("verb")=="thread" and m["from"]==parent["from"]:
+            verb=m["text"].partition("\n")[0]
+            if verb=="close":
+                closed.add(parent["id"])
+            elif verb=="reopen":
+                closed.discard(parent["id"])
+                editions[parent["id"]]=m["id"]
+    for m in messages:
+        ctx=m["context"]
+        if (m["to"] or m["id"] in closed or ctx.get("opening") or ctx.get("listener")
+                or ctx.get("derived") or ctx.get("wrap_up") or m["type"]=="event"):
+            continue
+        ref="M"+str(m["id"])
+        if ctx.get("thread")=="discussion" or m["type"]=="question":
+            yield ref,m["text"],editions.get(m["id"]),m
+        elif ctx.get("research") or ctx.get("verb") in ("post","reply") or m["from"]=="human":
+            # Older runs contain plain-text next questions. The Extractor handles
+            # indirect questions in new reports during its ordinary reading.
+            for line in m["text"].splitlines():
+                line=line.strip().strip("*").strip()
+                if "?" not in line or line.startswith(("#","{","[","`")):
+                    continue
+                lead=line.rsplit("?",1)[0]+"?"
+                if "what would change my mind?" in lead.casefold() or len(lead.split())<3:
+                    continue
+                yield ref,line,editions.get(m["id"]),m
+
+
+def catalogue(out,messages):
+    """Project-local, read-only migration view. Source records remain authoritative."""
+    result={}
+    def add(ref,question,author,group,revision=None,**fields):
+        if not isinstance(question,str) or not question.strip():
+            return
+        key=db.key(norm(question))
+        result.setdefault(key,dict(key=key,revision=db.key(key,revision),source=ref,
+                                   question=question,author=author,group=group,**fields))
+
+    previous=db.read(out,"question-history")
+    from store import questions as question_queue
+    for qrec in question_queue.sync(out, messages):
+        qstatus = qrec.get("status", "open")
+        add(qrec.get("source") or qrec["id"], qrec["question"], qrec.get("author") or "researcher",
+            qrec.get("author") or "researcher", qrec.get("updated") or qrec.get("created"),
+            qid=qrec["id"], why=qrec.get("why"), conditions=qrec.get("conditions"),
+            evidence=qrec.get("evidence"), depends=qrec.get("depends") or [],
+            queue_status=qstatus, queue_ref=qrec.get("ref") or "", queue_reason=qrec.get("reason") or "",
+            priority=qrec.get("priority") or 0,
+            prior_attempt=previous.get(db.key(norm(qrec["question"]))))
+    for ref,q,edition,m in public_questions(messages):
+        add(ref,q,m["from"],m["from"],edition,thread=ref,reopened=bool(edition),
+            prior_attempt=previous.get(db.key(norm(q))))
+    root=Path(out,"research")
+    for f in sorted(root.glob("note-*.json")):
+        if f.is_symlink():
+            continue
+        x=sp.read_object(f)
+        if not x or x.get("status") in ("withdrawn","resolved","closed","refuted","stale"):
+            continue
+        q=x.get("question")
+        if not q and x.get("actor")!="handoff" and isinstance(x.get("next"),str) and "?" in x["next"]:
+            q=x["next"]
+        if not q:
+            continue
+        sources=x.get("sources") or []
+        ref=sources[0] if sources else f.stem
+        add(f.stem,q,x.get("address") or x.get("actor"),ref,db.key(x.get("revision"),x.get("evidence")),sources=sources,
+            prior_attempt=previous.get(db.key(norm(q))) if isinstance(q,str) else None,
+            conditions=x.get("conditions"),evidence=x.get("evidence"),why=x.get("why"),interested_in=x.get("interested"))
+    # Shared dependencies from the Cartographer are sampling hints, never proof obligations.
+    groups={}
+    for f in sorted(root.glob("graph-*.json")) if result else ():
+        if f.is_symlink():
+            continue
+        for edge in sp.read_object(f).get("edges") or []:
+            if isinstance(edge,dict) and edge.get("relation")=="requires" and edge.get("to"):
+                for ref in re.findall(r"\b[ML]\d+\b",str(edge.get("from",""))):
+                    groups[ref]=str(edge["to"])
+    for item in result.values():
+        refs=[item["source"],*re.findall(r"\b[ML]\d+\b",item["question"])]
+        item["group"]=next((groups[r] for r in refs if r in groups),item["group"])
+    # Dispositions are reversible scheduling decisions. Never rewrite the source
+    # note or the Bank's independent verdict. Old decisions expire on revision.
+    import lemma_bank
+    facts={r["id"]:r for r in lemma_bank.load(out)}
+    for q in result.values():
+        if q.get("queue_status"):
+            q.update(status=q["queue_status"], reopened=q["queue_status"] in ("open", "reopened"),
+                     base_revision=q["revision"])
+        else:
+            q.update(status="reopened" if q.get("reopened") else "open",base_revision=q["revision"])
+    for event in network_events.records(out):
+        if event["kind"]!="disposition":
+            continue
+        q=result.get(event.get("question_key"))
+        if not q or q["base_revision"]!=event.get("edition_ref"):
+            continue
+        if not event["confirmed"]:
+            q.setdefault("proposals",[]).append(dict(by=event["author"],status=event["status"],
+                reason=event["text"],refs=event["refs"]))
+            continue
+        q.pop("proposals",None)
+        status=event["status"]
+        deps=[facts.get(ref,{}) for ref in event["refs"] if ref.startswith("L")]
+        if status=="blocked" and deps and all(d.get("status")=="verified" for d in deps):
+            status="reopened"
+        if status in ("resolved","superseded") and any(d.get("status")!="verified" for d in deps):
+            status="reopened"
+        q.update(status=status,reopened=status in ("open","reopened"),revision=db.key(q["base_revision"],event["id"],status),
+                 disposition=dict(by=event["author"],reason=event["text"],refs=event["refs"]))
+    return list(result.values())
+
+
+def decide(out,row,d,source):
+    import lemma_bank
+    from store import questions as question_queue
+    args=d["args"]
+    if len(args)<3 or args[1] not in ("open","resolved","superseded","duplicate","blocked","reopened") or not d["body"]:
+        raise ValueError("Use disposition KEY STATUS REF, followed by the reason.")
+    messages=board.read_all(out)
+    matches=[q for q in catalogue(out,messages) if args[0] in (q["key"],q["source"],q.get("qid")) or args[0].upper()==q.get("qid")]
+    if len(matches)!=1:
+        raise ValueError("Choose one current key or Q-ID from questions.")
+    q=matches[0]
+    refs={"M"+str(m["id"]) for m in messages if not m["to"]}
+    qids={item["id"] for item in question_queue.all_questions(out)} | {item["key"] for item in question_queue.all_questions(out)}
+    bank={r["id"]:r for r in lemma_bank.load(out)}
+    if args[1]=="duplicate":
+        if len(args)<3 or (args[2].upper() not in qids and args[2] not in qids):
+            raise ValueError("duplicate requires another question ID (e.g. Q3).")
+    elif any(ref not in refs and ref not in bank and ref.upper() not in qids for ref in args[2:]):
+        raise ValueError("Cite existing public messages, question IDs, or local Bank entries.")
+    if args[1] in ("resolved","superseded") and any(bank[r]["status"]!="verified" for r in args[2:] if r in bank):
+        raise ValueError("Use verified support or cite a public discussion for Teacher review.")
+    if args[1]=="blocked" and not any(r in bank and bank[r]["status"]!="verified" for r in args[2:]):
+        raise ValueError("Specify an unmet Bank prerequisite.")
+    confirmed=row["role"] in ("teacher","strategist") or (row["target"]==q["author"] and not q.get("disposition")
+                                         and not q.get("proposals"))
+    if confirmed and q.get("qid"):
+        question_queue.curate(out, row["target"], row["role"], q["qid"], args[1],
+                              ref=",".join(args[2:]), reason=d["body"])
+    return network_events.record(out,row,"disposition",dict(d,question_key=q["key"],
+        edition_ref=q["base_revision"],confirmed=confirmed),source)
+
+
+def match(text, interest):
+    return norm(interest).casefold() in norm(text).casefold() if interest.strip() else False
+
+
+def record_choice(row,plain):
+    """Read only explicit, local Q numbers. Never infer success from prose."""
+    items=row["data"].get("sample")
+    if not items or not plain:
+        return plain
+    lines=plain.strip().splitlines()
+    decisions={}
+    while lines:
+        match=re.fullmatch(r"Q([1-4])\s+(TAKE|OPEN|RESOLVED)",lines[0].strip(),re.I)
+        if not match or int(match[1])>len(items):
+            break
+        key=items[int(match[1])-1]["key"]
+        if not row.get("choices") or key in row["choices"]:
+            decisions[key]=match[2].lower()
+        lines.pop(0)
+    if decisions:
+        row.setdefault("choices",{}).update(decisions)
+        return "\n".join(lines).strip()
+    return plain
+
+
+def disposition(job,item):
+    if job["state"]=="rejected":
+        return "rejected"
+    if job.get("declined"):
+        return "pass"
+    choices=job.get("choices",{})
+    choice=choices.get(item["key"])
+    if choices and not choice:
+        return "unused"
+    if job["state"] not in db.FINAL:
+        return "busy"
+    if job["state"]=="done" and choice=="resolved":
+        return "resolved"
+    return "open"
+
+
+def available(pool,jobs,records):
+    """Reservations last through active work. Only explicit outcomes retire a revision."""
+    attempts=defaultdict(list)
+    retired=set()
+    reports=defaultdict(list)
+    declined=defaultdict(set)
+    busy=set()
+    threads=set()
+    taken=set()
+    for j in jobs:
+        if j["kind"]!="investigation":
+            continue
+        d=j["data"]
+        for item in d.get("sample",[]):
+            status=disposition(j,item)
+            if status=="busy":
+                busy.add(norm(item["question"]))
+            elif status in ("resolved","rejected"):
+                retired.add(item["revision"])
+            else:
+                declined[item["revision"]].add(j["target"])
+                if status!="unused":
+                    attempts[item["edition"]].append(j["id"])
+                if status=="open" and j.get("report_ref"):
+                    reports[item["revision"]].append(j["report_ref"])
+        if j.get("started") and not d.get("sample"):
+            taken.add(norm(d.get("question") or ""))
+            if d.get("thread"):
+                taken.add(d["thread"])
+        if j["state"] not in db.FINAL:
+            busy.add(norm(d.get("question") or ""))
+            if d.get("thread"):
+                threads.add(d["thread"])
+    for x in pool:
+        if x.get("status","open") not in ("open","reopened"):
+            continue
+        if x["revision"] in retired or norm(x["question"]) in busy or x.get("thread") in threads:
+            continue
+        interests=[r for r in records if r.get("active",True) and
+                   ((r["kind"]=="specialize" and match(x["question"],r["text"])) or
+                    (r["kind"]=="listen" and r["trigger"] in ("finding","opportunity")
+                     and r["target"]!="*" and match(x["question"],r["target"])))]
+        referrals=[r for r in records if r["kind"]=="refer" and r.get("question_key")==x["key"]
+                   and r.get("edition_ref",x["revision"])==x["revision"]]
+        edition=db.key(x["revision"],sorted({i["revision"] for i in interests}),
+                       sorted({r["address"] for r in referrals}))
+        if (x["source"] in taken or norm(x["question"]) in taken or x.get("prior_attempt")) and not (
+                interests or referrals or x.get("reopened")):
+            continue
+        yield dict(x,edition=edition,attempts=attempts[edition],previous_reports=reports[x["revision"]],
+                       challenge_focus=[r["text"] for r in referrals if r["address"]=="adversarial"],
+                       declined=sorted(declined[x["revision"]]),interested=sorted({i["author"] for i in interests} |
+                       ({x["author"]} if x.get("interested_in") else set())),
+                       shortlist=sorted({r["address"] for r in referrals}),recommendations=[r["text"] for r in referrals])
+
+
+def sample(options,rng,size=4):
+    groups=defaultdict(list)
+    for x in options:
+        groups[x["group"]].append(x)
+    chosen=[]
+    while groups and len(chosen)<size:
+        keys=list(groups)
+        rng.shuffle(keys)
+        for key in keys:
+            group=groups[key]
+            chosen.append(group.pop(rng.randrange(len(group))))
+            if not group:
+                del groups[key]
+            if len(chosen)==size:
+                break
+    return chosen
+
+
+def connections(out,row,question):
+    """Share addresses and public evidence without private assignment text."""
+    active={j["target"] for j in db.rows(out) if j["kind"]=="investigation" and j["state"] not in db.FINAL}
+    candidates={r["address"] for r in db.rows(out,"roster") if not r.get("scope") and not r.get("historical")
+                and r["role"] not in SERVICE and r["role"] not in provider_sessions.INDEPENDENT
+                and r["address"]!=row["target"]}
+    refs=set(re.findall(r"\b[ML]\d+\b",question))
+    result={}
+    for m in board.read_all(out):
+        addr=m["from"]
+        if addr not in candidates or m["to"] or not m["context"].get("research"):
+            continue
+        mid="M"+str(m["id"])
+        overlap=refs.intersection([mid,*re.findall(r"\b[ML]\d+\b",m["text"])])
+        score=(bool(overlap),addr in active,m["id"])
+        if addr not in result or score>result[addr][0]:
+            result[addr]=(score,dict(address=addr,active=addr in active,report=mid,
+                shared=sorted(overlap)[:5],topic=norm(m["text"])[:125]))
+    return [r for _,r in sorted(result.values(),reverse=True)[:4]]
+
+
+def recommendation_context(out,cfg,role=None):
+    jobs=db.current_jobs(out,cfg)
+    pool=catalogue(out,board.read_all(out))
+    leads=list(available(pool,jobs,network_events.records(out)))
+    pending=[dict(key=q["key"],qid=q.get("qid"),question=q["question"],proposals=q["proposals"][-3:])
+             for q in pool if q.get("proposals")] if role=="teacher" else []
+    # Give Teacher full visibility over the open Question Queue (up to 40 leads) to deduplicate
+    # and retire subsumed leads directly, instead of only seeing the newest 4.
+    cap = 40 if role=="teacher" else 8
+    return dict(disposition_requests=pending[:10],
+                open_leads=[{k:q[k] for k in ("qid","source","key","question","depends","author") if q.get(k)}
+                            for q in leads[-cap:]],
+                idle_colleagues=[dict(address=r["address"],specialty=r.get("specialty"),
+                                      previous=(r.get("question") or "")[:150])
+                                 for r in idle_people(out,cfg,jobs)][:12])
+
+
+def idle_people(out,cfg,jobs):
+    """An address stays reserved throughout its own work, even between calls."""
+    busy={j["target"] for j in jobs if j["state"] not in db.FINAL}
+    # Reply requests have a queued turn. Passive Board notices stay pending
+    # until the recipient next works, and must never prevent that activation.
+    roster=db.rows(out,"roster")
+    count=settings.strategist_count(out,cfg)
+    idle=[]
+    for x in roster:
+        role,addr=x["role"],x["address"]
+        if (role in SERVICE or role not in board.ROLES or provider_sessions.independent(addr)
+                or role in provider_sessions.INDEPENDENT or addr in busy or role in busy
+                or x.get("historical") or x.get("scope")):
+            continue
+        if role.startswith("strategist_") and int(role[-1])>count:
+            continue
+        idle.append(x)
+    return idle
+
+
+def participant(out,cfg,jobs,chosen,rng):
+    idle=idle_people(out,cfg,jobs)
+    referred={addr for q in chosen for addr in q["shortlist"] if addr not in q["declined"]}
+    interested={addr for q in chosen for addr in q["interested"] if addr not in q["declined"]}
+    shortlisted=[x for x in idle if x["address"] in referred]
+    related=[x for x in idle if x["address"] in interested or
+             (x.get("specialty") and any(x["address"] not in q["declined"] and
+                match(q["question"],x["specialty"]) for q in chosen))]
+    if shortlisted or related:
+        return rng.choice(shortlisted or related)["address"]
+    return ""
+
+
+def reusable_researcher(out,cfg,jobs,choices,rng):
+    """Reuse an idle warm ordinary researcher who has not touched or declined these leads."""
+    idle=[x for x in idle_people(out,cfg,jobs) if x["role"]=="researcher"]
+    if not idle:
+        return ""
+    job_targets={j["id"]:j["target"] for j in jobs if j.get("target")}
+    excluded=set()
+    for q in choices:
+        excluded.update(q.get("declined") or ())
+        if q.get("author"):
+            excluded.add(q["author"])
+        for jid in q.get("attempts") or ():
+            if jid in job_targets:
+                excluded.add(job_targets[jid])
+    for j in jobs:
+        if j["kind"]=="investigation" and j.get("data",{}).get("sample") and j.get("target"):
+            sample_keys={s.get("key") for s in j["data"]["sample"]}
+            if any(q.get("key") in sample_keys for q in choices):
+                excluded.add(j["target"])
+    eligible=[x for x in idle if x["address"] not in excluded]
+    return rng.choice(eligible)["address"] if eligible else ""
+
+
+def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
+    """One draw per dispatch opportunity. No provider polling or background selector."""
+    if (free<1 or settings.research_mode(cfg)!="hybrid" or db.read(out,"closure")
+            or not db.read(out,"sitting").get("serial")):
+        return
+    if any(j["state"] not in db.FINAL and (j["kind"]=="reading" or j["data"].get("opening_peer")
+           or j["kind"] in ("submit","pipeline","tight","loose") or j.get("pause")
+           or (j["state"]=="approval" and j["data"].get("sample"))) for j in jobs):
+        return
+    # Keep human work, replies, checks, continuations, explicit peer starts and
+    # Watchers ahead. Only new centrally commissioned research competes by lot.
+    eligible=[j for j in candidates if commission(j)]
+    priority=sum(1 for j in candidates if j not in eligible and not idle_sitting(j))
+    if priority>=free:
+        return
+    if eligible and free<=priority+len(eligible) and not rng.choice([True,False]):
+        return
+    pool=list(available(catalogue(out,messages),jobs,network_events.records(out)))
+    challenges=[q for q in pool if "adversarial" in q["shortlist"] and "adversarial" not in q["declined"]]
+    if (challenges and settings.research(cfg,out)["adversarial"]
+            and not any(j["target"]=="adversarial" and j["state"] not in db.FINAL for j in jobs)):
+        q=rng.choice(challenges)
+        return db.enqueue(out,"challenge/"+q["edition"],"investigation","harness",
+            dict(sample=[q],question=q["question"],voluntary=True,challenge_lead=True),
+            target="adversarial",rank=4,gated=family_chair.human_review(out,cfg))
+    # After two attempts keep the question visible to peers, without buying more blind calls.
+    pool=[q for q in pool if len(q["attempts"])<2 or participant(out,cfg,jobs,[q],rng)]
+    # Split the shortlist across simultaneous draws without handing out the same question twice.
+    slots=max(1,free-priority-len(eligible))
+    choices=sample(pool,rng,min(4,max(1,(len(pool)+slots-1)//slots)))
+    if not choices:
+        return
+    address=participant(out,cfg,jobs,choices,rng)
+    if address:
+        choices=[q for q in choices if address not in q["declined"]]
+    else:
+        address=reusable_researcher(out,cfg,jobs,choices,rng)
+    identity=db.key(Path(out).name,"open-questions",sorted(
+        (x["edition"],x["attempts"],x["declined"]) for x in choices))
+    target=address or "researcher_j"+str(int(identity[:14],16)+1)
+    data=dict(sample=choices,question=description(choices),
+              why="Independent exploration of public questions",voluntary=True)
+    if not address:
+        data["identity"]=identity
+    return db.enqueue(out,"opportunities/"+identity,"investigation","harness",data,
+                      target=target,rank=4,gated=family_chair.human_review(out,cfg))
+
+def schedule(out,cfg,messages,candidates,free,maintenance):
+    from store import records as hybrid_evidence
+    from store import jobs as network_mail
+    import family_capacity
+    jobs=db.current_jobs(out,cfg)
+    regular=[r for r in candidates if not network_mail.lane(r)
+             and not (maintenance and hybrid_evidence.routine(r))]
+    if not any(j["kind"]=="turn" and j["target"]=="strategist" and j.get("started") for j in jobs):
+        return
+    root=db.root(out)
+    family_cfg=cfg if Path(out).resolve()==root else family_chair.config_for(root)
+    slot=family_capacity.reserve(root/"research"/".capacity",settings.parallel(family_cfg)["max_concurrent_agents"])
+    if not slot:
+        return
+    slot.close()
+    draws=[]
+    for _ in range(free):
+        row=offer(out,cfg,messages,jobs,regular+draws,free)
+        if not row or row["state"]!="ready":
+            break
+        draws.append(row)
+        jobs.append(row)
+    if draws:
+        # A draw that wins the last slot precedes new central research, never
+        # a continuation, foreground request, or a due maintenance job.
+        candidates[:]=[j for j in candidates if not commission(j) and not idle_sitting(j)]+draws+[
+            j for j in candidates if commission(j) or idle_sitting(j)]
+
+
+def idle_sitting(j):
+    return j["target"]=="strategist" and j["data"].get("question")=="idle" and not j.get("started")
+
+
+def commission(j):
+    return (j["kind"]=="investigation" and j["actor"] in ("strategist","orchestrator")
+            and not j.get("started") and not j.get("approved") and not j.get("interventions"))
+
+
+def revalidate(out,job,messages):
+    """A question may have been closed, edited, or taken up while awaiting approval."""
+    jobs=[j for j in db.rows(out) if j["id"]!=job["id"]]
+    current={x["revision"] for x in available(catalogue(out,messages),jobs,network_events.records(out))}
+    original=job["data"]["sample"]
+    remaining=[x for x in original if x["revision"] in current]
+    if len(remaining)==len(original):
+        return True
+    with db.lock(out):
+        saved=db.job(out,job["id"])
+        if saved.get("started") or saved["state"]!="ready":
+            return False
+        if remaining:
+            saved["data"].update(sample=remaining,question=description(remaining))
+        else:
+            saved.update(state="withdrawn",result="Questions closed, revised or in progress elsewhere.")
+        db.save(out,saved)
+    return False
+
+
+def description(choices):
+    return ("What can you establish now about one or more of these open questions? "
+            "Investigate directly, report a concrete result or obstacle, or PASS.\n")+"\n".join(
+        f"Q{n} "+x["source"]+" · "+x["question"] for n,x in enumerate(choices,1))
+

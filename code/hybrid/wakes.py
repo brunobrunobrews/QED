@@ -1,0 +1,761 @@
+"""Demand- and listener-driven wake scheduling, delivery routing, evidence scanning, and watcher effort.
+
+Layer 2 (hybrid): imports store/*, hybrid.opening, hybrid.review (strictly acyclic).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import time
+
+import board
+import dialogue
+from hybrid import opening as opening_mod
+from hybrid import review as review_mod
+import knowledge
+import lemma_bank as bank
+from hybrid import method_watch
+import settings
+from store import jobs as db
+from store import questions as question_queue
+from store import records as evidence
+import subprojects as sp
+
+# Re-export pure store primitives so callers have one cohesive scheduling & evidence surface
+post = db.post
+receipt = db.receipt
+advance = db.advance
+wake = db.wake
+revision = evidence.revision
+archive = evidence.archive
+record_review = evidence.record_review
+copy_record = evidence.copy_record
+reconcile_copies = evidence.reconcile_copies
+_compact_bank_material = evidence.compact_bank_material
+watch = evidence.watch
+routine = evidence.routine
+untouched = evidence.untouched
+verify = review_mod.verify_claim
+
+# ---------------------------------------------------------------------------
+# Watcher effort policy (formerly standalone 36-line watcher_effort.py)
+# ---------------------------------------------------------------------------
+
+WATCHER_ROLES = ("teacher", "cartographer", "connector", "extractor", "methodologist")
+
+
+def effort_policy(cfg, role):
+    policies = (cfg or {}).get("watcher_efforts") or {}
+    rule = policies.get(role) if isinstance(policies, dict) else None
+    rule = rule if isinstance(rule, dict) else {}
+    return dict(
+        dynamic=rule.get("dynamic", True) is True,
+        routine=rule.get("routine", "medium"),
+        deep=rule.get("deep", "high"),
+    )
+
+
+def effort_reading(row) -> str:
+    """Use structured provenance only. A long batch or alarming prose isn't a trigger."""
+    if not row or row.get("watch") not in WATCHER_ROLES or not row.get("origin", "").startswith("watch/"):
+        return ""
+    for item in row["data"].get("evidence", []):
+        if not isinstance(item, dict):
+            continue
+        ctx = item.get("context")
+        if (
+            item.get("status") == "refuted"
+            or item.get("changed_prerequisite")
+            or item.get("signal")
+            or (isinstance(ctx, dict) and ctx.get("urgent"))
+        ):
+            return "deep"
+    return "routine"
+
+
+def choose_effort(cfg, role, level, allowed=None) -> str:
+    if role not in WATCHER_ROLES or level not in ("routine", "deep"):
+        return ""
+    rule = effort_policy(cfg, role)
+    effort = rule[level]
+    if not rule["dynamic"] or not isinstance(effort, str):
+        return ""
+    if allowed is not None and effort not in allowed:
+        return ""
+    return effort
+
+
+# ---------------------------------------------------------------------------
+# Evidence publishing, batching, recovery, and demand-driven scanning
+# ---------------------------------------------------------------------------
+
+_NO_SIGNAL = re.compile(
+    r"^(?:none|null|n/?a|pass|no(?:ne|thing| significant| new| active)?(?: (?:signal|change|blocker|issue|bottleneck|update|action)s?)?)[.\s!]*$",
+    re.I,
+)
+
+
+def _clean_signal(value):
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or _NO_SIGNAL.fullmatch(text):
+        return None
+    return text
+
+
+def publish(out, row, text, *, recovered=False):
+    role = row.get("watch")
+    if not text or re.match(r"^PASS(?:$|[.:\s-])", text.strip(), re.I):
+        return
+    if role == "methodologist":
+        if not recovered:
+            method_watch.publish(out, row, text)
+        return
+    sources = row["data"].get("sources", [])
+    record = dict(
+        sources=sources,
+        created=time.time(),
+        statement=text,
+        role=role,
+        author=row["target"],
+        status="advisory",
+        id=row["id"],
+    )
+    if recovered:
+        record.update(recovered=True, routed=True, created=row.get("served") or row["created"])
+    if role == "cartographer":
+        try:
+            parsed = json.loads(text.removeprefix("```json").removesuffix("```").strip())
+        except ValueError:
+            parsed = {}
+        if isinstance(parsed, dict) and isinstance(parsed.get("edges"), list):
+            edges = [
+                e
+                for e in parsed["edges"]
+                if isinstance(e, dict)
+                and all(isinstance(e.get(k), str) and e[k] for k in ("from", "to", "why"))
+                and e.get("confidence") in ("low", "medium", "high")
+                and e.get("relation")
+                in ("requires", "sufficient", "equivalent", "generalizes", "weakens", "contradicts", "alternative", "suggests")
+            ]
+            sp.write(knowledge.folder(out) / ("graph-" + row["id"] + ".json"), dict(edges=edges, sources=sources))
+            record["signal"] = _clean_signal(parsed.get("signal"))
+            if record["signal"]:
+                ev = row.get("data", {}).get("evidence") or []
+                record["urgent_signal"] = any(
+                    isinstance(x, dict) and (x.get("status") == "refuted" or x.get("changed_prerequisite"))
+                    for x in ev
+                )
+    if role == "teacher":
+        escalate = bool(re.match(r"^(?:DECISION_NEEDED|UPDATE)\b", text.strip()))
+        record["signal"] = escalate
+        if not recovered or db.read(out, "account").get("created", 0) < record["created"]:
+            saved_state = question_queue.write_state(
+                out, text, sources=sources, author=row["target"], decision_needed=escalate
+            )
+            record["created"] = saved_state["created"]
+        sp.write(knowledge.folder(out) / ("teacher-" + row["id"] + ".json"), record)
+    if role == "extractor":
+        try:
+            findings = json.loads(text.removeprefix("```json").removesuffix("```").strip())
+        except ValueError:
+            findings = []
+        saved = []
+        for finding in findings if isinstance(findings, list) else []:
+            if (
+                not isinstance(finding, dict)
+                or not all(isinstance(finding.get(k), str) and finding[k].strip() for k in ("claim", "conditions", "evidence", "source"))
+                or finding["source"] not in sources
+            ):
+                continue
+            fields = ("claim", "conditions", "evidence", "question", "scope", "dependencies", "next", "why", "category")
+            note = {k: finding[k].strip() for k in fields if isinstance(finding.get(k), str) and finding[k].strip()}
+            if note.get("category") not in ("observation", "technique", "conjecture", "negative_result", "counterexample"):
+                note["category"] = "observation"
+            identity = db.key(note["claim"], note["conditions"], note["evidence"], note.get("dependencies"))
+            path = knowledge.folder(out) / ("note-extracted-" + identity + ".json")
+            with db.lock(out):
+                existing = sp.read_object(path)
+                links = list(dict.fromkeys([*existing.get("sources", []), finding["source"]]))
+                sp.write(
+                    path,
+                    dict(existing or note, sources=links, actor="extractor", status="provisional", revision=identity),
+                )
+            saved.append(path.stem)
+        if saved:
+            record["records"] = saved
+        else:
+            sp.write(
+                knowledge.folder(out) / ("note-" + row["id"] + ".json"),
+                dict(claim=text, sources=sources, category="observation", actor="extractor", status="provisional"),
+            )
+    db.write(out, "insights/" + row["id"], record)
+
+
+def batch(out, flush=False) -> bool:
+    """One mutable batch per idle recipient. Leave overflow as unissued signals."""
+    signals = db.rows(out, "signals")
+    if not signals:
+        return False
+    pending = {}
+    for s in signals:
+        if not s.get("issued"):
+            pending.setdefault(s["target"], []).append(s)
+    if not pending:
+        return False
+    mode = db.read(out, "sitting").get("mode", "hybrid")
+    jobs_list = [j for j in db.rows(out) if routine(j) and j.get("mode", "hybrid") == mode and j["state"] not in db.FINAL]
+    for role, inputs in pending.items():
+        waiting = [j for j in jobs_list if j["target"] == role]
+        if waiting and (len(waiting) > 1 or not untouched(waiting[0])):
+            continue
+        if not waiting and not flush and time.time() < min(inputs[0]["created"] + 180, inputs[-1]["created"] + 45):
+            continue
+        row = waiting[0] if waiting else None
+        sources = list(row["data"]["sources"]) if row else []
+        items = list(row["data"]["evidence"]) if row else []
+        assigned = []
+        for s in inputs:
+            if s["source"] not in sources:
+                if len(sources) >= 40:
+                    continue
+                sources.append(s["source"])
+                items.append(s["material"])
+            assigned.append(s)
+        if not assigned:
+            continue
+        if row:
+            with db.lock(out):
+                row = db.job(out, row["id"])
+                if not untouched(row):
+                    continue
+                row["data"].update(sources=sources, evidence=items, total=len(sources))
+                db.save(out, row)
+        else:
+            data = dict(
+                sources=sources,
+                evidence=items,
+                position=1,
+                total=len(sources),
+                watch="strategy" if role.startswith("strategist_") else board.base_handle(role),
+            )
+            row = db.enqueue(out, "watch/" + db.key(mode, role, sources), "turn", "orchestrator", data, target=role)
+        for item in assigned:
+            db.write(out, item["id"], dict(item, issued=row["id"]))
+    return True
+
+
+def repair(out, cfg) -> dict:
+    """Run at a stopped boundary. Preserve transcripts and every original source."""
+    recovered = []
+    held = []
+    rows = db.current_jobs(out, cfg)
+    for row in sorted(rows, key=lambda j: j.get("served", 0)):
+        if not routine(row) or row["state"] not in ("ready", "failed"):
+            continue
+        if untouched(row):
+            held.append(row)
+            continue
+        history = row.get("conversation", [])
+        if not history or row.get("wait") or row.get("pending") or row.get("hold") or row["data"].get("direction"):
+            continue
+        last = history[-1]
+        plain, blocks = db.extract_blocks(last["answer"])
+        effects = last["effects"]
+        if not (
+            plain
+            and blocks == ["end-sitting"]
+            and len(effects) == 1
+            and effects[0].get("error") == "Only the Orchestrator can issue that decision."
+        ):
+            continue
+        if db.read(out, "turns/" + db.key(row["id"] + "/" + str(len(history)))):
+            continue
+        publish(out, row, plain, recovered=True)
+        row.update(state="done", finished=row.get("served", time.time()), result=plain, recovered=True, errors=0)
+        row.pop("answers", None)
+        db.journal(out, row)
+        db.save(out, row)
+        recovered.append(row["number"])
+    waiting = {i for j in rows for i in j.get("pending", [])}
+    waiting.add(db.read(out, "sitting").get("waiting"))
+    counts = {}
+    for row in held:
+        counts[row["target"]] = counts.get(row["target"], 0) + 1
+    released = 0
+    for row in held:
+        if row["id"] in waiting or counts[row["target"]] < 2:
+            continue
+        signals = [db.read(out, "signals/" + db.key(source, row["target"])) for source in row["data"]["sources"]]
+        if not signals or any(not s or s.get("issued") not in (None, row["id"]) for s in signals):
+            continue
+        for s in signals:
+            s.pop("issued", None)
+            db.write(out, s["id"], s)
+        db.save(out, dict(row, state="withdrawn", reason="Consolidated into the evidence queue", finished=time.time()))
+        released += 1
+    if recovered:
+        db.wake(
+            out,
+            dict(
+                recovered_watch_reports=sorted(recovered),
+                change="Prior advisory reports recovered. See knowledge and context teacher. No verification status changed.",
+            ),
+        )
+    if released:
+        batch(out, flush=True)
+    return dict(recovered=sorted(recovered), consolidated=released)
+
+
+def scan(out, cfg) -> None:
+    method_watch.scan(out, cfg)
+    reconcile_copies(out)
+    messages = board.read_all(out)
+    question_queue.sync(out, messages)
+    for v in db.rows(out, "insights"):
+        if v.get("routed"):
+            continue
+        if v["role"] == "teacher" and v.get("signal"):
+            db.wake(out, dict(update=v["id"], source=v["role"], change=v["statement"]))
+        db.write(out, "insights/" + v["id"], dict(v, routed=True))
+    claims = bank.load(out)
+    dependents = {d for c in claims for d in (c.get("depends") or ())}
+    for item in claims:
+        name = "tracked/" + db.key(item["id"])
+        stamp = archive(out, item)
+        previous = db.read(out, name)
+        if previous.get("revision") == stamp:
+            continue
+        if item["status"] == "refuted" or previous.get("status") == "verified":
+            pattern = re.compile(r"(?<!\w)" + re.escape(item["id"]) + r"(?!\w)")
+            affected = {
+                r["target"]
+                for r in db.rows(out)
+                if r["state"] not in db.FINAL and r["target"] and pattern.search(json.dumps(r["data"], ensure_ascii=False))
+            }
+            load_bearing = item["id"] in dependents or bool(affected)
+            board.post(
+                str(out),
+                "orchestrator",
+                f"Changed prerequisite {item['id']} · {item['status']} · {stamp}\n"
+                + json.dumps(
+                    evidence.compact_bank_material(item, changed=previous.get("status") == "verified"),
+                    ensure_ascii=False,
+                ),
+                to=(["strategist"] if load_bearing else []) + sorted(affected),
+                parse_mentions=False,
+                context=dict(urgent=load_bearing, chair_dispatch="change-" + stamp),
+            )
+            account = db.read(out if knowledge.independent(out) else db.root(out), "account")
+            if account:
+                db.write(out if knowledge.independent(out) else db.root(out), "account", dict(account, stale=True))
+            if load_bearing:
+                db.wake(out, dict(urgent=True, changed_claim=item["id"], status=item["status"]))
+        db.write(out, name, dict(revision=stamp, status=item["status"]))
+    if db.read(out, "sitting").get("mode", "hybrid") == "hybrid" and not db.read(out, "closure"):
+        jobs_list = db.current_jobs(out, cfg)
+        delta = question_queue.curation_delta(out, cfg, messages=messages, jobs=jobs_list)
+        teacher_busy = any(j["target"] == "teacher" and j["state"] not in db.FINAL for j in jobs_list)
+        if delta["needs_curation"] and not teacher_busy:
+            event_key = "curate/" + db.key(
+                delta["new_verified"],
+                delta["new_refuted"],
+                delta["lost_verified"],
+                delta["uncurated_questions"],
+                delta["completed_since"],
+            )
+            new_claims = [
+                evidence.compact_bank_material(c, changed=c["id"] in delta["lost_verified"])
+                for c in claims
+                if c["id"] in set(delta["new_verified"]) | set(delta["new_refuted"])
+            ]
+            packet = dict(
+                delta=delta,
+                claims=new_claims,
+                **({"changed_prerequisite": True} if delta["urgent"] else {}),
+            )
+            watch(out, cfg, event_key, packet, ["teacher"])
+
+
+# ---------------------------------------------------------------------------
+# Board delivery and continuation scheduling (formerly hybrid_dispatch.py)
+# ---------------------------------------------------------------------------
+
+def initialize(out, cfg) -> None:
+    mode = settings.research_mode(cfg)
+    digest = sp.lineage(out)[-1]
+    if db.read(out, "goal").get("digest", digest) != digest:
+        raise ValueError("The theorem changed. Use a fresh project.")
+    db.write(out, "goal", dict(digest=digest))
+    if not db.read(out, "sitting"):
+        n = max([int(p.stem) for p in db.folder(out).glob("*.json") if p.stem.isdigit()] + [0])
+        boundary = db.read(out, "migration").get("board", board.last_id(out) if n or mode != "hybrid" else 0)
+        if boundary and mode != "hybrid":
+            boundary = min(
+                [boundary]
+                + [
+                    m["id"] - 1
+                    for m in board.read_all(out)
+                    if m["from"] == "human" and (m["context"].get("director") or m["context"].get("contribute"))
+                ]
+            )
+        if n or mode != "hybrid" or db.read(out, "migration"):
+            for item in bank.load(out):
+                db.write(out, "tracked/" + db.key(item["id"]), dict(revision=archive(out, item), status=item["status"]))
+        db.write(out, "sitting", dict(number=n, serial=0, cursor=boundary))
+    state = db.read(out, "sitting")
+    db.write(out, "sitting", dict(state, mode=mode))
+    opening_mod.migrate(out)
+    post(out, "orchestrator", sp.read(Path(out, "problem.tex")), "opening/theorem", opening=True)
+    if board.brief(out):
+        post(out, "human", board.brief(out), "opening/brief", opening=True)
+    for row in db.current_jobs(out, cfg):
+        if row["state"] == "running":
+            row.update(state="ready")
+            db.save(out, row)
+    repair(out, cfg)
+
+
+def seat(out, row) -> None:
+    if row.get("seat"):
+        return
+    target = row["target"]
+    role = board.base_handle(target)
+    roster = [r for r in db.rows(out, "roster") if r["role"] == role]
+    existing = next((r for r in roster if r["address"] == target), None)
+    if not existing and target == role and role != "methodologist" and (row["kind"] != "investigation" or role == "strategist"):
+        existing = next((r for r in roster if not r.get("historical")), None)
+    if not existing:
+        identity = role + "#" + str(len(roster) + 1)
+        addr = target
+        if target == role and role in ("key_prover", "detail_prover", "single_prover", "decomposer", "researcher"):
+            addr = f"{role}_j{row['number']}"
+        existing = dict(seat=identity, address=addr, role=role, created=time.time())
+    existing.setdefault("identity", row["data"].get("identity") or db.key(Path(out).name, existing["seat"]))
+    if row["data"].get("specialty"):
+        existing.update(specialty=row["data"]["specialty"], scope=row["data"].get("scope"))
+    existing.pop("historical", None)
+    existing.update(question=row["data"].get("question"), last=row["id"])
+    db.write(out, "roster/" + db.key(existing["seat"]), existing)
+    row.update(seat=existing["seat"], role=role, target=existing["address"], watch=row["data"].get("watch"))
+
+
+def sitting(out, reason, **context) -> bool:
+    state = db.read(out, "sitting")
+    if any(
+        r["target"] == "strategist" and r["state"] not in db.FINAL and r["state"] != "waiting"
+        for r in db.rows(out)
+        if r.get("mode", "hybrid") == state.get("mode", "hybrid")
+    ):
+        return False
+    state.update(serial=state["serial"] + 1, waiting="", idle=reason == "idle")
+    row = db.enqueue(
+        out,
+        "sitting/" + str(state["serial"]),
+        "turn",
+        "orchestrator",
+        dict(question=reason, **context),
+        target="strategist",
+        rank=0 if reason == "Opening sitting" or any(e.get("urgent") for e in context.get("events", [])) else 2,
+    )
+    state["current"] = row["id"]
+    db.write(out, "sitting", state)
+    return True
+
+
+def route(out, cfg) -> list[dict]:
+    state = db.read(out, "sitting")
+    cursor = state["cursor"]
+    messages = board.read_all(out)
+    guided = state.get("mode", "hybrid") != "hybrid"
+    allowed = set(dialogue.eligible(cfg, out)) | {"network"}
+    for m in messages:
+        i = m["id"]
+        if i <= cursor:
+            continue
+        ctx = m.get("context") or {}
+        if ctx.get("opening") or ctx.get("participation") or ctx.get("wrap_up"):
+            cursor = i
+            continue
+        if guided and not any(ctx.get(k) for k in ("director", "contribute", "chair_dispatch", "research")):
+            cursor = i
+            continue
+        if m.get("reply_to") and not ctx.get("progress"):
+            advance(out, receipt(m["reply_to"], m["from"]), "answered", reply=i)
+        if m.get("reply_to") and m["from"] == "human" and any(
+            x["id"] == m["reply_to"] and x["context"].get("decision") for x in messages
+        ):
+            wake(out, dict(urgent=True, message=m))
+        if (
+            ctx.get("urgent")
+            or m["type"] in board.ESCALATION_TYPES
+            or (ctx.get("director") and "strategist" not in m["to"] and "network" not in m["to"])
+        ):
+            wake(out, dict(urgent=True, message=m))
+        if db.read(out, "cancelled/" + str(i)).get("only_wait") is False:
+            cursor = i
+            continue
+        for target in m["to"]:
+            if (
+                board.base_handle(target) not in allowed
+                or target == m["from"]
+                or not method_watch.allowed(cfg, target)
+                or ctx.get("methodology")
+            ):
+                continue
+            if ctx.get("withdrawn") or m.get("reply_to") and not (
+                ctx.get("request") or ctx.get("contribute") or ctx.get("director")
+            ):
+                continue
+            if guided and (
+                target == "strategist" or state["mode"] == "loose" and board.base_handle(target) == "key_prover"
+            ):
+                continue
+            delivery = receipt(i, target)
+            if not db.read(out, delivery):
+                db.write(out, delivery, dict(message=i, target=target, state="pending", created=time.time()))
+            if target == "network":
+                db.enqueue(
+                    out,
+                    delivery,
+                    "messenger",
+                    m["from"],
+                    dict(question=m["text"], message=i, delivery=[delivery], message_from=m["from"]),
+                    target=target,
+                    rank=1,
+                )
+            elif target == "strategist":
+                if ctx.get("late"):
+                    continue
+                if (
+                    m["type"] == "question"
+                    or ctx.get("director")
+                    or ctx.get("urgent")
+                    or ctx.get("request")
+                    or ctx.get("listener")
+                    or m["type"] in board.ESCALATION_TYPES
+                ):
+                    wake(out, dict(message=m, delivery=delivery, urgent=bool(ctx.get("director") or ctx.get("urgent"))))
+            elif ctx.get("listener") and ctx.get("request") and board.base_handle(target) == "methodologist":
+                db.enqueue(
+                    out,
+                    delivery,
+                    "turn",
+                    m["from"],
+                    dict(
+                        watch="methodologist",
+                        sources=["M" + str(i)],
+                        evidence=[dict(incident="Requested follow-up", notice=m["text"])],
+                        delivery=[delivery],
+                    ),
+                    target=target,
+                )
+            elif (
+                m["type"] == "question"
+                or ctx.get("request")
+                or ctx.get("contribute")
+                or m["type"] in board.ESCALATION_TYPES
+            ):
+                db.enqueue(
+                    out,
+                    delivery,
+                    "turn",
+                    m["from"],
+                    dict(question=m["text"], message=i, delivery=[delivery], message_from=m["from"]),
+                    target=target,
+                    parent={"id": ctx.get("execution"), "line": ctx["line"]} if ctx.get("line") else None,
+                    rank=0 if ctx.get("director") else 1 if ctx.get("request") else 3,
+                )
+        cursor = i
+    if cursor != state["cursor"]:
+        db.write(out, "sitting", dict(state, cursor=cursor))
+    return messages
+
+
+def resume(out, cfg, rows, messages) -> None:
+    jobs_map = {r["id"]: r for r in rows}
+    children = {r["id"]: r for r in sp.requests(out)}
+    waiting = {}
+    for row in rows:
+        if row["state"] == "child":
+            child = children.get(row["child"])
+            if child and child["state"] in sp.WAITING:
+                continue
+            row.update(
+                state="done",
+                finished=time.time(),
+                result={k: (child or {}).get(k) for k in ("state", "report", "error", "reason", "theorem", "step")},
+            )
+            db.save(out, row)
+            db.journal(out, row)
+            wake(out, dict(child=row["result"]))
+        if row["state"] != "waiting":
+            continue
+        pending = [jobs_map.get(i, {}) for i in row.get("pending", [])]
+        if any(r and r["state"] not in db.FINAL for r in pending):
+            continue
+        responses = [r.get("result", "Execution unavailable") for r in pending]
+        answers = []
+        blocked = []
+        for i in row.get("wait", []):
+            original = next((m for m in messages if m["id"] == i), {})
+            if db.read(out, "cancelled/" + str(i)) or not original:
+                answers.append(dict(id=i, reason="Cancelled or missing"))
+                continue
+            for recipient in original["to"]:
+                if recipient == "network":
+                    recipient = db.read(out, "forward/" + str(i)).get("to", recipient)
+                if recipient == "human":
+                    continue
+                reply = next(
+                    (
+                        m
+                        for m in messages
+                        if m.get("reply_to") == i
+                        and (m["from"] == recipient or board.base_handle(m["from"]) == recipient)
+                        and not m["context"].get("progress")
+                    ),
+                    None,
+                )
+                ref = receipt(i, recipient)
+                target = next((r for r in rows if ref in r["data"].get("delivery", [])), None)
+                if reply:
+                    answers.append(reply)
+                elif target and target["state"] in db.FINAL:
+                    answers.append(dict(id=i, recipient=recipient, reason="The turn ended without an answer."))
+                elif recipient not in ("orchestrator", "seminar", "subagent"):
+                    blocked.append(i)
+        if blocked and (row.get("match") != "any" or not answers):
+            waiting[row["id"]] = (row, blocked)
+            continue
+        row.update(answers=responses + answers, wait=[], pending=[], state="ready", rank=1)
+        db.save(out, row)
+    graph = {
+        k: {t["id"] for t in rows if t["data"].get("message") in ids and t["state"] not in db.FINAL}
+        for k, (_, ids) in waiting.items()
+    }
+    change = True
+    while change:
+        change = False
+        for k, edges in list(graph.items()):
+            if not edges or not edges.issubset(graph):
+                del graph[k]
+                change = True
+    for k in graph:
+        row = waiting[k][0]
+        row.update(state="ready", wait=[], answers=[dict(blocked_chain=list(graph))])
+        db.save(out, row)
+    if graph:
+        wake(out, dict(blocked_chain=list(graph)))
+
+
+def awaitable(out, name, messages) -> bool:
+    if name == "human":
+        return any(
+            m["type"] == "question"
+            and "human" in m["to"]
+            and m["context"].get("decision")
+            and not any(a["from"] == "human" and a.get("reply_to") == m["id"] for a in messages)
+            for m in messages
+        ) or any(r["state"] == "approval" for r in db.rows(out))
+    if name == "provider":
+        return bool(db.read(out, "unavailable"))
+    if re.fullmatch("M[0-9]+", name):
+        return any(m["id"] == int(name[1:]) and m["type"] == "question" and "human" not in m["to"] for m in messages)
+    if re.fullmatch("I[a-f0-9]{24}", name):
+        return db.job(out, name).get("state") in {"ready", "running", "waiting", "child", "approval"}
+    return False
+
+
+def ready(out, cfg, messages, running):
+    jobs_list = db.current_jobs(out, cfg)
+    state = db.read(out, "sitting")
+    wait = state.get("waiting")
+    hybrid = state.get("mode", "hybrid") == "hybrid"
+    events = [r for r in db.rows(out, "wake") if not r.get("delivered")] if hybrid else []
+    urgent = any(e["event"].get("urgent") for e in events)
+    matched = (
+        not wait
+        or urgent
+        or not awaitable(out, wait, messages)
+        or (wait and wait.startswith("M") and any(m.get("reply_to") == int(wait[1:]) for m in messages))
+    )
+    if hybrid and not state["serial"]:
+        if not opening_mod.release_opening(out, cfg, jobs_list):
+            occupied = {r["target"] for r in jobs_list if r["id"] in running}
+            for r in jobs_list:
+                if (
+                    r["state"] == "ready"
+                    and r["target"] not in occupied
+                    and (r["kind"] == "reading" or (r["actor"] == "human" and r["kind"] in ("turn", "messenger")))
+                ):
+                    occupied.add(r["target"])
+                    yield r
+            return
+        jobs_list = db.current_jobs(out, cfg)
+    if hybrid and (not state["serial"] or (matched and (events or wait))):
+        if sitting(
+            out,
+            "Opening sitting" if not state["serial"] else "Programme update",
+            events=[r["event"] for r in events],
+            delivery=[e["event"]["delivery"] for e in events if "delivery" in e["event"]],
+        ):
+            for event in events:
+                db.write(out, "wake/" + db.key(event["event"]), dict(event, delivered=True))
+            jobs_list = db.current_jobs(out, cfg)
+    current = [r for r in jobs_list if r["state"] not in db.FINAL and r["state"] != "parked"]
+    if hybrid and not any(r["rank"] < 4 or r["state"] in ("ready", "running") for r in current) and matched:
+        sitting(out, "Opening sitting" if not state["serial"] else "idle")
+        jobs_list = db.current_jobs(out, cfg)
+    active = [r for r in jobs_list if r["id"] in running]
+    used = {r["target"] for r in active if r["target"]}
+    active_lines = {r["line"] for r in active}
+    reserved = {"pipeline", "submit", "seminar"}
+    busy = {r["kind"] for r in active}
+    holds = set()
+    for request in db.rows(out, "human_waits"):
+        if not request.get("active"):
+            continue
+        if not db.profile(out, cfg).get("available") or any(
+            m.get("reply_to") == request["message"] and m["from"] == "human" and not m["context"].get("progress")
+            for m in messages
+        ):
+            db.write(out, "human_waits/" + str(request["message"]), dict(request, active=False))
+        else:
+            holds.add(request["execution"])
+    candidates = [r for r in jobs_list if r["state"] == "ready" and r["id"] not in running and r["id"] not in holds]
+    last = {r["line"]: r.get("served", 0) for r in sorted(jobs_list, key=lambda j: j.get("served", 0))}
+
+    def order(r):
+        rank = r["rank"]
+        if rank == 1 and not any(
+            r["id"] in caller.get("pending", []) or r["data"].get("message") in caller.get("wait", [])
+            for caller in current
+            if caller["state"] == "waiting"
+        ):
+            rank = 3
+        if 1 < rank < 4 and time.time() - max(r["created"], r.get("served", 0)) >= 60:
+            rank = 1
+        r["dispatch_rank"] = rank
+        background = routine(r)
+        age = time.time() - max(r["created"], r.get("served", 0))
+        if background and rank and age < 300:
+            r["dispatch_rank"] = 3
+            return 3, True, True, 0, r["created"]
+        return rank, False, r["line"] in active_lines, last.get(r["line"], 0), r["created"]
+
+    candidates.sort(key=order)
+    for row in candidates:
+        if row["rank"] == 4 and any(r["rank"] < 4 and r["state"] == "ready" and r["id"] not in running for r in jobs_list):
+            continue
+        target = row["target"]
+        if row["kind"] == "turn" and row["data"].get("forwarded") and target == "strategist" and not hybrid:
+            continue
+        if (target and target in used) or (row["kind"] in reserved and busy & reserved):
+            continue
+        if target:
+            used.add(target)
+        busy.add(row["kind"])
+        yield row

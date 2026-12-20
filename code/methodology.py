@@ -74,6 +74,7 @@ class Usage:
 
 
 async def ask(cfg, packet, tracker, number, out=None):
+    import kernel
     role = roles.agent(cfg, "methodologist")
     provider, opts = model_runner.resolve_agent_provider_config(cfg, role)
     opts.update(tools=[], permission_mode="plan", approval_mode="plan", _methodologist=True,
@@ -83,10 +84,10 @@ async def ask(cfg, packet, tracker, number, out=None):
         if provider == "claude":
             claude = model_runner.make_claude_options(opts, scratch)
             claude.update(call_timeout_seconds=opts["call_timeout_seconds"], checkpoint_only=True)
-        return await model_runner.run_model(
-            provider, json.dumps(packet, ensure_ascii=False), scratch, {provider: opts}, claude_opts=claude,
-            instructions=prompt_text.load("agents/methodologist")+"\n"+prompt_text.load("shared/investigations#method"), tracker=tracker,
-            call_name=f"methodologist_{number}")
+        return await kernel.invoke(
+            provider, json.dumps(packet, ensure_ascii=False), scratch, {**cfg, provider: opts}, claude_opts=claude,
+            instructions=prompt_text.load("roles/methodologist")+"\n"+prompt_text.load("shared/investigations#method"),
+            tracker=tracker, call_name=f"methodologist_{number}", project_dir=out)
 
 
 def unpack(reply):

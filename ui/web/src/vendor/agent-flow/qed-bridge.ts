@@ -48,7 +48,9 @@ const MAX_GAP = 3;
 const COMPLETE_AFTER = 30 * 60;
 export const MAIN = 'Orchestrator';
 
+type Action = {actor:string; id:string; tool:string; label:string; phase:string; at:number};
 type Moment =
+  | { at:number; key:string; kind:'action'; scope:string; action:Action }
   | { at: number; key: string; kind: 'start' | 'end'; node: Lane; call: Call }
   | { at: number; key: string; kind: 'message'; scope:string; message: Message }
   | { at: number; key: string; kind: 'usage'; usage: Record<string, unknown> };
@@ -56,7 +58,7 @@ type Moment =
 interface Call {
   uid: string; receipt?: string;
   call: string; start: number; end: number; active: boolean; waiting: boolean; ok: boolean;
-  mode: string; assignmentLabel?: string; task: string; subject: string; model: string; artifacts: string[];
+  reading?: string; mode: string; assignmentLabel?: string; task: string; subject: string; model: string; artifacts: string[];
 }
 interface Lane { project?: ProjectOrbit; id: string; name: string; parent: string | null; role: string; handle: string; branch: string; calls: Call[] }
 interface Message { id: string; at: number; from: string; to: string[]; type: string; text: string }
@@ -83,7 +85,7 @@ export function lanesOf(activity: any): Map<string, Lane> {
   const family = activity?.familyFlow;
   for (const item of family?.projects ?? []) {
     const id = 'project:' + item.id;
-    const {events, messages, usage, projectId, ...project} = item;
+    const {events, messages, usage, actions, projectId, ...project} = item;
     lanes.set(id, {id, name: unique(item.label + ' · ' + item.id.slice(-7)),
       parent: item.parent ? 'project:' + item.parent : MAIN, role: 'project', handle: id,
       branch: item.id, calls: [], project});
@@ -91,17 +93,23 @@ export function lanesOf(activity: any): Map<string, Lane> {
   const batches = [{events: activity?.swimlane?.events ?? [], id: '', label: ''}, ...(family?.projects ?? [])];
   for (const batch of batches) for (const e of batch.events ?? []) {
     const scope = batch.id ? 'project:' + batch.id : MAIN;
-    const branch = e.branch || 'main';
+    const watcher = ['teacher','cartographer','connector','extractor','methodologist'].includes(e.role)
+      && (!e.handle || e.handle === e.role);
+    // Old snapshots have one ID per scheduled call. Keep independent reviews
+    // separate, with their own receipts and no shared provider history.
+    const scheduled = watcher && /^turn_/.test(e.call);
+    const branch = scheduled ? 'main' : e.branch || 'main';
     const role = e.role || 'agent';
     let id: string;
     // One Orchestrator: its calls on every branch are the main agent's.
     if (!batch.id && role === 'strategist') id = MAIN;
     else {
-      id = 'agent:' + (batch.id ? batch.id + '/' : '') + (e.agent || e.call) + '@' + branch;
+      id = 'agent:' + (batch.id ? batch.id + '/' : '') + (scheduled ? role : e.agent || e.call) + '@' + branch;
       if (!lanes.has(id)) {
         const handle = e.handle || role;
         const attempt = String(e.agent || '').split('|')[1] || '';
-        const where = shortWhere(handle) || (attempt ? 'a' + attempt : '');
+        const where = scheduled ? '' : watcher && e.call.startsWith('private_') ? 'consultation'
+          : watcher && e.call.startsWith('exchange_') ? 'exchange' : shortWhere(handle) || (attempt ? 'a' + attempt : '');
         const base = roleName(handle).split(' · ')[0] || e.role_name || role;
         lanes.set(id, {
           id, name: unique([base, where, batch.id && batch.label + ' ' + batch.id.slice(-7), branch !== 'main' && branch !== handle ? branch : ''].filter(Boolean).join(' · ')),
@@ -111,7 +119,7 @@ export function lanesOf(activity: any): Map<string, Lane> {
     }
     const act = e.activity || {};
     lanes.get(id)!.calls.push({
-      uid: '', receipt:e.receipt, call: e.call, start: Number(e.start), end: Number(e.end), active: !!(e.active || e.waiting), waiting: !!e.waiting,
+      reading:act.watch_level, uid: '', receipt:e.receipt, call: e.call, start: Number(e.start), end: Number(e.end), active: !!(e.active || e.waiting), waiting: !!e.waiting,
       ok: e.ok !== false, mode: e.mode || act.mode || '', assignmentLabel: e.assignmentLabel, task: e.task || act.task || '',
       subject: e.subject || act.subject || '', model: e.model || '', artifacts: e.artifacts || [],
     });
@@ -135,15 +143,29 @@ function momentsOf(activity: any, lanes: Map<string, Lane>): Moment[] {
     }
   }
   for (const group of [{id:'', messages:[...(activity?.flowHistory ?? []), ...(activity?.messages ?? [])],
-                        usage:activity?.flowUsage}, ...(activity?.familyFlow?.projects || [])]) {
+                        actions:activity?.flowActions,usage:activity?.flowUsage}, ...(activity?.familyFlow?.projects || [])]) {
     const scope = group.id ? 'project:' + group.id : MAIN;
+    for (const action of group.actions ?? []) {
+      out.push({kind:'action', at:action.at, key:'a|'+scope+'|'+action.id, scope, action});
+    }
     for (const row of group.usage ?? []) {
       const list = receipts.get(scope + '|' + row.call) ?? [];
       const match = list.filter(({call}) => Math.abs(call.end-row.at) <= 5)
         .sort((a,b) => Math.abs(a.call.end-row.at) - Math.abs(b.call.end-row.at))[0];
       if (match) list.splice(list.indexOf(match), 1);
+      const role = match?.node.role ?? '';
+      const name = String(row.call || '');
+      const reading = match?.call.reading;
+      const category = reading ? 'Watcher · ' + reading :
+        /^(private_|verify_|proof_verify_)/.test(name) ? 'Review & consultation' :
+        /^(exchange_|seminar_|interview_|pollinate_)/.test(name) ? 'Discussion' :
+        /^turn_(teacher|connector|cartographer|extractor|methodologist(?:_j\d+)?)_\d+$/.test(name) ? 'Watcher · unclassified' :
+        role==='strategist' || /^turn_strategist_\d+$/.test(name) ? 'Orchestration' :
+        /verif|judge|adversar|regulator/.test(role) ? 'Review & consultation' :
+        match ? 'Research' : 'Other calls';
+      const fallback = name.match(/^turn_(.+)_\d+$/)?.[1];
       out.push({kind:'usage', at:row.at || 0, key:'usage|' + scope + '|' + row.id,
-        usage:{...row, agent:match?.node.name || group.label || 'Other calls', scope:group.id}});
+        usage:{...row, category, agent:match?.node.name || (fallback && roleName(fallback)) || group.label || 'Other calls', scope:group.id}});
     }
     for (const m of group.messages ?? []) {
     const at = Number(m.at);
@@ -154,7 +176,7 @@ function momentsOf(activity: any, lanes: Map<string, Lane>): Moment[] {
     });
   }
   }
-  const rank = { start: 0, end: 1, usage: 2, message: 3 } as const;
+  const rank = { start: 0, action: 1, end: 2, usage: 3, message: 4 } as const;
   return out.sort((a, b) => a.at - b.at || rank[a.kind] - rank[b.kind]);
 }
 
@@ -293,14 +315,45 @@ export class QedEventStream {
       push('agent_spawn', { name: lane.name, parent: lanes.get(lane.parent ?? MAIN)?.name ?? MAIN, task, model, runtime: runtimeOf(model) });
       return true;
     };
+    const lanesByHandle = new Map<string, Lane[]>();
+    const lanesByRole = new Map<string, Lane[]>();
+    const callIndexes = new Map<Lane, Map<Call, number>>();
+    for (const lane of lanes.values()) {
+      const idxMap = new Map<Call, number>();
+      lane.calls.forEach((c, i) => idxMap.set(c, i));
+      callIndexes.set(lane, idxMap);
+      if (lane.project || !lane.parent || !lane.calls.length) continue;
+      if (lane.handle !== lane.role) {
+        const hk = lane.parent + '\0' + lane.handle;
+        let list = lanesByHandle.get(hk);
+        if (!list) { list = []; lanesByHandle.set(hk, list); }
+        list.push(lane);
+      }
+      const rk = lane.parent + '\0' + lane.role;
+      let rlist = lanesByRole.get(rk);
+      if (!rlist) { rlist = []; lanesByRole.set(rk, rlist); }
+      rlist.push(lane);
+    }
     const resolve = (handle: string, scope: string, at: number): Lane | null => {
       const h = handle.replace(/^@/, '');
       if (h === 'orchestrator' || (h === 'strategist' && scope === MAIN)) return lanes.get(scope)!;
+      const exact = lanesByHandle.get(scope + '\0' + h);
+      if (exact) {
+        for (const lane of exact) {
+          if (lane.calls[0].start <= at) return lane;
+        }
+      }
+      const byRole = lanesByRole.get(scope + '\0' + h);
+      if (!byRole) return null;
       let best: Lane | null = null;
-      for (const lane of lanes.values()) {
-        if (lane.parent !== scope || lane.project || !lane.calls.some(c => c.start <= at)) continue;
-        if (lane.handle === h && lane.handle !== lane.role) return lane;
-        if (lane.role === h && (!best || (lane.calls.at(-1)?.start ?? 0) > (best.calls.at(-1)?.start ?? 0))) best = lane;
+      let bestStart = -Infinity;
+      for (const lane of byRole) {
+        if (lane.calls[0].start > at) continue;
+        const lastStart = lane.calls[lane.calls.length - 1].start;
+        if (!best || lastStart > bestStart) {
+          best = lane;
+          bestStart = lastStart;
+        }
       }
       return best;
     };
@@ -313,6 +366,22 @@ export class QedEventStream {
         this.lastAt = m.at;
       }
 
+      if (m.kind === 'action') {
+        const a=m.action;
+        const lane=resolve(a.actor,m.scope,m.at);
+        const agent=lane?.name ?? lanes.get(m.scope)?.name ?? MAIN;
+        // A delayed shell/file event can arrive after its provider call ended.
+        // Keep the event without leaving an old agent permanently on the canvas.
+        const transient = lane && !this.onCanvas.has(lane.id) && !lane.calls.some(c=>c.active || (c.start<=m.at && c.end>=m.at));
+        if(lane) ensure(lane,a.label,'');
+        const toolUseId=m.key;
+        const tool=a.tool;
+        const args=(lane?'':a.actor+' / ')+a.label+' / '+a.phase;
+        push('tool_call_start',{agent,tool,toolUseId,args});
+        push('tool_call_end',{agent,tool,toolUseId,result:a.phase,isError:a.phase==='failed'});
+        if(transient && lane?.parent && this.onCanvas.delete(lane.id)) push('agent_complete',{name:agent});
+        continue;
+      }
       if (m.kind === 'usage') {
         push('usage',m.usage);
         continue;
@@ -343,7 +412,7 @@ export class QedEventStream {
       const tool = RUNTIME_NAME[runtimeOf(call.model)];
       const what = call.task.replace(/^([^/·]+)\s*[/·]\s*/, (prefix, mode) =>
         mode.trim().toLowerCase() === call.mode.toLowerCase() ? '' : prefix) || call.call;
-      const args = clip([what, call.assignmentLabel || modeName(call.mode)].filter(Boolean).join(' · '), 80);
+      const args = clip([call.reading && ('Watcher · '+call.reading),what, call.assignmentLabel || modeName(call.mode)].filter(Boolean).join(' · '), 80);
       const toolUseId = call.uid;
       const parent = node.parent ? lanes.get(node.parent)! : null;
       if (m.kind === 'start') {
@@ -369,14 +438,21 @@ export class QedEventStream {
           push('tool_call_start', { agent: node.name, tool: 'Write', args: path, toolUseId: id, inputData: { file_path: parent?.project ? parent.project.id + '/' + path : path } });
           push('tool_call_end', { agent: node.name, tool: 'Write', toolUseId: id, result: 'Recorded' });
         }
+        const hasOverlap = () => {
+          for (const c of node.calls) {
+            if (c.start > call.end) break;
+            if (c !== call && (c.active || c.end > call.end)) return true;
+          }
+          return false;
+        };
         // The Orchestrator rests between its calls instead of looking busy.
-        if (!parent && !node.calls.some((c) => c !== call && c.start <= call.end && (c.active || c.end > call.end))) {
+        if (!parent && !hasOverlap()) {
           push('agent_idle', { name: node.name, state: 'idle' });
         }
         if (parent) {
           push('subagent_return', { parent: parent.name, child: node.name, summary: clip(result, 60) });
-          const next = node.calls[node.calls.indexOf(call)+1];
-          const busy = node.calls.some(c => c !== call && c.start <= call.end && (c.active || c.end > call.end));
+          const next = node.calls[(callIndexes.get(node)?.get(call) ?? -2) + 1];
+          const busy = hasOverlap();
           if (node.id.startsWith('agent:') && (!next || next.start - call.end > COMPLETE_AFTER) && !busy) {
             push('agent_complete', { name: node.name });
             this.onCanvas.delete(node.id);

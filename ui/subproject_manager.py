@@ -486,7 +486,7 @@ def create_child(root, cfg, row):
     if row.get("independent"):
         (folder / "brief_files/parent-context.md").write_text(packet, "utf8")
         brief = row["context"]+"\nIndependent inquiry. Compare against the original evidence."
-    if source := row.get("assignment_origin"):
+    if not row.get("independent") and (source := row.get("assignment_origin")):
         reports = rp.assignment(root, source["address"], source["number"])
         (folder / "brief_files/assignment-history.json").write_text(json.dumps(
             dict(source=source, reports=reports), indent=2, ensure_ascii=False), "utf8")

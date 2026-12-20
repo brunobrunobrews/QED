@@ -18,7 +18,6 @@ import textwrap
 
 import yaml
 import tex
-import theme
 
 import board
 import lemma_bank
@@ -35,12 +34,12 @@ def _q(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-# Shared palette from ui/theme.py (harmonized with docs/architecture.html).
+# Shared palette (harmonized with docs/architecture.html).
 H = {
-    "panel": theme.TOKENS["panel"], "panel2": theme.TOKENS["panel2"], "line": theme.TOKENS["line"],
-    "text": theme.TOKENS["text"], "mute": theme.TOKENS["mute"], "dim": theme.TOKENS["dim"],
-    "accent": theme.TOKENS["accent"], "ok": theme.TOKENS["ok"], "bad": theme.TOKENS["bad"],
-    "warn": theme.TOKENS["warn"], "violet": theme.TOKENS["violet"], "teal": theme.TOKENS["teal"],
+    "panel": "#1A1A18", "panel2": "#222220", "line": "#343430",
+    "text": "#ECEBE4", "mute": "#9A998F", "dim": "#6F6E68",
+    "accent": "#9DD3F5", "ok": "#5FD38D", "bad": "#F2867C",
+    "warn": "#F0B956", "violet": "#C2A3F5", "teal": "#67D5C8",
 }
 STATUS_COLOR = {"verified": H["ok"], "accepted": H["ok"], "succeeded": H["ok"], "failing": H["bad"],
                 "failed": H["bad"], "refuted": H["bad"], "blocked": H["warn"], "active": H["accent"],
@@ -313,29 +312,6 @@ def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, ba
     return "\n".join(out)
 
 
-def render_project_graph(out_dir: str) -> None:
-    import streamlit as st
-    if not out_dir or not os.path.isdir(out_dir) or not (plans(out_dir) or os.path.exists(
-            os.path.join(out_dir, "strategies", "strategies.yaml"))):
-        st.caption("The project graph appears once there is a strategy map or a plan.")
-        return
-    c = st.columns(5)
-    steps = c[0].toggle("Steps", value=True, key="pg_steps")
-    untried = c[1].toggle("Untried strategies", value=True, key="pg_untried")
-    allrev = c[2].toggle("All revisions", value=False, key="pg_allrev")
-    bank = c[3].toggle("Bank records", value=True, key="pg_bank")
-    single = c[4].toggle("One plan in detail", value=False, key="pg_single")
-    if single:
-        render_proof_graph(out_dir)
-        return
-    st.graphviz_chart(project_graph_dot(out_dir, steps, untried, bank, allrev), width="stretch")
-    st.caption("Clusters: strategies (blue active, green succeeded, red refuted, amber blocked, "
-               "gray out of attempts, dashed untried). Attempts (with branch) are outlined "
-               "blue, red when failing, green when accepted. "
-               "Notes: partial results, counterexamples, and failed approaches from the bank. "
-               "Use the chart's fullscreen button to enlarge it.")
-
-
 # ---------------------------------------------------------------------------
 # Pipeline flowchart
 # ---------------------------------------------------------------------------
@@ -474,155 +450,3 @@ def comm_dot(out_dir: str, include_events: bool = False) -> str:
     out.append("}")
     return "\n".join(out)
 
-
-# ---------------------------------------------------------------------------
-# Streamlit panels
-# ---------------------------------------------------------------------------
-
-def render_proof_graph(out_dir: str, attempts=None, key: str = "proof_graph") -> None:
-    import streamlit as st
-    available = plans(out_dir) if out_dir and os.path.isdir(out_dir) else []
-    if attempts is not None:
-        available = [ar for ar in available if ar[0] in set(attempts)]
-    if not available:
-        st.caption("The proof graph appears once the decomposer has written a plan.")
-        return
-    c1, c2 = st.columns([2, 1])
-    with c1:
-        choice = st.selectbox("Plan", available, index=len(available) - 1,
-                              format_func=lambda ar: f"Attempt {ar[0]} · revision {ar[1]}",
-                              key=f"{key}_plan")
-    with c2:
-        show_bank = st.toggle("Show lemma bank", value=True, key=f"{key}_bank")
-    st.graphviz_chart(proof_graph_dot(out_dir, *choice, show_bank=show_bank), width="content")
-    st.caption("Amber outline: key step (Key Prover). Red: failing per the regulator. "
-               "Amber fill: blocked by an escalation. Green: verified. Notes: lemma bank.")
-
-
-def render_pipeline(out_dir: str, config: dict) -> None:
-    import streamlit as st
-    theme.section_header("Pipeline", "Execution flow, stage call counts, and regulator feedback loops.")
-    st.graphviz_chart(pipeline_dot(out_dir, config), width="content")
-    st.caption("Outline in the role's color: has run (×calls); thick and filled: running now; gray: not yet. "
-               "Red dashed: rejection; red dotted: escalation; amber: regulator revisions; "
-               "violet: next strategy.")
-
-
-def render_comm(out_dir: str) -> None:
-    import streamlit as st
-    if not out_dir or not os.path.isdir(out_dir):
-        theme.empty_state("No agent graph yet", "The communication graph appears once a run has an output directory.")
-        return
-    events = st.toggle("Include orchestrator events", value=False, key="comm_events")
-    dot = comm_dot(out_dir, events)
-    if not dot:
-        st.caption("No messages between agents yet.")
-        return
-    st.graphviz_chart(dot, width="content")
-    st.caption("Boxes use each role's color. Arrows show message counts (thicker = more). "
-               "Red: escalations; amber: cannot follow; blue: questions.")
-
-
-# ---------------------------------------------------------------------------
-# Strategy map
-# ---------------------------------------------------------------------------
-
-STATUS_ICON = {
-    "untried": "○ untried",
-    "active": "● active",
-    "failed": "✕ refuted",
-    "blocked": "▲ blocked",
-    "exhausted": "◌ exhausted",
-    "succeeded": "✓ succeeded",
-}
-
-
-def render_strategies(out_dir: str) -> None:
-    import streamlit as st
-    import strategies
-    theme.section_header("Strategies", "Candidate proof routes and judge verdicts.")
-    if not out_dir or not os.path.isdir(out_dir):
-        theme.empty_state("No project selected", "Pick or start a project to inspect its strategies.")
-        return
-    m = strategies.load_map(out_dir)
-    if not m.get("strategies"):
-        theme.empty_state(
-            "No strategy map yet",
-            "The strategist maps distinct proof routes before the first plan when Strategy map before planning is enabled.",
-        )
-        return
-    stat = strategies.statuses(out_dir)
-    order = {s["id"]: i for i, s in enumerate(strategies.ordered_untried(out_dir))}
-    import selection
-    ctxs = selection.load(out_dir)["contexts"]
-    level_name = {1: "1 repair", 2: "2 lemma + support", 3: "3 lemma", 4: "4 idea", 5: "5 as strong", 6: "6 false"}
-    rows = []
-    for s in m["strategies"]:
-        v = stat[s["id"]]
-        rows.append({"Id": s["id"], "Status": STATUS_ICON.get(v["status"], v["status"]),
-                     "Next": (order[s["id"]] + 1) if s["id"] in order else None,
-                     "Name": s.get("name", "") + (" (known failed)" if s.get("known_failed") else ""),
-                     "Family": s.get("family", ""), "Promise": s.get("promise"), "Cost": s.get("cost"),
-                     "Attempts": ", ".join(map(str, v["attempts"])),
-                     "Reward": ", ".join(f"{r['reward']:.2f}" for r in v.get("rewards", [])),
-                     "Gap level": level_name.get((ctxs.get(s["id"]) or {}).get("level"), ""),
-                     "Verdict": (v.get("judgments") or [{}])[-1].get("verdict", ""),
-                     "Gap / note": (v.get("judgments") or [{}])[-1].get("gap") or v["note"]})
-    counts = {k: sum(1 for v in stat.values() if v["status"] == k) for k in strategies.STATUSES}
-    tried = sum(1 for v in stat.values() if v.get("attempts"))
-    summary_txt = " · ".join(f"{STATUS_ICON.get(k, k)}: {n}" for k, n in counts.items() if n)
-    st.html(
-        '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.65rem;margin-bottom:0.45rem">'
-        + theme.meter_html(tried, len(stat), "Tried")
-        + f'<span style="font-size:0.8rem;color:var(--text-muted)">{summary_txt}</span>'
-        + "</div>"
-    )
-    with st.container(height=440 if len(rows) > 8 else "content", border=False, key="strategy_table"):
-        st.markdown(tex.table(rows))
-    st.caption("**Next**: position in the strategist's ranking. **Reward**: verifiers' outcome of each "
-               "attempt, 0 to 1 (1 = verified proof; otherwise the verified share of the plan, key steps "
-               "double, plus a little for a verified bank entry). **Gap level**: the judge's level for the "
-               "last attempt (1 a repair … 6 false). "
-               "**Next** follows the strategist's ranking unless the regulator names a strategy.")
-    log = strategies.progress_log(out_dir)
-    if len(log) > 1:
-        st.caption("Reward per judged attempt (a flat line triggers the stagnation review).")
-        st.line_chart({"reward": [x["reward"] for x in log]}, height=140, x_label="judged attempt",
-                      y_label="reward")
-    assumptions = [a for a in m.get("shared_assumptions") or [] if isinstance(a, dict)]
-    if assumptions:
-        with st.expander(f"Stagnation review: {len(assumptions)} shared assumption(s) questioned", expanded=True):
-            for a in assumptions:
-                st.markdown(tex.md(f"- **{a.get('assumption', '')}** — {a.get('evidence', '')}"
-                            + (f" (challenged by {a['challenged_by']})" if a.get("challenged_by") else "")))
-    pick = st.selectbox("Details", [s["id"] for s in m["strategies"]],
-                        format_func=lambda i: f"{i} — {tex.plain((strategies.get(out_dir, i) or {}).get('name', ''))}")
-    s = strategies.get(out_dir, pick) or {}
-    for key, label in (("core_idea", "Core idea"), ("main_obstacle", "Main obstacle"),
-                       ("prior_art", "Prior art"), ("novelty", "Novelty"), ("kill_criteria", "Kill criteria")):
-        if s.get(key):
-            st.markdown(tex.md(f"**{label}.** {s[key]}"))
-    if s.get("outline"):
-        st.markdown(tex.md("**Outline.** " + " → ".join(map(str, s["outline"]))))
-    v = stat.get(pick, {})
-    for j in v.get("judgments", []):
-        st.markdown(tex.md(f"**Judge, attempt {j['attempt']}: {j['verdict']}.** "
-                    f"Strongest result: {j['strongest'] or 'none'}. Gap: {j['gap'] or 'not stated'}."
-                    + (f" Next: {j['next']}" if j.get("next") else "")
-                    + (f" Reopen if: {j['reopen_if']}" if j.get("reopen_if") else "")))
-    if v.get("attempts"):
-        st.markdown(f"**Proof graph of {pick}** (attempts {', '.join(map(str, v['attempts']))})")
-        render_proof_graph(out_dir, attempts=v["attempts"], key=f"strat_graph_{pick}")
-    else:
-        st.caption(f"{pick} has not been attempted yet, so it has no proof graph.")
-    pit = strategies.pitfalls_file(out_dir)
-    if os.path.exists(pit):
-        with st.expander("Pitfalls checklist given to the verifiers"):
-            st.markdown(tex.md(open(pit, encoding="utf-8").read()))
-    fams = [f for f in m.get("families") or [] if isinstance(f, dict)]
-    if fams:
-        with st.expander(f"Families considered ({len(fams)})"):
-            for f in fams:
-                st.markdown(tex.md(f"- **{f.get('name', '')}** ({f.get('verdict', '')}): {f.get('reason', '')}"))
-    if m.get("coverage_note"):
-        st.caption(tex.md(f"Coverage: {m['coverage_note']}"))

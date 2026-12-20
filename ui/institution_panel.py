@@ -30,7 +30,10 @@ def stages(state, flow, running):
 def family(out, cfg):
     members = list(knowledge.family(out))
     root = members[0]
-    capacity = settings.parallel(cfg if root == Path(out).resolve() else projects.config(str(root)))
+    family_cfg=cfg if root == Path(out).resolve() else projects.config(str(root))
+    capacity = settings.parallel(family_cfg)
+    channels={"messenger":0,"reply":0}
+    extra_wait=0
     # Heartbeats start before a call acquires a slot. Do not count its queue
     # ticket as both a waiting caller and a running model.
     import launch_guard
@@ -42,6 +45,14 @@ def family(out, cfg):
         beat = projects.heartbeat(directory) or {}
         live = projects.running(directory) and not beat.get("ended")
         active = beat.get("active", []) if live and beat.get("state") != "quiet" else []
+        for call in active:
+            lane=call.get("capacity_lane")
+            if lane in channels and not call.get("waiting_until"):
+                if call.get("queued_for_slot"):
+                    extra_wait+=1
+                else:
+                    channels[lane]+=1
+        active=[c for c in active if c.get("capacity_lane") not in channels]
         origin = sp.origin(project)
         queued = sum(t.get("line","").startswith(project.name+"/") for t in tickets)
         rows.append(dict(id=directory, label=projects.name(directory), root=project == root,
@@ -50,7 +61,8 @@ def family(out, cfg):
                          calls=max(0,sum(not x.get("waiting_until") for x in active)-queued)))
     return dict(projects=rows, limit=capacity["max_concurrent_agents"],
                 calls=min(capacity["max_concurrent_agents"],sum(r["calls"] for r in rows)),
-                queued=len(tickets))
+                communication=channels if family_cfg.get("network",{}).get("communication_capacity",True) else None,
+                communicationQueued=extra_wait,queued=len(tickets))
 
 
 def subject(r):
@@ -139,4 +151,24 @@ def thread(out, message):
     for m in messages:
         if m.get("reply_to") in linked:
             linked.add(m["id"])
-    return [m for m in messages if m["id"] in linked]
+    jobs = store.rows(out)
+    links = store.discussion_links(jobs)
+    questions = {j["id"]:subject(j) for j in jobs if j["kind"]=="investigation"}
+    reports = {str(m.get("context",{}).get("chair_dispatch","")).split("/")[0]:m
+               for m in messages if m.get("context",{}).get("research")}
+    result = []
+    for m in messages:
+        if m["id"] not in linked:
+            continue
+        work = []
+        for item in links.get(str(m["id"]),[]):
+            jid = item["id"]
+            if item["kind"]=="connector":
+                insight = store.read(out,"insights/"+jid)
+                if insight.get("role")=="connector":
+                    work.append(dict(item,text=insight["statement"]))
+            else:
+                report = reports.get(jid,{})
+                work.append(dict(item,text=questions.get(jid),report=report.get("id"),answer=report.get("text")))
+        result.append(dict(m,linkedWork=work) if work else m)
+    return result

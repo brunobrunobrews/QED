@@ -122,6 +122,14 @@ def records(out, *, local=False):
                 yield dict(id=f"{pid}/{path.stem}", kind=kind,
                            status="provisional" if kind == "assignment" or (path.stem.startswith("note-") and kind != "question") else "advisory",
                            statement=value)
+        # Keep narrative maps and transfers discoverable even without structured edges.
+        for path in sorted((root/"research"/"hybrid"/"insights").glob("*.json")):
+            if path.is_symlink():
+                continue
+            value=sp.read_object(path)
+            if value.get("statement") and value.get("role") in ("connector","strategy","cartographer"):
+                yield dict(id=f"{pid}/insight-{path.stem}",kind="advisory",status="advisory",
+                           source=value.get("sources",[]),statement=value["statement"])
         yield from institution.decisions(root)
 
 
@@ -145,7 +153,8 @@ def search(out, question, limit=6, *, evidence=True):
     for item in records(out):
         if not evidence:
             item.pop("evidence", None)
-        text = json.dumps(item, ensure_ascii=False)
+        # JSON escapes turn a word after a newline into "nWord". Index the actual text.
+        text = json.dumps(item, ensure_ascii=False, default=str).replace("\\\\"," ").replace("\\n"," ").replace("\\r"," ").replace("\\t"," ")
         terms = set(re.findall(r"[\w-]+",text.casefold()))
         score = len(terms & words) + 50 * (item["id"].casefold() in question.casefold())
         if score:
@@ -295,6 +304,71 @@ def save_note(out, actor, data, *, state=None, address=None, call=None, route=No
     return note
 
 
+def import_handoff(out, source, label):
+    """Import a selected stopped project's Bank as attributed, searchable notes only."""
+    source=Path(source).resolve()
+    if source==Path(out).resolve() or independent(out):
+        raise ValueError("A handoff needs a distinct, non-blind destination.")
+    saved=[]
+    for item in lemma_bank.load(str(source)):
+        if item.get("status")=="archived" or not re.fullmatch(r"L[1-9]\d*",item["id"]):
+            continue
+        ref=item["id"]
+        origin=source.name+"/"+ref
+        status=item["status"]
+        audit=item.get("independent") or {}
+        evidence="\n\n".join(dict.fromkeys(v for v in
+            [item.get("note"),audit.get("reason"),audit.get("evidence")] if isinstance(v,str) and v.strip()))
+        note=dict(actor="handoff",status="provisional",category="observation",
+                  claim=f"{label} · {ref} · {status} in source\n\n"+item["statement"],
+                  conditions="Historical evidence. Source IDs and review status refer only to the original project.",
+                  evidence=evidence or "Only the source statement was available.",
+                  next="Check hypotheses and dependencies before reuse. Request local verification for proof support.",
+                  source=origin,source_status=status,source_kind=item.get("kind"),
+                  source_author=item.get("author"),source_scope=item.get("scope"),
+                  source_dependencies=item.get("depends",[]),source_revision=review.digest(item))
+        path=folder(out)/f"note-handoff-{review.digest(source.name)[:12]}-{int(ref[1:]):06d}.json"
+        if not path.exists():
+            sp.write(path,note)
+        elif sp.read_object(path)!=note:
+            raise ValueError("Source changed since this handoff. Preserve the original snapshot.")
+        saved.append(path.stem)
+    return saved
+
+
+def record_literature(out, text, *, source, question=""):
+    """Keep individual source notes and a traceable fallback when only prose is returned."""
+    if not isinstance(text,str) or not text.strip():
+        return text
+    reply=collect(out,"literature_survey",text,address="literature_survey")
+    if reply and not reply.startswith("## Outcome\nIncomplete.") and reply.strip().upper()!="PASS":
+        save_note(out,"literature_survey",dict(category="observation",
+            claim=question or "Literature survey of the original problem",
+            conditions="Provisional literature report. Check which sources were actually opened and all hypotheses.",
+            evidence=source+"\n"+reply.strip(),
+            next="Verify the relevant implication independently before using it as a premise."),
+            address="literature_survey",call=source)
+    return reply
+
+
+def strategy_reading(out, *, history=False):
+    """Public facts and survey references only. Never copy private reviews or peer proposals."""
+    result=[]
+    for entry in records(out):
+        s=entry["statement"]
+        if (isinstance(s,dict) and (s.get("actor") in ("literature_survey","Literature Survey")
+                or s.get("address")=="literature_survey") and "/note-" in entry["id"]):
+            result.append(dict(id=entry["id"],status="provisional",
+                               **{k:s[k] for k in ("claim","conditions","evidence","next") if k in s}))
+        elif history and isinstance(s,dict) and s.get("actor")=="handoff" and s.get("source"):
+            result.append(dict(id=entry["id"],source=s["source"],source_status=s.get("source_status"),
+                               status="historical",statement=s.get("claim"),conditions=s.get("conditions"),
+                               dependencies=s.get("source_dependencies",[])))
+        elif history and entry.get("status")=="verified" and isinstance(s,str):
+            result.append(dict(id=entry["id"],status="verified",statement=s,scope=entry.get("scope")))
+    return sorted(result,key=lambda v:v["id"])
+
+
 def collect(out, actor, response, *, address=None, route=None):
     """Separate optional notes from required proof, map, tool or verdict syntax."""
     if "```qed-finding" not in (response or ""):
@@ -362,7 +436,7 @@ async def consult(out, config, tracker, question):
     if related_ids:
         hits.extend(islice((r for r in records(out) if r["id"] in related_ids), 6))
     reply = await review.ask(out, config, tracker, "teacher",
-        prompt_text.load("agents/teacher#question")+"\n"+prompt_text.load("shared/investigations#teacher"),
+        prompt_text.load("roles/teacher#question")+"\n"+prompt_text.load("shared/investigations#teacher"),
         dict(question=question, records=hits, family_overview=research_landscape.portfolio(out)["teacher"]))
     return json.dumps(dict(answer=reply.get("answer"), sources=hits),ensure_ascii=False)
 
@@ -380,13 +454,13 @@ async def map_event(out, config, tracker, key, work):
                       if "/note-" not in row["id"] and row["kind"] != "decision" and row["id"] != f"{Path(out).name}/{path.stem}" and (row["kind"] not in ("debrief", "finding", "assignment", "question"))]
         notes = {r["id"]:r["statement"] for r in records(out) if "/note-" in r["id"]}
         matches = related([goal, work], notes)
-        task = prompt_text.load("agents/cartographer")+"\n"+prompt_text.load("shared/investigations#map")
+        task = prompt_text.load("roles/cartographer")+"\n"+prompt_text.load("shared/investigations#map")
         claims = investigations.map_claims(out,key,work)
         packet = dict(goal=goal, stage=key, work=work, knowledge=references, claims=claims,
                       advisory_notes={k:notes[k] for k in matches}, investigations=investigations.portfolio(out))
         if prior:
             packet["previous"] = prior
-            task += "\n\n" + prompt_text.load("agents/cartographer_repairs")
+            task += "\n\n" + prompt_text.load("roles/cartographer_repairs")
         answer = await review.ask(out, config, tracker, "cartographer", task, packet)
         edges = answer.get("edges")
         valid = [e for e in edges if isinstance(e,dict)
@@ -428,7 +502,7 @@ async def debrief(out, config, tracker, sid, attempt, judgment):
                   dependencies=sp.read_object(folder(out)/f"graph-plan-{attempt}.json"))
     record["investigations"] = investigations.portfolio(out)
     result = await review.ask(out,config,tracker,"teacher",
-        prompt_text.load("agents/teacher#attempt")+"\n"+prompt_text.load("shared/investigations#teacher"),record)
+        prompt_text.load("roles/teacher#attempt")+"\n"+prompt_text.load("shared/investigations#teacher"),record)
     sp.write(path,dict(source=f"{sid}/{attempt}", **{k:result.get(k) for k in ("learned","warning","next_test","resume_when")}))
 
 

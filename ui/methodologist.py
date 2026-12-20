@@ -86,10 +86,16 @@ def snapshot(out, cfg):
     except OSError:
         version = ""
     role = roles.agent(cfg, "methodologist")
-    return dict(status=row.get("status", "idle"), id=row.get("id"), version=version,
-                automatic=settings.research(cfg)["methodologist_auto"],
-                edits=settings.research(cfg)["methodologist_edits"], model=role.get("model", role["provider"]),
-                busy=projects.running(out), trigger=row.get("trigger"), started=row.get("started"))
+    policy=(cfg.get("network") or {}).get("method_watch",True)
+    watch="On next launch" if policy else "Off"
+    if projects.running(out):
+        beat=sp.read_object(Path(out,"heartbeat.json"))
+        if beat.get("method_watch"):
+            watch="Available" if policy else "Off next launch"
+    return dict(status=row.get("status", "idle"), id=row.get("id"), version=version,watch=watch,
+                automatic=settings.research(cfg)["methodologist_auto"] and settings.hitl(cfg)["mode"]!="hitl",
+                model=role.get("model", role["provider"]),
+                busy=projects.running(out) or not _idle(out), trigger=row.get("trigger"), started=row.get("started"))
 
 
 def history(out, selected=None):

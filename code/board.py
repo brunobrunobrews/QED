@@ -43,7 +43,7 @@ from locks import FileLock, replace_file
 
 ROLES = (
     "orchestrator", "human", "network",
-    "teacher", "cartographer", "connector", "adversarial", "lemma_verifier",
+    "methodologist", "teacher", "cartographer", "connector", "adversarial", "lemma_verifier",
     "escalated_verifier", "extractor", "seminar", "researcher", "subagent",
     "literature_survey", "strategist",
     "strategist_1", "strategist_2", "strategist_3", "strategist_4", "strategist_5",
@@ -349,9 +349,9 @@ def brief(out):
 
 
 def chair_guidance(out, *, structured=False):
-    syntax = (prompt_text.load("collaboration/messages#json")
-              if structured else prompt_text.load("collaboration/messages#post"))
-    return (prompt_text.load("collaboration/messages#relay") + " "
+    syntax = (prompt_text.load("shared/messages#json")
+              if structured else prompt_text.load("shared/messages#post"))
+    return (prompt_text.load("shared/messages#relay") + " "
             + syntax + "\n" + brief(out))
 
 
@@ -421,7 +421,7 @@ def agent_instructions(output_dir: str, handle: str, python: str | None = None,
     (including restricted Claude and Agy sandboxes without shell access).
     """
     handles = " ".join("@" + public_handle(h) for h in (*ROLES, *GROUPS, "all"))
-    parts = [prompt_text.load("collaboration/messages#protocol", handle=public_handle(handle), handles=handles)]
+    parts = [prompt_text.load("shared/messages#protocol", handle=public_handle(handle), handles=handles)]
     if handle == "strategist":
         parts.append(chair_guidance(output_dir))
     if Path(output_dir, "subproject_origin.json").is_file():

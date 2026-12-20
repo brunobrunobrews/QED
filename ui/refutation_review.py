@@ -47,11 +47,11 @@ def schedule(root, review_fn):
 
 def _prompt(row, report, packet):
     return (
-        prompt_text.load("orchestrator/delegation#audit") + "\n"
+        prompt_text.load("tight/orchestrator/delegation#audit") + "\n"
         + json.dumps(dict(request=row["id"], strategy=row["strategy"], step=row["step"],
                           verdict="REFUTED or CONTINUE", evidence="your independent check",
                           dependency="why this route cannot proceed, or why the report falls short"))
-        + "\n" + prompt_text.load("orchestrator/delegation#untrusted") + "\n"
+        + "\n" + prompt_text.load("tight/orchestrator/delegation#untrusted") + "\n"
         + json.dumps({"delegated_theorem": row["theorem"], "context": row["context"],
                       "report": report["text"][:24000], "parent_evidence": packet[:80000]},
                      ensure_ascii=False))

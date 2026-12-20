@@ -4,11 +4,13 @@ import { MathText } from './MathText';
 import './orchestratorActivity.css';
 
 type Info = {
-  status: string; version: string; id?: string; model: string; edits: boolean;
-  automatic: boolean; busy: boolean; trigger?: string; started?: number;
+  status: string; version: string; id?: string; model: string;
+  watch?: string; automatic: boolean; busy: boolean; trigger?: string; started?: number;
 };
 
-export function MethodologistActivity({ projectId, info }: { projectId: string; info: Info }) {
+export function MethodologistActivity({ projectId, info, task, posts }: {
+  projectId: string; info: Info; task?: string; posts: {id:number; text:string}[];
+}) {
   const [selected, select] = useState('');
   const [data, setData] = useState<Awaited<ReturnType<typeof api.methodology>>>();
   const [error, setError] = useState('');
@@ -48,55 +50,55 @@ export function MethodologistActivity({ projectId, info }: { projectId: string; 
   return <section className="card oa oa-rail" aria-label="Methodologist">
     <div className="oa-line">
       <strong>Methodologist</strong>
-      <span className={'badge' + (running ? ' accent' : '')}>{running ? 'Reviewing · ' + info.trigger : info.status}</span>
+      <span className={'badge'+(task||running?' accent':'')}>{task?'Active':running?'Reviewing':'Idle'}</span>
     </div>
-    <span className="muted">{[info.model, review?.trigger ?? (info.automatic ? 'Automatic reviews' : 'Manual reviews'), when]
-      .filter(Boolean).join(' · ')}</span>
-    {error && <span role="alert">{error}</span>}
-    {review?.error && <div role="alert">{review.error}</div>}
-    {!full ? <>
-      {report ? <p className="oj-clamp oj-clamp-4">{report.recommendation}</p> :
-        <span className="muted">{data ? 'No review yet.' : 'Reading reviews…'}</span>}
-    </> : <>
-    <div className="muted">
-      {info.busy && 'Available when the project family is idle. '}
-      One model call reviews research efficiency and reports trade-offs.
-    </div>
-    {count > 0 && <details>
-      <summary>{count} agent observation{count === 1 ? '' : 's'}</summary>
+    <div className="sub-cap">Research efficiency</div>
+    {info.watch && <span className="muted">Live reviews · {info.watch}</span>}
+    <span>What work can we safely stop doing, and what would we risk losing?</span>
+    <span className="muted">Live reviews respond to reported friction, repeated work, shared blockers or concentrated decisions. The team decides whether to act. Retrospectives are separate.</span>
+    {task && <div><b>Now</b> · {task}</div>}
+    {posts.length>0 && <details>
+      <summary>Board contributions · {posts.length}</summary>
+      <div className="oa-scroll">{posts.map(m=><div key={m.id}><strong>M{m.id}</strong><MathText block text={m.text} /></div>)}</div>
+    </details>}
+    {count>0 && <details>
+      <summary>Agent observations · {count}</summary>
       <div className="oa-scroll">{data?.observations.slice().reverse().map(n =>
         <p key={n.id} className="selectable"><b>{n.author}</b> <span className="mono muted">{n.call}</span><br />{n.text}</p>)}</div>
     </details>}
-    {!!data?.reports.length && <div className="oa-line">
-      <select aria-label="Methodologist report" value={selected} onChange={e => select(e.target.value)}>
+    <div className="oa-code">
+      <div className="oa-line"><strong>Retrospective</strong><span className="muted">{info.automatic?'Automatic':'Manual'} · {info.model}</span></div>
+      {error && <span role="alert">{error}</span>}
+      {review?.error && <div role="alert">{review.error}</div>}
+      {!!data?.reports.length && <select aria-label="Methodologist report" value={selected} onChange={e=>{select(e.target.value);setFull(true);}}>
         <option value="">Latest review</option>
-        {data.reports.map(r => <option key={r.id} value={r.id}>{new Date(r.started * 1000).toLocaleString()} · {r.trigger}</option>)}
-      </select>
-      <span className="muted">{review?.model} · {review?.trigger} · {review?.status}</span>
-      {!!usage.length && <span className="mono muted">{usage.reduce((a, r) => a + r.input, 0).toLocaleString()} in · {usage.reduce((a, r) => a + r.output, 0).toLocaleString()} out</span>}
-    </div>}
-    {report && <div className="oa-body">
-      <div className="sub-cap">Recommendation</div>
-      <MathText block text={report.recommendation} />
-      <details>
-        <summary>Diagnosis and evidence</summary>
+        {data.reports.map(r=><option key={r.id} value={r.id}>{new Date(r.started * 1000).toLocaleString()} · {r.trigger}</option>)}
+      </select>}
+      {review?.started && <span className="muted">{[when,review.trigger,review.status,review.model].filter(Boolean).join(' · ')}</span>}
+      {report && !full && <p className="oj-clamp oj-clamp-4">{report.recommendation}</p>}
+      {report && full && <div className="oa-body">
+        <div className="sub-cap">Where effort went</div>
         <MathText block text={report.diagnosis} />
-        {Object.entries(report.evidence).map(([key, value]) =>
-          <div key={key}><strong className="mono">{key}</strong><pre className="oa-scroll selectable">{value}</pre></div>)}
-      </details>
-      <details>
-        <summary>Trade-offs and tests</summary>
+        <div className="sub-cap">What to simplify</div>
+        <MathText block text={report.recommendation} />
+        <div className="sub-cap">What we could lose</div>
         <MathText block text={report.tradeoffs} />
+        <div className="sub-cap">How to check</div>
         <MathText block text={report.validation} />
-      </details>
-    </div>}
-    </>}
-    <div className="oa-line">
-      {(report || full) && <button className="btn-pill" type="button" aria-expanded={full}
-        onClick={() => setFull(!full)}>{full ? 'Show less' : 'Read review'}</button>}
-      <button className="btn-pill primary" type="button" disabled={starting || running || info.busy}
-        title={info.busy ? 'Available when the project family is idle' : undefined}
-        onClick={() => void start()}>{starting ? 'Starting…' : 'Run review'}</button>
+        <details>
+          <summary>Supporting records</summary>
+          {Object.entries(report.evidence??{}).map(([key,value])=>
+            <div key={key}><strong className="mono">{key}</strong><pre className="oa-scroll selectable">{value}</pre></div>)}
+        </details>
+        {!!usage.length && <span className="mono muted">{usage.reduce((a,r)=>a+r.input,0).toLocaleString()} in · {usage.reduce((a,r)=>a+r.output,0).toLocaleString()} out</span>}
+      </div>}
+      <div className="oa-line">
+        {report && <button className="btn-pill" type="button" aria-expanded={full}
+          onClick={()=>setFull(!full)}>{full?'Show less':'Read review'}</button>}
+        {!info.busy && <button className="btn-pill" type="button" disabled={starting||running}
+          onClick={()=>void start()}>{running?'Reviewing…':starting?'Starting…':'Review efficiency'}</button>}
+      </div>
+      <small className="muted">{info.busy?'Available when the project family is idle. ':''}Each retrospective uses one model call.</small>
     </div>
   </section>;
 }

@@ -38,8 +38,9 @@ class Network(unittest.IsolatedAsyncioTestCase):
     async def test_cap_and_identity(self):
         with self.assertRaises(ValueError):
             await self.send("summon teacher\nquestion: more")
-        group=await self.send("community\nEnumerators")
-        call="summon orchestrator --scope "+group["id"]+"\nquestion: organize"
+        with self.assertRaises(ValueError):
+            await self.send("summon orchestrator\nquestion: organize")
+        call="summon researcher\nspecialty: enumerators\nquestion: organize"
         receipt=await self.send(call)
         self.assertEqual(receipt,await self.send(call))
         job=db.job(self.out,receipt["id"])
@@ -86,8 +87,9 @@ class Network(unittest.IsolatedAsyncioTestCase):
     async def test_consequences_never_certify(self):
         for s in ("Alpha","Beta","Gamma","Delta"):
             bank.add(self.out,"teacher",s,1,1,1)
-        first=await self.send("argument L1 L2 L3 --confidence high\nconditions: none\nproof: first")
-        await self.send("argument L4 L3\nconditions: none\nproof: second")
+        # Historical argument records remain evaluable read-only in the graph engine.
+        first=net.argument(self.out,self.row,dict(args=["L1","L2","L3"],confidence="high",conditions="none",proof="first"),"a1")
+        net.argument(self.out,self.row,dict(args=["L4","L3"],conditions="none",proof="second"),"a2")
         self.assertNotIn("L3",(await self.send("what-if L1 L2"))["reachable"])
         self.assertIn("L3",(await self.send("what-if L4 --exploratory"))["reachable"])
         with patch("private_review.check_claim",new=AsyncMock(return_value=("VERIFIED","ok"))):

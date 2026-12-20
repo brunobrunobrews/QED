@@ -38,10 +38,32 @@ def fill(key, text, values):
     return FIELD.sub(lambda m: str(values[m[1]]), text)
 
 
+_LEGACY_PREFIXES = (
+    ("agents/", "roles/"),
+    ("standalone/", "roles/"),
+    ("collaboration/", "shared/"),
+    ("guides/loose_math", "loose/loose_math"),
+    ("guides/", "shared/"),
+    ("orchestrator/", "tight/orchestrator/"),
+)
+
+
+def _resolve_path(name: str) -> Path:
+    path = ROOT / (name + ".md")
+    if path.is_file():
+        return path
+    for old_prefix, new_prefix in _LEGACY_PREFIXES:
+        if name.startswith(old_prefix):
+            alt = ROOT / (new_prefix + name[len(old_prefix):] + ".md")
+            if alt.is_file():
+                return alt
+    return path
+
+
 def load(key: str, **values) -> str:
     """Load a document or one named section. Insert data once, never as template code."""
     name, _, section = key.partition("#")
-    path = ROOT / (name + ".md")
+    path = _resolve_path(name)
     stat = path.stat()
     text = _read(path, stat.st_mtime_ns, stat.st_size)
     if section:
@@ -51,3 +73,27 @@ def load(key: str, **values) -> str:
             raise ValueError(f"{path}: expected exactly one section [{section}]")
         text = matches[0]
     return fill(key, text, values)
+
+
+def question_role(role):
+    if re.fullmatch(r"strategist_\d+", role):
+        return "panel"
+    return {"strategist": "orchestrator", "network": "messenger",
+            "adversarial_reviewer": "adversarial", "loose_prover": "key_prover",
+            "lemma_verifier": "detailed_verifier", "escalated_verifier": "detailed_verifier",
+            "loose_verifier": "detailed_verifier"}.get(role, role)
+
+
+def standing(role):
+    """Only reflective questions here. No workspace, tool or output instructions."""
+    role = question_role(role)
+    parts = [role]
+    if role in ("panel", "researcher"):
+        parts.append("inquiry")
+    if role in ("researcher", "key_prover", "single_prover", "detail_prover", "decomposer"):
+        parts.append("reflection")
+    if role in ("researcher", "key_prover", "single_prover", "detail_prover", "decomposer",
+                "orchestrator", "teacher", "connector"):
+        parts.append("peers")
+    parts.append("frame")
+    return "\n".join(load("hybrid/questions#" + part) for part in parts)

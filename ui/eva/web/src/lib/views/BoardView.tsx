@@ -432,7 +432,7 @@ export function BoardView({
                     </div>
                     {m.text ? <BoardMessage key={[projectId, m.id, m.ts].join(':')} projectId={projectId} message={m} /> : null}
                     {project?.controls?.institution && (m.reply_to || m.type==='question' || m.context?.thread) &&
-                      <BoardThread id={projectId} message={m.id}/>}
+                      <BoardThread id={projectId} message={m.id} links={project.controls.institution.discussionLinks?.[m.id]}/>}
                   </article>
                 );
               })

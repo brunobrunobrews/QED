@@ -21,14 +21,14 @@ import subprojects as sp
 def orientation(cfg, root):
     import dialogue
     roles = dialogue.specialties(cfg, root)
-    return prompt_text.load("orchestrator/tight_pipeline",
+    return prompt_text.load("tight/orchestrator/tight_pipeline",
                             prover_mode=settings.prover_mode(cfg),
                             residency="on" if settings.research(cfg, root)["prover_residency"] else "off",
                             specialists="\n".join(f"- {k} — {v}" for k, v in roles.items()))
 
 
 def mandate(cfg, root):
-    return prompt_text.load("orchestrator/family") + "\n\n" + orientation(cfg, root)
+    return prompt_text.load("tight/orchestrator/family") + "\n\n" + orientation(cfg, root)
 
 
 def authority(out):
@@ -94,7 +94,7 @@ def without_meters(text):
 
 def child_briefs(root):
     briefs = []
-    for parent in knowledge.family(root):
+    for parent in knowledge.visible(root):
         for path in (parent / "research").glob("teacher-child-*.json"):
             if not path.is_symlink() and knowledge.current_brief(parent, data := sp.read_object(path)):
                 briefs.append((path.stat().st_mtime_ns, dict(data, parent=parent.name)))
@@ -119,7 +119,7 @@ async def brief_children(out, config, tracker, branch):
         root, chain = authority(parent)
         if not saved:
             packet = knowledge.child_packet(parent, row, key, root)
-            result = await private_review.ask(out, config, tracker, "teacher", prompt_text.load("agents/teacher#child"), packet)
+            result = await private_review.ask(out, config, tracker, "teacher", prompt_text.load("roles/teacher#child"), packet)
             fields = ("learned", "warning", "implications", "next_test")
             saved = dict(key, **{k: result[k] for k in fields}, omitted=packet["omitted"])
         if authority(parent) != (root, chain) or not knowledge.current_brief(parent, saved):
@@ -189,7 +189,8 @@ async def consult(out, config, tracker, event, task, packet):
         if authority(out) != (root, chain):
             raise ValueError("Delegation changed before family review.")
         cfg = config_for(root) if chain else config
-        family = context(out, root, chain, event)
+        family = (dict(requester=Path(out).name,event=event) if knowledge.independent(out)
+                  else context(out, root, chain, event))
         seat = roles.agent(cfg, "strategist")
         family["model"] = {k: seat.get(k) for k in ("provider", "model", "reasoning_effort")}
         import research_landscape
@@ -197,7 +198,7 @@ async def consult(out, config, tracker, event, task, packet):
         data = dict(packet, allocation=family, resources=resources(out),
                     history_matches=institution.recall(out, packet),
                     portfolio=research_landscape.portfolio(out))
-        answer = await private_review.ask(out, cfg, tracker, "chair", mandate(cfg, root) + "\n" + task, data)
+        answer = await private_review.ask(out, cfg, tracker, "chair", mandate(cfg, out if knowledge.independent(out) else root) + "\n" + task, data)
         await safe_stop.checkpoint()
         if authority(out) != (root, chain):
             raise ValueError("Delegation changed during family review.")
@@ -238,7 +239,7 @@ async def delegate(out, config, tracker, payload, **options):
                       teacher=sp.read_object(knowledge.folder(out)/f"teacher-{attempt}.json"),
                       graph=sp.read_object(knowledge.folder(out)/f"graph-plan-{attempt}.json"))
         answer = await consult(out, config, tracker, "nested delegation",
-            prompt_text.load("orchestrator/delegation#nested"), packet)
+            prompt_text.load("tight/orchestrator/delegation#nested"), packet)
         if answer.get("action") != "authorize" or not all(
                 isinstance(answer.get(k), str) and answer[k].strip() for k in ("reason", "stop_if")):
             raise ValueError("Family Orchestrator withheld funding. " + str(answer.get("reason", "")))

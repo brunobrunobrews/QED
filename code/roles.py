@@ -27,6 +27,8 @@ SPECIALISTS = ("messenger", "teacher", "connector", "extractor", "cartographer",
 
 
 def model_role(handle):
+    if handle == "network":
+        return "messenger"
     if handle == "loose_prover":
         return "key_prover"
     return "adversarial_reviewer" if handle == "adversarial" else handle
@@ -34,12 +36,16 @@ def model_role(handle):
 
 def activity_handle(model_key):
     """The same identity in the Activity roster, live calls, ledger and Board."""
+    if model_key == "messenger":
+        return "network"
     return "adversarial" if model_key == "adversarial_reviewer" else model_key
 
 
 def active_specialists(config):
     """Only check provider prerequisites for work this project can commission."""
     policy = settings.research(config)
+    # Separate communication slots affect scheduling only. @network is always available.
+    yield "messenger"
     yield "teacher"
     if policy["adversarial"]:
         yield "adversarial_reviewer"
@@ -132,3 +138,21 @@ def seat(config: dict | None, idx: int) -> dict:
     # The Orchestrator has its own agent override. Panelists inherit the tier independently.
     base = (config or {}).get("tiers", {}).get("strategist") or agent(config, "strategist")
     return {**base, **override}
+
+
+def escalation_override(config: dict | None) -> dict | None:
+    """Role override for re-running a verification pass at a stronger tier.
+
+    ``verification_cascade.escalate_tier`` (default ``architect``) names an
+    entry under ``tiers:``; returns None when it is unset or undefined.
+    """
+    cfg = config or {}
+    cascade = (cfg.get("decomposition", {}) or {}).get("verification_cascade", {}) or {}
+    custom = ((cfg.get("decomposition") or {}).get("models") or {}).get("escalated_verifier")
+    if custom:
+        return dict(apply_tier(cfg, custom), tier_name=custom.get("tier", "escalated_verifier"))
+    tier_name = cascade.get("escalate_tier", "architect")
+    tiers = cfg.get("tiers", {}) or {}
+    if not tier_name or tier_name not in tiers:
+        return None
+    return dict(tiers[tier_name] or {}) | {"tier_name": tier_name}

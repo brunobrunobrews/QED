@@ -153,9 +153,23 @@ export function handleAgentComplete(
       }
     }
 
-    for (const [tcId, tc] of state.toolCalls) {
-      if (agentsToComplete.includes(tc.agentId) && tc.state === 'running') {
-        state.toolCalls.set(tcId, { ...tc, state: 'complete', completeTime: currentTime })
+    if (ctx.runningToolsByAgent) {
+      for (const aId of agentsToComplete) {
+        const ids = ctx.runningToolsByAgent.get(aId)
+        if (!ids) continue
+        for (const tcId of ids) {
+          const tc = state.toolCalls.get(tcId)
+          if (tc && tc.state === 'running') {
+            state.toolCalls.set(tcId, { ...tc, state: 'complete', completeTime: currentTime })
+          }
+        }
+        ids.clear()
+      }
+    } else {
+      for (const [tcId, tc] of state.toolCalls) {
+        if (agentsToComplete.includes(tc.agentId) && tc.state === 'running') {
+          state.toolCalls.set(tcId, { ...tc, state: 'complete', completeTime: currentTime })
+        }
       }
     }
   }

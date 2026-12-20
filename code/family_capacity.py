@@ -141,12 +141,22 @@ async def turn(root, run, cfg, cwd, call):
         raise investigations.Withdrawn()
     folder=parent/"research"/".capacity"
     channel=CHANNEL.get()
-    if (channel and family_config.get("network",{}).get("communication_capacity",True)
+    if channel=="referee" or call.startswith(("private_lemma_","private_critic_")):
+        folder=folder/"referee"
+        capacity=max(2,capacity)
+    elif (channel and family_config.get("network",{}).get("communication_capacity",True)
             and ((channel=="messenger" and call.startswith("private_messenger_"))
                  or (channel=="reply" and call.startswith("turn_")))):
         folder=folder/channel
         capacity=1
+    import model_runner
+    active=model_runner._ACTIVE.get(safe_stop.current_call.get())
+    if active is not None:
+        active["capacity_lane"]=folder.name if folder.name in ("messenger","reply","referee") else "research"
+        active["queued_for_slot"]=True
     slot=await acquire(folder,capacity,root)
+    if active is not None:
+        active["queued_for_slot"]=False
     monitor = None
     try:
         await safe_stop.checkpoint()

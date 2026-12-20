@@ -113,12 +113,14 @@ function Decision({ projectId, version, step, call, running, open, toggle, forma
   return <li className="oj-step">
     <button type="button" className="oj-head" aria-expanded={open} onClick={toggle}>
       <span className="oa-line">
-        <span className="badge accent">#{step.number} · {step.action}</span>
-        <span className="muted">{step.done ? 'Completed' : running ? 'In progress' : 'Pending'}
+        <span className="badge accent">#{step.number} · {step.agent || step.action}</span>
+        {step.sitting && <span className="muted">Sitting {step.sitting}</span>}
+        <span className="muted">{step.state && step.state !== 'done' ? (step.state === 'running' ? running ? 'In progress' : 'Interrupted' : step.state === 'ready' ? 'Queued' : step.state) : step.done ? 'Completed' : running ? 'In progress' : 'Pending'}
           {step.expected != null && ` · ${step.received}/${step.expected} branch reports`}</span>
         {call && <span className="muted mono" title="Decision call duration and finish time">{formatDuration(call.seconds)} · {call.ts}</span>}
       </span>
-      {!open && step.reason && <span className="oj-clamp">{step.reason}</span>}
+      {step.caption && <strong className="oj-title">{step.caption}</strong>}
+      {!open && step.reason && <span className="oj-clamp">{step.reason.replace(/\*\*/g,'')}</span>}
     </button>
     <div className="oj-reveal" data-open={open || undefined}>
       <div>{open && <div className="oa-body oj-body">
@@ -127,11 +129,16 @@ function Decision({ projectId, version, step, call, running, open, toggle, forma
           {typeof row.assignment === 'object' && <details><summary>Assignments and reports</summary>
             <pre className="oa-scroll">{JSON.stringify({ assignments: row.assignment, reports: row.reports }, null, 2)}</pre></details>}
           {row.assignments?.map(a => <PromoteAssignment key={a.address} projectId={projectId} number={row.number} {...a} />)}
+          {row.choices?.map((choice,i)=><div className="oj-choice" key={i}>
+            <strong>{choice.label}</strong>{choice.target && <span> · @{choice.target}</span>}
+            {choice.state && <span className="muted"> · {choice.state}</span>}
+            {choice.question && <MathText block text={choice.question} />}
+          </div>)}
           {row.reason && <MathText block text={row.reason} />}
           {row.memo && <><div className="sub-cap">Research handoff</div><MathText block text={row.memo} /></>}
           {detail?.files?.map(path => <ResearchNote key={path} path={path} projectId={projectId} />)}
           {(row.question || row.result) && <details>
-            <summary>{row.result ? 'Assignment and result' : 'Assignment'}</summary>
+            <summary>{row.result ? row.question ? 'Question and result' : 'Result' : 'Question'}</summary>
             <div className="oa-scroll"><MathText block text={[row.question, row.result].filter(Boolean).join('\n\n')} /></div>
           </details>}
         </>}
@@ -178,7 +185,7 @@ export function OrchestratorActivity({ projectId, version, calls, now, running, 
   const steps = journal?.steps ?? [];
   return <section className="card oa oa-rail" aria-label="Orchestrator activity">
     <div className="oa-line">
-      <strong>Orchestrator</strong>
+      <strong>Research journal</strong>
       {steps.length > 0 && <span className="muted">{steps.length} {steps.length === 1 ? 'action' : 'actions'}</span>}
     </div>
     {journalError ? <div role="alert">{journalError}</div> : !journal ?
@@ -187,7 +194,7 @@ export function OrchestratorActivity({ projectId, version, calls, now, running, 
         {now && <li className="oj-step live">
           <div className="oj-head">
             <span className="oa-line">
-              <span className={'badge' + (now.waiting ? '' : ' ok')}>{now.waiting ? 'Waiting for quota' : 'Deciding now'}</span>
+              <span className={'badge' + (now.waiting ? '' : ' ok')}>{now.waiting ? 'Waiting for quota' : 'Orchestrator deciding'}</span>
               <span className="muted mono">{now.elapsed}</span>
             </span>
             <span>{current?.progress.at(-1)?.subject || now.task}</span>

@@ -121,6 +121,73 @@ def who_made(out: str, addr: str) -> list[dict]:
     return [e for e in entries(out) if any(a["address"] == addr for a in e["artifacts"])]
 
 
+def role_of_call(call_name: str) -> str:
+    """Map an internal call_name (e.g. ``turn_teacher_3``, ``key_prover_STEP1``) to a base handle."""
+    from model_runner import _board_handle_for_call
+    return _board_handle_for_call(call_name or "") or call_name or "agent"
+
+
+def with_ledger(fn, out: str, *, extra_roots=None, author_fn=None, ignore_files=()):
+    """Wrap an async model runner so every agent call is recorded in the provenance ledger
+    with the artifacts it produced (never fatal)."""
+    ignored = set(ignore_files or ())
+
+    async def call(*a, **kw):
+        import agent_runner
+        import board
+        import lemma_bank
+        import subprojects
+        from model_runner import _board_handle_for_call
+
+        started = time.time()
+        actor = _board_handle_for_call(kw.get("call_name", ""))
+        if actor in subprojects.READERS:
+            note = subprojects.result_note(out)
+            if note:
+                kw["instructions"] = (kw.get("instructions") or "") + "\n" + note
+        roots = (list(extra_roots()) if callable(extra_roots) else list(extra_roots or ())) + [
+            os.path.join(out, "strategies")
+        ]
+        before = snapshot(roots)
+        try:
+            bank_before = max([0] + [int(l["id"][1:]) for l in lemma_bank.load(out)])
+            board_before = board.last_id(out)
+        except Exception:
+            bank_before, board_before = 0, 0
+        ok = False
+        try:
+            result = await fn(*a, **kw)
+            ok = True
+            return result
+        finally:
+            try:
+                role = kw.get("agent_role_cfg") or {}
+                model = " ".join(
+                    str(x)
+                    for x in (role.get("model") or role.get("provider", ""), role.get("reasoning_effort") or "")
+                    if x
+                )
+                call_name = kw.get("call_name", "")
+                files = [
+                    p
+                    for p in changed(before, snapshot(roots))
+                    if os.path.basename(p) not in ignored
+                ]
+                bank_new = [l["id"] for l in lemma_bank.load(out) if int(l["id"][1:]) > bank_before]
+                board_new = [
+                    m["id"]
+                    for m in board.read_all(out)
+                    if m["id"] > board_before and m.get("from") != "orchestrator"
+                ]
+                base_author = agent_runner.current_activity().get("handle") or role_of_call(call_name)
+                author = author_fn(base_author, call_name) if callable(author_fn) else base_author
+                record(out, call_name, author, model, files, bank_new, board_new, started, ok)
+            except Exception as exc:
+                print(f"[Ledger] record failed: {exc}")
+
+    return call
+
+
 def main(argv=None) -> int:
     import argparse
     ap = argparse.ArgumentParser(description="Provenance ledger of a QED run")

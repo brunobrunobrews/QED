@@ -4,6 +4,7 @@ import { currentCall } from '../activitySelection';
 import { StageBar, currentStage, projectStages } from '../components/StageBar';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { CopyPill } from '../components/CopyPill';
+import { FlowCanvasSkeleton } from '../components/Skeleton';
 import { api } from '../api';
 import { useSkin } from '../skin';
 import { roleName, publicHandle } from '../roles';
@@ -58,17 +59,20 @@ function useFullScreen(ref: React.RefObject<HTMLElement | null>) {
   return { on: full || fallback, fallback, toggle };
 }
 
-/** True while the element is on screen: the flow only animates where it can be seen. */
-function useOnScreen<T extends Element>() {
+/** Latches true once the element enters view while enabled, so scrolling away doesn't tear down and replay the flow. */
+function useOnScreen<T extends Element>(enabled: boolean) {
   const ref = useRef<T>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
+    if (!enabled) { setSeen(false); return; }
     const el = ref.current;
-    if (!el) return;
-    const io = new IntersectionObserver(([e]) => setSeen(e.isIntersecting), { rootMargin: '120px' });
+    if (!el || seen) return;
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { setSeen(true); io.disconnect(); }
+    }, { rootMargin: '120px' });
     io.observe(el);
     return () => io.disconnect();
-  });
+  }, [enabled, seen]);
   return [ref, seen] as const;
 }
 
@@ -210,7 +214,7 @@ export function ActivityView({ projectId, activity, onConnect = () => {}, projec
   // Minimized stays minimized across visits and projects.
   const [traceOpen, setTraceOpen] = useState(() => localStorage.getItem('qed.activity.trace') !== 'closed');
   const [flowOpen, setFlowOpen] = useState(() => localStorage.getItem('qed.activity.flow') !== 'closed');
-  const [flowRef, flowSeen] = useOnScreen<HTMLDivElement>();
+  const [flowRef, flowSeen] = useOnScreen<HTMLDivElement>(flowOpen);
   const flowFull = useFullScreen(flowRef);
   // The stage bar above the full-screen flow; minimized stays minimized.
   const [stagesOpen, setStagesOpen] = useState(() => localStorage.getItem('qed.activity.flow.stages') !== 'closed');
@@ -299,10 +303,12 @@ export function ActivityView({ projectId, activity, onConnect = () => {}, projec
             </div>
           ) : null}
           {flowSeen ? (
-            <Suspense fallback={<p className="muted act-flow-wait">Loading the flow…</p>}>
+            <Suspense fallback={<FlowCanvasSkeleton />}>
               <RunFlow key={projectId} projectId={projectId} activity={activity} />
             </Suspense>
-          ) : null}
+          ) : (
+            <FlowCanvasSkeleton />
+          )}
         </div>
       ) : null}
       <SwimFrame calls={swim.events.length} span={fmtDur(swim.span)}>
@@ -447,7 +453,9 @@ export function ActivityView({ projectId, activity, onConnect = () => {}, projec
           {showOrchestrator && <OrchestratorActivity key={'orchestrator-' + projectId} projectId={projectId}
             running={Boolean(project?.meta?.running)} version={activity?.orchestrator ?? ''} calls={calls} now={deciding} formatDuration={fmtDur} />}
           {activity?.methodologist && <MethodologistActivity key={'methodologist-' + projectId} projectId={projectId}
-            info={activity.methodologist} />}
+            info={activity.methodologist}
+            task={agents.find(a=>a.role==='methodologist')?.active?.[0]?.task}
+            posts={[...(activity.messages??[]),...(activity.flowHistory??[]).slice().reverse()].filter(m=>/^methodologist(?:_j\d+)?$/.test(m.from))} />}
         </aside>
       ) : null}
     </div>

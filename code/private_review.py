@@ -23,6 +23,10 @@ import settings
 CURRENT_STATE = contextvars.ContextVar("qed_state", default=None)
 
 
+MAX_DIALOGUE_TURNS = 6
+MAX_ASSISTED_TURNS = 12
+
+
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
@@ -160,8 +164,6 @@ async def ask(out, config, tracker, actor, task, data):
         base = seminar.model(speaker_config, job["handle"])
     else:
         role = "detailed_verifier" if actor == "critic" and job["mode"] == "seminar" else roles.PRIVATE[actor]
-        if actor == "lemma" and settings.research(config)["chair_led"]:
-            role = "detailed_verifier"
         base = roles.agent(config, role)
     cfg = dict(base, tools=[], permission_mode="plan")
     import dialogue
@@ -192,7 +194,7 @@ async def ask(out, config, tracker, actor, task, data):
             role = "panel" if actor.startswith("idea") else ("adversarial" if actor == "critic" else "detailed_verifier")
             prompt = hybrid_commands.assemble(role, "", data, task, private=True)
             instructions = prompt_text.load("shared/private_review#scope")
-        while True:
+        for dialogue_turn in range(MAX_DIALOGUE_TURNS):
             # This turn must never follow a tool or consultation request back into the project.
             if event_review or (actor.startswith("idea") and data.get("independent")):
                 reply = await agent_runner.current()(agent_role_cfg=cfg, prompt=prompt, working_dir=scratch,
@@ -202,7 +204,7 @@ async def ask(out, config, tracker, actor, task, data):
                 agent_role_cfg=cfg, prompt=prompt, working_dir=scratch, config=config, tracker=tracker,
                 call_name=f"private_{actor}_{key[:12]}", instructions=instructions)
             query = dialogue.REQUEST.fullmatch((reply or "").strip())
-            if planning or blind:
+            if planning or blind or dialogue_turn + 1 >= MAX_DIALOGUE_TURNS:
                 break
             if not chair and query and (query[1] not in ("ping","consult") or actor in ("lemma","critic","extract","seminar")):
                 query = None
@@ -280,7 +282,7 @@ def files_for(state):
 
 
 async def check_claim(out, config, tracker, statement, evidence, dependencies):
-    reply = await ask(out, config, tracker, "lemma", prompt_text.load("agents/lemma_verifier"), dict(
+    reply = await ask(out, config, tracker, "lemma", prompt_text.load("roles/lemma_verifier"), dict(
         statement=statement, evidence=evidence, verified_dependencies=dependencies))
     verdict = reply.get("verdict")
     reason = reply.get("reason")
@@ -311,7 +313,7 @@ async def salvage(state, config, tracker, *, attempt=None, documents=None):
     if not docs:
         return {}
     claims = {l["id"]: l["statement"] for l in candidates}
-    extracted = await ask(out, config, tracker, "extract", prompt_text.load("agents/evidence_extractor"),
+    extracted = await ask(out, config, tracker, "extract", prompt_text.load("roles/evidence_extractor"),
                           dict(claims=claims, work=docs))
     evidence = extracted.get("evidence")
     if not isinstance(evidence, dict):
@@ -398,7 +400,7 @@ async def challenge(named, data):
     # Keep the requester's private resume note out of the critic's context.
     packet = {k: data[k] for k in ("statement", "focus", "proof") if isinstance(data.get(k), str)}
     reply = await ask(named["working_dir"], named["config"], named.get("tracker"), "critic",
-                      prompt_text.load("agents/adversarial_reviewer#challenge"), packet)
+                      prompt_text.load("roles/adversarial_reviewer#challenge"), packet)
     if (reply.get("outcome") not in ("CANDIDATE", "GAP", "INCONCLUSIVE")
             or not all(isinstance(reply.get(k), str) and reply[k].strip()
                        for k in ("evidence", "limitations"))):
@@ -408,7 +410,7 @@ async def challenge(named, data):
 
 # Rules a tool-free decision call leaves out until it needs them.
 HELP = re.compile(r"\s*```qed-help[ \t]*\r?\n(.*?)\r?\n```\s*", re.S | re.I)
-RULES = {"investigate": "shared/investigations#orders", "experiments": "orchestrator/research_review#experiments"}
+RULES = {"investigate": "shared/investigations#orders", "experiments": "tight/orchestrator/research_review#experiments"}
 
 
 PLANNING = re.compile(
@@ -435,6 +437,8 @@ async def plan(out, cfg, tracker, kind, data):
         lenses = strategist_panel.lenses_for_count(settings.strategist_count(out, cfg))
         if "seat" in data and (type(data["seat"]) is not int or not 1 <= data["seat"] <= len(lenses)):
             return {"error":f"Choose a strategist seat from 1 to {len(lenses)}."}
+        import knowledge
+        packet["knowledge_bank"]=knowledge.strategy_reading(out,history=True)
         # A consultation borrows the caller's slot. Each seat sees the same inputs, never peers.
         replies = {}
         for i, (name, focus) in enumerate(lenses, 1):
@@ -468,7 +472,7 @@ async def assisted(runner, *args, _planning_root=None, **kwargs):
     # before dispatch so a restart can never send a challenge to the verifier.
     history = json.loads(read(pending)) if pending.is_file() else []
     context = ""
-    for turn in count():
+    for turn in range(MAX_ASSISTED_TURNS + 1):
         await safe_stop.checkpoint()
         enabled = not isolated and settings.research(cfg, out)["adversarial"]
         hint = "\n" + prompt_text.load("shared/index#planning") + "\n" if not _PLANNING_STACK.get() and not live else ""
@@ -482,6 +486,10 @@ async def assisted(runner, *args, _planning_root=None, **kwargs):
             data = history[turn]
         else:
             response = await runner(**dict(named, prompt=original + context + hint))
+            if turn >= MAX_ASSISTED_TURNS:
+                if history:
+                    pending.unlink(missing_ok=True)
+                return response
             planning = PLANNING.fullmatch(response or "")
             adversarial = not isolated and ADVERSARIAL_REQUEST.fullmatch(response or "")
             # Tool-free decision calls only; working calls answer qed-help in agent_workspace.

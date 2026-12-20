@@ -7,7 +7,7 @@ interface Message {
   id: number;
   from: string;
   text: string;
-  context?: { has_full_text?: boolean; auto_summary?: boolean };
+  context?: { has_full_text?: boolean; auto_summary?: boolean; work_update?: string; current_work?: boolean };
 }
 
 export function BoardMessage({ projectId, message }: { projectId: string; message: Message }) {
@@ -50,6 +50,10 @@ export function BoardMessage({ projectId, message }: { projectId: string; messag
   const body = full ?? text;
   const collapsible = remote || body.length > 650 || body.split('\n', 11).length > 10;
   return <div ref={container} className="board-message">
+    {context?.work_update && <div className="board-work" data-current={!!context.current_work}>
+      {context.work_update==='clear' ? 'Update withdrawn' :
+       (context.current_work ? 'In progress' : 'Earlier update')+' · '+context.work_update+' · provisional'}
+    </div>}
     <div id={bodyId} hidden={!expanded}>
       <MathText text={body} block />
       {remote && !full && !error && <span role="status">Loading full message&hellip;</span>}

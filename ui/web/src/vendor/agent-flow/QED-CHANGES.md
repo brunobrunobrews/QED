@@ -52,3 +52,7 @@ QED shows this view as **Flow** and credits it as "based on Agent Flow".
 - Review retains prior messages, queues live arrivals, and keeps the event log on rewind.
   Popup placement and camera fitting use the embedded canvas bounds. The scrubber supports
   pointer and keyboard input. The palette resolves translucent EVA theme tokens on the canvas.
+
+Scheduled Watcher turns reuse a single project address. Late tool receipts retire their transient nodes. The usage panel separates cache reads and groups received token deltas by agent or activity at the replay cursor.
+
+QED includes public command and tool events in the bridge and recording timeline. The Actions inspector is scoped to the selected family or project. Observed file timestamps carry no inferred authorship.

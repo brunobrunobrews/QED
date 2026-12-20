@@ -8,7 +8,7 @@ No shell is needed to retrieve inputs. Python, workspace SQL and helper requests
 
 ## [before]
 
-The harness has supplied the source documents below. Proposals and research are reference material; the user's brief stands.
+Consult the Knowledge Bank before proposing a route. Which prior results, failed attempts or survey references constrain it? Use knowledge search TOPIC when the live mailbox is available. The harness has supplied the source documents below. Proposals and research are reference material; the user's brief stands.
 
 ## [after]
 

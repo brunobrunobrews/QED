@@ -235,6 +235,8 @@ def heartbeat(out: str, alive: bool | None = None) -> dict:
             "safe_stop": alive and (hb or {}).get("safe_stop", False),
             "live_agents": alive and (hb or {}).get("live_agents", False),
             "live_effort": alive and (hb or {}).get("live_effort", False),
+            "method_watch": alive and (hb or {}).get("method_watch", False),
+            "watcher_effort": alive and (hb or {}).get("watcher_effort", False),
             "live_timing": alive and (hb or {}).get("live_timing", False),
             "live_strategy_controls": alive and (hb or {}).get("live_strategy_controls", False),
             "live_plan_budget": alive and (hb or {}).get("live_plan_budget", False),
@@ -740,10 +742,23 @@ def quick(cfg: dict) -> dict:
         prov, model = _model_of(cfg, tc)
         out[k], out[f"{k}_provider"], out[f"{k}_model_id"] = _label(model), prov, model
         out[f"{k}_effort"] = _effort_of(cfg, tc)
+    import watcher_effort
+    out["watcher_efforts"] = {}
+    for role in watcher_effort.ROLES:
+        rule = watcher_effort.policy(cfg, role)
+        levels = efforts(out[role+"_provider"], out[role+"_model_id"], cfg)
+        for level in ("routine", "deep"):
+            if rule[level] not in levels:
+                rule[level] = out[role+"_effort"]
+        out["watcher_efforts"][role] = rule
     out["branches"] = settings.parallel(cfg)["branches"]
     out.update(settings.research(cfg))
     network = cfg.get("network") or {}
     out["communication_capacity"]=network.get("communication_capacity",True)
+    out["opening_peers"]=network.get("opening_peers",2 if network.get("opening","inherit")!=0 else 0)
+    out["method_watch"]=network.get("method_watch",True)
+    out["method_review_every"]=network.get("method_review_every",10)
+    out["methodologists"]=network.get("methodologists",1)
     out["opening_readings"]=network.get("opening","inherit") != 0
     out["lightbulb"] = settings.parallel(cfg)["lightbulb"]
     out.update(settings.plans(None, cfg))
@@ -831,6 +846,19 @@ def apply_quick(
         cfg.update(updated)
     if "communication_capacity" in chips:
         cfg.setdefault("network",{})["communication_capacity"]=bool(chips.pop("communication_capacity"))
+    for key,minimum in (("opening_peers",0),("methodologists",1)):
+        if key in chips:
+            count=chips.pop(key)
+            if type(count) is not int or not minimum<=count<=5:
+                raise ValueError(f"Choose {minimum} to 5 for {key}.")
+            cfg.setdefault("network",{})[key]=count
+    if "method_watch" in chips:
+        cfg.setdefault("network",{})["method_watch"]=bool(chips.pop("method_watch"))
+    if "method_review_every" in chips:
+        count=chips.pop("method_review_every")
+        if type(count) is not int or count<1:
+            raise ValueError("Choose a positive whole number of completed investigations.")
+        cfg.setdefault("network",{})["method_review_every"]=count
     if "opening_readings" in chips:
         cfg.setdefault("network",{})["opening"]="inherit" if chips.pop("opening_readings") else 0
     if any(key in chips for key in ("librarian", "all_agents")):
@@ -910,6 +938,20 @@ def apply_quick(
             cfg.setdefault("decomposition", {}).setdefault("strategist", {})["enabled"] = True
     if strategist_count is not None:
         cfg.setdefault("decomposition", {}).setdefault("strategist", {})["count"] = settings.clamp("strategists", strategist_count, 3)
+    if "watcher_efforts" in chips:
+        import watcher_effort
+        changes = chips["watcher_efforts"]
+        if not isinstance(changes, dict):
+            raise ValueError("Invalid watcher effort choices.")
+        q = quick(cfg)
+        for role, patch in changes.items():
+            if role not in watcher_effort.ROLES or not isinstance(patch, dict) or set(patch)-{"dynamic","routine","deep"}:
+                raise ValueError("Unknown watcher effort setting.")
+            levels = efforts(q[role+"_provider"], q[role+"_model_id"], cfg)
+            rule = {**q["watcher_efforts"][role], **patch}
+            if type(rule["dynamic"]) is not bool or any(rule[k] not in levels for k in ("routine","deep")):
+                raise ValueError("Choose supported watcher reasoning levels.")
+            cfg.setdefault("watcher_efforts", {})[role] = rule
     if weekly_brakes is not None:
         cfg.setdefault("usage_limit", {})["weekly_brakes"] = weekly_brakes
     if seminar is None:

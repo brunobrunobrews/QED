@@ -15,11 +15,13 @@ export function AgentModels({ quick, meta, refresh, dirty, query }: {
   const agents: RoleEntry[] = (quick?.agents ?? []).filter((r:RoleEntry) => !quick.chair_led || r.id !== 'lemma_verifier')
     .map((r:RoleEntry) => quick.chair_led && r.id==='detailed_verifier' ? {...r,label:'Detailed Verifier · claims and proofs'} : r);
   if (!agents.length) return null;
-  const visible = 'agent models categories category roles effort assignments'.includes(query) ? agents : agents.filter(r =>
+  const watchers = agents.filter(r => quick.watcher_efforts?.[r.id]);
+  const watchSearch = !!query && 'watchers dynamic routine deep reasoning effort'.includes(query);
+  const visible = watchSearch ? watchers : 'agent models categories category roles effort assignments'.includes(query) ? agents : agents.filter(r =>
     [r.label, r.source, r.model, r.inherit].some(v => v?.toLowerCase().includes(query)));
   if (!visible.length) return null;
 
-  async function update(id: string, value: string) {
+  async function update(id: string, value: string | Record<string, Record<string, boolean | string>>) {
     if (busy || !value) return;
     setBusy(true);
     try {
@@ -68,6 +70,31 @@ export function AgentModels({ quick, meta, refresh, dirty, query }: {
           </select>
         </div>)}
       </div>
+      {watchers.some(r => visible.includes(r)) && <>
+        <h3>Watcher reasoning</h3>
+        <p className="set-muted">Dynamic effort keeps the same model and session. Scheduled readings use Routine. A refutation, revised prerequisite, flagged finding or urgent source triggers Deep for that batch. Direct requests and fixed mode use the agent effort above.</p>
+        <div className="agent-grid watcher-grid">
+          <b>Watcher</b><b>Mode</b><b>Routine</b><b>Deep</b>
+          {watchers.filter(r => visible.includes(r)).map(r => {
+            const policy = quick.watcher_efforts[r.id];
+            const save = (key:string, v:boolean|string) => update('watcher_efforts',{[r.id]:{[key]:v}});
+            return <div className="agent-config-row" key={r.id}>
+              <span>{r.label}</span>
+              <select className="sel" aria-label={r.label+' reasoning mode'} value={policy.dynamic?'on':'off'}
+                onChange={e => save('dynamic',e.currentTarget.value==='on')}>
+                <option value="on">Dynamic</option><option value="off">Fixed</option>
+              </select>
+              {['routine','deep'].map(level => <label key={level}>
+                <small>{level==='routine'?'Routine':'Deep'}</small>
+                <select className="sel" aria-label={r.label+' '+level+' effort'} disabled={!policy.dynamic}
+                  value={policy.dynamic?policy[level]:r.effort} onChange={e => save(level,e.currentTarget.value)}>
+                  {pickerEfforts(r).map(([id,name])=><option key={id} value={id}>{name}</option>)}
+                </select>
+              </label>)}
+            </div>;
+          })}
+        </div>
+      </>}
     </fieldset>
     {dialog}
   </section>;

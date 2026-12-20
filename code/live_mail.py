@@ -95,9 +95,9 @@ def guidance(file):
     row = sp.read_object(file)
     if not row:
         return ""
-    return "\n\n" + prompt_text.load("collaboration/live_mail", name=file.name,
+    return "\n\n" + prompt_text.load("shared/live_mail", name=file.name,
         messages=json.dumps(row["messages"], ensure_ascii=False)) + "\n" + prompt_text.load(
-            "collaboration/live_reply#instructions", field="id")
+            "shared/live_reply#instructions", field="id")
 
 
 @contextmanager
@@ -203,5 +203,5 @@ async def run_turn(runner, call, file, decision):
         if answered is None or result:
             return result
         await safe_stop.checkpoint()
-        prompt += "\n" + prompt_text.load("collaboration/live_reply#continue",
+        prompt += "\n" + prompt_text.load("shared/live_reply#continue",
                                            posted=json.dumps(answered))

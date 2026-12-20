@@ -1,0 +1,322 @@
+"""Unified Question Queue (Q...), living STATE.md brief, and deterministic process telemetry.
+
+Layer 0 (store): pure on-disk state and deterministic telemetry (zero model calls).
+"""
+from __future__ import annotations
+
+from collections import Counter
+from pathlib import Path
+import re
+import time
+
+import board
+import knowledge
+import lemma_bank as bank
+from store import jobs as db
+from store import records as evidence
+
+STATUSES = frozenset({"open", "resolved", "superseded", "duplicate", "blocked", "reopened"})
+CLOSED = frozenset({"resolved", "superseded", "duplicate"})
+
+
+def norm(text: str | None) -> str:
+    return " ".join(str(text or "").split())
+
+
+def state_path(out) -> Path:
+    folder = db.folder(out)
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / "STATE.md"
+
+
+def read_state(out) -> str:
+    """Read the living STATE.md brief, falling back to account.json on older runs."""
+    base = out if knowledge.independent(out) else db.root(out)
+    p = db.folder(base) / "STATE.md"
+    if p.is_file():
+        try:
+            text = p.read_text("utf8").strip()
+            if text:
+                return text
+        except OSError:
+            pass
+    acc = db.read(base, "account")
+    return str(acc.get("statement") or "").strip()
+
+
+def write_state(out, text: str, *, sources=(), author="teacher", decision_needed=False) -> dict:
+    """Persist STATE.md and mirror to account.json for UI and legacy lookup compatibility."""
+    base = out if knowledge.independent(out) else db.root(out)
+    body = (text or "").strip()
+    now = time.time()
+    p = state_path(base)
+    p.write_text(body + ("\n" if body else ""), "utf8")
+    claims = bank.load(str(out))
+    verified_ids = sorted(c["id"] for c in claims if c.get("status") == "verified")
+    refuted_ids = sorted(c["id"] for c in claims if c.get("status") == "refuted")
+    record = dict(
+        statement=body,
+        sources=list(sources),
+        author=author,
+        role="teacher",
+        status="advisory",
+        created=now,
+        stale=False,
+        decision_needed=bool(decision_needed),
+        verified_snapshot=verified_ids,
+        refuted_snapshot=refuted_ids,
+        question_count=len([q for q in all_questions(out) if q["status"] in ("open", "reopened")]),
+    )
+    db.write(base, "account", record)
+    return record
+
+
+def _next_qid(existing: list[dict]) -> str:
+    nums = [int(q["id"][1:]) for q in existing if re.fullmatch(r"Q[1-9]\d*", str(q.get("id") or ""))]
+    return f"Q{max(nums, default=0) + 1}"
+
+
+def add(
+    out,
+    author: str,
+    question: str,
+    *,
+    why: str = "",
+    depends: list[str] | None = None,
+    source: str = "",
+    conditions: str = "",
+    evidence_text: str = "",
+    priority: int = 0,
+) -> dict:
+    """Add a structured open question to the unified queue (deduplicated by normalized question)."""
+    qtext = norm(question)
+    if not qtext:
+        raise ValueError("A question needs non-empty question text.")
+    key = db.key("question", qtext.casefold())
+    with db.lock(out):
+        existing = db.read(out, "questions/" + key)
+        if existing:
+            return existing
+        rows = db.rows(out, "questions")
+        qid = _next_qid(rows)
+        deps = sorted({d.strip().upper() for d in (depends or []) if re.fullmatch(r"L[1-9]\d*", d.strip().upper())})
+        now = time.time()
+        entry = dict(
+            id=qid,
+            key=key,
+            question=qtext,
+            why=norm(why),
+            depends=deps,
+            conditions=norm(conditions),
+            evidence=norm(evidence_text),
+            author=author,
+            source=source or qid,
+            status="open",
+            ref="",
+            reason="",
+            priority=int(priority or 0),
+            created=now,
+            updated=now,
+        )
+        db.write(out, "questions/" + key, entry)
+        return entry
+
+
+def all_questions(out) -> list[dict]:
+    return sorted(
+        db.rows(out, "questions"),
+        key=lambda q: (int(q["id"][1:]) if re.fullmatch(r"Q\d+", str(q.get("id", ""))) else 0, q.get("created", 0)),
+    )
+
+
+def sync(out, messages=None) -> list[dict]:
+    """Deterministically sync public Board questions and reopen resolved/blocked leads when Bank state changes."""
+    msgs = board.read_all(out) if messages is None else messages
+    posts = {m["id"]: m for m in msgs}
+    closed_threads, reopened_threads = set(), {}
+    for m in msgs:
+        parent = posts.get(m.get("reply_to"))
+        if parent and (m.get("context") or {}).get("verb") == "thread" and m["from"] == parent["from"]:
+            head = (m.get("text") or "").partition("\n")[0].strip().lower()
+            if head == "close":
+                closed_threads.add(f"M{parent['id']}")
+            elif head == "reopen":
+                closed_threads.discard(f"M{parent['id']}")
+                reopened_threads[f"M{parent['id']}"] = m["id"]
+    for m in msgs:
+        ctx = m.get("context") or {}
+        if m.get("to") or ctx.get("derived") or ctx.get("opening") or ctx.get("listener"):
+            continue
+        if ctx.get("thread") == "discussion" or m.get("type") == "question":
+            text = norm(m.get("text"))
+            if text:
+                add(out, m["from"], text, source=f"M{m['id']}")
+    verified = {c["id"]: evidence.revision(c) for c in bank.load(str(out)) if c.get("status") == "verified"}
+    rows = all_questions(out)
+    updated = []
+    for q in rows:
+        status = q.get("status", "open")
+        ref = q.get("ref") or ""
+        src = q.get("source") or ""
+        changed = False
+        if src in closed_threads and status in ("open", "reopened"):
+            q = dict(q, status="resolved", reason="Discussion thread closed by author.", updated=time.time())
+            changed = True
+        elif src in reopened_threads and status == "resolved" and q.get("reopened_mid") != reopened_threads[src]:
+            q = dict(
+                q,
+                status="reopened",
+                reopened_mid=reopened_threads[src],
+                reason="Discussion thread reopened by author.",
+                updated=time.time(),
+            )
+            changed = True
+        elif status == "blocked" and ref:
+            refs = [r.strip().upper() for r in ref.split(",") if r.strip()]
+            if refs and all(r in verified for r in refs):
+                q = dict(q, status="reopened", reason=f"Prerequisite {ref} verified.", updated=time.time())
+                changed = True
+        elif status in ("resolved", "superseded") and q.get("support_revisions"):
+            if any(verified.get(lid) != rev for lid, rev in q["support_revisions"].items()):
+                q = dict(q, status="reopened", reason="Cited Bank support changed or was refuted.", updated=time.time())
+                changed = True
+        if changed:
+            db.write(out, "questions/" + q["key"], q)
+        updated.append(q)
+    return updated
+
+
+def curate(out, actor: str, role: str, target: str, status: str, ref: str = "", reason: str = "") -> dict:
+    """Directly curate a question's disposition (Teacher/Orchestrator or uncontested author)."""
+    status = status.strip().lower()
+    if status not in STATUSES:
+        raise ValueError("Choose status: open, resolved, superseded, duplicate, blocked, or reopened.")
+    if not norm(reason):
+        raise ValueError("Provide a reason for the disposition.")
+    target_clean = target.strip()
+    rows = all_questions(out)
+    match = next(
+        (q for q in rows if target_clean in (q["id"], q["key"], q.get("source")) or target_clean.upper() == q["id"]),
+        None,
+    )
+    if not match:
+        raise ValueError(f"Unknown question {target}. Use questions to inspect open IDs.")
+    authority = role in ("teacher", "strategist") or actor == match.get("author")
+    if not authority:
+        raise ValueError("Only the Teacher, Orchestrator, or question author can set a disposition directly.")
+    ref_clean = ref.strip()
+    support_revs = {}
+    if status == "duplicate":
+        other = next((q for q in rows if ref_clean.upper() == q["id"] or ref_clean == q["key"]), None)
+        if not other or other["id"] == match["id"]:
+            raise ValueError("duplicate requires another existing question ID (e.g. Q3).")
+        ref_clean = other["id"]
+    elif status == "blocked":
+        lids = [r.strip().upper() for r in ref_clean.split(",") if r.strip()]
+        if not lids or any(not bank.get(out, lid) for lid in lids):
+            raise ValueError("blocked requires one or more local Bank IDs (e.g. L12).")
+        if all(bank.get(out, lid)["status"] == "verified" for lid in lids):
+            raise ValueError("All cited prerequisites are already verified.")
+        ref_clean = ",".join(lids)
+    elif status in ("resolved", "superseded") and ref_clean:
+        lids = [r.strip().upper() for r in ref_clean.split(",") if re.fullmatch(r"L[1-9]\d*", r.strip().upper())]
+        for lid in lids:
+            item = bank.get(out, lid)
+            if item and item.get("status") == "verified":
+                support_revs[lid] = evidence.revision(item)
+    updated = dict(
+        match,
+        status=status,
+        ref=ref_clean,
+        reason=norm(reason),
+        curated_by=actor,
+        support_revisions=support_revs,
+        updated=time.time(),
+    )
+    db.write(out, "questions/" + match["key"], updated)
+    return updated
+
+
+def open_queue(out, messages=None) -> list[dict]:
+    """All currently open or reopened questions, ordered by priority then recency."""
+    rows = sync(out, messages)
+    active = [q for q in rows if q.get("status") in ("open", "reopened")]
+    active.sort(key=lambda q: (-int(q.get("priority") or 0), q.get("created") or 0))
+    return active
+
+
+def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
+    """Compute exact un-curated delta since Teacher's last STATE.md synthesis."""
+    base = out if knowledge.independent(out) else db.root(out)
+    account = db.read(base, "account")
+    last_ts = float(account.get("created") or 0)
+    prev_verified = set(account.get("verified_snapshot") or ())
+    prev_refuted = set(account.get("refuted_snapshot") or ())
+
+    claims = bank.load(str(out))
+    cur_verified = {c["id"] for c in claims if c.get("status") == "verified"}
+    cur_refuted = {c["id"] for c in claims if c.get("status") == "refuted"}
+
+    new_verified = sorted(cur_verified - prev_verified)
+    new_refuted = sorted(cur_refuted - prev_refuted)
+    lost_verified = sorted(prev_verified - cur_verified)
+
+    queue = open_queue(out, messages)
+    uncurated_questions = [q for q in queue if float(q.get("created") or 0) > last_ts]
+    all_jobs = db.current_jobs(out, cfg) if jobs is None else jobs
+    done_since = [
+        j
+        for j in all_jobs
+        if j["kind"] == "investigation"
+        and j["state"] == "done"
+        and not j.get("declined")
+        and not j["data"].get("opening_peer")
+        and float(j.get("finished") or 0) > last_ts
+    ]
+
+    urgent = bool(new_refuted or lost_verified or account.get("stale"))
+    pressure = (
+        len(new_verified) >= 3
+        or (len(new_verified) >= 1 and len(queue) >= 3 and len(uncurated_questions) >= 2)
+        or len(uncurated_questions) >= 4
+        or len(done_since) >= 4
+    )
+    return dict(
+        urgent=urgent,
+        needs_curation=urgent or pressure,
+        new_verified=new_verified,
+        new_refuted=new_refuted,
+        lost_verified=lost_verified,
+        uncurated_questions=[q["id"] for q in uncurated_questions],
+        completed_since=len(done_since),
+        open_count=len(queue),
+    )
+
+
+def process_telemetry(out, cfg, jobs=None) -> dict:
+    """Zero-token structural process metrics fed to the Methodologist."""
+    all_jobs = db.current_jobs(out, cfg) if jobs is None else jobs
+    invs = [j for j in all_jobs if j["kind"] == "investigation" and j.get("started") and not j["data"].get("opening_peer")]
+    done = [j for j in invs if j["state"] == "done" and not j.get("declined")]
+    failed = [j for j in invs if j["state"] == "failed"]
+    declined = [j for j in invs if j.get("declined")]
+    by_actor = Counter(j.get("actor") for j in invs)
+    claims = bank.load(str(out))
+    verified = sum(1 for c in claims if c.get("status") == "verified")
+    refuted = sum(1 for c in claims if c.get("status") == "refuted")
+    proposed = sum(1 for c in claims if c.get("status") == "proposed")
+    queue = all_questions(out)
+    open_q = sum(1 for q in queue if q.get("status") in ("open", "reopened"))
+    curated_q = sum(1 for q in queue if q.get("status") in CLOSED)
+    failed_by_target = Counter(j.get("target") for j in failed)
+    return dict(
+        investigations_started=len(invs),
+        investigations_done=len(done),
+        investigations_failed=len(failed),
+        samples_declined=len(declined),
+        initiators=dict(by_actor),
+        central_share=round(by_actor.get("strategist", 0) / max(1, len(invs)), 2),
+        bank=dict(verified=verified, proposed=proposed, refuted=refuted),
+        questions=dict(open=open_q, curated_closed=curated_q, total=len(queue)),
+        repeated_failures={k: v for k, v in failed_by_target.items() if v >= 2},
+    )

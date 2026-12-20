@@ -14,9 +14,37 @@ const { MAIN, lanesOf, QedEventStream } = require('../src/vendor/agent-flow/qed-
 const {recordings, totals} = require('../src/vendor/agent-flow/qed-recording.ts');
 const {createEmptyState} = require('../src/vendor/agent-flow/hooks/simulation/types.ts');
 const {snapVisualState}=require('../src/vendor/agent-flow/hooks/simulation/snap-visual-state.ts');
-const {processEvent} = require('../src/vendor/agent-flow/hooks/simulation/process-event.ts');
+const {processEvent, processEventsBatch} = require('../src/vendor/agent-flow/hooks/simulation/process-event.ts');
 if (previous) require.extensions['.ts'] = previous;
 else delete require.extensions['.ts'];
+
+test('watcher identity survives new turns and late actions while usage stays incremental',()=>{
+  const events=[1,2].map(n=>({agent:'turn_teacher_'+n+'||',role:'teacher',handle:'teacher',call:'turn_teacher_'+n,
+    start:10*n,end:10*n+3,activity:{watch_level:n===1?'deep':'routine'}}));
+  const snapshot={swimlane:{events},flowUsage:events.map((c,i)=>({call:c.call,id:String(i),at:c.end,
+    input:20,cacheRead:500,output:30,model:'Astra'}))};
+  const stream=new QedEventStream();
+  const log=stream.update(snapshot,false);
+  const stats=totals(log);
+  assert.equal(stats.tokens,100);
+  assert.equal(stats.cached,1000);
+  assert.equal(stats.rows.length,1);
+  assert.equal(stats.activities.length,2);
+  assert.equal(stats.rows[0].calls,2);
+  const late=stream.update({...snapshot,flowActions:[{id:'r',actor:'teacher',tool:'QED',at:24,label:'status',phase:'processed'}]},true);
+  assert.equal(late.at(-1).type,'agent_complete');
+  assert.equal(late.at(-1).payload.name,stats.rows[0].agent);
+});
+
+test('public actions appear once across polls and match the correct family project', () => {
+  const action = {at:10, id:'a', actor:'strategist', tool:'QED', label:'context routes', phase:'processed'};
+  const stream = new QedEventStream();
+  const snapshot = {flowActions:[action], familyFlow:{projects:[{id:'child', label:'Test', actions:[action]}]}};
+  const events = stream.update(snapshot,false).filter(e=>e.type==='tool_call_start');
+  assert.equal(events.length,2);
+  assert.notEqual(events[0].payload.agent,events[1].payload.agent);
+  assert.deepEqual(stream.update(snapshot,true),[]);
+});
 
 test('Flow scopes identical agents, nested projects, and transfers without duplicate calls', () => {
   const call = {agent: 'key_prover', role: 'key_prover', handle: 'key_prover', call: 'proof',
@@ -121,4 +149,44 @@ test('validate log lines and group untimed events by session',()=>{
   assert.throws(()=>recordings(line('x')+'\n{'),/line 2/);
   assert.throws(()=>recordings('{"type":"__proto__","payload":{},"time":0}'),/line 1/);
   assert.equal(recordings(line('x')+'\n'+line('x'))[0].events[1].time,0.5);
+});
+
+test('processEventsBatch matches single-event replay and handles large histories linearly', () => {
+  const events = [
+    { time: 0, type: 'agent_spawn', payload: { name: MAIN, isMain: true, model: 'claude-opus-4-6' } },
+    { time: 0.5, type: 'agent_spawn', payload: { name: 'Prover', parent: MAIN, model: 'claude-sonnet-4-6' } },
+  ];
+  for (let i = 0; i < 120; i++) {
+    const t = 1 + i * 0.5;
+    events.push({ time: t, type: 'tool_call_start', payload: { agent: 'Prover', tool: 'Write', args: `tmp/step_${i}.py`, toolUseId: `u${i}` } });
+    events.push({ time: t + 0.2, type: 'tool_call_end', payload: { agent: 'Prover', tool: 'Write', toolUseId: `u${i}`, result: 'done' } });
+    events.push({ time: t + 0.25, type: 'usage', payload: { agent: 'Prover', input: 100, output: 20 } });
+  }
+  events.push({ time: 100, type: 'tool_call_start', payload: { agent: 'Prover', tool: 'Bash', args: 'pytest', toolUseId: 'live1' } });
+  events.push({ time: 101, type: 'message', payload: { agent: 'Prover', role: 'assistant', content: 'Verified case 1.' } });
+
+  const single = snapVisualState(replay(events), 102);
+  const ctx = {
+    blockIdCounter: { current: 0 },
+    findToolSlot: () => { throw new Error('findToolSlot must be skipped during bulkReplay'); },
+    syncForceSimulation: () => {},
+    skipForceSync: true,
+    getContextWindowSize: () => 200000,
+  };
+  const { state: batched, processed } = processEventsBatch(createEmptyState(), events, ctx, 0);
+  const batchSnap = snapVisualState(batched, 102);
+
+  assert.equal(processed, events.length);
+  assert.equal(batchSnap.agents.size, single.agents.size);
+  assert.equal(batchSnap.agents.get('Prover').toolCalls, single.agents.get('Prover').toolCalls);
+  assert.equal(batchSnap.agents.get('Prover').state, single.agents.get('Prover').state);
+  assert.equal(batchSnap.toolCalls.size, single.toolCalls.size);
+  assert.equal(batchSnap.fileAttention.size, single.fileAttention.size);
+  assert.equal(batchSnap.conversations.get('Prover').length, single.conversations.get('Prover').length);
+  assert.equal(batchSnap.timelineEntries.get('Prover').blocks.length, single.timelineEntries.get('Prover').blocks.length);
+
+  // Seek mid-way stops at untilTime
+  const mid = processEventsBatch(createEmptyState(), events, ctx, 0, 10);
+  assert.ok(mid.processed > 0 && mid.processed < events.length);
+  assert.ok(mid.state.currentTime <= 10);
 });

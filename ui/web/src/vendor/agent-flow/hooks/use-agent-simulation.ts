@@ -14,7 +14,7 @@ import { forceSimulation, forceLink, forceManyBody, forceCenter, forceCollide, t
 
 import type { SimulationState, ForceNode, ForceLink, UseAgentSimulationOptions } from './simulation/types'
 import { createEmptyState } from './simulation/types'
-import { processEvent, type ProcessEventContext } from './simulation/process-event'
+import { processEvent, processEventsBatch, type ProcessEventContext } from './simulation/process-event'
 import { computeNextFrame } from './simulation/animate'
 import { snapVisualState } from './simulation/snap-visual-state'
 import { shouldCommitFrame } from './simulation/ui-throttle'
@@ -185,12 +185,16 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
       // Live events are appended at the tail and eventIndex snapped to the end
       // below; if part of the log had not been replayed yet (review playback,
       // restored snapshot) those events would be skipped forever. Apply them first.
-      if (!useMockData) {
-        while (newEventIndex < currentState.eventLog.length) {
-          const evt = currentState.eventLog[newEventIndex]
-          currentState = { ...processEventWithContext(evt, { ...currentState, currentTime: evt.time }), currentTime: evt.time }
-          newEventIndex++
-        }
+      if (!useMockData && newEventIndex < currentState.eventLog.length) {
+        const catchup = processEventsBatch(currentState, currentState.eventLog, {
+          syncForceSimulation,
+          findToolSlot,
+          getContextWindowSize,
+          blockIdCounter,
+          skipForceSync: true,
+        }, newEventIndex)
+        currentState = catchup.state
+        newEventIndex = currentState.eventLog.length
         newTime = Math.max(newTime, currentState.currentTime)
       }
       for (const event of capturedEvents) {
@@ -342,30 +346,29 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
     const prev = frameRef.current
     const events = useMockData ? MOCK_SCENARIO : prev.eventLog
 
-    let replayState = createEmptyState({
+    const baseState = createEmptyState({
       speed: prev.speed,
       eventLog: prev.eventLog,
       maxTimeReached: prev.maxTimeReached,
     })
 
-    skipForceSyncRef.current = true
     blockIdCounter.current = 0
-    let newEventIndex = 0
-    for (const event of events) {
-      if (event.time > targetTime) break
-      replayState.currentTime = event.time
-      replayState = { ...processEventWithContext(event, replayState), currentTime: event.time }
-      newEventIndex++
+    const ctx: ProcessEventContext = {
+      syncForceSimulation,
+      findToolSlot,
+      getContextWindowSize,
+      blockIdCounter,
+      skipForceSync: true,
     }
-    skipForceSyncRef.current = false
+    const { state: replayed, processed: newEventIndex } = processEventsBatch(baseState, events, ctx, 0, targetTime)
 
-    replayState = arrangeRadially(snapVisualState(replayState, targetTime))
+    const replayState = arrangeRadially(snapVisualState(replayed, targetTime))
     replayState.currentTime = targetTime
     replayState.eventIndex = newEventIndex
 
     commitState(replayState)
     setTimeout(() => syncForceSimulation(replayState.agents, replayState.edges), 0)
-  }, [processEventWithContext, useMockData, syncForceSimulation, commitState])
+  }, [useMockData, syncForceSimulation, getContextWindowSize, commitState])
 
   // ─── Session state save/restore ──────────────────────────────────────────
   const saveSnapshot = useCallback((): { simState: SimulationState; blockId: number } => ({
@@ -380,11 +383,14 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
     // Restoring it with isPlaying=true would play them back at 1x under a LIVE
     // badge; fast-forward to the end of the log so the tab comes back live.
     if (!useMockData && st.eventIndex < st.eventLog.length) {
-      skipForceSyncRef.current = true
-      for (const evt of st.eventLog.slice(st.eventIndex)) {
-        st = { ...processEventWithContext(evt, { ...st, currentTime: evt.time }), currentTime: evt.time }
+      const ctx: ProcessEventContext = {
+        syncForceSimulation,
+        findToolSlot,
+        getContextWindowSize,
+        blockIdCounter,
+        skipForceSync: true,
       }
-      skipForceSyncRef.current = false
+      st = processEventsBatch(st, st.eventLog, ctx, st.eventIndex).state
       const t = Math.max(st.currentTime, st.maxTimeReached)
       st = { ...snapVisualState(st, t), currentTime: t, maxTimeReached: t, eventIndex: st.eventLog.length }
       // QED: replaying a long history leaves the surviving agents wherever gaps opened
@@ -393,7 +399,7 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
     }
     commitState({ ...st, isPlaying: true })
     setTimeout(() => syncForceSimulation(st.agents, st.edges), 0)
-  }, [syncForceSimulation, commitState, useMockData, processEventWithContext])
+  }, [syncForceSimulation, getContextWindowSize, commitState, useMockData])
 
   return {
     // Canvas reads frameRef directly for 60fps rendering

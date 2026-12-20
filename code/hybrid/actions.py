@@ -1,0 +1,440 @@
+"""Translate researcher turns into replayable effects. Model output is never a journal row."""
+import asyncio
+import json
+import random
+import re
+import time
+from pathlib import Path
+
+import agent_workspace
+import board
+import dialogue
+from hybrid import method_watch
+import family_chair
+from hybrid import commands as cmd
+from store import jobs as dispatch
+from store import jobs as db
+import knowledge
+import method_observations
+from hybrid import opening as network
+from hybrid import events as _events
+import settings
+import subprojects as sp
+
+
+def targets(out,cfg,names, *, broadcast=True):
+    roster = db.rows(out,"roster")
+    known = {r["seat"]:r["address"] for r in roster}
+    allowed = set(dialogue.eligible(cfg,out)) | {"human","network"}
+    addresses = []
+    for name in names:
+        requested = name.lstrip("@")
+        found = board.resolve_handles([known.get(requested,name)])
+        if not found:
+            raise ValueError(f"Unknown address {name}. See who.")
+        for handle in found:
+            if handle == "all":
+                addresses.extend(r["address"] for r in roster if not r.get("historical") and method_watch.allowed(cfg,r["address"]))
+            elif board.base_handle(handle) not in allowed or not method_watch.allowed(cfg,handle):
+                raise ValueError(f"Unavailable colleague {name}.")
+            else:
+                active = [r["address"] for r in roster if r["role"]==handle and not r.get("historical") and method_watch.allowed(cfg,r["address"])]
+                addresses.extend((active or [handle]) if broadcast else [handle])
+    return list(dict.fromkeys(addresses))
+
+
+def mid(token):
+    if not re.fullmatch(r"#?[MT]?\d+",token):
+        raise ValueError("Expected message ID M… or thread #T…")
+    return int(token.lstrip("#MT"))
+
+
+def page(out,row,data,source):
+    name = "pages/"+db.key(source)
+    if not db.read(out,name):
+        db.write(out,name,dict(id=source,seat=row["seat"],address=row["target"],
+                                data=data,revision=db.key(data),created=time.time()))
+
+
+def control(out,row,verb,jid,reason):
+    root = Path(out).resolve()
+    if "/" in jid:
+        name, jid = jid.split("/",1)
+        family = list(knowledge.visible(out))
+        if row["role"]!="strategist" or family[0]!=root:
+            raise ValueError("Only the family Orchestrator can coordinate other projects.")
+        root = next((p for p in family if p.name==name),None)
+        if root is None:
+            raise ValueError("Project is not linked.")
+    with db.lock(root):
+        target = db.job(root,jid)
+        if not target or target["state"] in db.FINAL:
+            raise ValueError("Execution is absent or already finished.")
+        chair = row["role"]=="strategist"
+        if not chair and (target.get("seat")!=row["seat"] or target.get("hold") or verb not in ("park","resume")):
+            raise ValueError("This action requires the Orchestrator.")
+        if target.get("hold")=="family" and db.root(root)!=Path(out).resolve():
+            raise ValueError("The Family Orchestrator has parked this work.")
+        if verb=="resume":
+            if target["state"]!="parked":
+                raise ValueError("Work is not parked.")
+            target.update(state=target.pop("before_park","ready"),hold=False)
+        elif verb=="park":
+            if target["state"]=="running":
+                target["yield"]="park"
+            elif target["state"]!="parked":
+                target.update(before_park=target["state"],state="parked")
+            target["hold"]="family" if chair and root!=Path(out).resolve() else chair
+        elif verb=="prioritize":
+            target["rank"]=2
+        elif verb=="checkpoint":
+            if target["state"]=="running":
+                target["yield"]="yield"
+        elif verb=="redirect":
+            target["data"]["direction"]=reason
+        target.setdefault("interventions",[]).append(dict(by=row["target"],action=verb,reason=reason,time=time.time()))
+        db.save(root,target)
+    return dict(id=jid,state=target["state"],action=verb)
+
+
+def conversation(out,cfg,row,verb,d,source):
+    args, text, sender = d["args"],d["body"],row["target"]
+    msgs = {m["id"]:m for m in board.read_all(out)}
+    if verb in ("ack","wait","cancel"):
+        ids = [mid(s) for s in args]
+        if not ids or any(i not in msgs for i in ids):
+            raise ValueError("Supply existing message IDs.")
+        if verb=="ack":
+            for i in ids:
+                acknowledge(out,row,i)
+        elif any(msgs[i]["from"]!=sender for i in ids):
+            raise ValueError("Only the sender can wait on or withdraw a request.")
+        elif verb=="wait":
+            if any(msgs[i]["type"]!="question" or not msgs[i]["to"] for i in ids):
+                raise ValueError("Wait on addressed questions only.")
+            row.update(wait=ids,match="any" if d.get("any") else "all")
+        else:
+            for i in ids:
+                db.write(out,"cancelled/"+str(i),dict(by=sender,only_wait=bool(d.get("wait-only"))))
+                if not d.get("wait-only"):
+                    for addr in msgs[i]["to"]:
+                        ref=dispatch.receipt(i,addr)
+                        dispatch.advance(out,ref,"cancelled")
+                        with db.lock(out):
+                            target=db.job(out,"I"+db.key(ref))
+                            if target and target["state"]=="ready" and not target.get("started"):
+                                db.save(out,dict(target,state="cancelled",result="Request withdrawn"))
+                    board.post(out,sender,"Request withdrawn.",to=msgs[i]["to"],reply_to=i,
+                               parse_mentions=False,context=dict(chair_dispatch=source+str(i),withdrawn=True))
+        return ids
+    reply = None
+    to = []
+    if verb=="reply":
+        reply = mid(args[0]) if args else None
+        if reply not in msgs:
+            raise ValueError("Expected reply M…")
+        to = [msgs[reply]["from"]]
+        if d.get("public"):
+            if msgs[reply]["to"]:
+                raise ValueError("A public reply needs a public discussion.")
+            to=[]
+    elif verb=="thread":
+        if args[:1] in (["close"],["reopen"]):
+            reply = mid(args[1]) if len(args)>1 else None
+            if reply not in msgs or msgs[reply]["from"]!=sender:
+                raise ValueError("Only the opener can change this thread.")
+            text = args[0] + "\n" + text
+        elif args[:1]==["open"] and args[1:] in (["discussion"],["interview"],["pollination"]):
+            names = d.get("with")
+            if not names and args[1]!="discussion":
+                peers = [h for h in dialogue.eligible(cfg,out) if h!=board.base_handle(sender)]
+                if db.profile(out,cfg).get("available"):
+                    peers.append("human")
+                names = random.Random(source).sample(peers,min(d.get("n",2),len(peers)))
+            to = targets(out,cfg,names or [])
+            text = text or "Which connection would you like to share?"
+        else:
+            raise ValueError("Use thread open, close or reopen.")
+    else:
+        if verb=="invite" and len(args)==1 and args[0].startswith("family/") and text:
+            args=[network.recall(out,args[0][7:])]
+        to = targets(out,cfg,args)
+    if not text or (verb not in ("post","thread","reply") and not to):
+        raise ValueError("Supply an address and a message body.")
+    request = verb in ("ask","invite") or (verb=="thread" and not reply and bool(to))
+    if "network" in to and (len(to)!=1 or verb!="ask"):
+        raise ValueError("Use ask @network for a single Messenger request.")
+    if request and not set(to)-{sender}:
+        raise ValueError("Choose a colleague other than yourself.")
+    if d.get("wait") and not request:
+        raise ValueError("Only a question can wait for an answer.")
+    decision=verb=="ask" and d.get("decision")
+    if decision and not family_chair.human_review(out,cfg):
+        raise ValueError("Auto cannot wait on a director decision. Record a proposal or pursue eligible work.")
+    if decision and (to!=["human"] or row["role"]!="strategist"):
+        raise ValueError("Only an Orchestrator can ask the director for a decision.")
+    if request and not decision and "human" in to and not db.profile(out,cfg).get("available"):
+        raise ValueError("The human is unavailable for research.")
+    if request and d.get("wait") and "human" in to:
+        raise ValueError("A human invitation is optional. Send it without --wait.")
+    if not reply and d.get("thread"):
+        reply = mid(d["thread"])
+        if reply not in msgs:
+            raise ValueError("Unknown thread.")
+    m = board.post(out,sender,text,to=to,reply_to=reply,parse_mentions=False,
+        type="question" if request else "answer" if verb=="reply" else "escalation" if verb in ("escalate","cannot-follow") else "info",
+        refs=d.get("refs","").split(","),context=dict(chair_dispatch=source,request=request and not decision,decision=bool(decision),
+        progress=bool(d.get("progress")),derived=row.get("watch"),verb=verb,
+        line=row["line"],execution=row["id"],
+        **({"thread":args[1]} if verb=="thread" and args[0]=="open" else {})))
+    if verb=="reply":
+        acknowledge(out,row,reply)
+        dispatch.advance(out,dispatch.receipt(reply,sender),"answered")
+    if d.get("wait"):
+        row.setdefault("wait",[]).append(m["id"])
+    return "M"+str(m["id"])
+
+
+def acknowledge(out,row,i):
+    dispatch.advance(out,dispatch.receipt(i,row["target"]),"acknowledged")
+    for r in row.get("data",{}).get("delivery",[]):
+        if db.read(out,r).get("message")==i:
+            dispatch.advance(out,r,"acknowledged")
+
+
+async def execute(out,cfg,row,verb,d,source):
+    args, body, actor = d["args"],d["body"],row["target"]
+    if verb=="anomaly-stop":
+        if row["role"] not in ("strategist","methodologist") or board.base_handle(actor)!=row["role"]:
+            raise ValueError("Only the Orchestrator and Methodologist can request an anomaly stop.")
+        if args or not body:
+            raise ValueError("Put the anomaly, evidence and risk on lines below anomaly-stop.")
+        import safe_stop
+        safe_stop.anomaly(out,actor,body,source)
+        return dict(anomaly_stop=True),False
+    if db.read(out,"sitting").get("mode","hybrid")!="hybrid" and verb in db.CONTROL|{"pipeline"}:
+        raise ValueError("The selected pipeline or lead prover controls this project. Send advice on the Board.")
+    if row["role"]=="strategist" and verb=="verify" and not row.get("guided"):
+        raise ValueError("Researchers verify individual lemmas. Use submit for a complete proof or start investigation.")
+    if verb=="propose":
+        from store import questions as question_queue
+        if not d.get("question"):
+            raise ValueError("propose requires question: (and optionally why: and depends:).")
+        deps = [x.strip().upper() for x in str(d.get("depends") or "").split(",") if x.strip()]
+        entry = question_queue.add(out, actor, d["question"], why=d.get("why",""), depends=deps,
+                                   conditions=d.get("conditions",""), evidence_text=d.get("evidence",""),
+                                   source=source)
+        return dict(id=entry["id"], key=entry["key"], status=entry["status"]), False
+    if verb in db.CONTROL and row["role"]!="strategist":
+        raise ValueError("Only the Orchestrator can issue that decision.")
+    if verb=="disposition":
+        if row.get("role")=="methodologist":
+            raise ValueError("The Teacher curates question dispositions. The Methodologist audits research process.")
+        from hybrid import initiative
+        return initiative.decide(out,row,d,source),False
+    if row.get("role")=="methodologist" and verb not in cmd.READS|{"reply","ack","post","listen","unlisten"}:
+        raise ValueError("The Methodologist advises colleagues. Use a reply or post.")
+    if row.get("watch")=="methodologist" and verb not in cmd.READS|{"listen","unlisten"}:
+        raise ValueError("During an efficiency review, return advice in plain text or PASS.")
+    if verb in network.QUERIES:
+        return network.query(out,verb,args,d.get("exploratory",False),d.get("all-active-succeed",False)),True
+    if d.get("now") and verb in {"start","summon","prove"}|cmd.PRIVATE:
+        import family_capacity
+        root=db.root(out)
+        config=cfg if root==Path(out).resolve() else family_chair.config_for(root)
+        slot=family_capacity.reserve(root/"research"/".capacity",settings.parallel(config)["max_concurrent_agents"])
+        if not slot:
+            raise ValueError("No research slot available. Omit --now to queue.")
+        slot.close()
+    if verb in ("withdraw","revise"):
+        if not args:
+            raise ValueError("Supply your pending execution ID.")
+        with db.lock(out):
+            pending=db.job(out,args[0])
+            if not pending or pending["actor"]!=actor or pending.get("started") or pending["state"] not in ("ready","approval"):
+                raise ValueError("Only the initiator can withdraw a pending start.")
+            if verb=="revise":
+                if pending["kind"]!="investigation" or not d.get("question"):
+                    raise ValueError("Revise an unstarted investigation with question: and optionally why:.")
+                if pending.get("last_edit")!=source:
+                    pending.setdefault("previous",[]).append(dict(pending["data"]))
+                    for k in ("question","why"):
+                        if d.get(k):
+                            pending["data"][k]=d[k]
+                    pending["data"].pop("body",None)
+                    pending.pop("approved",None)
+                    pending.pop("decided",None)
+                    pending.update(revision=pending["revision"]+1,last_edit=source,
+                                   state="approval" if family_chair.human_review(out,cfg) else "ready")
+                    db.save(out,pending)
+            else:
+                db.save(out,dict(pending,state="withdrawn",result="Withdrawn before launch."))
+        return pending["id"],False
+    if verb=="summon":
+        return network.summon(out,cfg,row,d,source),True
+    if verb=="refer":
+        from hybrid import initiative
+        if row["role"] not in ("teacher","connector","cartographer"):
+            raise ValueError("Use invite or propose. Watchers can recommend candidates.")
+        if len(args)!=2 or not body:
+            raise ValueError("Use refer SOURCE @ADDRESS followed by the connection.")
+        target=args[1].lstrip("@")
+        if target=="adversarial":
+            if not settings.research(cfg,out)["adversarial"]:
+                raise ValueError("Adversarial review disabled.")
+        elif row["role"]=="cartographer" or not any(x["address"]==target for x in db.rows(out,"roster")):
+            raise ValueError("Choose an existing colleague from who.")
+        matches=[q for q in initiative.catalogue(out,board.read_all(out))
+                 if args[0] in (q["source"],q["key"],q.get("qid")) or args[0].upper()==q.get("qid")]
+        if len(matches)!=1:
+            raise ValueError("Choose one open question key or Q-ID from questions.")
+        d.update(address=target,question_key=matches[0]["key"],edition_ref=matches[0]["revision"])
+        return _events.record(out,row,verb,d,source),False
+    if verb in network.ACTIONS:
+        receipt=_events.record(out,row,verb,d,source)
+        # A watcher can leave advice and a listener in the same final answer.
+        return receipt,not (row.get("watch") in ("methodologist","teacher") and verb in ("listen","unlisten","disposition"))
+    if verb=="mail":
+        return cmd.mailbox(out,row,args),True
+    if verb=="context":
+        return cmd.context(out,cfg,row,args),True
+    if verb in cmd.READS:
+        return cmd.lookup(out,cfg,row["seat"],verb,args),True
+    if verb=="thread" and args==["open","seminar"]:
+        if not d.get("agenda"):
+            raise ValueError("A Seminar needs agenda:.")
+        opening=board.post(out,actor,"Seminar · "+d["agenda"],parse_mentions=False,
+                 context=dict(chair_dispatch=source+"/topic",thread="seminar",derived=True))
+        d["discussion"]=opening["id"]
+        verb="seminar"
+    if verb in cmd.PUBLIC:
+        return conversation(out,cfg,row,verb,d,source),False
+    if verb in ("park","resume","redirect","prioritize") or (verb=="checkpoint" and args):
+        if not args:
+            raise ValueError("Supply an execution ID.")
+        if args[0]==row["id"] and verb=="park":
+            row["yield"]="park"
+            return "Parked",False
+        return control(out,row,verb,args[0],body),False
+    if verb in ("python","sql") and knowledge.independent(out):
+        raise ValueError("Shared workspace tools are unavailable during independent inquiry.")
+    if verb in ("python","sql"):
+        return await asyncio.to_thread(agent_workspace.compute,out,verb,body),True
+    if verb in cmd.RECORD:
+        if verb=="observe":
+            method_observations.record(out,actor,body,source)
+        else:
+            if verb=="checkpoint":
+                pages=[p for p in db.rows(out,"pages") if p["seat"]==row["seat"]]
+                last=max((p["created"] for p in pages if "index" in p["data"]),default=0)
+                d["index"]=[dict(id=p["id"],revision=p["revision"]) for p in pages if p["created"]>last]
+            if verb=="finding" and not (all(d.get(k) for k in ("claim","conditions","evidence","next"))
+                    or all(d.get(k) for k in ("question","conditions","evidence","why"))):
+                raise ValueError("Supply conditions and evidence with claim and next, or question and why.")
+            if verb=="finding" and d.get("claim"):
+                entry=knowledge.bank_entry(out,actor,d,cfg)
+                d["bank"]=entry and entry["id"]
+            if verb=="finding" and (d.get("open_question") or d.get("question")):
+                from store import questions as question_queue
+                deps = [x.strip().upper() for x in str(d.get("depends") or "").split(",") if x.strip()]
+                qrec = question_queue.add(out, actor, d.get("open_question") or d["question"],
+                                          why=d.get("why") or d.get("next",""), depends=deps,
+                                          conditions=d.get("conditions",""), evidence_text=d.get("evidence",""),
+                                          source=source)
+                d["question_id"] = qrec["id"]
+            page(out,row,d,source)
+            if verb!="note":
+                knowledge.save_note(out,actor,d,address=actor,call=source)
+                board.post(out,actor,body,parse_mentions=False,context=dict(chair_dispatch=source,
+                           research=True,derived=row.get("watch"),record=verb))
+        return "Recorded",False
+    if verb=="end-sitting":
+        if d.get("await")==row["id"]:
+            raise ValueError("A sitting cannot wait for itself.")
+        row["end"]=d.get("await","")
+        return "End sitting",False
+    if verb=="pause":
+        if not body:
+            raise ValueError("Explain why alternatives cannot change the evidence.")
+        row["pause"]=body
+        return "Pause",False
+    if verb=="volunteer":
+        message=mid(d.get("thread",""))
+        lead=next((m for m in board.read_all(out) if m["id"]==message),None)
+        if not lead or not d.get("why") or not d.get("question"):
+            raise ValueError("Volunteer with --thread M…, question: and why: identifying the new evidence.")
+        data=dict(d,lead=lead,voluntary=True)
+        work=db.enqueue(out,source,"investigation",actor,data,parent=row,target=actor,rank=4,
+                        gated=family_chair.human_review(out,cfg))
+        return dict(id=work["id"],state=work["state"]),False
+    if verb=="start":
+        if args not in (["investigation"],["project"]):
+            raise ValueError("Use start investigation or start project.")
+        verb=args[0]
+        if not d.get("question"):
+            raise ValueError("Supply question:.")
+        if verb=="project" and (d.get("mode") not in ("tight","hybrid","loose") or
+                                not d.get("success") or not d.get("context")):
+            raise ValueError("Supply --mode, context: and success:.")
+    if verb=="pipeline" and any(r["kind"]=="pipeline" and r["state"] not in db.FINAL
+                                and r["origin"]!=source for r in db.rows(out)):
+        raise ValueError("A local Tight pipeline already exists. See status and contact its participants.")
+    if verb in ("project","prove"):
+        if d.get("thread"):
+            history=cmd.lookup(out,cfg,row["seat"],"board",["thread",d["thread"]])
+            if not history:
+                raise ValueError("Unknown originating discussion.")
+            d["history"]=history
+        if d.get("with"):
+            d["invited"]=targets(out,cfg,d["with"])
+            if "human" in d["invited"] and not db.profile(out,cfg).get("available"):
+                raise ValueError("The human is unavailable for research.")
+        if d.get("depends"):
+            import lemma_bank
+            d["prerequisites"]=[]
+            for lid in d["depends"].split(","):
+                item=lemma_bank.get(out,lid.strip().upper())
+                if not item or item["status"]!="verified":
+                    raise ValueError("A prerequisite needs a verified local Bank record.")
+                d["prerequisites"].append(item)
+    if verb=="project":
+        if knowledge.independent(out):
+            d["independent"]=True
+        panel=d.get("panel","0")
+        if panel not in ("inherit","0","1","2","3","4","5"):
+            raise ValueError("Choose --panel 0..5 or inherit.")
+        if d.get("independent") and any(d.get(k) for k in ("thread","with","depends")):
+            raise ValueError("Use a self-contained question and context for independent inquiry.")
+    if verb=="submit" and d.get("depends"):
+        import lemma_bank
+        from store import records as hybrid_evidence
+        deps = {}
+        for ref in d["depends"].split(","):
+            item=lemma_bank.get(out,ref)
+            if not item or item["status"]!="verified":
+                raise ValueError("Only current verified prerequisites can support acceptance.")
+            deps[ref]=hybrid_evidence.revision(item)
+        d["support"]=deps
+    if verb=="submit" and d.get("proof"):
+        d["support"]=network.pin_support(out,d["proof"],d.get("support",{}))
+    if verb=="submit" and not d.get("proof"):
+        raise ValueError("submit requires proof:.")
+    address=""
+    if verb=="investigation":
+        recipients=targets(out,cfg,d.get("with",["researcher"]),broadcast=False)
+        if len(recipients)!=1 or recipients[0] in ("human","strategist"):
+            raise ValueError("Supply one available researcher. Use invite for the human.")
+        address=recipients[0]
+    if verb in cmd.PRIVATE or verb=="prove":
+        row["continuation"]=d.pop("resume","")
+    result=db.enqueue(out,source,verb,actor,d,parent=row if verb in cmd.PRIVATE or verb=="seminar" else None,target=address,
+                      rank=1 if verb in cmd.PRIVATE else 3,
+                      gated=verb in db.GATED and family_chair.human_review(out,cfg))
+    if verb in cmd.PRIVATE or verb=="prove" and d.get("wait"):
+        row.setdefault("pending",[]).append(result["id"])
+    if row["role"]!="strategist" and (verb in ("project","prove","seminar","pipeline") or result["state"]=="approval"):
+        dispatch.wake(out,dict(requested=verb,execution=result["id"],by=actor,state=result["state"]))
+    receipt=dict(id=result["id"],state=result["state"])
+    if verb=="investigation":
+        receipt["similar"]=network.related(out,result)
+    return receipt,False

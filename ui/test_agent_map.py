@@ -71,6 +71,7 @@ class AgentCount(unittest.TestCase):
         self.assertEqual(len(keys(retry, "regulator")), 1)
         attempts = [call("decomposer_create", attempt=3), call("decomposer_create", attempt=4)]
         self.assertEqual(len(keys(attempts, "decomposer")), 2)
+        self.assertEqual(keys([call("turn_teacher_5"),call("turn_teacher_7")], "teacher"), {"teacher"})
         reviews = [call("private_teacher_aa"), call("private_teacher_bb")]
         self.assertEqual(len(keys(reviews, "teacher")), 2)
         seat = [call("strategist_chair_map"), call("hybrid_strategist_3")]

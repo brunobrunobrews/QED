@@ -22,8 +22,8 @@ export function RunLimits({ controls, meta, refresh, query }: {
     && 'config strategy connector lightbulb chair checkpoint discoveries paused routes'.includes(query);
   const all: Row[] = quick.quota_brakes?.models ?? [];
   const showAdversarial = 'config execution research adversarial verification verifier on-demand counterexample'.includes(query);
-  const showNetwork = 'network messenger communication capacity opening independent strategist panel'.includes(query);
-  const showMethod = 'config methodologist methodology review automatic retrospective'.includes(query);
+  const showNetwork = 'network messenger communication capacity opening independent strategist panel researchers colleagues'.includes(query);
+  const showMethod = 'config methodologist methodology review automatic retrospective efficiency periodic interval investigations'.includes(query);
   const showResidency = 'config execution research prover residency key detail single loose hybrid tight'.includes(query);
   const showResearch = quick.harness_mode !== 'loose'
     && 'config execution research quota brakes budget orchestrator chair review adversarial seminar hybrid loose chair pollinate interview brief bounded competing teacher cartographer'.includes(query);
@@ -65,9 +65,14 @@ export function RunLimits({ controls, meta, refresh, query }: {
         <Switch label="Separate communication slots" checked={quick.communication_capacity !== false} disabled={busy}
           onChange={v => update({ communication_capacity: v })}/></div>
       <div className="sw-row sub"><div><strong>Independent opening perspectives</strong>
-        <div className="fhelp">On a fresh Hybrid root, each configured Strategist reads the original problem independently alongside the Orchestrator.</div></div>
+        <div className="fhelp">Literature Survey opens a fresh Hybrid project. Each Strategist then reads the Knowledge Bank independently before the researchers and Orchestrator start.</div></div>
         <Switch label="Independent opening perspectives" checked={quick.opening_readings !== false} disabled={busy}
           onChange={v => update({ opening_readings: v })}/></div>
+      {quick.opening_peers != null && <div className="sw-row sub"><div><strong>Opening researchers</strong>
+        <div className="fhelp">Fresh Hybrid projects only. After the readings, these colleagues choose their own questions and can form groups. With the panel off they start from the problem. Each uses a regular slot and quota.</div></div>
+        <select className="btn-pill" aria-label="Opening researchers" value={quick.opening_peers} disabled={busy}
+          onChange={e => update({opening_peers: Number(e.target.value)})}>
+          {[0,1,2,3,4,5].map(n => <option key={n} value={n}>{n || 'Off'}</option>)}</select></div>}
     </>}
     {showResidency && typeof quick.prover_residency === 'boolean' && <div className="sw-row sub">
       <div><strong>Prover Residency</strong>
@@ -80,10 +85,35 @@ export function RunLimits({ controls, meta, refresh, query }: {
       </div>
     </div>}
     {showMethod && <>
+      {quick.method_watch != null && <div className="sw-row sub">
+        <div><strong>Methodologist · live reviews</strong>
+          <div className="fhelp">On launch, watch for repeated work, shared blockers and concentrated decisions. Each incident goes to one reviewer. Advice appears on the Board and uses regular research capacity.</div>
+        </div>
+        <div className="limit-action">
+          {quick.method_watch && <select aria-label="Methodologist seats" disabled={busy} value={quick.methodologists}
+            onChange={e => update({methodologists: Number(e.target.value)})}>
+            {[1,2,3,4,5].map(n => <option key={n} value={n}>{n} {n === 1 ? 'seat' : 'seats'}</option>)}</select>}
+          <Switch label="Live Methodologist reviews" checked={!!quick.method_watch} disabled={busy}
+            onChange={v => update({method_watch: v})} />
+        </div>
+      </div>}
+      {quick.method_watch && quick.method_review_every != null && <div className="sw-row sub">
+        <div><strong>Review every N investigations</strong>
+          <div className="fhelp">Compare collaboration across reviews. Each completed review resets the count. Incidents and listeners can bring a review forward. Applies on next launch.</div></div>
+        <input key={quick.method_review_every} type="number" min={1} step={1} className="btn-pill" style={{width:'6em'}}
+          aria-label="Completed investigations between Methodologist reviews" defaultValue={quick.method_review_every} disabled={busy}
+          onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+          onBlur={e => {
+            const n=e.currentTarget.valueAsNumber;
+            e.currentTarget.value=String(quick.method_review_every);
+            if (!Number.isSafeInteger(n) || n<1) toast.error('Enter a positive whole number.');
+            else if (n!==quick.method_review_every) update({method_review_every:n});
+          }} />
+      </div>}
       <div className="sw-row sub">
-        <div><strong>Automatic Methodologist reviews</strong>
-          <div className="fhelp">Use model quota after a project ends, after Safe Stop, or after five new observations.
-            Reviews wait for the family to be idle. Applies on the next launch. HITL requires a manual review in Activity.</div>
+        <div><strong>Methodologist · automatic retrospective</strong>
+          <div className="fhelp">Look for duplicated work, delays and unnecessary handoffs. One advisory call uses quota when the family is idle after a conclusion or Safe Stop, or after five new observations at an eligible stop.
+            Applies on the next launch in Auto. In HITL, request a review in Activity.</div>
         </div>
         <Switch label="Automatic Methodologist reviews" checked={!!quick.methodologist_auto} disabled={busy}
           onChange={v => update({ methodologist_auto: v })} />

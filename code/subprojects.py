@@ -374,7 +374,7 @@ def review_prompt(root, sid, step, config=None):
     import family_chair
     material, selected, attempt, _ = packet(root, sid, step, for_delegation=True)
     if origin(root):
-        scope = prompt_text.load("orchestrator/delegation#local")
+        scope = prompt_text.load("tight/orchestrator/delegation#local")
     else:
         # The top-level local Orchestrator is already the Family Orchestrator. Include the
         # spending evidence on its existing call instead of billing it twice.
@@ -385,10 +385,10 @@ def review_prompt(root, sid, step, config=None):
     import investigations
     scope += "\n" + prompt_text.load("shared/investigations#promotion") + "\n" + json.dumps(
         investigations.portfolio(root), ensure_ascii=False)
-    return (prompt_text.load("orchestrator/delegation#proposal") + "\n\n" + scope + "\n"
-            + prompt_text.load("orchestrator/delegation#target", sid=sid, step=step) + "\n"
+    return (prompt_text.load("tight/orchestrator/delegation#proposal") + "\n\n" + scope + "\n"
+            + prompt_text.load("tight/orchestrator/delegation#target", sid=sid, step=step) + "\n"
             + yaml.safe_dump(selected, allow_unicode=True)
-            + "\n" + prompt_text.load("orchestrator/delegation#evidence") + "\n"
+            + "\n" + prompt_text.load("tight/orchestrator/delegation#evidence") + "\n"
             + material[:65000])
 
 

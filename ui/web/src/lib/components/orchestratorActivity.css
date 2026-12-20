@@ -20,6 +20,11 @@
 .act-rail { display: flex; flex-direction: column; gap: .85rem; min-width: 0; padding-bottom: 1.5rem; }
 .oa-rail { gap: .55rem; padding: .8rem .9rem; font-size: .86rem; }
 .oj-steps { list-style: none; margin: 0; padding: 0 0 0 .7rem; border-left: 1px solid var(--border); display: grid; gap: .15rem; }
+.oj-steps { max-height: 60vh; overflow-y: auto; padding-right: .2rem; }
+.oj-head .badge { white-space: normal; overflow-wrap: anywhere; }
+.oj-title, .oj-choice { overflow-wrap: anywhere; }
+.oj-choice { border-left: 2px solid var(--accent); padding-left: .55rem; }
+.oa-rail select { max-width: 100%; }
 .oj-step { position: relative; min-width: 0; }
 .oj-step::before { content: ''; position: absolute; left: calc(-.7rem - 4px); top: .8rem; width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
 .oj-step.live::before { background: var(--ok); }

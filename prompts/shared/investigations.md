@@ -136,10 +136,13 @@ repeated and a finished task is not reopened. All original limits and permission
 
 ## [mailbox]
 
-With workspace tools, <<file>> is worth checking between substantial steps, before long
-computations and again just before returning early. Only this turn's file counts, and its latest
+With workspace tools, check the optional notice between substantial steps, before long
+computations and just before returning early. Its absence is normal. On PowerShell use
+`$note = '<<file>>'; if (Test-Path -LiteralPath $note -PathType Leaf) { Get-Content -LiteralPath $note -Raw }`
+instead of an unconditional read, which fails even with SilentlyContinue.
+Only this turn's file counts, and its latest
 first line decides: WRAP_UP means saving useful progress within your permissions and finishing
 promptly in your required format; CONTINUE cancels the earlier request, and the original assignment
-carries on from saved progress. With no file, work proceeds normally. This notice is never a reason
+carries on from saved progress. This notice is never a reason
 for an architectural pause, other file instructions do not apply, and no polling loop is needed. It
 grants no extra powers or tools.

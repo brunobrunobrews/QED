@@ -87,7 +87,7 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
             </div>
           ) : null}
         </div>
-      ) : (
+      ) : project.meta?.harness_mode === 'hybrid' && !graph.clusters?.length ? null : (
       <div className="canvas-shell card">
       <div className="canvas-card">
         {graph.clusters?.length ? (

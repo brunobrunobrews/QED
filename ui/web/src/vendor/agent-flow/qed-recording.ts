@@ -46,21 +46,34 @@ export function recordings(text:string): Recording[] {
   });
 }
 
+interface ReceiptGroup {
+  agent:string; model:string; input:number; output:number; cached:number;
+  usd:number; unknown:number; calls:number;
+}
+
 export function totals(events:readonly SimulationEvent[], index=events.length) {
-  const rows = new Map<string,{agent:string; model:string; input:number; output:number; usd:number; unknown:number; calls:number}>();
-  let tokens=0, cost=0, unknown=0, count=0;
+  const agents = new Map<string,ReceiptGroup>(), activities = new Map<string,ReceiptGroup>();
+  let tokens=0, cost=0, unknown=0, count=0, cached=0, uncertain=0, output=0;
   const positive = (v:unknown) => typeof v==='number' && Number.isFinite(v) && v>0 ? v : 0;
   for(let i=0; i<index; i++){
     const e=events[i];
     if(e?.type!=='usage') continue;
-    const p=e.payload, agent=String(p.agent), model=String(p.model || p.provider || 'Unknown');
-    const key=JSON.stringify([agent,model]);
-    const row=rows.get(key) ?? {agent,model,input:0,output:0,usd:0,unknown:0,calls:0};
-    const input=positive(p.input), output=positive(p.output), usd=positive(p.usd);
-    tokens+=input+output; cost+=usd; count++;
-    row.input+=input; row.output+=output; row.usd+=usd; row.calls++;
-    if (!usd) {unknown++; row.unknown++}
-    rows.set(key,row);
+    const p=e.payload;
+    const input=positive(p.input), out=positive(p.output), usd=positive(p.usd);
+    const read=positive(p.cacheRead), write=positive(p.cacheWrite);
+    tokens+=input+write+out; cost+=usd; count++; cached+=read; output+=out;
+    if(!usd) unknown++;
+    if(p.uncertain) uncertain++;
+    const add = (groups:Map<string,ReceiptGroup>, agent:string, model:string) => {
+      const key=JSON.stringify([agent,model]);
+      const row=groups.get(key) ?? {agent,model,input:0,output:0,usd:0,unknown:0,calls:0,cached:0};
+      row.input+=input+write; row.output+=out; row.usd+=usd; row.calls++; row.cached+=read;
+      if (!usd) row.unknown++;
+      groups.set(key,row);
+    };
+    add(agents,String(p.agent),String(p.model || p.provider || 'Unknown'));
+    add(activities,String(p.category || 'Unclassified'),'');
   }
-  return {tokens,cost,count,unknown,rows:[...rows.values()].sort((a,b)=>b.input+b.output-a.input-a.output)};
+  const ranked=(groups:Map<string,ReceiptGroup>)=>[...groups.values()].sort((a,b)=>b.input+b.output-a.input-a.output);
+  return {tokens,cost,count,unknown,cached,output,uncertain,rows:ranked(agents),activities:ranked(activities)};
 }

@@ -2,6 +2,9 @@
 import asyncio
 import json
 from pathlib import Path
+import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -222,6 +225,20 @@ class Ownership(unittest.IsolatedAsyncioTestCase):
                 text = model_runner._resume_text(first + second, False, "provider-session", None)
                 self.assertTrue(text.endswith(second.strip()))
                 self.assertNotIn(first.strip(), text)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "requires PowerShell")
+    async def test_optional_notice_powershell_check(self):
+        async with family_capacity.turn(self.out, "test-launch", self.cfg, self.root, "agent") as hint:
+            command = re.search(r"`(\$note = [^`]+)`", hint)[1]
+            name = re.search(r"\.qed-message-[0-9a-f]{32}\.md", hint)[0]
+            for expected in ("", "WRAP_UP", "CONTINUE"):
+                if expected:
+                    (self.root / name).write_text(expected, encoding="utf8")
+                result = await asyncio.to_thread(
+                    subprocess.run, ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
+                    cwd=self.root, capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
 
     async def test_notice_is_scoped_and_retractable(self):
         run="test-launch"

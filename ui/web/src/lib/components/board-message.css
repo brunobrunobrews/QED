@@ -1,6 +1,8 @@
 .board-stream .bmsg { flex-shrink: 0; min-width: 0; }
 .board-message { min-width: 0; overflow-wrap: anywhere; }
 .board-message .math-block { overflow-x: auto; }
+.board-work { font-size: .78rem; font-weight: 600; opacity: .75; margin-bottom: .3rem; }
+.board-work[data-current="true"] { opacity: 1; color: var(--accent-text); }
 .board-message .board-expand {
   display: inline-flex;
   align-items: center;

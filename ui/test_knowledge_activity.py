@@ -148,6 +148,21 @@ class KnowledgeActivity(unittest.IsolatedAsyncioTestCase):
         step = server._orchestrator_action(self.out)["steps"][0]
         self.assertEqual((step["done"], step["received"], step["expected"]), (True, 2, 2))
 
+    def test_messenger_is_available_with_shared_or_separate_slots(self):
+        for mode in ("hybrid", "tight", "loose"):
+            for separate in (False, True):
+                cfg=projects.apply_quick(self.cfg, harness_mode=mode, messenger="gpt-pinned",
+                                         communication_capacity=separate)
+                calls=[{"call":"private_messenger_I3","activity":{"handle":"network"}}]
+                for active in ([], calls, [{"call":"private_messenger_I4"}]):
+                    rows=server.agents_panel.agent_rows(self.out, {"active":active}, cfg)
+                    messenger,=[r for r in rows if r["role"] in ("network","messenger")]
+                    self.assertEqual(messenger["role"],"network")
+                    self.assertEqual(messenger["name"],"Messenger")
+                    self.assertFalse(messenger["disabled"])
+                    self.assertEqual(bool(messenger["active"]),bool(active))
+                    self.assertIn("gpt-pinned",messenger["model"])
+
     def test_activity_has_specialists_before_first_call(self):
         projects.apply_quick(self.cfg, architect="gpt-architect", worker="gpt-worker",
                              librarian="gpt-librarian", strategist="gpt-strategist",

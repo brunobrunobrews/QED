@@ -7,7 +7,11 @@
 .agent-all { display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem; font-size: .86rem; }
 .agent-all .sel { flex: 1; }
 .agent-config fieldset:disabled { opacity: .6; }
+.watcher-grid label { min-width: 0; }
+.watcher-grid small { display: none; }
+.watcher-grid select:disabled { opacity: .55; }
 @media(max-width: 760px) {
+  .watcher-grid small { display: block; color: var(--text-muted); }
   .agent-grid { grid-template-columns: 1.5fr 1fr; }
   .agent-grid b { display: none; }
   .agent-config-row span { padding-top: .55rem; }

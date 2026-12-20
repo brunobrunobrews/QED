@@ -17,6 +17,7 @@ class SafeStop(BaseException):
 
 
 current_call = ContextVar("stop_call", default=None)
+defer_mailbox_verify = ContextVar("defer_mailbox_verify", default=False)
 
 
 # The launch ID selects the protocol before the first heartbeat. UI and runner
@@ -228,6 +229,10 @@ async def checkpoint():
         if not launch_guard.attached():
             raise SafeStop()
         return
+    # A parent may be polling for this answer. Hand queued checks to the durable
+    # dispatcher without committing the stop or waiting for that parent to exit.
+    if defer_mailbox_verify.get():
+        raise SafeStop()
     # Active call dictionaries are serialized into the agent-visible heartbeat.
     own = current_call.get()
     if own is not None:
@@ -255,6 +260,37 @@ async def delay(seconds):
         if remaining <= 0:
             return
         await asyncio.sleep(min(1, remaining))
+
+
+def anomaly(out,actor,reason,source):
+    """Use the same family locks, launch checks and wrap-up protocol as Safe Stop Now."""
+    import board
+    import model_runner
+    import knowledge
+    import sys
+    path=Path(out).resolve()
+    run=model_runner.run_id()
+    if not run or Path(model_runner.run_dir()).resolve()!=path:
+        raise ValueError("No matching active launch.")
+    root=next(knowledge.family(path))
+    if not requested(path,run):
+        if (root/".ui_pid").exists():
+            # Pipeline entry points normally have only code/ on their module path.
+            ui=str(Path(__file__).resolve().parents[1]/"ui")
+            if ui not in sys.path:
+                sys.path.append(ui)
+            import run_control
+            leader=str(root)
+            beat=run_control.projects.heartbeat(leader)
+            if run_control.projects.heartbeat(str(path)).get("switch_run")!=run or not beat.get("switch_run"):
+                raise ValueError("Launch changed. Recheck before requesting a stop.")
+            run_control.stop_tree(leader,{"run":beat["switch_run"]},"safe_now")
+        if not requested(path,run):
+            request_tree(str(path),{str(path):dict(switch_run=run)},wrap_up=True)
+    for dest in dict.fromkeys((path,root)):
+        board.post(dest,actor,f"Anomaly · Safe Stop requested by @{board.public_handle(actor)} in {path.name}\n{reason}",
+                   to=["human"],type="event",parse_mentions=False,
+                   context=dict(derived=True,anomaly=True,chair_dispatch="anomaly/"+source))
 
 
 def crash_stop(error):

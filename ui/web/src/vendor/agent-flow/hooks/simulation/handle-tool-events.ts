@@ -30,17 +30,34 @@ export function handleToolCallStart(
   const agent = state.agents.get(agentName)
 
   if (agent) {
+    const toolId = toolUseId ? `tool-${agentName}-${toolUseId}` : `tool-${agentName}-${toolName}-${currentTime}`
+
     // Dedup: the Hook Server and the Session Watcher both report each call with the
     // same toolUseId. Without ids, skip a running call for the same agent+tool
     // created within the last 3 seconds instead.
     let isDuplicate = false
-    for (const tc of state.toolCalls.values()) {
-      if (tc.agentId !== agentName) continue
-      if (bothHaveIds(tc, toolUseId)
-        ? tc.toolUseId === toolUseId
-        : tc.toolName === toolName && tc.state === 'running' && (currentTime - tc.startTime) < TOOL_DEDUP_WINDOW_S) {
-        isDuplicate = true
-        break
+    if (toolUseId) {
+      isDuplicate = state.toolCalls.has(toolId)
+    } else if (ctx.runningToolsByAgent) {
+      const runningIds = ctx.runningToolsByAgent.get(agentName)
+      if (runningIds) {
+        for (const id of runningIds) {
+          const tc = state.toolCalls.get(id)
+          if (tc && !tc.toolUseId && tc.toolName === toolName && tc.state === 'running' && (currentTime - tc.startTime) < TOOL_DEDUP_WINDOW_S) {
+            isDuplicate = true
+            break
+          }
+        }
+      }
+    } else {
+      for (const tc of state.toolCalls.values()) {
+        if (tc.agentId !== agentName) continue
+        if (bothHaveIds(tc, toolUseId)
+          ? tc.toolUseId === toolUseId
+          : tc.toolName === toolName && tc.state === 'running' && (currentTime - tc.startTime) < TOOL_DEDUP_WINDOW_S) {
+          isDuplicate = true
+          break
+        }
       }
     }
     if (isDuplicate) return
@@ -52,9 +69,9 @@ export function handleToolCallStart(
       toolCalls: agent.toolCalls + 1
     })
 
-    const toolId = toolUseId ? `tool-${agentName}-${toolUseId}` : `tool-${agentName}-${toolName}-${currentTime}`
-
-    const pos = ctx.findToolSlot(agent, state.agents, state.toolCalls, currentTime)
+    const pos = ctx.bulkReplay
+      ? { x: agent.x, y: agent.y }
+      : ctx.findToolSlot(agent, state.agents, state.toolCalls, currentTime)
 
     state.toolCalls.set(toolId, {
       id: toolId, agentId: agentName, toolName,
@@ -68,15 +85,26 @@ export function handleToolCallStart(
       opacity: 0,
     })
 
+    if (ctx.runningToolsByAgent) {
+      let set = ctx.runningToolsByAgent.get(agentName)
+      if (!set) {
+        set = new Set()
+        ctx.runningToolsByAgent.set(agentName, set)
+      }
+      set.add(toolId)
+    }
+
     state.edges.push({ id: `edge-${toolId}`, from: agentName, to: toolId, type: 'tool', opacity: 0 })
 
-    state.particles.push({
-      id: `p-tc-${currentTime}-${toolId}`,
-      edgeId: `edge-${toolId}`, progress: 0,
-      type: 'tool_call', color: COLORS.tool,
-      size: 4, trailLength: 0.15,
-      label: `${toolName} ${args}`.slice(0, LABEL_LEN_PARTICLE),
-    })
+    if (!ctx.bulkReplay) {
+      state.particles.push({
+        id: `p-tc-${currentTime}-${toolId}`,
+        edgeId: `edge-${toolId}`, progress: 0,
+        type: 'tool_call', color: COLORS.tool,
+        size: 4, trailLength: 0.15,
+        label: `${toolName} ${args}`.slice(0, LABEL_LEN_PARTICLE),
+      })
+    }
 
     // Timeline block
     const entry = state.timelineEntries.get(agentName)
@@ -90,7 +118,7 @@ export function handleToolCallStart(
       if (filePath) {
         const prev = state.fileAttention.get(filePath)
         const updated = prev
-          ? { ...prev, agents: [...prev.agents] }
+          ? (ctx.bulkReplay ? prev : { ...prev, agents: [...prev.agents] })
           : { path: filePath, reads: 0, edits: 0, totalTokens: 0, lastAccessed: currentTime, agents: [] as string[] }
         if (toolName === 'Read') updated.reads++
         else updated.edits++
@@ -103,7 +131,7 @@ export function handleToolCallStart(
     appendConversation(state.conversations, agentName, {
       type: 'tool_call', content: `> ${toolName} ${args}`, timestamp: currentTime,
       toolName, inputData,
-    })
+    }, Boolean(ctx.bulkReplay))
   }
 }
 
@@ -133,28 +161,76 @@ export function handleToolCallEnd(
     })
 
     const toolState: 'error' | 'complete' = isError ? 'error' : 'complete'
-    for (const [id, tc] of state.toolCalls) {
-      if (isSameCall(tc) && tc.state === 'running') {
-        state.toolCalls.set(id, { ...tc, state: toolState, completeTime: currentTime, result, tokenCost, errorMessage: isError ? (errorMessage || result) : undefined })
+    let matchedId: string | undefined
+    let matchedTc: ToolCallNode | undefined
+    if (toolUseId) {
+      const directId = `tool-${agentName}-${toolUseId}`
+      const direct = state.toolCalls.get(directId)
+      if (direct && direct.state === 'running') {
+        matchedId = directId
+        matchedTc = direct
+      }
+    }
+    if (!matchedTc && ctx.runningToolsByAgent) {
+      const runningIds = ctx.runningToolsByAgent.get(agentName)
+      if (runningIds) {
+        for (const id of runningIds) {
+          const tc = state.toolCalls.get(id)
+          if (tc && isSameCall(tc) && tc.state === 'running') {
+            matchedId = id
+            matchedTc = tc
+            break
+          }
+        }
+      }
+    }
+    if (!matchedTc && !ctx.runningToolsByAgent) {
+      for (const [id, tc] of state.toolCalls) {
+        if (isSameCall(tc) && tc.state === 'running') {
+          matchedId = id
+          matchedTc = tc
+          break
+        }
+      }
+    }
+    if (matchedId && matchedTc) {
+      const updatedTc: ToolCallNode = { ...matchedTc, state: toolState, completeTime: currentTime, result, tokenCost, errorMessage: isError ? (errorMessage || result) : undefined }
+      state.toolCalls.set(matchedId, updatedTc)
+      matchedTc = updatedTc
+      ctx.runningToolsByAgent?.get(agentName)?.delete(matchedId)
 
-        const edgeId = `edge-${id}`
+      if (!ctx.bulkReplay) {
+        const edgeId = `edge-${matchedId}`
         // Snap any still-traveling outgoing particle to the end
         const outIdx = state.particles.findIndex(p => p.edgeId === edgeId && p.type === 'tool_call')
         if (outIdx !== -1) state.particles[outIdx] = { ...state.particles[outIdx], progress: 0.95 }
 
         state.particles.push({
-          id: `p-tr-${currentTime}-${id}`,
+          id: `p-tr-${currentTime}-${matchedId}`,
           edgeId, progress: 1,
           type: 'tool_return', color: COLORS.return,
           size: 4, trailLength: 0.15,
           label: result.slice(0, LABEL_LEN_PARTICLE),
         })
-        break
       }
     }
 
     // A sibling call or an artifact marker may finish while the same agent still works.
-    const running = Array.from(state.toolCalls.values()).find(tc => tc.agentId === agentName && tc.state === 'running')
+    let running: ToolCallNode | undefined
+    if (ctx.runningToolsByAgent) {
+      const rem = ctx.runningToolsByAgent.get(agentName)
+      if (rem && rem.size > 0) {
+        const firstId = rem.values().next().value
+        if (firstId) running = state.toolCalls.get(firstId)
+      }
+    } else {
+      for (const tc of state.toolCalls.values()) {
+        if (tc.agentId === agentName && tc.state === 'running') {
+          running = tc
+          break
+        }
+      }
+    }
     if (running) state.agents.set(agentName, {...state.agents.get(agentName)!, state:'tool_calling', currentTool:running.toolName})
 
     // Timeline block end
@@ -174,8 +250,13 @@ export function handleToolCallEnd(
 
     // File attention token cost
     if (tokenCost) {
-      const matchedTc = Array.from(state.toolCalls.values()).find(isSameCall)
-      const filePath = extractFilePath(matchedTc?.inputData, matchedTc?.args)
+      let targetTc = matchedTc
+      if (!targetTc) {
+        for (const tc of state.toolCalls.values()) {
+          if (isSameCall(tc)) { targetTc = tc; break }
+        }
+      }
+      const filePath = extractFilePath(targetTc?.inputData, targetTc?.args)
       if (filePath) {
         const existing = state.fileAttention.get(filePath)
         if (existing) {
@@ -189,6 +270,6 @@ export function handleToolCallEnd(
       content: `< ${result}${tokenCost ? ` (${tokenCost} tokens)` : ''}`,
       timestamp: currentTime,
       toolName,
-    })
+    }, Boolean(ctx.bulkReplay))
   }
 }

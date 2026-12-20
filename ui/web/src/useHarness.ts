@@ -11,8 +11,10 @@ type LensId = 'research' | 'overview' | 'routes' | 'proof' | 'activity' | 'board
 // Owned above both themes so a theme change never reconnects the socket or reloads a run.
 export function useHarness() {
   const [projectsList, setProjectsList] = useState<ProjectSummary[]>([]);
+  const [listLoaded, setListLoaded] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [project, setProject] = useState<any>(null);
+  const [loadingProject, setLoadingProject] = useState(false);
   const [defaults, setDefaults] = useState<any>(null);
   const [prefs, setPrefs] = useState<Prefs>({ ui_scale: 1, theme: 'dark', motion: 'on' });
 
@@ -20,9 +22,11 @@ export function useHarness() {
   const [lens, setLens] = useState<LensId>('overview');
 
   const hybrid = !!project?.controls?.institution;
+  const hideRoutes = project?.meta?.harness_mode === 'hybrid' && !project?.routes?.has_map;
   useEffect(() => {
     if (!hybrid && lens === 'research') setLens('overview');
-  }, [hybrid, lens]);
+    if (hideRoutes && lens === 'routes') setLens('overview');
+  }, [hybrid, hideRoutes, lens]);
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'running' | 'open' | 'proved'>('all');
@@ -71,8 +75,9 @@ export function useHarness() {
       if (order <= applied.current.list) return;
       applied.current.list = order;
       setProjectsList(res.projects);
+      setListLoaded(true);
     } catch {
-      /* ignore */
+      setListLoaded(true);
     }
   }, []);
 
@@ -90,12 +95,14 @@ export function useHarness() {
         toast.dismiss('stale-project');
         labelActivity(snap.activity);
         setProject(snap);
+        setLoadingProject(false);
         if (document.activeElement?.id !== 'inline-title') {
           setTitleDraft(snap.meta.name);
         }
       }
     } catch {
       if (activeIdRef.current === target && order > applied.current.project) {
+        setLoadingProject(false);
         toast.warning('Connection lost. Activity shows the last known state.', {
           id: 'stale-project', duration: Infinity, dismissible: false,
         });
@@ -114,7 +121,8 @@ export function useHarness() {
   const openProject = useCallback(
     async (id: string | null) => {
       toast.dismiss('stale-project');
-      if (activeIdRef.current !== id) setProject(null);
+      const switching = activeIdRef.current !== id;
+      if (switching) setProject(null);
       setActiveId(id);
       activeIdRef.current = id;
       setScreen('workspace');
@@ -122,8 +130,10 @@ export function useHarness() {
       setInboxOpen(false);
       setDraftPrompt('');
       if (id) {
+        if (switching) setLoadingProject(true);
         await refreshProject(id);
       } else {
+        setLoadingProject(false);
         setProject(null);
       }
     },
@@ -168,7 +178,7 @@ export function useHarness() {
   useRunNotices(projectsList, ready && prefs.notify === 'on', (id) => { void openProject(id); });
 
   return {
-    projectsList, activeId, setActiveId, activeIdRef, project, setProject, defaults, prefs, ready,
+    projectsList, listLoaded, activeId, setActiveId, activeIdRef, project, setProject, loadingProject, defaults, prefs, ready,
     screen, setScreen, lens, setLens, search, setSearch, filter, setFilter, inboxOpen, setInboxOpen,
     titleDraft, setTitleDraft, pauseExtra, setPauseExtra, inboxReplies, setInboxReplies,
     draftPrompt, setDraftPrompt, refreshList, refreshProject, refreshDefaults, openProject, updatePrefs,

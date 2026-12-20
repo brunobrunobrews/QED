@@ -37,7 +37,7 @@ def config_for(root, host_config):
 
 
 def members(out, config):
-    for root in knowledge.family(out):
+    for root in knowledge.visible(out):
         cfg = config if root == Path(out).resolve() else config_for(root, config)
         if settings.research(cfg, str(root))["seminar"]:
             yield root, cfg
@@ -169,7 +169,7 @@ def _work(root, previous):
 
 
 def index(out):
-    return knowledge.folder(next(knowledge.family(out))) / "seminar-index.json"
+    return knowledge.folder(next(knowledge.visible(out))) / "seminar-index.json"
 
 
 def agenda(out, config):
@@ -180,7 +180,7 @@ def agenda(out, config):
         seats.update(entries)
     ordered = sorted(seats, key=lambda k: (not (seats[k]["closed"] and seats[k]["role"] in PROVERS), k))
     return dict(speakers=ordered, seats=seats, marks=marks, epoch=previous.get("epoch", 0),
-                root=next(knowledge.family(out)).name, host=Path(out).resolve().name)
+                root=next(knowledge.visible(out)).name, host=Path(out).resolve().name)
 
 
 def select(out, plan, picks):
@@ -253,10 +253,10 @@ def turns(plan):
 
 
 PHASE_PROMPTS = {
-    "Presentation": "collaboration/seminar#presentation",
-    "Q&A": "collaboration/seminar#questions",
-    "Coffee": "collaboration/seminar#coffee",
-    "Summary": "collaboration/seminar#summary",
+    "Presentation": "shared/seminar#presentation",
+    "Q&A": "shared/seminar#questions",
+    "Coffee": "shared/seminar#coffee",
+    "Summary": "shared/seminar#summary",
 }
 
 
@@ -316,7 +316,7 @@ def packet(plan, mission, steps, theorem):
 
 def valid(out, config, plan):
     current = {root.name for root, _ in members(out, config)}
-    return (next(knowledge.family(out)).name == plan["root"]
+    return (next(knowledge.visible(out)).name == plan["root"]
             and all(s["project"] in current for s in plan["seats"].values()))
 
 

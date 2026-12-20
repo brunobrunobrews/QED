@@ -1,136 +1,905 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { institutionalAction } from './Institution';
+import { MathText } from './MathText';
+import { ResearchMapSkeleton } from './Skeleton';
+import { publicHandle, roleName } from '../roles';
 import './researchMap.css';
 
-const lenses = ['Proof','Exploration','People','Attention','Methods','Gaps'];
-type Item = {id:string; title:string; info:string; links:string[]; status:string; weight?:string};
-export function ResearchMap({project}:{project:any}) {
+interface Claim {
+  id: string;
+  text: string;
+  status: string;
+  revision?: string;
+  depends: string[];
+}
+
+interface AdvisoryLink {
+  from: string;
+  to: string;
+  relation: string;
+  confidence?: string;
+  why?: string;
+}
+
+/** Extract a concise plain-English headline from a mathematical claim statement so lemma IDs are never opaque. */
+function headlineOf(text: string): string {
+  const cleaned = (text || '')
+    .replace(/^M\d+(?:\s+main results)?\.\s*/i, '')
+    .replace(/^Resubmission of L\d+ with the entire proof inline\.\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return 'Unlabelled claim';
+  const sentenceEnd = cleaned.search(/(?<=[a-z0-9)\]])\.\s+[A-Z]/);
+  const first = sentenceEnd > 24 && sentenceEnd < 125 ? cleaned.slice(0, sentenceEnd + 1) : cleaned;
+  return first.length > 112 ? first.slice(0, 109).trimEnd() + '…' : first;
+}
+
+function collectPrereqs(claimId: string, byId: Map<string, Claim>, limit = 6): Claim[] {
+  const seen = new Set<string>();
+  const out: Claim[] = [];
+  const visit = (id: string) => {
+    const c = byId.get(id);
+    if (!c) return;
+    for (const dep of c.depends || []) {
+      if (seen.has(dep) || dep === claimId) continue;
+      seen.add(dep);
+      visit(dep);
+      const dc = byId.get(dep);
+      if (dc) out.push(dc);
+    }
+  };
+  visit(claimId);
+  return out.reverse().slice(0, limit);
+}
+
+function statusClass(status: string): string {
+  if (status === 'verified' || status === 'checked') return 'ok';
+  if (status === 'refuted' || status === 'failed') return 'bad';
+  if (status === 'proposed' || status === 'open') return 'warn';
+  return 'accent';
+}
+
+function dotClass(status: string): string {
+  if (status === 'verified' || status === 'checked') return 'verified';
+  if (status === 'refuted' || status === 'failed') return 'refuted';
+  if (status === 'proposed' || status === 'open') return 'proposed';
+  return 'other';
+}
+
+export function ResearchMap({ project }: { project: any }) {
   const id = project.meta.id;
-  const [open, expand] = useState(false);
-  const [lens, select] = useState('Proof');
-  const [map, update] = useState<any>();
-  const [focus, pin] = useState('');
-  const [filter, search] = useState('');
-  const [query, edit] = useState('gaps');
-  const [result, show] = useState<any>();
-  const [preview, previewMigration] = useState<any>();
-  const [error, warn] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [history, scrub] = useState(0);
+  const isHybrid = project.meta?.harness_mode === 'hybrid';
+  const theoremTitle = project.meta?.name || 'Target Theorem';
+
+  // Open by default in Hybrid mode (where Research Map supersedes Strategy Map); collapsible anywhere.
+  const [open, setOpen] = useState(isHybrid);
+  const [live, setLive] = useState<any>();
+  const [loading, setLoading] = useState(false);
+  const [frame, setFrame] = useState('');
+  const [past, setPast] = useState<any>();
+  const [compare, setCompare] = useState(false);
+
+  const [search, setSearch] = useState('');
+  const [backboneTab, setBackboneTab] = useState<'foundations' | 'recent' | 'refuted'>('foundations');
+  const [backboneLimit, setBackboneLimit] = useState(12);
+  const [expandedSpine, setExpandedSpine] = useState<string | null>(null);
+  const [inspectedId, setInspectedId] = useState<string | null>(null);
+  const spotlightRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (inspectedId) {
+      requestAnimationFrame(() => spotlightRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+    }
+  }, [inspectedId]);
+  const [simulated, setSimulated] = useState<Set<string>>(() => new Set());
+  const [simResult, setSimResult] = useState<any>(null);
+
+  const [query, setQuery] = useState('gaps');
+  const [queryResult, setQueryResult] = useState<any>(null);
+  const [preview, setPreview] = useState<any>(null);
+  const [historyIdx, setHistoryIdx] = useState(0);
   const [reason, setReason] = useState('');
-  async function withdraw(){
-    try{
-      await institutionalAction(id,'withdraw-acceptance',{reason});
-      update(await institutionalAction(id,'network',{}));
-    }catch(e:any){warn(e.message);}
-  }
-  useEffect(()=>{
-    if(!open) return;
-    let alive=true;
-    const load=async()=>{
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const map = frame ? past : live;
+  const timeline: any[] = live?.timeline ?? [];
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    const load = async (initial: boolean) => {
+      if (initial && !live) setLoading(true);
       try {
-        const data=await institutionalAction(id,'network',{});
-        if(alive) {update(data);warn('');}
-      } catch(e:any){if(alive) warn(e.message);}
+        const data = await institutionalAction(id, 'network', {});
+        if (alive) {
+          setLive(data);
+          setError('');
+        }
+      } catch (e: any) {
+        if (alive) setError(e.message || 'Could not load Research Map.');
+      } finally {
+        if (alive) setLoading(false);
+      }
     };
-    void load();
-    const timer=project.meta.running ? window.setInterval(load,12000):undefined;
-    return ()=>{alive=false; window.clearInterval(timer);};
-  },[open,id,project.meta.running]);
-  async function run(migrate=false,apply=false) {
-    setBusy(true); warn('');
+    void load(true);
+    const timer = project.meta.running ? window.setInterval(() => void load(false), 15000) : undefined;
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [open, id, project.meta.running]);
+
+  useEffect(() => {
+    if (!frame) return;
+    let ok = true;
+    setPast(undefined);
+    institutionalAction(id, 'network', { frame }).then(
+      (v) => { if (ok) setPast(v); },
+      (e) => { if (ok) setError(e.message); },
+    );
+    return () => { ok = false; };
+  }, [id, frame]);
+
+  const claims: Claim[] = useMemo(() => {
+    return Object.values(map?.claims ?? {}).map((c: any) => ({
+      id: String(c.id),
+      text: String(c.text ?? ''),
+      status: String(c.status ?? 'proposed'),
+      revision: c.revision,
+      depends: Array.isArray(c.depends) ? c.depends : [],
+    }));
+  }, [map?.claims]);
+
+  const byId = useMemo(() => new Map(claims.map((c) => [c.id, c])), [claims]);
+  const links: AdvisoryLink[] = map?.links ?? [];
+  const roster: any[] = map?.roster ?? [];
+  const work: any[] = map?.work ?? [];
+
+  // Count how many claims / advisory links rely on each claim (measures centrality / bottleneck weight)
+  const dependentCount = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of claims) {
+      for (const d of c.depends) counts.set(d, (counts.get(d) ?? 0) + 1);
+    }
+    for (const l of links) {
+      const target = l.relation === 'requires' ? l.to : l.from;
+      counts.set(target, (counts.get(target) ?? 0) + 1);
+    }
+    return counts;
+  }, [claims, links]);
+
+  const counts = useMemo(() => {
+    let verified = 0, proposed = 0, refuted = 0;
+    for (const c of claims) {
+      if (c.status === 'verified') verified++;
+      else if (c.status === 'refuted') refuted++;
+      else proposed++;
+    }
+    return { total: claims.length, verified, proposed, refuted };
+  }, [claims]);
+
+  const q = search.trim().toLowerCase();
+  const matchesSearch = (c: Claim) =>
+    !q || `${c.id} ${c.text} ${c.status}`.toLowerCase().includes(q);
+
+  const openBottlenecks = useMemo(() => {
+    return claims
+      .filter((c) => c.status !== 'verified' && c.status !== 'refuted' && matchesSearch(c))
+      .sort((a, b) => (dependentCount.get(b.id) ?? 0) - (dependentCount.get(a.id) ?? 0) || b.id.localeCompare(a.id));
+  }, [claims, dependentCount, q]);
+
+  const backboneClaims = useMemo(() => {
+    let list = claims.filter((c) => {
+      if (backboneTab === 'refuted') return c.status === 'refuted';
+      return c.status === 'verified';
+    });
+    list = list.filter(matchesSearch);
+    if (backboneTab === 'foundations') {
+      return [...list].sort(
+        (a, b) => (dependentCount.get(b.id) ?? 0) - (dependentCount.get(a.id) ?? 0) || a.id.localeCompare(b.id),
+      );
+    }
+    const numOf = (cid: string) => Number(/(\d+)$/.exec(cid)?.[1] ?? 0);
+    return [...list].sort((a, b) => numOf(b.id) - numOf(a.id));
+  }, [claims, backboneTab, dependentCount, q]);
+
+  const activeWorkByTarget = useMemo(() => {
+    const m = new Map<string, any>();
+    for (const w of work) {
+      if (w.state === 'running' && w.target) m.set(w.target, w);
+    }
+    return m;
+  }, [work]);
+
+  const activeTeam = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { address: string; label: string; question: string; live: boolean }[] = [];
+    for (const w of work) {
+      if (w.state === 'running' && w.target && !seen.has(w.target)) {
+        seen.add(w.target);
+        out.push({
+          address: w.target,
+          label: roleName(w.target),
+          question: w.question || w.objective || 'Active investigation',
+          live: true,
+        });
+      }
+    }
+    for (const r of roster) {
+      if (!r.address || seen.has(r.address)) continue;
+      if (out.length >= 6) break;
+      seen.add(r.address);
+      out.push({
+        address: r.address,
+        label: r.address === 'strategist' ? 'Orchestrator' : roleName(r.address),
+        question: r.question || r.specialty || r.seat || 'Roster colleague',
+        live: activeWorkByTarget.has(r.address),
+      });
+    }
+    return out;
+  }, [roster, work, activeWorkByTarget]);
+
+  const inspectedClaim = inspectedId ? byId.get(inspectedId) ?? null : null;
+  const inspectedLinks = useMemo(
+    () => (inspectedClaim ? links.filter((l) => l.from === inspectedClaim.id || l.to === inspectedClaim.id) : []),
+    [inspectedClaim, links],
+  );
+  const inspectedDependents = useMemo(
+    () => (inspectedClaim ? claims.filter((c) => c.depends.includes(inspectedClaim.id)) : []),
+    [inspectedClaim, claims],
+  );
+
+  // Toggle local "Simulate proved" and query backend what-if live
+  const toggleSimulate = async (claimId: string) => {
+    const next = new Set(simulated);
+    if (next.has(claimId)) next.delete(claimId);
+    else next.add(claimId);
+    setSimulated(next);
+    if (!next.size) {
+      setSimResult(null);
+      return;
+    }
     try {
-      const data=await institutionalAction(id,migrate?'migrate-network':'network',migrate?{apply}:{query});
-      if(migrate) previewMigration(data);
-      else show(data);
-    } catch(e:any){warn(e.message);} finally {setBusy(false);}
-  }
-  const items:Item[]=[];
-  const people=(map?.roster??[]).map((r:any)=>r.address);
-  const claims:any[]=Object.values(map?.claims??{});
-  const args=map?.arguments??[];
-  const records=map?.records??[];
-  const work=map?.work??[];
-  if(lens==='Proof'||lens==='Gaps'){
-    for(const c of claims) if(lens==='Proof'||c.status!=='verified') items.push({
-      id:c.id,title:c.id,info:c.text,links:[...c.depends],status:c.status});
-    for(const r of args) if(lens==='Proof'||!r.current||!r.checked) items.push({
-      id:r.id,title:r.id.slice(0,7),info:[r.statement,r.proof,r.review?.reason].join('\n'),
-      links:r.premises,status:!r.current?'stale':r.checked?'checked':'proposed',weight:r.confidence});
-    for(const r of args) items.find(x=>x.id===r.conclusion)?.links.push(r.id);
-  }
-  if(lens==='People'||lens==='Exploration'||lens==='Attention'||lens==='Methods') {
-    for(const r of map?.roster??[]) items.push({id:r.address,title:r.address,info:r.question||r.seat,links:[],status:r.specialty||r.role});
-    if(lens==='Exploration'||lens==='People') for(const w of work) items.push({
-      id:w.id,title:w.question||w.id,info:w.question,links:[w.target],status:w.state});
-    for(const r of records) if(lens==='Attention'?r.kind==='listen':lens==='Methods'?r.kind==='practice':
-       ['community','specialize'].includes(r.kind)) items.push({id:r.id,title:r.text||r.target||r.kind,
-       info:[r.text,r.trigger,r.target,r.revision].filter(Boolean).join('\n'),links:[r.author,...r.refs.split(',')],
-       status:r.active===false?'inactive':r.kind});
-  }
-  const selected=items.find(x=>x.id===focus);
-  const visible=items.filter(x=>(x.title+' '+x.info+' '+x.status).toLowerCase().includes(filter.toLowerCase()));
-  const neighbors=selected?visible.filter(x=>x.id!==focus&&(x.links.includes(focus)||selected.links.includes(x.id))):visible;
-  const plotted=(selected?[selected,...neighbors]:neighbors).slice(0,15);
-  function pos(i:number){
-    if(!i) return [300,180];
-    const t=(i-1)*Math.PI*2/Math.max(1,plotted.length-1);
-    return [300+213*Math.cos(t),180+144*Math.sin(t)];
-  }
-  const versions=map?.history??[];
-  return <section className="rn card">
-    <button className="rn-title" aria-expanded={open} onClick={()=>expand(!open)}>
-      <strong>Research Map</strong><span>{open?'Collapse −':'Explore evidence, people and open questions  +'}</span>
-    </button>
-    {open&&<>
-      <div className="rn-bar">{lenses.map(x=><button key={x} aria-pressed={lens===x} onClick={()=>{select(x);search('');}}>{x}</button>)}
-        <input aria-label="Filter the map" placeholder="Find a claim or colleague" value={filter} onChange={e=>search(e.target.value)}/></div>
-      {error&&<p role="alert">{error}</p>}
-      {map&&<>
-        <small>{claims.length} claims · {people.length} researchers · {visible.length} matches · {map.acceptance||'Research'} · {map.revision.slice(0,8)}</small>
-        {map.acceptance==='Acceptance under review'&&<div className="rn-bar">
-          <input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Reason for withdrawing acceptance"/>
-          <button disabled={project.meta.running||!reason.trim()} onClick={()=>void withdraw()}>Withdraw acceptance</button></div>}
-        <div className="rn-grid">
-          <div className="rn-list" aria-label="Map outline">{visible.map(x=><button key={x.id} aria-pressed={focus===x.id}
-            onClick={()=>pin(focus===x.id?'':x.id)}>{x.title}<small>{x.status}</small></button>)}
-            {!visible.length&&<p>No matching records yet.</p>}</div>
-          <div>
-          {plotted.length>0&&<svg viewBox="0 0 600 360" role="img" aria-label="Local connections, up to 15 nodes. Full results in the outline.">
-            <defs><marker id="rn-end" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6Z" fill="currentColor"/></marker></defs>
-            {plotted.map((x,i)=>x.links.map((key:string)=>{
-              const j=plotted.findIndex(p=>p.id===key);
-              if(j<0||j===i)return null;
-              const [a,b]=pos(j),[c,d]=pos(i),dist=Math.hypot(c-a,d-b);
-              return <line key={key} x1={a} y1={b} x2={c-(c-a)*16/dist} y2={d-(d-b)*16/dist} stroke="currentColor"
-                strokeWidth={x.weight==='high'?3:x.weight==='medium'?2:1} strokeDasharray={['verified','checked'].includes(x.status)?'':'4 5'} markerEnd="url(#rn-end)"/>;
-            }))}
-            {plotted.map((x,i)=><g key={x.id} transform={'translate('+pos(i).join(',')+')'} onClick={()=>pin(focus===x.id?'':x.id)}>
-              <title>{x.title}</title><circle r={i===0?13:8}/><text y={24} textAnchor="middle">{x.title.length>19?x.title.slice(0,18)+'…':x.title}</text>
-            </g>)}
-          </svg>}
-          {selected?<><button onClick={()=>pin('')}>Clear focus</button><p>{selected.title} · {selected.status}</p><pre>{selected.info}</pre></>:
-            <small>Select a node to isolate its neighbours. Dashed links are provisional or organizational.</small>}
+      const data = await institutionalAction(id, 'network', {
+        query: `what-if ${[...next].join(' ')} --exploratory`,
+      });
+      setSimResult(data);
+    } catch {
+      setSimResult(null);
+    }
+  };
+
+  const runCommand = async (migrate = false, apply = false) => {
+    setBusy(true);
+    setError('');
+    try {
+      const data = await institutionalAction(id, migrate ? 'migrate-network' : 'network', migrate ? { apply } : { query });
+      if (migrate) setPreview(data);
+      else setQueryResult(data);
+      if (apply) setLive(await institutionalAction(id, 'network', {}));
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const notifyClaim = async (claimId: string) => {
+    try {
+      setBusy(true);
+      await institutionalAction(id, 'personal-listener', { command: 'listen claim ' + claimId });
+      setLive(await institutionalAction(id, 'network', {}));
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const withdrawAcceptance = async () => {
+    try {
+      await institutionalAction(id, 'withdraw-acceptance', { reason });
+      setLive(await institutionalAction(id, 'network', {}));
+      setReason('');
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const changed = useMemo(() => {
+    if (!frame || !compare || !map || !live) return [];
+    return ['claims', 'arguments', 'work', 'roster', 'links'].flatMap((k) => {
+      const idx = (data: any) =>
+        new Map(
+          Object.values(data?.[k] ?? {}).map((x: any) => [
+            x.id ?? x.address ?? [x.from, x.relation, x.to].join(' '),
+            JSON.stringify(x),
+          ]),
+        );
+      const then = idx(map), now = idx(live);
+      return Array.from(new Set([...then.keys(), ...now.keys()]))
+        .filter((key) => then.get(key) !== now.get(key))
+        .map((key) => `${k} / ${key} / ${!now.has(key) ? 'removed' : !then.has(key) ? 'added' : 'changed'}`);
+    });
+  }, [frame, compare, map, live]);
+
+  const versions = map?.history ?? [];
+
+  return (
+    <section className="rm-shell card">
+      <button type="button" className="rm-header-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <div>
+          <div className="rm-kicker">
+            Research Map{map?.acceptance ? ` · ${map.acceptance}` : ''}{map?.revision ? ` · rev ${map.revision.slice(0, 8)}` : ''}
           </div>
+          <strong style={{ fontFamily: 'var(--font-display)', fontSize: '1.08rem' }}>
+            {open ? theoremTitle : `Research Map — ${theoremTitle}`}
+          </strong>
         </div>
-        {map.links?.length>0&&<details><summary>Cartographer · {map.links.length} advisory relationships</summary>
-          {map.links.map((e:any,i:number)=><p key={i}>{e.from} → {e.to} · {e.relation} · {e.confidence}<br/>{e.why}</p>)}</details>}
-        {lens==='People'&&<details><summary>Family directory</summary>
-          {(map.family??[]).map((r:any)=><p key={r.project+r.identity}>{r.project} · @{r.address}<br/><code>invite family/{r.identity}</code></p>)}</details>}
-        {versions.length>0&&<details><summary>Evidence history · {versions.length} revisions</summary>
-          <input type="range" aria-label="Evidence revision" min={0} max={versions.length-1} value={history} onChange={e=>scrub(+e.target.value)}/>
-          <pre>{JSON.stringify(versions[history],null,2)}</pre></details>}
-      </>}
-      <form className="rn-bar" onSubmit={e=>{e.preventDefault();void run();}}>
-        <input aria-label="Research Map query" value={query} onChange={e=>edit(e.target.value)} placeholder="what-if L1 --exploratory"/>
-        <button disabled={busy}>Run query</button><button type="button" onClick={()=>{edit('gaps');show(null);}}>Clear</button></form>
-      <small>Try requires L1, affects L1, without L1 or what-if --all-active-succeed. Scenarios never change the proof.</small>
-      {result&&<pre>{JSON.stringify(result,null,2)}</pre>}
-      <details><summary>Upgrade an existing project family</summary>
-        <p>Preview identities and source counts. Applying preserves historical evidence and queues no model calls.</p>
-        <button disabled={busy||project.meta.running} onClick={()=>void run(true)}>Preview migration</button>
-        {preview&&<><pre>{JSON.stringify(preview,null,2)}</pre><button disabled={busy||project.meta.running} onClick={()=>void run(true,true)}>Apply migration</button></>}
-      </details>
-    </>}
-  </section>
+        <span className="rm-chip">{open ? 'Collapse −' : 'Explore proof state +'}</span>
+      </button>
+
+      {open && (
+        <>
+          {error && <p role="alert" style={{ color: 'var(--bad)', margin: 0, fontSize: '0.84rem' }}>{error}</p>}
+
+          {loading && !map ? (
+            <ResearchMapSkeleton />
+          ) : map ? (
+            <>
+              {/* Editorial Proof Readiness Hero */}
+              <div className="rm-hero">
+                <div className="rm-hero-top">
+                  <div>
+                    <div className="rm-kicker">Proof Readiness Brief</div>
+                    <h2 className="rm-hero-title">
+                      {counts.total === 0
+                        ? 'No mapped claims recorded yet'
+                        : counts.proposed === 0
+                          ? `All ${counts.verified} mapped claims are verified`
+                          : `${counts.proposed} open ${counts.proposed === 1 ? 'proposal remains' : 'proposals remain'} on top of ${counts.verified} verified lemmas`}
+                    </h2>
+                    <p className="rm-hero-sub">
+                      {counts.total === 0
+                        ? 'As colleagues verify lemmas and Cartographer records dependencies, bottlenecks and foundational theorems appear here automatically.'
+                        : 'Click any lemma to read its full statement and support chain, or toggle Simulate proved on open proposals to preview what-if reachability.'}
+                    </p>
+                  </div>
+
+                  <div className="rm-stats">
+                    <div className="rm-stat">
+                      <b style={{ color: 'var(--ok)' }}>{counts.verified + simulated.size}</b>
+                      <span>{simulated.size ? `verified (+${simulated.size} sim)` : 'verified'}</span>
+                    </div>
+                    <div className="rm-stat">
+                      <b style={{ color: 'var(--warn)' }}>{Math.max(0, counts.proposed - simulated.size)}</b>
+                      <span>open proposals</span>
+                    </div>
+                    <div className="rm-stat">
+                      <b style={{ color: 'var(--accent-text)' }}>{links.length}</b>
+                      <span>advisory links</span>
+                    </div>
+                    {counts.refuted > 0 && (
+                      <div className="rm-stat">
+                        <b style={{ color: 'var(--bad)' }}>{counts.refuted}</b>
+                        <span>refuted</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Search + Simulation Controls */}
+                <div className="rm-toolbar">
+                  <input
+                    className="rm-search"
+                    type="search"
+                    aria-label="Filter claims in Research Map"
+                    placeholder={`Search ${counts.total} claims by lemma ID (e.g. L13) or mathematical keyword…`}
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.currentTarget.value);
+                      setBackboneLimit(12);
+                    }}
+                  />
+                  {simulated.size > 0 && (
+                    <button
+                      type="button"
+                      className="rm-chip"
+                      onClick={() => {
+                        setSimulated(new Set());
+                        setSimResult(null);
+                      }}
+                    >
+                      Clear {simulated.size} simulated
+                    </button>
+                  )}
+                </div>
+
+                {simulated.size > 0 && (
+                  <div className="rm-sim-banner">
+                    <div>
+                      <strong>What-if simulation:</strong> Assuming <span className="mono">{[...simulated].join(', ')}</span> proved
+                      {simResult?.reachable?.length != null && (
+                        <> — <strong>{simResult.reachable.length}</strong> claims reachable ({simResult.missing?.length ?? 0} remaining gaps)</>
+                      )}
+                      {simResult?.conflicts?.length > 0 && (
+                        <span style={{ color: 'var(--bad)', marginLeft: '0.5rem' }}>
+                          · {simResult.conflicts.length} contradiction(s) detected
+                        </span>
+                      )}
+                    </div>
+                    <span className="rm-pill ok">Read-only scenario</span>
+                  </div>
+                )}
+
+                {!frame && map.acceptance === 'Acceptance under review' && (
+                  <div className="rm-toolbar">
+                    <input
+                      className="rm-search"
+                      value={reason}
+                      onChange={(e) => setReason(e.currentTarget.value)}
+                      placeholder="Reason for withdrawing acceptance…"
+                    />
+                    <button
+                      type="button"
+                      className="rm-chip"
+                      disabled={project.meta.running || !reason.trim()}
+                      onClick={() => void withdrawAcceptance()}
+                    >
+                      Withdraw acceptance
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Inspected Claim Spotlight Drawer (when user clicks any lemma anywhere) */}
+              <AnimatePresence>
+                {inspectedClaim && (
+                  <motion.div
+                    ref={spotlightRef}
+                    key={inspectedClaim.id}
+                    className="rm-detail-box"
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+                  >
+                    <div className="rm-card-top">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <span className={`rm-dot ${dotClass(inspectedClaim.status)}`} />
+                        <strong className="mono" style={{ color: 'var(--accent-text)', fontSize: '0.9rem' }}>
+                          {inspectedClaim.id}
+                        </strong>
+                        <span className={`rm-pill ${statusClass(inspectedClaim.status)}`}>{inspectedClaim.status}</span>
+                        {inspectedClaim.revision && (
+                          <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+                            rev {inspectedClaim.revision.slice(0, 8)}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.4rem' }}>
+                        {!frame && !map.acceptance && (
+                          <button type="button" className="rm-chip" disabled={busy} onClick={() => void notifyClaim(inspectedClaim.id)}>
+                            Notify on change
+                          </button>
+                        )}
+                        <button type="button" className="rm-chip" onClick={() => setInspectedId(null)}>
+                          Close ×
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="rm-card-body" style={{ color: 'var(--text)' }}>
+                      <MathText text={inspectedClaim.text} block />
+                    </div>
+
+                    {inspectedClaim.depends.length > 0 && (
+                      <div>
+                        <div className="rm-kicker" style={{ marginBottom: '0.3rem' }}>
+                          Directly builds on ({inspectedClaim.depends.length})
+                        </div>
+                        <div className="rm-spine">
+                          {inspectedClaim.depends.map((depId) => {
+                            const dep = byId.get(depId);
+                            return (
+                              <button
+                                key={depId}
+                                type="button"
+                                className="rm-spine-row"
+                                onClick={() => setInspectedId(depId)}
+                              >
+                                <span className={`rm-dot ${dotClass(dep?.status ?? 'other')}`} style={{ marginTop: '0.32rem' }} />
+                                <strong className="mono" style={{ color: 'var(--accent-text)' }}>{depId}</strong>
+                                <span style={{ color: 'var(--text-secondary)' }}>
+                                  {dep ? <MathText text={headlineOf(dep.text)} /> : 'Referenced lemma'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {inspectedDependents.length > 0 && (
+                      <div>
+                        <div className="rm-kicker" style={{ marginBottom: '0.3rem' }}>
+                          Used by ({inspectedDependents.length})
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                          {inspectedDependents.slice(0, 14).map((d) => (
+                            <button
+                              key={d.id}
+                              type="button"
+                              className="rm-chip"
+                              style={{ height: '1.68rem', fontSize: '0.74rem' }}
+                              onClick={() => setInspectedId(d.id)}
+                              title={headlineOf(d.text)}
+                            >
+                              <span className={`rm-dot ${dotClass(d.status)}`} />
+                              <span className="mono">{d.id}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {inspectedLinks.length > 0 && (
+                      <div>
+                        <div className="rm-kicker" style={{ marginBottom: '0.3rem' }}>
+                          Cartographer Advisory Links ({inspectedLinks.length})
+                        </div>
+                        <div className="rm-spine">
+                          {inspectedLinks.slice(0, 6).map((l, i) => (
+                            <div key={i} className="rm-why" style={{ marginBlock: '0.15rem' }}>
+                              <strong className="mono">{l.from}</strong>{' '}
+                              <span className="rm-pill accent">{l.relation}</span>{' '}
+                              <strong className="mono">{l.to}</strong>
+                              {l.why ? ` — ${l.why}` : ''}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Section 1: Open Bottlenecks & Proposed Claims */}
+              {openBottlenecks.length > 0 && (
+                <div>
+                  <div className="rm-section-head">
+                    <div>
+                      <div className="rm-kicker">Open Frontier</div>
+                      <h3>Open Proposals & Bottlenecks ({openBottlenecks.length})</h3>
+                    </div>
+                  </div>
+                  <div className="rm-cards">
+                    {openBottlenecks.slice(0, 6).map((c) => {
+                      const isSim = simulated.has(c.id);
+                      const isSpineOpen = expandedSpine === c.id;
+                      const prereqs = collectPrereqs(c.id, byId, 5);
+                      const whyLink = links.find((l) => (l.from === c.id || l.to === c.id) && l.why);
+                      const refs = dependentCount.get(c.id) ?? 0;
+
+                      return (
+                        <article key={c.id} className={`rm-card${isSim ? ' sim' : ''}`}>
+                          <div className="rm-card-top">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                              <span className={`rm-dot ${isSim ? 'verified' : 'proposed'}`} />
+                              <button
+                                type="button"
+                                className="mono"
+                                style={{ fontWeight: 700, color: 'var(--accent-text)', fontSize: '0.84rem', padding: 0 }}
+                                onClick={() => setInspectedId(c.id)}
+                                title="Inspect full statement & links"
+                              >
+                                {c.id}
+                              </button>
+                              <span className={`rm-pill ${isSim ? 'ok' : 'warn'}`}>{isSim ? 'simulated ✓' : c.status}</span>
+                              {refs > 0 && <span className="rm-pill">{refs} links</span>}
+                            </div>
+                            <button
+                              type="button"
+                              className={`rm-chip${isSim ? ' ok-on' : ''}`}
+                              style={{ height: '1.72rem', fontSize: '0.75rem' }}
+                              onClick={() => void toggleSimulate(c.id)}
+                            >
+                              {isSim ? '✓ Simulated' : 'Simulate proved'}
+                            </button>
+                          </div>
+
+                          <div className="rm-card-title">
+                            <MathText text={headlineOf(c.text)} />
+                          </div>
+
+                          {whyLink?.why && (
+                            <div className="rm-why">
+                              <strong>Cartographer ({whyLink.relation}):</strong> {whyLink.why}
+                            </div>
+                          )}
+
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.45rem', marginTop: 'auto', paddingTop: '0.25rem', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="rm-chip"
+                              style={{ height: '1.7rem', fontSize: '0.75rem' }}
+                              onClick={() => setInspectedId(c.id)}
+                            >
+                              Read full statement →
+                            </button>
+                            {prereqs.length > 0 && (
+                              <button
+                                type="button"
+                                className="rm-chip"
+                                style={{ height: '1.7rem', fontSize: '0.75rem' }}
+                                aria-expanded={isSpineOpen}
+                                onClick={() => setExpandedSpine(isSpineOpen ? null : c.id)}
+                              >
+                                {isSpineOpen ? 'Hide prerequisites −' : `Builds on ${prereqs.length} lemmas +`}
+                              </button>
+                            )}
+                          </div>
+
+                          {isSpineOpen && prereqs.length > 0 && (
+                            <div className="rm-spine">
+                              {prereqs.map((p) => (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  className="rm-spine-row"
+                                  onClick={() => setInspectedId(p.id)}
+                                >
+                                  <span className={`rm-dot ${dotClass(p.status)}`} style={{ marginTop: '0.32rem' }} />
+                                  <div>
+                                    <strong className="mono" style={{ marginRight: '0.4rem', color: 'var(--ok)' }}>{p.id}</strong>
+                                    <MathText text={headlineOf(p.text)} />
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Section 2: Verified Backbone (Foundations / Recent / Refuted) with plain-English titles */}
+              {counts.total > 0 && (
+                <div>
+                  <div className="rm-section-head">
+                    <div>
+                      <div className="rm-kicker">Verified Backbone</div>
+                      <h3>What Every Lemma Establishes</h3>
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="rm-chip"
+                        aria-pressed={backboneTab === 'foundations'}
+                        onClick={() => { setBackboneTab('foundations'); setBackboneLimit(12); }}
+                      >
+                        Core Foundations ({counts.verified})
+                      </button>
+                      <button
+                        type="button"
+                        className="rm-chip"
+                        aria-pressed={backboneTab === 'recent'}
+                        onClick={() => { setBackboneTab('recent'); setBackboneLimit(12); }}
+                      >
+                        Newest Verified
+                      </button>
+                      {counts.refuted > 0 && (
+                        <button
+                          type="button"
+                          className="rm-chip"
+                          aria-pressed={backboneTab === 'refuted'}
+                          onClick={() => { setBackboneTab('refuted'); setBackboneLimit(12); }}
+                        >
+                          Refuted ({counts.refuted})
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {!backboneClaims.length ? (
+                    <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: 0 }}>
+                      No claims match “{search}”.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="rm-backbone-grid">
+                        {backboneClaims.slice(0, backboneLimit).map((c) => {
+                          const usedBy = dependentCount.get(c.id) ?? 0;
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              className={`rm-claim-row${inspectedId === c.id ? ' open' : ''}`}
+                              onClick={() => setInspectedId(inspectedId === c.id ? null : c.id)}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', width: '100%' }}>
+                                <span className={`rm-dot ${dotClass(c.status)}`} />
+                                <strong className="mono" style={{ fontSize: '0.8rem', color: 'var(--accent-text)' }}>
+                                  {c.id}
+                                </strong>
+                                {usedBy > 0 && (
+                                  <span className="rm-pill" style={{ marginLeft: 'auto' }}>
+                                    cited by {usedBy}
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '0.82rem', color: 'var(--text)', lineHeight: 1.4 }}>
+                                <MathText text={headlineOf(c.text)} />
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {backboneClaims.length > backboneLimit && (
+                        <div style={{ marginTop: '0.65rem' }}>
+                          <button type="button" className="rm-chip" onClick={() => setBackboneLimit((n) => n + 18)}>
+                            Show more ({backboneClaims.length - backboneLimit} remaining)
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* Section 3: Active Team Pulse */}
+              {activeTeam.length > 0 && (
+                <div>
+                  <div className="rm-section-head">
+                    <div>
+                      <div className="rm-kicker">Team Pulse</div>
+                      <h3>Colleagues ({roster.length})</h3>
+                    </div>
+                  </div>
+                  <div className="rm-pulse">
+                    {activeTeam.map((p) => (
+                      <div key={p.address} className="rm-person">
+                        <span className="rm-avatar">{p.label.slice(0, 1).toUpperCase()}</span>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: '0.84rem', fontFamily: 'var(--font-ui)' }}>{p.label}</strong>
+                            {p.live && <span className="rm-pill ok">working</span>}
+                          </div>
+                          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '0.18rem', lineHeight: 1.4 }}>
+                            {headlineOf(p.question)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Compact Timeline Scrubber */}
+              {timeline.length > 1 && (
+                <div className="rm-timeline">
+                  <label htmlFor="rm-time-range" className="mono" style={{ color: 'var(--accent-text)', fontWeight: 600 }}>
+                    {frame ? new Date(+frame * 1000).toLocaleString() : `Current (${timeline.length} snapshots)`}
+                  </label>
+                  <input
+                    id="rm-time-range"
+                    type="range"
+                    min={0}
+                    max={timeline.length}
+                    value={frame ? timeline.findIndex((v: any) => String(v.created) === frame) : timeline.length}
+                    onChange={(e) => {
+                      const idx = Number(e.currentTarget.value);
+                      setFrame(idx >= timeline.length ? '' : String(timeline[idx]?.created ?? ''));
+                    }}
+                  />
+                  {frame && (
+                    <>
+                      <button type="button" className="rm-chip" aria-pressed={compare} onClick={() => setCompare((v) => !v)}>
+                        Diff vs current
+                      </button>
+                      <button type="button" className="rm-chip" onClick={() => { setFrame(''); setCompare(false); }}>
+                        Return to current
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {compare && frame && (
+                <div className="rm-advanced">
+                  <pre>{changed.join('\n') || 'No changes in these layers.'}</pre>
+                </div>
+              )}
+
+              {/* Collapsible Power-User Tools (keeps every backend capability without cluttering Overview) */}
+              <div className="rm-advanced">
+                <details>
+                  <summary>Scenario queries, Cartographer log & family tools</summary>
+                  <form
+                    className="rm-toolbar"
+                    style={{ marginTop: '0.65rem' }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void runCommand(false);
+                    }}
+                  >
+                    <input
+                      className="rm-search"
+                      aria-label="Research Map query"
+                      value={query}
+                      onChange={(e) => setQuery(e.currentTarget.value)}
+                      placeholder="requires L13, affects L165, without L134, or what-if --all-active-succeed"
+                    />
+                    <button type="submit" className="rm-chip on" disabled={busy}>
+                      Run query
+                    </button>
+                    {queryResult && (
+                      <button type="button" className="rm-chip" onClick={() => setQueryResult(null)}>
+                        Clear
+                      </button>
+                    )}
+                  </form>
+                  {queryResult && <pre>{JSON.stringify(queryResult, null, 2)}</pre>}
+
+                  {versions.length > 0 && (
+                    <div style={{ marginTop: '0.75rem' }}>
+                      <div className="rm-kicker">Evidence history ({versions.length} revisions)</div>
+                      <input
+                        type="range"
+                        aria-label="Evidence revision"
+                        min={0}
+                        max={versions.length - 1}
+                        value={Math.min(historyIdx, versions.length - 1)}
+                        onChange={(e) => setHistoryIdx(Number(e.currentTarget.value))}
+                        style={{ width: '100%', accentColor: 'var(--accent-text)', marginTop: '0.35rem' }}
+                      />
+                      <pre>{JSON.stringify(versions[Math.min(historyIdx, versions.length - 1)], null, 2)}</pre>
+                    </div>
+                  )}
+
+                  {(map.family?.length ?? 0) > 0 && (
+                    <div style={{ marginTop: '0.75rem' }}>
+                      <div className="rm-kicker">Family directory ({map.family.length})</div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.35rem' }}>
+                        {map.family.slice(0, 12).map((r: any) => (
+                          <span key={r.project + r.identity} className="rm-pill">
+                            {r.project} · @{publicHandle(r.address)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="rm-chip"
+                      disabled={busy || project.meta.running}
+                      onClick={() => void runCommand(true, false)}
+                    >
+                      Preview family migration
+                    </button>
+                    {preview && (
+                      <button
+                        type="button"
+                        className="rm-chip on"
+                        disabled={busy || project.meta.running}
+                        onClick={() => void runCommand(true, true)}
+                      >
+                        Apply migration
+                      </button>
+                    )}
+                  </div>
+                  {preview && <pre>{JSON.stringify(preview, null, 2)}</pre>}
+                </details>
+              </div>
+            </>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
 }

@@ -271,10 +271,26 @@ def decomp_failed(output_dir: str) -> bool:
 def parse_token_usage(output_dir: str) -> dict | None:
     """Read ``token_usage.json`` if present. Return dict or None."""
     path = os.path.join(output_dir, "token_usage.json")
-    if not os.path.exists(path):
-        return None
     try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
+        stat = os.stat(path)
+        return _usage_snapshot(str(output_dir), stat.st_mtime_ns, stat.st_size)
     except (json.JSONDecodeError, OSError):
         return None
+
+
+from functools import lru_cache
+
+
+@lru_cache(maxsize=24)
+def _usage_snapshot(output_dir, modified, size):
+    # Old live runners keep their original counters in memory. Never rewrite
+    # a live ledger underneath them. Reconcile the display on every new receipt.
+    with open(os.path.join(output_dir, "token_usage.json"), encoding="utf8") as f:
+        raw = json.load(f)
+    if raw.get("usage_format") != "incremental-v1" and any(
+           isinstance(c, dict) and c.get("provider") == "codex" and not c.get("codex_meter")
+           for c in raw.get("calls") or []):
+        from pipeline import TokenTracker
+        snapshot = TokenTracker(output_dir, raw.get("model", "")).snapshot()
+        return {**raw, **snapshot, "last_updated": raw.get("last_updated")}
+    return raw
