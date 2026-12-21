@@ -147,5 +147,15 @@ class ArchitectureDAGTests(unittest.TestCase):
         )
 
 
+class LaunchFiles(unittest.TestCase):
+    def test_every_prompt_the_launch_check_needs_exists(self):
+        import re
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[2]
+        named = set(re.findall(r'"([a-z_]+/[a-z_/]+\.md)"', (root / "code/smoke_test.py").read_text(encoding="utf8")))
+        self.assertGreater(len(named), 15)
+        self.assertEqual([n for n in sorted(named) if not (root / "prompts" / n).is_file()], [])
+
+
 if __name__ == "__main__":
     unittest.main()

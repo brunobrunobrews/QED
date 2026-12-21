@@ -364,6 +364,8 @@ from routes.snapshots import (  # noqa: E402,F401
     build_project_snapshot,
     fork_project,
 )
+# Routes look this module up by name, and start_ui runs it as a script.
+sys.modules.setdefault("server", sys.modules[__name__])
 from routes.runs import (  # noqa: E402,F401
     _REDACTED_CONFIG_FILES,
     _SECRET_KEYS,

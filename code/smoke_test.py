@@ -30,6 +30,9 @@ from shared.roles import apply_tier
 from shared import roles
 
 
+SKILL_FILES = ("shared/mathematics.md", "loose/loose_math.md", "shared/strategy.md")
+
+
 def check_claude_settings(provider: str) -> None:
     """Reject user settings that would change the configured Claude provider."""
     path = os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
@@ -92,7 +95,6 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     project_base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
     prompts_dir = os.path.join(project_base, "prompts")
-    skill_dir = os.path.join(prompts_dir, "guides")
 
     passed = 0
     failed = 0
@@ -147,9 +149,8 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     # Test 2: Skill files exist
     # -------------------------------------------------------
     print("\n=== Test 2: Skill files ===")
-    skill_files = ["mathematics.md", "loose_math.md", "strategy.md"]
-    for sf in skill_files:
-        exists = os.path.exists(os.path.join(skill_dir, sf))
+    for sf in SKILL_FILES:
+        exists = os.path.exists(os.path.join(prompts_dir, sf))
         check(f"Skill {sf} exists", exists)
 
     # -------------------------------------------------------
@@ -294,7 +295,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
     # Test 4: Skill loading
     # -------------------------------------------------------
     print("\n=== Test 4: Skill loading ===")
-    math_skill_path = os.path.join(skill_dir, "mathematics.md")
+    math_skill_path = os.path.join(prompts_dir, SKILL_FILES[0])
     try:
         with open(math_skill_path, encoding="utf-8") as f:
             math_skill = f.read()

@@ -50,5 +50,15 @@ class GuardTest(unittest.TestCase):
         self.assertNotIn("cli_path", merged["decomposition"]["models"]["key_prover"])
 
 
+class ScriptLaunch(unittest.TestCase):
+    def test_server_starts_as_a_script(self):
+        import subprocess
+        import sys
+        from pathlib import Path
+        done = subprocess.run([sys.executable, str(Path(__file__).with_name("server.py")), "--help"],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr[-500:])
+
+
 if __name__ == "__main__":
     unittest.main()
