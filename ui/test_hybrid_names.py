@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import agents_panel
 import projects
@@ -28,6 +29,16 @@ class HybridNames(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)), names)
         self.assertIn("Field Synthesizer", names)
         self.assertNotIn("Decomposer", names)
+
+    def test_a_project_opens_while_an_agent_is_working(self):
+        cfg, _ = self.controls("hybrid")
+        with tempfile.TemporaryDirectory() as out:
+            Path(out, "problem.tex").write_text("Goal", encoding="utf8")
+            projects.save_config(out, cfg)
+            beat = {"active": [{"call": "turn_researcher_j1_2", "started": 1}], "state": "running"}
+            with patch("projects.heartbeat", return_value=beat), patch("projects.running", return_value=True):
+                view = server.build_project_snapshot(out)
+        self.assertIn("Explorer", str(view))
 
     def test_immune_shows_its_model(self):
         _, quick = self.controls("hybrid")

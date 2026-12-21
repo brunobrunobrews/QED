@@ -66,7 +66,7 @@ def _s():
     return sys.modules["server"]
 
 
-def _build_stage_flow(out_dir: str, scan: dict, hb: dict, running: bool, has_map: bool) -> dict:
+def _build_stage_flow(out_dir: str, scan: dict, hb: dict, running: bool, has_map: bool, cfg: dict) -> dict:
     """Graphical 6-stage flow: Survey -> Map Routes -> Plan -> Prove -> Verify -> Proved."""
     st_label = (scan["decomposition_state"].get("state_label") or "").upper()
     has_plans = bool(graphs.plans(out_dir))
@@ -854,7 +854,7 @@ def build_project_snapshot(out_dir: str) -> dict:
         }
 
     institution = _s().hybrid_snapshot(out_dir,cfg)
-    stage_flow = _s()._build_stage_flow(out_dir, scan, hb, running, has_map)
+    stage_flow = _s()._build_stage_flow(out_dir, scan, hb, running, has_map, cfg)
     if institution and harness_mode=="hybrid":
         import institution_panel
         stage_flow = institution_panel.stages(institution, stage_flow, running)
