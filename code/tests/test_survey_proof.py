@@ -1,4 +1,5 @@
 """A complete proof from the survey goes straight to the Blind Referee, and a pass ends the run."""
+import asyncio
 from pathlib import Path
 import sys
 import tempfile
@@ -62,6 +63,19 @@ class SurveyProof(unittest.IsolatedAsyncioTestCase):
                 await self.open()
         self.assertFalse(opening.started(self.out, db.read(self.out, "sitting")))
         self.assertTrue((await self.open())["verified"])
+
+    def test_survey_files_are_readable_and_a_chat_reply_is_not_a_proof(self):
+        import pipeline
+        info = self.out / "related_info"
+        info.mkdir()
+        (info / "difficulty_evaluation.md").write_text("Difficulty: Easy", encoding="utf8")
+        (info / "related_work.md").write_bytes("Chvátal §2".encode("cp1252"))
+        with patch("pipeline.run_auxiliary_agent", new=AsyncMock(return_value="No proof was written.")):
+            asyncio.run(pipeline.run_literature_survey(str(self.out), str(self.out / "problem.tex"), {}, PROMPTS, config={}))
+        self.assertEqual((info / "related_work.md").read_text(encoding="utf8"), "Chvátal §2")
+        self.assertFalse((self.out / "proof.md").exists())
+        self.assertTrue(pipeline.literature_survey_complete(str(self.out)))
+        self.assertTrue(utils.is_survey_complete(str(self.out)))
 
     async def test_human_review_still_decides_first(self):
         with patch("shared.family_chair.human_review", return_value=True):

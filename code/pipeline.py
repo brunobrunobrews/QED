@@ -122,6 +122,17 @@ def _check_expected_files(
         raise RuntimeError(msg)
 
 
+def _ensure_utf8(*paths) -> None:
+    """Re-save agent files written in the Windows code page; one "\u00e1" in it stopped a run."""
+    for path in map(Path, paths):
+        if path.is_file():
+            data = path.read_bytes()
+            try:
+                data.decode("utf-8")
+            except UnicodeDecodeError:
+                path.write_bytes(data.decode("cp1252", errors="replace").encode("utf-8"))
+
+
 def _fallback_save_response(
     response: str,
     primary_files: list[str],
@@ -209,15 +220,14 @@ def literature_survey_complete(output_dir: str) -> bool:
     """Return True if the Stage 0 literature survey is already on disk.
 
     For Easy problems the survey agent writes ``proof.md`` directly and may
-    skip ``related_work.md``; in that case the survey is considered complete
-    once difficulty_evaluation.md and proof.md exist.
+    skip ``related_work.md``; either file then completes the survey.
     """
     related_info_dir = os.path.join(output_dir, "related_info")
     difficulty_file = os.path.join(related_info_dir, "difficulty_evaluation.md")
     if not _file_nonempty(difficulty_file) or _blocked_survey_files(output_dir):
         return False
-    if _parse_difficulty(output_dir) == "easy":
-        return _file_nonempty(os.path.join(output_dir, "proof.md"))
+    if _parse_difficulty(output_dir) == "easy" and _file_nonempty(os.path.join(output_dir, "proof.md")):
+        return True
     return _file_nonempty(os.path.join(related_info_dir, "related_work.md"))
 
 
@@ -600,8 +610,10 @@ async def run_literature_survey(
     # agent must produce proof.md directly and may skip related_work.md;
     # Medium/Hard → the agent must produce related_work.md. A complete proof in
     # proof.md is reviewed either way.
+    _ensure_utf8(proof_file, *Path(related_info_dir).glob("*.md"))
     difficulty = _parse_difficulty(output_dir)
-    if difficulty == "easy":
+    # Without a proof file the reply is saved as related work: a chat reply is not a proof.
+    if difficulty == "easy" and _file_nonempty(proof_file):
         primary_files = [
             os.path.join(related_info_dir, "difficulty_evaluation.md"),
             proof_file,

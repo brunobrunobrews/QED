@@ -95,14 +95,14 @@ def file_nonempty(path: str) -> bool:
 
 def is_survey_complete(output_dir: str) -> bool:
     """True if Stage 0 finished. Mirrors ``pipeline.literature_survey_complete``:
-    Easy → difficulty_evaluation.md + proof.md (no related_work.md required);
+    Easy → difficulty_evaluation.md + proof.md or related_work.md;
     otherwise → difficulty_evaluation.md + related_work.md.
     """
     ri = os.path.join(output_dir, "related_info")
     if not file_nonempty(os.path.join(ri, "difficulty_evaluation.md")):
         return False
-    if parse_difficulty(output_dir) == "easy":
-        return file_nonempty(os.path.join(output_dir, "proof.md"))
+    if parse_difficulty(output_dir) == "easy" and file_nonempty(os.path.join(output_dir, "proof.md")):
+        return True
     return file_nonempty(os.path.join(ri, "related_work.md"))
 
 
