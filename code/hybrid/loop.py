@@ -589,7 +589,7 @@ async def run_one(out, cfg, tracker, prompts, opts, pipeline, row):
                 question = next((m for m in board.read_all(out) if m["id"] == asked), {})
                 if wakes.asked_by_orchestrator(out, question):
                     db.wake(out, dict(unanswered="M" + str(asked), colleague=row["target"], reason=str(row.get("result"))[:600]))
-            if row["kind"] == "submit" and not row.get("verified") and row["actor"] not in ("strategist", "human", "literature_survey"):
+            if row["kind"] == "submit" and not row.get("verified") and row["actor"] not in ("strategist", "human"):
                 board.post(
                     out,
                     "orchestrator",
@@ -671,15 +671,14 @@ async def close(out, cfg, tracker, row):
     return proof
 
 
-async def prepare_opening(out, cfg, survey, judge=None):
-    """Fresh roots only. Never insert Stage 0 into an existing panel or a migrated run.
-
-    A complete proof from the survey goes straight to the Blind Referee. Returns its row if it passes."""
+async def prepare_opening(out, cfg, survey):
+    """Fresh roots only. Never insert Stage 0 into an existing panel or a migrated run."""
     state = db.read(out, "sitting")
     if (
         survey
         and state.get("mode") == "hybrid"
-        and not network.started(out, state)
+        and not state.get("number")
+        and not state.get("serial")
         and not db.read(out, "opening")
         and not db.read(out, "migration")
         and not sp.origin(out)
@@ -690,17 +689,6 @@ async def prepare_opening(out, cfg, survey, judge=None):
                 report = await survey()
             db.write(out, "opening-survey", dict(complete=True, report=report if isinstance(report, dict) else {}))
         await safe_stop.checkpoint()
-        draft = sp.read(Path(out, "proof.md")).strip()
-        if judge and draft:
-            row = db.enqueue(out, "survey-proof", "submit", "literature_survey", dict(proof=draft), rank=0,
-                             gated=family_chair.human_review(out, cfg))
-            if row := db.claim(out, row["id"], cfg):
-                row = await judge(row)
-                if row.get("verified"):
-                    return row
-                saved = db.read(out, "opening-survey")
-                saved["report"]["draft"] = "The Blind Referee did not accept proof.md:\n" + str(row.get("result"))
-                db.write(out, "opening-survey", saved)
     network.opening(out, cfg)
 
 
@@ -715,16 +703,7 @@ async def supervise(out, cfg, tracker, prompts, opts, pipeline, survey=None):
     if accepted:
         return await close(out, cfg, tracker, accepted)
     mode = settings.research_mode(cfg)
-
-    async def judge(row):
-        row.update(number=row.get("number") or number(out), sitting=db.read(out, "sitting")["serial"])
-        db.save(out, row)
-        journal(out, row)
-        return await run_one(out, cfg, tracker, prompts, opts, pipeline, row)
-
-    accepted = await prepare_opening(out, cfg, survey, judge)
-    if accepted:
-        return await close(out, cfg, tracker, accepted)
+    await prepare_opening(out, cfg, survey)
     if mode != "hybrid":
         jobs_list = db.current_jobs(out, cfg)
         leader = next((r for r in jobs_list if r["kind"] == mode and r["state"] not in db.FINAL), None)

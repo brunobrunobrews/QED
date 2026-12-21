@@ -219,8 +219,8 @@ def _blocked_survey_files(output_dir):
 def literature_survey_complete(output_dir: str) -> bool:
     """Return True if the Stage 0 literature survey is already on disk.
 
-    For Easy problems the survey agent writes ``proof.md`` directly and may
-    skip ``related_work.md``; either file then completes the survey.
+    Surveys from before proofs became ordinary findings may have written
+    ``proof.md`` for an Easy problem instead of ``related_work.md``.
     """
     related_info_dir = os.path.join(output_dir, "related_info")
     difficulty_file = os.path.join(related_info_dir, "difficulty_evaluation.md")
@@ -580,13 +580,11 @@ async def run_literature_survey(
     from shared.roles import apply_tier
     agent_role_cfg = apply_tier(config, config.get("pipeline", {}).get("literature_survey", {}))
 
-    proof_file = os.path.join(output_dir, "proof.md")
     survey_prompt = load_prompt(
         prompts_dir, "roles/literature_survey.md",
         problem_file=problem_file,
         related_info_dir=related_info_dir,
         output_dir=output_dir,
-        proof_file=proof_file,
         error_file=os.path.join(related_info_dir, "error_literature_survey.md"),
     )
 
@@ -606,33 +604,16 @@ async def run_literature_survey(
     # Structured entries remain provisional even when the source was opened.
     response = knowledge.collect(output_dir,"literature_survey",response or "",address="literature_survey")
 
-    # Required output depends on the difficulty the agent chose. Easy → the
-    # agent must produce proof.md directly and may skip related_work.md;
-    # Medium/Hard → the agent must produce related_work.md. A complete proof in
-    # proof.md is reviewed either way.
-    _ensure_utf8(proof_file, *Path(related_info_dir).glob("*.md"))
-    difficulty = _parse_difficulty(output_dir)
-    # Without a proof file the reply is saved as related work: a chat reply is not a proof.
-    if difficulty == "easy" and _file_nonempty(proof_file):
-        primary_files = [
-            os.path.join(related_info_dir, "difficulty_evaluation.md"),
-            proof_file,
-        ]
-        expected_files = [
-            (os.path.join(related_info_dir, "difficulty_evaluation.md"), "difficulty evaluation"),
-            (proof_file, "proof (Easy short-circuit)"),
-            (os.path.join(related_info_dir, "error_literature_survey.md"), "error log"),
-        ]
-    else:
-        primary_files = [
-            os.path.join(related_info_dir, "difficulty_evaluation.md"),
-            os.path.join(related_info_dir, "related_work.md"),
-        ]
-        expected_files = [
-            (os.path.join(related_info_dir, "difficulty_evaluation.md"), "difficulty evaluation"),
-            (os.path.join(related_info_dir, "related_work.md"), "related work"),
-            (os.path.join(related_info_dir, "error_literature_survey.md"), "error log"),
-        ]
+    _ensure_utf8(*Path(related_info_dir).glob("*.md"))
+    primary_files = [
+        os.path.join(related_info_dir, "difficulty_evaluation.md"),
+        os.path.join(related_info_dir, "related_work.md"),
+    ]
+    expected_files = [
+        (os.path.join(related_info_dir, "difficulty_evaluation.md"), "difficulty evaluation"),
+        (os.path.join(related_info_dir, "related_work.md"), "related work"),
+        (os.path.join(related_info_dir, "error_literature_survey.md"), "error log"),
+    ]
 
     _fallback_save_response(
         response, primary_files,
@@ -840,65 +821,27 @@ async def main():
             print()
 
             # -------------------------------------------------------
-            # A complete proof from the survey goes straight to independent verification
+            # Stage 1: Decomposition prover (Tight Mode)
             # -------------------------------------------------------
-            proof_file = os.path.join(output_dir, "proof.md")
-            easy_verified = False
-            if _file_nonempty(proof_file) and not os.path.isdir(os.path.join(output_dir, "decomposition")):
-                from shared import proof_writeup
-                print("=" * 60)
-                print("EASY PATH: Survey agent produced proof directly — verifying independently")
-                print("=" * 60)
-                set_stage("verifying easy proof")
-                from shared import roles
-                ver_role = roles.agent(config, "detailed_verifier")
-                easy_report = os.path.join(related_info_dir, "easy_verification.md")
-                easy_ok, _ = await proof_writeup.run_independent_verifier(
-                    output_dir=output_dir,
-                    problem_file=problem_file,
-                    proof_file=proof_file,
-                    report_file=easy_report,
-                    prompts_dir=prompts_dir,
-                    config=config,
-                    claude_opts=claude_opts,
-                    role_cfg=ver_role,
-                    tracker=tracker,
-                    call_name="easy_path_verify",
-                )
-                if easy_ok:
-                    easy_verified = True
-                    verified = open(proof_file, encoding="utf-8").read()
-                    print("  Easy proof PASSED independent verification.")
-                else:
-                    print(f"  Easy proof FAILED independent verification ({easy_report}) — escalating to Stage 1.")
-                    rw = os.path.join(related_info_dir, "related_work.md")
-                    if not _file_nonempty(rw):
-                        with open(rw, "w", encoding="utf-8") as f:
-                            f.write(f"# Escalated from Easy Path\n\nInitial survey proof failed verification. See `{easy_report}`.\n")
+            print("=" * 60)
+            print("STAGE 1: Proof Search  [TIGHT MODE]")
+            print("  (Structured decomposition-based proving with step-by-step verification)")
+            print("=" * 60)
 
-            if not easy_verified:
-                # -------------------------------------------------------
-                # Stage 1: Decomposition prover (Tight Mode)
-                # -------------------------------------------------------
-                print("=" * 60)
-                print("STAGE 1: Proof Search  [TIGHT MODE]")
-                print("  (Structured decomposition-based proving with step-by-step verification)")
-                print("=" * 60)
+            from modes.tight.prover import run_decomposition_prover
+            set_stage("proof search")
 
-                from modes.tight.prover import run_decomposition_prover
-                set_stage("proof search")
-
-                related_work_file = os.path.join(related_info_dir, "related_work.md")
-                verified = await run_decomposition_prover(
-                    problem_file=problem_file,
-                    related_work_file=related_work_file,
-                    output_dir=output_dir,
-                    config=config,
-                    prompts_dir=prompts_dir,
-                    claude_opts=claude_opts,
-                    logger=PipelineLogger(output_dir, "DecompositionProver"),
-                    tracker=tracker,
-                )
+            related_work_file = os.path.join(related_info_dir, "related_work.md")
+            verified = await run_decomposition_prover(
+                problem_file=problem_file,
+                related_work_file=related_work_file,
+                output_dir=output_dir,
+                config=config,
+                prompts_dir=prompts_dir,
+                claude_opts=claude_opts,
+                logger=PipelineLogger(output_dir, "DecompositionProver"),
+                tracker=tracker,
+            )
 
         return verified
 
@@ -919,8 +862,6 @@ async def main():
                 if _file_nonempty(str(path)):
                     result["literature"]=path.read_text(encoding="utf-8").strip()
                     break
-            if _file_nonempty(os.path.join(output_dir,"proof.md")):
-                result["draft"]="proof.md is an unverified survey draft."
             return result
         finally:
             set_stage("hybrid chair")
