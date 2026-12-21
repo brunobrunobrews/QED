@@ -251,7 +251,7 @@ async def run_model(
     if not (progress_session or {}).get("saving"):
         instructions = _standing_instructions(call_name, activity, prompt, instructions)
     actor=activity.get("address") or activity.get("handle") or _board_handle_for_call(call_name) or "workspace"
-    project=run_dir() or working_dir
+    project=run_dir() or str(sessions.project_root(working_dir))
     isolated=bool(project and knowledge.independent(project))
     profile=kernel.profile_for(call_name,activity,isolated_project=isolated,options=options)
     if isolated or call_name.startswith("private_idea"):
@@ -266,9 +266,20 @@ async def run_model(
         profile,provider,config,claude_opts,options,call_name,activity)
     raw_cap = (config.get("network") or {}).get("max_session_turns")
     max_turns = raw_cap if type(raw_cap) is int and raw_cap >= 0 else None
+    raw_ctx = (config.get("network") or {}).get("max_session_context_tokens")
+    max_context_tokens = raw_ctx if type(raw_ctx) is int and raw_ctx >= 0 else None
     token=flow_events.scope.set((run_dir(),actor,call_name))
     try:
-        async with sessions.conversation(call_name,working_dir,provider,model,options,prior,max_turns=max_turns) as turn:
+        async with sessions.conversation(
+            call_name,
+            str(sessions.project_root(working_dir)),
+            provider,
+            model,
+            options,
+            prior,
+            max_turns=max_turns,
+            max_context_tokens=max_context_tokens,
+        ) as turn:
             result = await _provider_call(provider,prompt,working_dir,config,claude_opts=claude_opts,
                                           logger=logger,tracker=tracker,call_name=call_name,
                                           instructions=instructions,progress_session=progress_session)
@@ -415,13 +426,14 @@ def _ingest_board_from_call(working_dir: str, call_name: str, response: str) -> 
         handle = "strategist"  # Solo synthesis is the Orchestrator, not panel seat one.
     if not handle or not working_dir or not (response or "").strip():
         return
-    if not (os.path.isfile(os.path.join(working_dir, "problem.tex"))
-            or os.path.isdir(os.path.join(working_dir, "board"))):
+    root = str(sessions.project_root(working_dir))
+    if not (os.path.isfile(os.path.join(root, "problem.tex"))
+            or os.path.isdir(os.path.join(root, "board"))):
         return
     try:
         from shared import board as _board
         from shared import subprojects
-        _board.ingest_response_posts(working_dir, handle, subprojects.BLOCK.sub("", response), call_name=call_name)
+        _board.ingest_response_posts(root, handle, subprojects.BLOCK.sub("", response), call_name=call_name)
     except Exception:
         pass
 

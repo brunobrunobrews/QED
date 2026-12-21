@@ -68,21 +68,21 @@ class TrackContractTests(unittest.TestCase):
             self.assertEqual(t1["phase"], "probe")
             self.assertEqual(t1["bridge_status"], "untested")
 
-            # Cannot promote while bridge is untested
-            with self.assertRaisesRegex(ValueError, "bridge_status is untested"):
-                track_store.verdict(out, "strategist", "strategist", "T1", "promote", reason="Looks good", cfg=cfg)
+            # Promoting while bridge is untested is allowed (no hard handcuff) but raises sensory advisory + tension signal
+            t_adv = track_store.verdict(out, "strategist", "strategist", "T1", "promote", reason="Looks promising", cfg=cfg)
+            self.assertEqual(t_adv["phase"], "deepen")
+            self.assertTrue(t_adv.get("untested_bridge_promotion"))
+            self.assertIn("Sensory advisory", t_adv.get("advisory", ""))
+            self.assertTrue(any(w["event"].get("event") == "track_tension" for w in db.rows(out, "wake")))
+            self.assertTrue(any(s.get("target") == "methodologist" for s in db.rows(out, "signals")))
 
-            # Teacher marks bridge plausible -> Orchestrator can promote
+            # Any colleague (e.g., researcher) can update bridge status -> clears untested promotion tension
             t1 = track_store.update_bridge(
-                out, "teacher", "teacher", "T1", status="plausible", refs=["L10"], reason="Survived Euler check."
+                out, "researcher_j1", "researcher", "T1", status="plausible", refs=["L10"], reason="Survived Euler check."
             )
             self.assertEqual(t1["bridge_status"], "plausible")
-            t1 = track_store.verdict(
-                out, "strategist", "strategist", "T1", "promote", reason="Bridge survived probe.", cfg=cfg
-            )
-            self.assertEqual(t1["phase"], "deepen")
 
-            # Teacher marks bridge refuted -> auto-freezes and wakes Orchestrator
+            # Marking bridge refuted marks frozen and wakes Orchestrator
             t1 = track_store.update_bridge(
                 out, "teacher", "teacher", "T1", status="refuted", refs=["M589"], reason="Euler forces >=4 odd faces."
             )
@@ -90,11 +90,11 @@ class TrackContractTests(unittest.TestCase):
             wakes_rows = db.rows(out, "wake")
             self.assertTrue(any(w["event"].get("event") == "track_frozen" and w["event"].get("track") == "T1" for w in wakes_rows))
 
-            # Orchestrator repairing the bridge unfreezes back to probe with untested status
+            # Any colleague repairing the bridge returns it to probe with untested status
             t1 = track_store.update_bridge(
                 out,
-                "strategist",
-                "strategist",
+                "researcher_j2",
+                "researcher",
                 "T1",
                 bridge_text="Directly target 4-odd-face assignments without face refinement.",
                 reason="Repairing bridge around M589.",
@@ -102,7 +102,7 @@ class TrackContractTests(unittest.TestCase):
             self.assertEqual(t1["phase"], "probe")
             self.assertEqual(t1["bridge_status"], "untested")
 
-    def test_stall_count_blocks_infinite_refine_and_resets_on_bridge_update(self):
+    def test_stall_count_raises_sensory_tension_without_hard_refusal_and_resets_on_bridge_update(self):
         with tempfile.TemporaryDirectory() as tmp:
             out, cfg = _setup_project(tmp)
             t1 = track_store.open_track(
@@ -111,17 +111,26 @@ class TrackContractTests(unittest.TestCase):
             track_store.update_bridge(out, "teacher", "teacher", "T1", status="plausible", refs=["L1"], reason="Initial check.")
             track_store.verdict(out, "strategist", "strategist", "T1", "promote", reason="Promote.", cfg=cfg)
 
-            # 1st refine without bridge update -> stall_count becomes 1 (allowed grace cycle)
+            # 1st refine without bridge update -> stall_count becomes 1 (quiet grace cycle)
             t1 = track_store.verdict(out, "strategist", "strategist", "T1", "refine", reason="Need one more cycle.", cfg=cfg)
             self.assertEqual(t1["stall_count"], 1)
+            self.assertFalse(t1.get("advisory"))
 
-            # 2nd consecutive refine without bridge update -> rejected at max_stalls=2
-            with self.assertRaisesRegex(ValueError, "2 consecutive deepen cycles"):
-                track_store.verdict(out, "strategist", "strategist", "T1", "refine", reason="One more please.", cfg=cfg)
+            # 2nd consecutive refine without bridge update -> allowed, raises sensory advisory + peer-immunity signal
+            t2 = track_store.verdict(out, "strategist", "strategist", "T1", "refine", reason="One more try.", cfg=cfg)
+            self.assertEqual(t2["stall_count"], 2)
+            self.assertIn("Sensory advisory", t2.get("advisory", ""))
+            self.assertTrue(
+                any(
+                    w["event"].get("event") == "track_tension" and w["event"].get("kind") == "stalled_deepen"
+                    for w in db.rows(out, "wake")
+                )
+            )
+            self.assertTrue(any(s.get("target") == "methodologist" for s in db.rows(out, "signals")))
 
-            # Teacher records genuine bridge progress -> stall_count resets to 0
+            # Recording genuine bridge progress -> stall_count resets to 0
             t1 = track_store.update_bridge(
-                out, "teacher", "teacher", "T1", status="verified", refs=["L99"], reason="Bridge verified via L99."
+                out, "researcher_j1", "researcher", "T1", status="verified", refs=["L99"], reason="Bridge verified via L99."
             )
             self.assertEqual(t1["stall_count"], 0)
             t1 = track_store.verdict(out, "strategist", "strategist", "T1", "refine", reason="Bridge verified.", cfg=cfg)
@@ -157,14 +166,19 @@ class TrackContractTests(unittest.TestCase):
             self.assertIn("Retired Tracks (Graveyard", md)
             self.assertIn("T1 · Local Kempe", md)
 
-    def test_budget_checkpoint_blocks_peer_sampling_and_wakes_orchestrator_once(self):
+    def test_budget_checkpoint_annotates_downweights_and_only_retired_is_excluded(self):
         with tempfile.TemporaryDirectory() as tmp:
             out, cfg = _setup_project(tmp)
             cfg["network"]["track_probe_budget"] = 2
             t1 = track_store.open_track(
                 out, "strategist", title="Track 1", target="A", bridge="A => B", kill_condition="Fail", cfg=cfg
             )
+            t2 = track_store.open_track(
+                out, "researcher_j1", title="Retired Track", target="X", bridge="X => Y", kill_condition="Dead", cfg=cfg
+            )
+            track_store.verdict(out, "strategist", "strategist", t2["id"], "retire", reason="Counterexample found.", cfg=cfg)
             q_track = question_queue.add(out, "researcher", "Question inside T1?", track="T1")
+            q_retired = question_queue.add(out, "researcher", "Question inside retired T2?", track=t2["id"])
             q_fresh = question_queue.add(out, "researcher", "Untagged horizontal question?")
 
             # 2 completed investigations hit probe budget (2/2)
@@ -172,10 +186,13 @@ class TrackContractTests(unittest.TestCase):
             _fake_done_investigation(out, 1, track="T1", finished=base_ts)
             _fake_done_investigation(out, 2, track="T1", finished=base_ts + 1)
 
-            views = track_store.views(out, cfg=cfg)
-            self.assertEqual(views[0]["used_cycle"], 2)
-            self.assertTrue(views[0]["over_budget"])
-            self.assertTrue(views[0]["sampling_blocked"])
+            views = {v["id"]: v for v in track_store.views(out, cfg=cfg)}
+            self.assertEqual(views["T1"]["used_cycle"], 2)
+            self.assertTrue(views["T1"]["over_budget"])
+            self.assertFalse(views["T1"]["sampling_blocked"])
+            self.assertLess(views["T1"]["sampling_weight"], 0.5)
+            self.assertEqual(views["T1"]["tension"], "checkpoint_due")
+            self.assertTrue(views[t2["id"]]["sampling_blocked"])
 
             # Checkpoints emit exactly one wake across repeated scans
             first = track_store.check_checkpoints(out, cfg=cfg)
@@ -185,13 +202,15 @@ class TrackContractTests(unittest.TestCase):
             wakes_rows = [w for w in db.rows(out, "wake") if w["event"].get("event") == "track_checkpoint"]
             self.assertEqual(len(wakes_rows), 1)
 
-            # initiative.offer skips T1's question, but still allows untagged exploratory question
+            # initiative.offer excludes retired T2, keeps over-budget T1 annotated with tension, and includes fresh Q
             jobs = db.current_jobs(out, cfg)
-            offered = initiative.offer(out, cfg, [], jobs, [], free=2)
+            offered = initiative.offer(out, cfg, [], jobs, [], free=1)
             self.assertIsNotNone(offered)
             offered_qids = [item.get("qid") for item in offered["data"]["sample"]]
             self.assertIn(q_fresh["id"], offered_qids)
-            self.assertNotIn(q_track["id"], offered_qids)
+            self.assertIn(q_track["id"], offered_qids)
+            self.assertNotIn(q_retired["id"], offered_qids)
+            self.assertIn("T1 · probe checkpoint reached", offered["data"]["question"])
 
     def test_command_parsing_execution_and_auto_inheritance(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -207,8 +226,17 @@ class TrackContractTests(unittest.TestCase):
             self.assertFalse(again)
             self.assertEqual(res["id"], "T1")
 
-            # Researcher inside T1 investigation proposes follow-up -> auto-inherits T1
+            # Any non-referee researcher can also open a track, assign questions, and update bridge status
             res_row = dict(id="I_r1", role="researcher", target="researcher_j1", seat="researcher#1", line="l2", data={"track": "T1"})
+            verb, parsed = commands.parse(
+                "track open\ntitle: Discharging\ntarget: Unavoidable set\nbridge: Charge sum => 4CT\nkill: Positive sink absent"
+            )
+            t_res, again = asyncio.run(actions.execute(out, cfg, res_row, verb, parsed, "s/1b"))
+            self.assertFalse(again)
+            self.assertEqual(t_res["id"], "T2")
+            self.assertEqual(t_res["author"], "researcher_j1")
+
+            # Researcher inside T1 investigation proposes follow-up -> auto-inherits T1
             verb, parsed = commands.parse("propose\nquestion: Does dispersed intersection fail?\nwhy: Core T1 bottleneck")
             q1, _ = asyncio.run(actions.execute(out, cfg, res_row, verb, parsed, "s/2"))
             self.assertEqual(q1["track"], "T1")
@@ -218,9 +246,9 @@ class TrackContractTests(unittest.TestCase):
             q2, _ = asyncio.run(actions.execute(out, cfg, res_row, verb, parsed, "s/3"))
             self.assertEqual(q2["track"], "")
 
-            # Teacher assigns q2 to T1 and updates bridge status
+            # Researcher assigns q2 to T1 directly and Teacher/researcher updates bridge status
             verb, parsed = commands.parse(f"track assign {q2['id']} T1")
-            assigned, again = asyncio.run(actions.execute(out, cfg, teacher_row, verb, parsed, "s/4"))
+            assigned, again = asyncio.run(actions.execute(out, cfg, res_row, verb, parsed, "s/4"))
             self.assertFalse(again)
             self.assertEqual(assigned["track"], "T1")
 
@@ -229,7 +257,7 @@ class TrackContractTests(unittest.TestCase):
             self.assertFalse(again)
             self.assertEqual(bridged["bridge_status"], "plausible")
 
-            # STATE.md, Research Map topology, and Methodologist telemetry all reflect T1
+            # STATE.md, Research Map topology, and Methodologist telemetry all reflect T1 & T2
             question_queue.write_state(out, "Core brief text.")
             state_md = question_queue.read_state(out)
             self.assertIn("## Track Contracts", state_md)
@@ -237,11 +265,11 @@ class TrackContractTests(unittest.TestCase):
             self.assertIn("Core brief text.", state_md)
 
             topo = research_map.topology(out)
-            self.assertEqual(len(topo["tracks"]), 1)
+            self.assertEqual(len(topo["tracks"]), 2)
             self.assertEqual(topo["tracks"][0]["id"], "T1")
 
             telem = question_queue.process_telemetry(out, cfg)
-            self.assertEqual(len(telem["tracks"]), 1)
+            self.assertEqual(len(telem["tracks"]), 2)
             self.assertEqual(telem["tracks"][0]["bridge_status"], "plausible")
 
             # Help lookup for track works

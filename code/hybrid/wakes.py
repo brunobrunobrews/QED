@@ -373,6 +373,8 @@ def scan(out, cfg) -> None:
                 delta["lost_verified"],
                 delta["uncurated_questions"],
                 delta["completed_since"],
+                delta["track_shifts"],
+                delta["stale_flags"],
             )
             new_claims = [
                 evidence.compact_bank_material(c, changed=c["id"] in delta["lost_verified"])

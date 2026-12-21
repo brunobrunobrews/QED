@@ -358,6 +358,26 @@ def hold_conversation(out, cfg, message, active) -> None:
     )
 
 
+def worker_workspace(out, row, *, create: bool = True) -> Path:
+    """Dedicated per-worker scratch workspace directory inside research/hybrid/workspaces/."""
+    raw = str((row or {}).get("seat") or (row or {}).get("target") or (row or {}).get("id") or "worker")
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", raw).strip("._") or "worker"
+    path = folder(out) / "workspaces" / safe
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def circuit_open(out, seat: str) -> bool:
+    """Return True if the consecutive-failure circuit breaker is tripped for ``seat``."""
+    if not seat:
+        return False
+    state = read(out, "circuit") or {}
+    entry = state.get(seat)
+    return bool(isinstance(entry, dict) and entry.get("open"))
+
+
+
 def discussion_links(jobs_list) -> dict:
     """Only explicit investigations and Connector citations, never private transcripts."""
     links = {}

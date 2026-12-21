@@ -62,9 +62,45 @@ def read_state(out) -> str:
     return _compose_state(out, body)
 
 
+DEFAULT_HOMEOSTASIS_THRESHOLD = 6.0
+_ID_TOKEN_RE = re.compile(r"\b([LQT][1-9]\d*)\b")
+
+
+def _field_base(out):
+    return out if knowledge.independent(out) else db.root(out)
+
+
+def record_state_read(out, actor: str) -> dict:
+    """Record that an active colleague inhaled STATE.md (metabolic consumption signal)."""
+    if not actor or actor == "teacher":
+        return {}
+    base = _field_base(out)
+    with db.lock(base):
+        field = dict(db.read(base, "field") or {})
+        reads = int(field.get("reads_since_synthesis") or 0) + 1
+        readers = list(field.get("readers") or [])
+        if actor not in readers:
+            readers.append(actor)
+        field.update(reads_since_synthesis=reads, readers=readers[-24:], last_read=time.time())
+        db.write(base, "field", field)
+    return field
+
+
+def flag_state_stale(out, actor: str, reason: str = "") -> dict:
+    """Allow any consumer to raise a chemical staleness signal when STATE.md diverges from reality."""
+    base = _field_base(out)
+    with db.lock(base):
+        field = dict(db.read(base, "field") or {})
+        flags = list(field.get("stale_flags") or [])
+        flags.append(dict(actor=actor or "researcher", reason=norm(reason)[:200], ts=time.time()))
+        field.update(stale_flags=flags[-12:], last_flagged=time.time())
+        db.write(base, "field", field)
+    return field
+
+
 def write_state(out, text: str, *, sources=(), author="teacher", decision_needed=False) -> dict:
-    """Persist STATE.md (with live Track Contracts header) and mirror to account.json for UI compatibility."""
-    base = out if knowledge.independent(out) else db.root(out)
+    """Persist STATE.md (with live Track Contracts header), mirror to account.json, and reset field homeostasis."""
+    base = _field_base(out)
     body = _compose_state(out, text)
     now = time.time()
     p = state_path(base)
@@ -86,6 +122,7 @@ def write_state(out, text: str, *, sources=(), author="teacher", decision_needed
         question_count=len([q for q in all_questions(out) if q["status"] in ("open", "reopened")]),
     )
     db.write(base, "account", record)
+    db.write(base, "field", dict(reads_since_synthesis=0, readers=[], stale_flags=[], synthesized_at=now))
     return record
 
 
@@ -148,8 +185,10 @@ def add(
 
 def assign_track(out, actor: str, role: str, target: str, track_id: str) -> dict:
     """Link an existing Question Queue item to a Track (or clear it with 'none')."""
-    if role not in ("teacher", "strategist"):
-        raise ValueError("Only the Teacher or Orchestrator can assign questions to tracks.")
+    from shared import provider_sessions
+
+    if role in provider_sessions.INDEPENDENT:
+        raise ValueError("Isolated reviewers cannot modify track assignments.")
     raw_tid = str(track_id or "").strip().lower()
     if raw_tid in ("none", "clear", "unassigned"):
         tid = ""
@@ -294,12 +333,15 @@ def open_queue(out, messages=None) -> list[dict]:
 
 
 def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
-    """Compute exact un-curated delta since Teacher's last STATE.md synthesis."""
-    base = out if knowledge.independent(out) else db.root(out)
+    """Symbiotic homeostasis: couple Field Divergence (D) with active Consumption (C) of STATE.md."""
+    base = _field_base(out)
     account = db.read(base, "account")
+    field = db.read(base, "field") or {}
     last_ts = float(account.get("created") or 0)
     prev_verified = set(account.get("verified_snapshot") or ())
     prev_refuted = set(account.get("refuted_snapshot") or ())
+    state_body = _strip_tracks_block(str(account.get("statement") or ""))
+    absorbed_ids = set(_ID_TOKEN_RE.findall(state_body))
 
     claims = bank.load(str(out))
     cur_verified = {c["id"] for c in claims if c.get("status") == "verified"}
@@ -322,22 +364,52 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
         and float(j.get("finished") or 0) > last_ts
     ]
 
-    urgent = bool(new_refuted or lost_verified or account.get("stale"))
-    pressure = (
-        len(new_verified) >= 3
-        or (len(new_verified) >= 1 and len(queue) >= 3 and len(uncurated_questions) >= 2)
-        or len(uncurated_questions) >= 4
-        or len(done_since) >= 4
-    )
+    tracks = track_store.all_tracks(out)
+    track_shifts = [t["id"] for t in tracks if float(t.get("updated") or 0) > last_ts]
+    refuted_bridges = [
+        t["id"]
+        for t in tracks
+        if t.get("bridge_status") == "refuted" and float(t.get("bridge_updated") or t.get("updated") or 0) > last_ts
+    ]
+    stale_flags = list(field.get("stale_flags") or [])
+
+    # Divergence (D): unabsorbed informational mass missing from the shared compressed field.
+    divergence = 0.0
+    for lid in new_verified:
+        divergence += 2.0 if lid not in absorbed_ids else 1.0
+    divergence += 2.0 * len(track_shifts)
+    for q in uncurated_questions:
+        divergence += 0.75 if q["id"] not in absorbed_ids else 0.25
+    divergence += 0.75 * len(done_since)
+    divergence += 3.0 * len(stale_flags)
+
+    # Consumption (C): how actively the organism is inhaling the current field.
+    reads = int(field.get("reads_since_synthesis") or 0)
+    consumption_factor = 1.0 + 0.5 * min(reads, 8)
+    pressure = round(divergence * consumption_factor, 2)
+
+    raw_thresh = ((cfg or {}).get("network") or {}).get("state_homeostasis_threshold", DEFAULT_HOMEOSTASIS_THRESHOLD)
+    threshold = float(raw_thresh) if isinstance(raw_thresh, (int, float)) and raw_thresh > 0 else DEFAULT_HOMEOSTASIS_THRESHOLD
+
+    urgent = bool(new_refuted or lost_verified or account.get("stale") or refuted_bridges)
+    needs = urgent or (divergence > 0 and pressure >= threshold)
     return dict(
         urgent=urgent,
-        needs_curation=urgent or pressure,
+        needs_curation=needs,
         new_verified=new_verified,
         new_refuted=new_refuted,
         lost_verified=lost_verified,
         uncurated_questions=[q["id"] for q in uncurated_questions],
         completed_since=len(done_since),
         open_count=len(queue),
+        track_shifts=track_shifts,
+        refuted_bridges=refuted_bridges,
+        stale_flags=len(stale_flags),
+        reads_since_synthesis=reads,
+        divergence=round(divergence, 2),
+        consumption_factor=round(consumption_factor, 2),
+        pressure=pressure,
+        threshold=threshold,
     )
 
 
@@ -358,6 +430,7 @@ def process_telemetry(out, cfg, jobs=None) -> dict:
     curated_q = sum(1 for q in queue if q.get("status") in CLOSED)
     failed_by_target = Counter(j.get("target") for j in failed)
     track_metrics = track_store.telemetry(out, cfg=cfg, jobs=all_jobs, questions=queue)
+    field_delta = curation_delta(out, cfg, jobs=all_jobs)
     return dict(
         investigations_started=len(invs),
         investigations_done=len(done),
@@ -368,5 +441,12 @@ def process_telemetry(out, cfg, jobs=None) -> dict:
         bank=dict(verified=verified, proposed=proposed, refuted=refuted),
         questions=dict(open=open_q, curated_closed=curated_q, total=len(queue)),
         repeated_failures={k: v for k, v in failed_by_target.items() if v >= 2},
+        field_homeostasis=dict(
+            divergence=field_delta["divergence"],
+            reads_since_synthesis=field_delta["reads_since_synthesis"],
+            pressure=field_delta["pressure"],
+            threshold=field_delta["threshold"],
+            stale_flags=field_delta["stale_flags"],
+        ),
         **({"tracks": track_metrics} if track_metrics else {}),
     )

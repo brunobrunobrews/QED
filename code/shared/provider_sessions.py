@@ -23,6 +23,9 @@ WATCHER_MAX_TURNS = 4
 COORDINATOR_MAX_TURNS = 4
 WORKER_MAX_TURNS = 10
 DEFAULT_MAX_TURNS = 16
+COORDINATOR_MAX_CONTEXT_TOKENS = 120_000
+WORKER_MAX_CONTEXT_TOKENS = 180_000
+DEFAULT_MAX_CONTEXT_TOKENS = 200_000
 
 
 def digest(*parts):
@@ -58,13 +61,22 @@ def restricted(project, address, *, isolated=False, prefix="qed-review-"):
         _SCOPE.reset(token)
 
 
+def project_root(cwd) -> Path:
+    """Resolve a per-worker scratch workspace back to its owning project root."""
+    folder = Path(cwd).resolve()
+    parts = folder.parts
+    if len(parts) >= 4 and parts[-2] == "workspaces" and parts[-3] == "hybrid" and parts[-4] == "research":
+        return folder.parents[3]
+    return folder
+
+
 def identity(name, cwd):
     from shared import agent_runner
     from shared import model_runner as mr
     if not cwd or not name or name.startswith(("handoff_", "loose_save_", "probe", "smoke")):
         return None
     job = agent_runner.current_activity()
-    folder = Path(cwd).resolve()
+    folder = project_root(cwd)
     if name.endswith("_subagent"):
         helper = job.get("helper_id")
         return (folder, "helper/"+helper) if helper else None
@@ -125,15 +137,24 @@ def lost(message):
 
 
 class Turn:
-    def __init__(self, path, record, fingerprint, *, max_turns=0):
+    def __init__(self, path, record, fingerprint, *, max_turns=0, max_context_tokens=0):
         self.path = path
         self.fingerprint = fingerprint
         self.old = record if record.get("fingerprint") == fingerprint else {}
         self.turns = int(self.old.get("turns") or 0)
-        if max_turns and self.turns >= max_turns:
-            # Rotate long-lived threads cleanly before provider compaction busts prompt caches.
+        self.context_tokens = int(self.old.get("context_tokens") or 0)
+        self.cumulative_tokens = int(self.old.get("cumulative_tokens") or 0)
+        token_over = bool(max_context_tokens and self.context_tokens >= max_context_tokens)
+        # When real provider context telemetry is present, rotate on context pressure with a
+        # generous 2x turn safety ceiling; when absent (0), fall back to max_turns cleanly.
+        effective_turn_cap = (max_turns * 2) if (max_turns and max_context_tokens and self.context_tokens > 0) else max_turns
+        turn_over = bool(effective_turn_cap and self.turns >= effective_turn_cap)
+        if token_over or turn_over:
+            # Rotate long-lived threads cleanly before provider compaction degrades recall/caches.
             self.old = {}
             self.turns = 0
+            self.context_tokens = 0
+            self.cumulative_tokens = 0
         self.previous = self.old.get("session", "")
         if not valid(self.previous):
             self.previous = ""
@@ -141,13 +162,31 @@ class Turn:
         self.session = ""
         self.sent = list(self.old.get("sent") or [])
 
+    def record_usage(self, *, context_tokens: int = 0, total_tokens: int = 0):
+        """Record live provider context window occupancy and cumulative token traffic."""
+        ctx = int(context_tokens or 0)
+        tot = int(total_tokens or 0)
+        if ctx > 0:
+            self.context_tokens = ctx
+        if tot > 0:
+            self.cumulative_tokens += tot
+
     def save(self, sid, *, completed=False):
         if sid and completed:
             self.turns += 1
         elif not sid:
             self.turns = 0
-        data = dict(fingerprint=self.fingerprint, generation=self.generation,
-                    session=sid, sent=self.sent if sid else [], turns=self.turns)
+            self.context_tokens = 0
+            self.cumulative_tokens = 0
+        data = dict(
+            fingerprint=self.fingerprint,
+            generation=self.generation,
+            session=sid,
+            sent=self.sent if sid else [],
+            turns=self.turns,
+            context_tokens=self.context_tokens if sid else 0,
+            cumulative_tokens=self.cumulative_tokens if sid else 0,
+        )
         temp = self.path.with_suffix("."+uuid.uuid4().hex+".tmp")
         temp.write_text(json.dumps(data), encoding="utf8")
         replace_file(temp, self.path)
@@ -183,7 +222,7 @@ class Turn:
 
 
 @asynccontextmanager
-async def conversation(name, cwd, provider, model, options, progress=None, *, max_turns=None):
+async def conversation(name, cwd, provider, model, options, progress=None, *, max_turns=None, max_context_tokens=None):
     from shared import family_capacity
     who = identity(name, cwd) if not (progress or {}).get("saving") else None
     if not who:
@@ -197,6 +236,13 @@ async def conversation(name, cwd, provider, model, options, progress=None, *, ma
             max_turns = WORKER_MAX_TURNS
         else:
             max_turns = DEFAULT_MAX_TURNS
+    if max_context_tokens is None:
+        if agent in COORDINATOR_AGENTS or agent in WATCHER_AGENTS:
+            max_context_tokens = COORDINATOR_MAX_CONTEXT_TOKENS
+        elif agent.startswith("research/"):
+            max_context_tokens = WORKER_MAX_CONTEXT_TOKENS
+        else:
+            max_context_tokens = DEFAULT_MAX_CONTEXT_TOKENS
     directory = project / "research" / "provider-sessions" / digest(agent)[:32]
     path = directory / "current.json"
     goal = project / "problem.tex"
@@ -214,7 +260,13 @@ async def conversation(name, cwd, provider, model, options, progress=None, *, ma
             data = read_json(path)
         except (FileNotFoundError, ValueError):
             data = {}
-        turn = Turn(path, data if isinstance(data,dict) else {}, fingerprint, max_turns=max_turns)
+        turn = Turn(
+            path,
+            data if isinstance(data, dict) else {},
+            fingerprint,
+            max_turns=max_turns,
+            max_context_tokens=max_context_tokens,
+        )
         if not turn.old:
             # Only an existing in-place Loose checkpoint predating this registry can seed it.
             legacy = (progress or {}).get("session_id")

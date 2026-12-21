@@ -411,6 +411,7 @@ def prompt(out, cfg, row):
     )
     if state_brief and role != "teacher":
         material["state_of_proof"] = state_brief
+        question_queue.record_state_read(out, row["target"])
     if inbox["mail"]:
         material["mail"] = dict(latest=inbox["mail"][-1]["id"], count=len(inbox["mail"]) + inbox["earlier"])
     human = next(
@@ -433,13 +434,16 @@ def prompt(out, cfg, row):
         if material["latest"] and material["prior"][-1].get("effects") == material["latest"]:
             material["prior"][-1].pop("effects")
     mode = settings.research_mode(cfg)
+    is_worker = role not in ("strategist", "teacher", "methodologist")
+    workspace_path = str(db.worker_workspace(out, row, create=False)) if (mode == "hybrid" and is_worker) else str(out)
     reference = [
         prompt_text.load(
             "hybrid/opening#colleague",
             address=board.public_handle(row["target"]),
             seat=row["seat"],
             mode=mode.title(),
-            workspace=out,
+            workspace=workspace_path,
+            project_root=str(out),
         )
     ]
     if data.get("sample"):

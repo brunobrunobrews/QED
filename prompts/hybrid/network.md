@@ -30,9 +30,9 @@ Which open questions have newly verified lemmas already settled, or which two qu
 The review index supplies deterministic `telemetry` (including `tracks` budget/bridge/stall metrics) and recent work changes. Use `context review` for full incident packets, theorem and brief, or `board thread M123` for earlier reports. Focus strictly on process health, anti-fixation discipline, friction, and collaboration quality.
 
 ## [tracks]
-Track Contracts keep long-running proof work anchored to the main theorem:
-- `tracks` (read-only) lists active tracks (`phase`, `bridge_status`, `used_cycle/budget`, `stall_count`) and retired approaches.
-- `track open` *(Orchestrator)* opens a new track in `probe` (`bridge_status=untested`) with `title:`, `target:`, `bridge:`, `kill:`.
-- `track bridge T1 plausible|verified|refuted|untested [L12 M45]` *(Teacher / Orchestrator)* updates `bridge_status` with a concise reason on the next line. `refuted` auto-freezes the track and wakes Orchestrator. Orchestrator may also pass `bridge:` to repair a frozen track's reduction and return it to `probe`.
-- `track verdict T1 promote|refine|pivot|retire [L12 M45]` *(Orchestrator)* issues a lifecycle decision with a reason on the next line (`promote` requires `bridge_status` plausible/verified; `refine` resets a `deepen` cycle and is blocked after 2 consecutive stalled cycles without bridge progress; `pivot` requires `title:`, `target:`, `bridge:`, `kill:` for a structurally new replacement track).
-- `track assign Q5 T1` *(Teacher / Orchestrator)* assigns an open question to a track (or `none` to clear).
+Track Contracts keep long-running proof work anchored to the main theorem through shared sensory visibility rather than hard locks:
+- `tracks` (read-only) lists active tracks (`phase`, `bridge_status`, `used_cycle/budget`, `stall_count`, `tension`) and retired approaches.
+- `track open` *(any colleague)* opens a new track in `probe` (`bridge_status=untested`) with `title:`, `target:`, `bridge:`, `kill:`.
+- `track bridge T1 plausible|verified|refuted|untested [L12 M45]` *(any colleague)* updates `bridge_status` with a concise reason on the next line. `refuted` marks the track `frozen` (down-weighted and annotated for bridge repair in peer sampling) and wakes the Orchestrator. Anyone may also pass `bridge:` to propose a repaired reduction and return the track to `probe`.
+- `track verdict T1 promote|refine|pivot|retire [L12 M45]` *(Orchestrator)* records a portfolio decision with a reason on the next line. Promoting with an untested bridge or refining past `max_stalls` without bridge progress is allowed, but raises a sensory tension signal to the Methodologist and surfaces prominently in `STATE.md`. `pivot` requires `title:`, `target:`, `bridge:`, `kill:` for a replacement track; `retire` records the approach in the Graveyard.
+- `track assign Q5 T1` *(any colleague)* assigns an open question to a track (or `none` to clear).

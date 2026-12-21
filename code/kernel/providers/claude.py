@@ -371,6 +371,13 @@ async def run_claude_agent(
             logger.log(f"[Claude] Succeeded on attempt {attempt}")
         if turn:
             turn.session = session
+            in_total = (
+                total_usage["input_tokens"]
+                + total_usage["cache_read_tokens"]
+                + total_usage["cache_creation_tokens"]
+            )
+            per_turn_ctx = in_total // max(1, total_usage["num_turns"])
+            turn.record_usage(context_tokens=per_turn_ctx, total_tokens=in_total + total_usage["output_tokens"])
         drop_session(resume_key)
         break
 

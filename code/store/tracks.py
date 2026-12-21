@@ -176,9 +176,11 @@ def update_bridge(
     bridge_text: str = "",
     reason: str = "",
 ) -> dict:
-    """Update a track's bridge_status (Teacher/Orchestrator) or repair its bridge statement (Orchestrator)."""
-    if role not in ("teacher", "strategist"):
-        raise ValueError("Only the Teacher or Orchestrator can update a track's bridge.")
+    """Update a track's bridge_status or repair its bridge statement (open to any non-referee colleague)."""
+    from shared import provider_sessions
+
+    if role in provider_sessions.INDEPENDENT:
+        raise ValueError("Isolated reviewers cannot mutate track bridge state.")
     key = clean_tid(tid)
     if not key:
         raise ValueError("Supply a valid track ID such as T1.")
@@ -192,8 +194,6 @@ def update_bridge(
         raise ValueError("Specify bridge status (untested, plausible, verified, refuted) or a repaired bridge:.")
     if new_status and new_status not in BRIDGE_STATUSES:
         raise ValueError("Bridge status must be untested, plausible, verified, or refuted.")
-    if new_bridge and role != "strategist":
-        raise ValueError("Only the Orchestrator can rewrite a track's bridge statement.")
     if new_status in ("plausible", "verified", "refuted") and not note:
         raise ValueError("Provide a concise reason citing evidence for the bridge status.")
 
@@ -301,6 +301,8 @@ def verdict(
     base = _base(out)
     now = time.time()
 
+    tension_event = None
+    advisory = ""
     with db.lock(base):
         track = db.read(base, "tracks/" + key)
         if not track:
@@ -314,15 +316,40 @@ def verdict(
         if op == "promote":
             if phase != "probe":
                 raise ValueError(f"Only a track in probe phase can be promoted (track {key} is {phase}).")
-            if track.get("bridge_status") not in ("plausible", "verified"):
-                raise ValueError(
-                    f"Cannot promote {key}: bridge_status is {track.get('bridge_status', 'untested')}. "
-                    "Have the Teacher verify or mark the bridge plausible first."
-                )
+            bridge_st = track.get("bridge_status", "untested")
+            untested = bridge_st not in ("plausible", "verified")
             updated["phase"] = "deepen"
             updated["cycle_start"] = now
             updated["stall_count"] = 0
-            history.append(dict(ts=now, actor=actor, op="promote", phase="deepen", refs=parsed_refs, note=note))
+            if untested:
+                updated["untested_bridge_promotion"] = True
+                advisory = (
+                    f"Sensory advisory: promoted {key} to deepen while bridge_status is {bridge_st}. "
+                    "Consider testing the bridge early or inviting an independent review."
+                )
+                tension_event = dict(
+                    event="track_tension",
+                    kind="untested_bridge_promotion",
+                    track=key,
+                    title=updated["title"],
+                    bridge_status=bridge_st,
+                    actor=actor,
+                    reason=note,
+                    change=advisory,
+                )
+            else:
+                updated.pop("untested_bridge_promotion", None)
+            history.append(
+                dict(
+                    ts=now,
+                    actor=actor,
+                    op="promote",
+                    phase="deepen",
+                    refs=parsed_refs,
+                    note=note,
+                    **({"advisory": advisory} if advisory else {}),
+                )
+            )
         elif op == "refine":
             if phase != "deepen":
                 raise ValueError(f"Only a track in deepen phase can be refined (track {key} is {phase}).")
@@ -331,13 +358,25 @@ def verdict(
                 and track.get("bridge_status") in ("plausible", "verified")
             )
             next_stall = 0 if bridge_progressed else int(track.get("stall_count") or 0) + 1
-            if next_stall >= limits["max_stalls"]:
-                raise ValueError(
-                    f"Track {key} has completed {limits['max_stalls']} consecutive deepen cycles without bridge progress. "
-                    f"You must pivot to a structurally different approach or retire {key} (or have Teacher update its bridge first)."
-                )
             updated["stall_count"] = next_stall
             updated["cycle_start"] = now
+            if next_stall >= limits["max_stalls"]:
+                advisory = (
+                    f"Sensory advisory: {key} has now refined {next_stall} consecutive deepen cycles "
+                    "without bridge progress. Raised peer-immunity tension for Methodologist / independent review."
+                )
+                tension_event = dict(
+                    event="track_tension",
+                    kind="stalled_deepen",
+                    track=key,
+                    title=updated["title"],
+                    stall_count=next_stall,
+                    max_stalls=limits["max_stalls"],
+                    bridge_status=updated.get("bridge_status", "untested"),
+                    actor=actor,
+                    reason=note,
+                    change=advisory,
+                )
             history.append(
                 dict(
                     ts=now,
@@ -347,6 +386,7 @@ def verdict(
                     stall_count=next_stall,
                     refs=parsed_refs,
                     note=note,
+                    **({"advisory": advisory} if advisory else {}),
                 )
             )
         elif op == "retire":
@@ -393,7 +433,15 @@ def verdict(
         updated["history"] = history[-30:]
         updated["updated"] = now
         db.write(base, "tracks/" + key, updated)
-        return updated
+    if tension_event:
+        sig_id = "signals/" + db.key("track-tension", key, tension_event["kind"], updated.get("stall_count", 0), int(now))
+        db.write(
+            base,
+            sig_id,
+            dict(id=sig_id, source=f"track/{key}", target="methodologist", created=now, material=tension_event),
+        )
+        db.wake(base, tension_event)
+    return dict(updated, **({"advisory": advisory} if advisory else {}))
 
 
 def _job_tracks(job: dict, q_by_id: dict[str, str], q_by_key: dict[str, str]) -> set[str]:
@@ -458,14 +506,32 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
             int(t.get("deepen_budget") or DEFAULT_DEEPEN_BUDGET) if phase == "deepen" else 0
         )
         over_budget = phase in ("probe", "deepen") and budget > 0 and used_cycle >= budget
-        sampling_blocked = phase in ("frozen", "retired") or over_budget
-        block_reason = ""
-        if phase == "frozen":
-            block_reason = "bridge refuted (frozen)"
-        elif phase == "retired":
-            block_reason = "retired"
+        stalled = int(t.get("stall_count") or 0) >= max_stalls and phase == "deepen"
+        untested_deepen = phase == "deepen" and t.get("bridge_status", "untested") not in ("plausible", "verified")
+        sampling_blocked = phase == "retired"
+        tension = ""
+        tension_note = ""
+        sampling_weight = 1.0
+        if phase == "retired":
+            tension = "retired"
+            tension_note = "retired"
+            sampling_weight = 0.0
+        elif phase == "frozen":
+            tension = "bridge_refuted"
+            tension_note = "bridge refuted — open for bridge repair"
+            sampling_weight = 0.2
         elif over_budget:
-            block_reason = f"{phase} checkpoint reached ({used_cycle}/{budget})"
+            tension = "checkpoint_due"
+            tension_note = f"{phase} checkpoint reached ({used_cycle}/{budget}, bridge={t.get('bridge_status', 'untested')})"
+            sampling_weight = 0.25
+        elif stalled:
+            tension = "stalled"
+            tension_note = f"stalled ({t.get('stall_count')}/{max_stalls} deepen cycles without bridge movement)"
+            sampling_weight = 0.35
+        elif untested_deepen:
+            tension = "untested_bridge_deepening"
+            tension_note = f"deepening while bridge is {t.get('bridge_status', 'untested')}"
+            sampling_weight = 0.6
         result.append(
             dict(
                 t,
@@ -474,8 +540,12 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
                 budget=budget,
                 max_stalls=max_stalls,
                 over_budget=over_budget,
+                stalled=stalled,
                 sampling_blocked=sampling_blocked,
-                block_reason=block_reason,
+                block_reason=tension_note,
+                tension=tension,
+                tension_note=tension_note,
+                sampling_weight=sampling_weight,
                 open_questions=open_q_counts.get(tid, 0),
             )
         )
@@ -483,8 +553,22 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
 
 
 def sampling_blocked_tracks(out, cfg=None, jobs=None, questions=None) -> dict[str, str]:
-    """Map of track ID -> block_reason for every track barred from background peer sampling."""
+    """Map of track ID -> reason for retired tracks excluded from background peer sampling."""
     return {v["id"]: v["block_reason"] for v in views(out, cfg=cfg, jobs=jobs, questions=questions) if v["sampling_blocked"]}
+
+
+def sampling_advisories(out, cfg=None, jobs=None, questions=None) -> dict[str, dict]:
+    """Per-track sampling weight and sensory tension annotation for organic peer sampling."""
+    return {
+        v["id"]: dict(
+            weight=v["sampling_weight"],
+            tension=v["tension"],
+            note=v["tension_note"],
+            phase=v["phase"],
+            bridge_status=v.get("bridge_status", "untested"),
+        )
+        for v in views(out, cfg=cfg, jobs=jobs, questions=questions)
+    }
 
 
 def check_checkpoints(out, cfg=None, jobs=None, questions=None) -> list[dict]:
@@ -512,10 +596,10 @@ def check_checkpoints(out, cfg=None, jobs=None, questions=None) -> list[dict]:
                 stall_count=v.get("stall_count", 0),
                 bridge_status=v.get("bridge_status", "untested"),
                 change=(
-                    f"Track {v['id']} ({v['title']}) reached its {v['phase']} checkpoint "
+                    f"Track {v['id']} ({v['title']}) reached its {v['phase']} sensory checkpoint "
                     f"({v['used_cycle']}/{v['budget']}, bridge={v.get('bridge_status')}, stalls={v.get('stall_count', 0)}). "
-                    "Background peer sampling is paused on this track until Orchestrator issues a track verdict "
-                    "(promote, refine, pivot, or retire)."
+                    "Peer sampling is down-weighted and annotated with this tension; consider reviewing bridge health "
+                    "or issuing a track verdict (promote, refine, pivot, or retire)."
                 ),
             ),
         )
@@ -536,6 +620,10 @@ def telemetry(out, cfg=None, jobs=None, questions=None) -> list[dict]:
             used_total=v["used_total"],
             stall_count=v.get("stall_count", 0),
             over_budget=v["over_budget"],
+            stalled=v.get("stalled", False),
+            tension=v.get("tension", ""),
+            tension_note=v.get("tension_note", ""),
+            sampling_weight=v.get("sampling_weight", 1.0),
             sampling_blocked=v["sampling_blocked"],
             open_questions=v["open_questions"],
         )
@@ -555,9 +643,11 @@ def render_markdown(out, cfg=None, jobs=None, questions=None) -> str:
         for v in active:
             flags = []
             if v["phase"] == "frozen":
-                flags.append("FROZEN: bridge refuted")
+                flags.append("BRIDGE REFUTED — needs bridge repair or retirement")
             elif v["over_budget"]:
-                flags.append(f"CHECKPOINT {v['used_cycle']}/{v['budget']}: Orchestrator verdict required")
+                flags.append(f"CHECKPOINT {v['used_cycle']}/{v['budget']} (down-weighted)")
+            if v.get("tension") == "untested_bridge_deepening":
+                flags.append(f"UNTESTED BRIDGE IN DEEPEN ({v['bridge_status']})")
             if v.get("stall_count"):
                 flags.append(f"stalls {v['stall_count']}/{v['max_stalls']}")
             badge = f" [{' · '.join(flags)}]" if flags else ""

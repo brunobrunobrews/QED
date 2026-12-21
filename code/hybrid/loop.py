@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+import re
 import time
 
 from shared import agent_runner
@@ -82,7 +83,7 @@ def launch_child(out, cfg, row):
             mode="tight",
             success="Verified proof of this statement",
         )
-    child = projects.propose(out, row["actor"], dict(data, _origin=row["id"]))
+    child = projects.propose(out, row["actor"], dict(data, _origin=row["id"]), cfg=cfg)
     rid = child["id"]
     family_chair.authority(out)
     with sp.lock(out):
@@ -136,6 +137,79 @@ def launch_child(out, cfg, row):
         )
     db.post(out, row["actor"], "Opened " + child["step"] + " · " + child["theorem"], row["id"])
     return rid
+
+
+_RAW_ERROR_PREFIX = re.compile(
+    r"^(?:\[(?:Error|Provider error|CLI error)[^\]]*\]|Traceback \(most recent call last\):|(?:Provider|CLI) error:)",
+    re.I,
+)
+DEFAULT_CIRCUIT_BREAKER_FAILURES = 3
+
+
+def circuit_breaker_limit(cfg=None) -> int:
+    raw = ((cfg or {}).get("network") or {}).get("circuit_breaker_failures", DEFAULT_CIRCUIT_BREAKER_FAILURES)
+    return raw if type(raw) is int and raw >= 0 else DEFAULT_CIRCUIT_BREAKER_FAILURES
+
+
+def validate_turn_output(raw_text: str, plain: str, blocks: list, row: dict) -> str:
+    """Return an error reason if a completed turn reply is empty or a raw error stub, else ''."""
+    if blocks:
+        return ""
+    stripped = (raw_text or "").strip()
+    if not stripped or not (plain or "").strip():
+        return "Empty agent reply; produce a substantive answer or a qed command."
+    text = plain.strip()
+    if _RAW_ERROR_PREFIX.match(text) and len(text.splitlines()) <= 6:
+        return "Raw error string returned instead of a research reply: " + text[:180]
+    return ""
+
+
+def record_circuit_outcome(out, cfg, row) -> dict:
+    """Track consecutive failures per seat and trip a circuit breaker after N failures."""
+    if row.get("role") == "strategist" or row.get("kind") not in ("turn", "investigation"):
+        return {}
+    state = row.get("state")
+    if state not in ("done", "failed"):
+        return {}
+    seat = row.get("seat") or row.get("target")
+    if not seat:
+        return {}
+    limit = circuit_breaker_limit(cfg)
+    tripped = False
+    entry = {}
+    with db.lock(out):
+        circuit = dict(db.read(out, "circuit") or {})
+        prev = dict(circuit.get(seat) or {})
+        if state == "done" and not row.get("declined"):
+            if prev.get("failures") or prev.get("open"):
+                entry = dict(failures=0, open=False, last_error="", updated=time.time())
+                circuit[seat] = entry
+                db.write(out, "circuit", circuit)
+        elif state == "failed":
+            failures = int(prev.get("failures", 0)) + 1
+            was_open = bool(prev.get("open"))
+            is_open = bool(limit > 0 and failures >= limit)
+            err = str(row.get("result") or "Execution failed")[:300]
+            entry = dict(failures=failures, open=is_open, last_error=err, updated=time.time())
+            circuit[seat] = entry
+            db.write(out, "circuit", circuit)
+            tripped = is_open and not was_open
+    if tripped:
+        msg = (
+            f"Circuit breaker tripped for {seat} after {entry['failures']} consecutive failures. "
+            f"Autonomous offers to this seat are paused until resolved. Last error: {entry['last_error']}"
+        )
+        board.post(
+            out,
+            "orchestrator",
+            msg,
+            to=["strategist"],
+            type="escalation",
+            parse_mentions=False,
+            context=dict(circuit_breaker=seat, chair_dispatch="circuit/" + row["id"]),
+        )
+        db.wake(out, dict(event="circuit_breaker", seat=seat, failures=entry["failures"], error=entry["last_error"]))
+    return entry
 
 
 async def turn(out, cfg, tracker, row):
@@ -237,6 +311,11 @@ async def turn(out, cfg, tracker, row):
     if row["role"] == "strategist" and not blocks:
         responses.append(dict(error="A sitting requires a qed action fence."))
         follow = True
+    elif not row.get("pause"):
+        invalid_reason = validate_turn_output(cached["text"], plain, blocks, row)
+        if invalid_reason:
+            responses.append(dict(error=invalid_reason))
+            follow = True
     if not any("error" in r for r in responses):
         row["errors"] = 0
     message = data.get("message")
@@ -259,8 +338,9 @@ async def turn(out, cfg, tracker, row):
         row.update(state="ready", answers=responses)
         if any("error" in r for r in responses):
             row["errors"] = row.get("errors", 0) + 1
-            if row["errors"] >= 3:
-                row.update(state="failed", result="Repeated unreadable command. " + str(responses[-1]))
+            limit = circuit_breaker_limit(cfg) or DEFAULT_CIRCUIT_BREAKER_FAILURES
+            if row["errors"] >= limit:
+                row.update(state="failed", result="Repeated unreadable or empty turn. " + str(responses[-1]))
                 if row["role"] == "strategist":
                     row["pause"] = row["result"]
         return
@@ -531,6 +611,7 @@ async def run_one(out, cfg, tracker, prompts, opts, pipeline, row):
                 db.wake(out, dict(execution=row["id"], result=row.get("result")))
         row["served"] = time.time()
         db.save(out, row)
+        record_circuit_outcome(out, cfg, row)
         deliver_saved_review(out, row)
         journal(out, row, verified=row.get("verified", ""))
     return row
@@ -732,12 +813,14 @@ async def supervise(out, cfg, tracker, prompts, opts, pipeline, survey=None):
 
 
 async def ask(out, cfg, tracker, role, call_name, prompt, task, *, row=None, **activity):
-    """Every engine agent call. Workers get a live mailbox; Hybrid coordinators run tool-free."""
+    """Every engine agent call. Workers get an owned scratch workspace + live mailbox; coordinators run tool-free."""
     mode = settings.research_mode(cfg)
+    coordinator = bool(row and mode == "hybrid" and role in kernel.COORDINATOR_HANDLES)
+    work_dir = db.worker_workspace(out, row) if (row and not coordinator) else out
     params = dict(
         agent_role_cfg=seminar.model(cfg, role),
         config=cfg,
-        working_dir=out,
+        working_dir=work_dir,
         prompt=prompt,
         tracker=tracker,
         call_name=call_name,
@@ -745,7 +828,6 @@ async def ask(out, cfg, tracker, role, call_name, prompt, task, *, row=None, **a
     )
     if level := wakes.effort_reading(row):
         activity["watch_level"] = level
-    coordinator = bool(row and mode == "hybrid" and role in kernel.COORDINATOR_HANDLES)
     if coordinator:
         params["agent_role_cfg"] = dict(params["agent_role_cfg"], tools=[], permission_mode="plan")
     with agent_runner.activity(handle=role, mode=mode, task=task, **activity):

@@ -194,6 +194,7 @@ decomposition:
   # a child proof. HITL always requires a separate approval for each child.
   subprojects:
     enabled: true
+    max_depth: 2            # cap recursive child-project nesting (0 disables)
 
   # Retry limits
   # Defaults from the QED paper. Successful runs there used at most

@@ -69,8 +69,9 @@ def from_assignment(out, order, actor):
     return row
 
 
-def propose(out, actor, data, route="", *, promotion=False):
+def propose(out, actor, data, route="", *, promotion=False, cfg=None):
     """One record per exact objective and assumptions. No workspace or provider call."""
+    sp.check_depth(out, cfg)
     question = text(data, "question")
     context = text(data, "context", 16000)
     success = text(data, "success")

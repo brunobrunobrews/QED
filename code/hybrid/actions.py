@@ -250,8 +250,10 @@ def _execute_track(out, cfg, row, d, source):
         raise ValueError("Use track open, track bridge, track verdict, or track assign.")
     sub = args[0].lower()
     if sub == "open":
-        if role != "strategist":
-            raise ValueError("Only the Orchestrator can open a new track.")
+        from shared import provider_sessions
+
+        if role in provider_sessions.INDEPENDENT:
+            raise ValueError("Isolated reviewers cannot open research tracks.")
         return track_store.open_track(
             out,
             actor,
@@ -442,6 +444,8 @@ async def execute(out,cfg,row,verb,d,source):
     if verb in cmd.RECORD:
         if verb=="observe":
             method_observations.record(out,actor,body,source)
+            if re.search(r"\b(?:state\.md|state_of_proof|stale state|outdated state)\b", body or "", re.I):
+                question_queue.flag_state_stale(out, actor, body)
         else:
             if verb=="checkpoint":
                 pages=[p for p in db.rows(out,"pages") if p["seat"]==row["seat"]]

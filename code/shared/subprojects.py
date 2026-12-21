@@ -299,6 +299,39 @@ def canonical(text):
     return " ".join(text.replace("\\begin{theorem}", "").replace("\\end{theorem}", "").split()).rstrip(".")
 
 
+DEFAULT_MAX_DEPTH = 2
+
+
+def max_depth(root, cfg=None) -> int:
+    """Maximum subproject nesting depth (0 disables)."""
+    decomp = (cfg or {}).get("decomposition") or {}
+    sub = decomp.get("subprojects") or {}
+    res = decomp.get("research") or {}
+    raw = sub.get("max_depth", res.get("max_subproject_depth", DEFAULT_MAX_DEPTH))
+    if type(raw) is int and raw >= 0:
+        return raw
+    return DEFAULT_MAX_DEPTH
+
+
+def depth(root) -> int:
+    """Current nesting depth of ``root`` (0 for a root project, 1 for its child, etc.)."""
+    orig = origin(root)
+    if not orig:
+        return 0
+    ancestors = orig.get("ancestors")
+    return max(1, len(ancestors)) if isinstance(ancestors, list) else 1
+
+
+def check_depth(root, cfg=None) -> None:
+    """Enforce hard subproject nesting depth cap."""
+    limit = max_depth(root, cfg)
+    if limit > 0 and depth(root) >= limit:
+        raise ValueError(
+            f"Subproject nesting depth limit ({limit}) reached. "
+            "Investigate or prove this step inside the current project."
+        )
+
+
 def lineage(root):
     """Hashes only. Never follow an arbitrary parent path from the model workspace."""
     goal = canonical(read(Path(root, "problem.tex")))
@@ -308,6 +341,7 @@ def lineage(root):
 def propose(root, cfg, actor, payload, *, expected=None, direct=False, review=False, parent_pid=None, defer=False, funding=None):
     if actor != "strategist" or not enabled(root, cfg):
         raise ValueError("Only the Orchestrator (@orchestrator) in a tight-mode parent can request a subproject.")
+    check_depth(root, cfg)
     if not isinstance(payload, dict) or not all(isinstance(v, str) for v in payload.values()):
         raise ValueError("Expected a JSON object with text fields.")
     theorem = payload.get("theorem", "").strip()

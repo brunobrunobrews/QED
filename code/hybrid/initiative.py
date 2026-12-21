@@ -279,10 +279,33 @@ def sample(options,rng,size=4):
     chosen=[]
     while groups and len(chosen)<size:
         keys=list(groups)
-        rng.shuffle(keys)
-        for key in keys:
+        weights=[max(0.05, max(float(item.get("track_weight", 1.0)) for item in groups[k])) for k in keys]
+        ordered=[]
+        pool_keys=list(keys)
+        pool_weights=list(weights)
+        while pool_keys:
+            total=sum(pool_weights)
+            pick=rng.random()*total
+            acc=0.0
+            idx=0
+            for idx,w in enumerate(pool_weights):
+                acc+=w
+                if pick<=acc:
+                    break
+            ordered.append(pool_keys.pop(idx))
+            pool_weights.pop(idx)
+        for key in ordered:
             group=groups[key]
-            chosen.append(group.pop(rng.randrange(len(group))))
+            item_weights=[max(0.05, float(item.get("track_weight", 1.0))) for item in group]
+            total=sum(item_weights)
+            pick=rng.random()*total
+            acc=0.0
+            idx=0
+            for idx,w in enumerate(item_weights):
+                acc+=w
+                if pick<=acc:
+                    break
+            chosen.append(group.pop(idx))
             if not group:
                 del groups[key]
             if len(chosen)==size:
@@ -340,7 +363,8 @@ def idle_people(out,cfg,jobs):
         role,addr=x["role"],x["address"]
         if (role in SERVICE or role not in board.ROLES or provider_sessions.independent(addr)
                 or role in provider_sessions.INDEPENDENT or addr in busy or role in busy
-                or x.get("historical") or x.get("scope")):
+                or x.get("historical") or x.get("scope")
+                or db.circuit_open(out, x.get("seat") or addr)):
             continue
         if role.startswith("strategist_") and int(role[-1])>count:
             continue
@@ -402,9 +426,17 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
     if eligible and free<=priority+len(eligible) and not rng.choice([True,False]):
         return
     track_store.check_checkpoints(out, cfg=cfg, jobs=jobs)
-    blocked_tracks = track_store.sampling_blocked_tracks(out, cfg=cfg, jobs=jobs)
-    pool=[q for q in available(catalogue(out,messages),jobs,network_events.records(out))
-          if not q.get("track") or q.get("track") not in blocked_tracks]
+    advisories = track_store.sampling_advisories(out, cfg=cfg, jobs=jobs)
+    retired_tracks = {tid for tid, info in advisories.items() if info["weight"] <= 0.0}
+    pool=[]
+    for q in available(catalogue(out,messages),jobs,network_events.records(out)):
+        tid = q.get("track") or ""
+        if tid and tid in retired_tracks:
+            continue
+        info = advisories.get(tid) if tid else None
+        if info:
+            q = dict(q, track_weight=info["weight"], track_tension=info["note"] if info["tension"] else "")
+        pool.append(q)
     challenges=[q for q in pool if "adversarial" in q["shortlist"] and "adversarial" not in q["declined"]]
     if (challenges and settings.research(cfg,out)["adversarial"]
             and not any(j["target"]=="adversarial" and j["state"] not in db.FINAL for j in jobs)):
@@ -498,7 +530,10 @@ def revalidate(out,job,messages):
 
 
 def description(choices):
+    def _line(n, x):
+        tag = f" [{x['track']} · {x['track_tension']}]" if x.get("track") and x.get("track_tension") else (f" [{x['track']}]" if x.get("track") else "")
+        return f"Q{n} " + x["source"] + tag + " · " + x["question"]
     return ("What can you establish now about one or more of these open questions? "
             "Investigate directly, report a concrete result or obstacle, or PASS.\n")+"\n".join(
-        f"Q{n} "+x["source"]+" · "+x["question"] for n,x in enumerate(choices,1))
+        _line(n, x) for n, x in enumerate(choices, 1))
 

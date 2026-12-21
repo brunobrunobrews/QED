@@ -230,16 +230,19 @@ def parse_gemini_result(result, tracker=None, call_name="", model="", elapsed=0.
             data = {"status": "SUCCESS", "response": "".join(deltas), "usage": last_usage or {}}
 
     input_tokens = output_tokens = 0
-    if tracker and isinstance(data, dict):
+    if isinstance(data, dict):
         if "usage" in data:  # Antigravity includes thinking tokens in output_tokens.
             usage = data.get("usage") or {}
-            input_tokens = usage.get("input_tokens", 0)
-            output_tokens = usage.get("output_tokens", 0)
+            input_tokens = int(usage.get("input_tokens") or 0)
+            output_tokens = int(usage.get("output_tokens") or 0)
         else:
             for stats in data.get("stats", {}).get("models", {}).values():
                 tokens = stats.get("tokens", {})
-                input_tokens += tokens.get("input", 0)
-                output_tokens += tokens.get("candidates", 0) + tokens.get("thoughts", 0)
+                input_tokens += int(tokens.get("input") or 0)
+                output_tokens += int(tokens.get("candidates") or 0) + int(tokens.get("thoughts") or 0)
+    active_turn = sessions.CURRENT.get()
+    if active_turn and (input_tokens or output_tokens):
+        active_turn.record_usage(context_tokens=input_tokens, total_tokens=input_tokens + output_tokens)
     if tracker:
         tracker.record(call_name or "gemini", input_tokens, output_tokens, elapsed,
                        provider="gemini", model=model)
