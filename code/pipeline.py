@@ -680,11 +680,11 @@ async def main():
 
     claude_cfg = config.get("claude", {})
     prover_mode = str((config.get("prover") or {}).get("mode", "tight")).strip().lower()
-    if prover_mode == "decomposition":
+    if prover_mode in ("decomposition", "hybrid"):  # Hybrid runs on the Tight prover configuration.
         prover_mode = "tight"
 
     if prover_mode not in ("tight", "loose"):
-        print(f"ERROR: prover.mode must be 'tight' (or 'decomposition') or 'loose' (got: {prover_mode!r}).")
+        print(f"ERROR: prover.mode must be 'hybrid', 'tight' (or 'decomposition') or 'loose' (got: {prover_mode!r}).")
         sys.exit(1)
 
     problem_file = os.path.abspath(args.input)

@@ -311,9 +311,9 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
 
     prover_cfg = config.get("prover", {})
     prover_mode = str(prover_cfg.get("mode", "tight")).strip().lower()
-    check("prover.mode valid ('tight', 'decomposition', or 'loose')",
-          prover_mode in ("tight", "decomposition", "loose"),
-          f"Expected 'tight', 'decomposition', or 'loose'; got: {prover_mode}")
+    check("prover.mode valid ('hybrid', 'tight', 'decomposition', or 'loose')",
+          prover_mode in ("hybrid", "tight", "decomposition", "loose"),
+          f"Expected 'hybrid', 'tight', 'decomposition', or 'loose'; got: {prover_mode}")
 
     print("\n=== Test 5b: Prover config validation ===")
     decomp_cfg = config.get("decomposition", {})

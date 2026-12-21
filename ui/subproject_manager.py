@@ -350,7 +350,7 @@ def current_strategy(root, head):
 
 
 def steering_controls(root, cfg):
-    if not ((cfg.get("prover") or {}).get("mode", "tight") in ("tight", "decomposition")
+    if not ((cfg.get("prover") or {}).get("mode", "tight") in ("hybrid", "tight", "decomposition")
             and (cfg.get("decomposition", {}).get("strategist") or {}).get("enabled")
             and Path(root, "strategies/status.json").is_file()):
         return None

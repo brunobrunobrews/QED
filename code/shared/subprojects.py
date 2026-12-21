@@ -88,7 +88,7 @@ def research_enabled(root, cfg):
 def enabled(root, cfg):
     if Path(root, "subproject_origin.json").is_file() and not origin(root):
         return False
-    return ((cfg.get("prover") or {}).get("mode", "tight") in ("tight", "decomposition")
+    return ((cfg.get("prover") or {}).get("mode", "tight") in ("hybrid", "tight", "decomposition")
             and ((cfg.get("decomposition") or {}).get("subprojects") or {}).get("enabled", True))
 
 
