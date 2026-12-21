@@ -113,6 +113,69 @@ async def api_institution(request: Request) -> JSONResponse:
     cfg=_s().projects.config(out)
     try:
         async with _s()._launch_lock(out):
+            if body.get("action")=="reset-circuit":
+                seat = str(body.get("seat") or "").strip()
+                if not seat:
+                    raise ValueError("Supply a seat to reset.")
+                with hybrid_store.lock(out):
+                    circuit = dict(hybrid_store.read(out, "circuit") or {})
+                    circuit[seat] = dict(failures=0, open=False, last_error="", updated=time.time())
+                    hybrid_store.write(out, "circuit", circuit)
+                return JSONResponse({"ok": True, "seat": seat})
+            if body.get("action")=="flag-state-stale":
+                from store import questions as question_queue
+                reason = str(body.get("reason") or "Flagged stale by operator").strip()
+                field = question_queue.flag_state_stale(out, "human", reason)
+                return JSONResponse({"ok": True, "field": field})
+            if body.get("action")=="workspace-file":
+                seat_dir = str(body.get("workspace") or "").strip()
+                rel_path = str(body.get("path") or "").strip()
+                if not seat_dir or not rel_path or "/" in seat_dir or "\\" in seat_dir or ".." in seat_dir:
+                    raise ValueError("Invalid workspace path.")
+                base = (hybrid_store.folder(out) / "workspaces" / seat_dir).resolve()
+                target = (base / rel_path).resolve()
+                if not target.is_relative_to(base) or not target.is_file() or target.is_symlink():
+                    raise ValueError("Workspace file not found.")
+                content = target.read_text("utf-8", errors="replace")
+                return JSONResponse({"path": rel_path, "content": content[:65536], "truncated": len(content) > 65536})
+            if body.get("action")=="track-action":
+                from store import tracks as track_store
+                sub = str(body.get("sub") or "").strip().lower()
+                if sub == "open":
+                    entry = track_store.open_track(
+                        out,
+                        "human",
+                        title=str(body.get("title") or ""),
+                        target=str(body.get("target") or ""),
+                        bridge=str(body.get("bridge") or ""),
+                        kill_condition=str(body.get("kill") or ""),
+                        cfg=cfg,
+                        source="human",
+                    )
+                    return JSONResponse({"ok": True, "track": entry})
+                if sub == "retire":
+                    entry = track_store.verdict(
+                        out,
+                        "human",
+                        "strategist",
+                        str(body.get("tid") or ""),
+                        "retire",
+                        reason=str(body.get("reason") or "Retired by director"),
+                        cfg=cfg,
+                    )
+                    return JSONResponse({"ok": True, "track": entry})
+                if sub == "bridge":
+                    entry = track_store.update_bridge(
+                        out,
+                        "human",
+                        "strategist",
+                        str(body.get("tid") or ""),
+                        status=str(body.get("status") or ""),
+                        bridge_text=str(body.get("bridge") or ""),
+                        reason=str(body.get("reason") or "Updated by director"),
+                    )
+                    return JSONResponse({"ok": True, "track": entry})
+                raise ValueError("Choose track-action sub: open, bridge, or retire.")
             if body.get("action")=="personal-listener":
                 from hybrid import events as network_events
                 from hybrid import commands as hybrid_commands

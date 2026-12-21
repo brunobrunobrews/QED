@@ -408,3 +408,114 @@
   flex-wrap: wrap;
   font-size: 0.82rem;
 }
+
+.rm-field-strip {
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.72rem;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem 0.85rem;
+}
+
+.rm-field-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.rm-state-drawer {
+  width: 100%;
+  margin-top: 0.35rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.6rem;
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+  max-height: 22rem;
+  overflow: auto;
+  font-size: 0.82rem;
+}
+
+.rm-circuit-banner {
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.72rem;
+  background: rgba(255, 107, 107, 0.1);
+  border: 1px solid rgba(255, 107, 107, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+}
+
+.rm-new-track {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem;
+  border-radius: 0.72rem;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.rm-witness-box {
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.68rem;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.rm-witness-box summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-family: var(--font-ui);
+  color: var(--text-secondary);
+}
+
+.rm-witness-box pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.5rem;
+  padding: 0.6rem;
+  max-height: 16rem;
+  overflow: auto;
+  font: 0.75rem/1.5 var(--font-mono);
+  margin: 0.35rem 0 0;
+  user-select: text;
+}
+
+.rm-ws-files {
+  margin-top: 0.35rem;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.rm-ws-files summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+
+.rm-papers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.rm-paper-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.62rem;
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+}

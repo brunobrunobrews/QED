@@ -288,9 +288,10 @@ def curate(out, actor: str, role: str, target: str, status: str, ref: str = "", 
     )
     if not match:
         raise ValueError(f"Unknown question {target}. Use questions to inspect open IDs.")
-    authority = role in ("teacher", "strategist") or actor == match.get("author")
-    if not authority:
-        raise ValueError("Only the Teacher, Orchestrator, or question author can set a disposition directly.")
+    from shared import provider_sessions
+
+    if role in provider_sessions.INDEPENDENT:
+        raise ValueError("Isolated reviewers cannot set question dispositions.")
     ref_clean = ref.strip()
     support_revs = {}
     if status == "duplicate":
@@ -311,6 +312,13 @@ def curate(out, actor: str, role: str, target: str, status: str, ref: str = "", 
             item = bank.get(out, lid)
             if item and item.get("status") == "verified":
                 support_revs[lid] = evidence.revision(item)
+    # Any non-referee colleague may resolve/supersede a question when backed by a verified Bank lemma.
+    verified_settlement = status in ("resolved", "superseded") and bool(support_revs)
+    authority = role in ("teacher", "strategist") or actor == match.get("author") or verified_settlement
+    if not authority:
+        raise ValueError(
+            "Only the Teacher, Orchestrator, question author, or any colleague citing a verified Bank ID can set this disposition."
+        )
     updated = dict(
         match,
         status=status,

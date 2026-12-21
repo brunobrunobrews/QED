@@ -137,9 +137,11 @@ def lost(message):
 
 
 class Turn:
-    def __init__(self, path, record, fingerprint, *, max_turns=0, max_context_tokens=0):
+    def __init__(self, path, record, fingerprint, *, max_turns=0, max_context_tokens=0, agent=""):
         self.path = path
         self.fingerprint = fingerprint
+        self.agent = agent or str(record.get("agent") or "")
+        self.max_context_tokens = int(max_context_tokens or 0)
         self.old = record if record.get("fingerprint") == fingerprint else {}
         self.turns = int(self.old.get("turns") or 0)
         self.context_tokens = int(self.old.get("context_tokens") or 0)
@@ -180,11 +182,13 @@ class Turn:
             self.cumulative_tokens = 0
         data = dict(
             fingerprint=self.fingerprint,
+            agent=self.agent,
             generation=self.generation,
             session=sid,
             sent=self.sent if sid else [],
             turns=self.turns,
             context_tokens=self.context_tokens if sid else 0,
+            max_context_tokens=self.max_context_tokens,
             cumulative_tokens=self.cumulative_tokens if sid else 0,
         )
         temp = self.path.with_suffix("."+uuid.uuid4().hex+".tmp")
@@ -266,6 +270,7 @@ async def conversation(name, cwd, provider, model, options, progress=None, *, ma
             fingerprint,
             max_turns=max_turns,
             max_context_tokens=max_context_tokens,
+            agent=agent,
         )
         if not turn.old:
             # Only an existing in-place Loose checkpoint predating this registry can seed it.

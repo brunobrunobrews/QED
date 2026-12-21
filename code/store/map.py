@@ -12,9 +12,108 @@ import time
 from shared import board
 from shared import lemma_bank as bank
 from store import jobs as db
+from store import questions as question_queue
 from store import records as evidence
 from store import tracks as track_store
 from shared import subprojects as sp
+
+_CHECK_RE = re.compile(
+    r"\[HARNESS-EXECUTED PYTHON CHECK — PASSED IN ISOLATED SANDBOX\]\s*```python\s*\n(.*?)\n```\s*Observed output:\s*\n(.*?)\n\[Note to blind Referee:",
+    re.S,
+)
+
+
+def _extract_check_witness(record: dict) -> dict | None:
+    ind = record.get("independent") or {}
+    ev = str(ind.get("evidence") or "")
+    if not ev or "HARNESS-EXECUTED PYTHON CHECK" not in ev:
+        return None
+    m = _CHECK_RE.search(ev)
+    if not m:
+        return None
+    return dict(code=m.group(1).strip()[:4000], output=m.group(2).strip()[:3000])
+
+
+def _cached_papers(out) -> list[dict]:
+    folder = db.folder(out) / "papers"
+    if not folder.is_dir():
+        return []
+    items = []
+    for p in sorted(folder.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True):
+        if p.is_symlink():
+            continue
+        data = sp.read_object(p)
+        if not data:
+            continue
+        text = str(data.get("text") or "")
+        items.append(
+            dict(
+                id=p.stem,
+                ref=str(data.get("ref") or data.get("arxiv_id") or data.get("url") or p.stem),
+                title=str(data.get("title") or data.get("ref") or p.stem)[:160],
+                url=str(data.get("url") or ""),
+                source_kind=str(data.get("kind") or data.get("source") or ""),
+                chars=len(text),
+                fetched=float(data.get("fetched") or data.get("ts") or p.stat().st_mtime),
+            )
+        )
+    return items[:24]
+
+
+def _worker_workspaces(out) -> dict[str, list[dict]]:
+    root = db.folder(out) / "workspaces"
+    if not root.is_dir():
+        return {}
+    result: dict[str, list[dict]] = {}
+    for d in sorted(root.iterdir()):
+        if d.is_symlink() or not d.is_dir():
+            continue
+        files = []
+        for f in sorted(d.rglob("*")):
+            if f.is_symlink() or not f.is_file():
+                continue
+            rel = f.relative_to(d).as_posix()
+            if rel.startswith(".") or "/__pycache__/" in ("/" + rel):
+                continue
+            try:
+                st = f.stat()
+                files.append(dict(path=rel, size=st.st_size, mtime=st.st_mtime))
+            except OSError:
+                continue
+        if files:
+            files.sort(key=lambda x: x["mtime"], reverse=True)
+            result[d.name] = files[:12]
+    return result
+
+
+def _session_contexts(out) -> dict[str, dict]:
+    root = Path(out, "research", "provider-sessions")
+    if not root.is_dir():
+        return {}
+    contexts: dict[str, dict] = {}
+    for p in root.glob("*/current.json"):
+        if p.is_symlink():
+            continue
+        data = sp.read_object(p)
+        agent = str(data.get("agent") or "")
+        if not agent:
+            continue
+        # Map research/<address> (or research/<address>/<scope>) to <address> keeping largest live context.
+        parts = agent.split("/")
+        key = parts[1] if len(parts) >= 2 and parts[0] in ("research", "discussion", "board") else agent
+        ctx = int(data.get("context_tokens") or 0)
+        cap = int(data.get("max_context_tokens") or 0)
+        turns = int(data.get("turns") or 0)
+        prev = contexts.get(key)
+        if not prev or ctx >= prev["context_tokens"]:
+            contexts[key] = dict(
+                agent=agent,
+                turns=turns,
+                context_tokens=ctx,
+                max_context_tokens=cap,
+                cumulative_tokens=int(data.get("cumulative_tokens") or 0),
+            )
+    return contexts
 
 QUERIES = {"network", "what-if", "without", "affects", "requires", "gaps", "alternatives", "why", "changed", "compare"}
 
@@ -59,6 +158,7 @@ def graph(out) -> dict:
             status=r["status"],
             revision=evidence.revision(r),
             depends=r.get("depends") or [],
+            **({"check_witness": w} if (w := _extract_check_witness(r)) else {}),
         )
         for r in bank.load(str(out))
     }
@@ -81,11 +181,23 @@ def graph(out) -> dict:
 
 def topology(out, view=None) -> dict:
     review = evidence.assessment(out)
+    circuits_raw = db.read(out, "circuit") or {}
+    circuits = {
+        seat: entry
+        for seat, entry in circuits_raw.items()
+        if isinstance(entry, dict) and (entry.get("open") or int(entry.get("failures") or 0) > 0)
+    }
     data = dict(
         view or graph(out),
         roster=db.rows(out, "roster"),
         records=_network_records(out),
         tracks=track_store.views(out),
+        field_homeostasis=question_queue.curation_delta(out, {}),
+        state_markdown=question_queue.read_state(out),
+        circuits=circuits,
+        papers=_cached_papers(out),
+        workspaces=_worker_workspaces(out),
+        session_contexts=_session_contexts(out),
         acceptance=review["status"],
         assessment=review,
         work=[

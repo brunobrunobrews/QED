@@ -263,6 +263,71 @@ class HarnessSafeguardsTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(d_flag["needs_curation"])
         self.assertEqual(d_flag["stale_flags"], 1)
 
+    async def test_batch_a_and_b_organic_actions_and_topology_projections(self):
+        from hybrid import actions
+        from shared import lemma_bank as bank
+        from store import map as research_map
+        from store import questions as question_queue
+
+        # 1. Non-author researcher can resolve a question when citing a verified Bank ID
+        q = question_queue.add(self.out, "researcher_j1", "Does parity bound hold?")
+        item = bank.add(self.out, "researcher_j2", "Parity bound holds", 1, 1, 1)
+        witness_ev = (
+            "Proof text.\n\n---\n[HARNESS-EXECUTED PYTHON CHECK — PASSED IN ISOLATED SANDBOX]\n"
+            "```python\nassert 2 + 2 == 4\nprint('OK')\n```\nObserved output:\nOK\n"
+            "[Note to blind Referee: verify.]"
+        )
+        bank.independent_result(self.out, item, "VERIFIED", "Sound", witness_ev, {})
+        resolved = question_queue.curate(
+            self.out, "researcher_j2", "researcher", q["id"], "resolved", ref=item["id"], reason="Verified via L1"
+        )
+        self.assertEqual(resolved["status"], "resolved")
+
+        # 2. Any non-referee researcher can refer a lead to an existing colleague or @adversarial
+        q2 = question_queue.add(self.out, "researcher_j1", "Check boundary case n=7?")
+        db.write(self.out, "roster/" + db.key("detail_prover_j1"),
+                 dict(role="detail_prover", address="detail_prover_j1", seat="detail_prover#1", created=1))
+        res_row = dict(id="Ir", role="researcher", target="researcher_j2", seat="researcher#2", line="l1", data={})
+        verb, parsed = commands.parse(f"refer {q2['id']} @detail_prover_j1\nMatches their boundary tooling.")
+        rec, _ = await actions.execute(self.out, self.cfg, res_row, verb, parsed, "ref/1")
+        self.assertEqual(rec["address"], "detail_prover_j1")
+
+        # 3. Orchestrator end-sitting is allowed when a rank-4 voluntary peer investigation is actively running
+        vol = db.enqueue(self.out, "vol/live", "investigation", "harness", dict(question="Explore", voluntary=True),
+                         target="researcher_j2", rank=4)
+        vol.update(state="running", number=7, role="researcher", seat="researcher#2")
+        db.save(self.out, vol)
+        orch = db.enqueue(self.out, "orch/end", "turn", "orchestrator", dict(question="Check"), target="strategist")
+        orch.update(state="running", number=8, role="strategist", seat="strategist#1")
+        db.save(self.out, orch)
+        with patch("hybrid.loop.ask", new=AsyncMock(return_value="```qed\nend-sitting\n```")):
+            await engine.turn(self.out, self.cfg, None, orch)
+        self.assertEqual(orch["state"], "done")
+
+        # 4. topology() surfaces field_homeostasis, state_markdown, circuits, papers, workspaces, check_witness, session_contexts
+        question_queue.write_state(self.out, "Live state brief.")
+        ws = db.worker_workspace(self.out, res_row)
+        (ws / "check_n7.py").write_text("print(7)\n", encoding="utf8")
+        papers_dir = db.folder(self.out) / "papers"
+        papers_dir.mkdir(parents=True, exist_ok=True)
+        (papers_dir / "arxiv_2604_24021.json").write_text(
+            '{"ref": "arxiv:2604.24021", "title": "QED Paper", "url": "https://arxiv.org/abs/2604.24021", "text": "hello"}',
+            encoding="utf8",
+        )
+        with agent_runner.activity(handle="researcher", address="researcher_j2"):
+            async with sessions.conversation("turn_researcher_j2_1", str(self.out), "codex", "astra", {}) as t:
+                t.session = "sid-1"
+                t.record_usage(context_tokens=45_000, total_tokens=50_000)
+
+        topo = research_map.topology(self.out)
+        self.assertIn("field_homeostasis", topo)
+        self.assertIn("Live state brief.", topo["state_markdown"])
+        self.assertEqual(len(topo["papers"]), 1)
+        self.assertEqual(topo["papers"][0]["ref"], "arxiv:2604.24021")
+        self.assertIn("researcher_2", topo["workspaces"])
+        self.assertEqual(topo["claims"][item["id"]]["check_witness"]["output"], "OK")
+        self.assertEqual(topo["session_contexts"]["researcher_j2"]["context_tokens"], 45_000)
+
 
 if __name__ == "__main__":
     unittest.main()

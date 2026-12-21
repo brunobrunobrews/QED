@@ -381,15 +381,16 @@ async def execute(out,cfg,row,verb,d,source):
         return network.summon(out,cfg,row,d,source),True
     if verb=="refer":
         from hybrid import initiative
-        if row["role"] not in ("teacher","connector","cartographer"):
-            raise ValueError("Use invite or propose. Watchers can recommend candidates.")
+        from shared import provider_sessions
+        if row["role"] in provider_sessions.INDEPENDENT:
+            raise ValueError("Isolated reviewers cannot refer candidates.")
         if len(args)!=2 or not body:
             raise ValueError("Use refer SOURCE @ADDRESS followed by the connection.")
         target=args[1].lstrip("@")
         if target=="adversarial":
             if not settings.research(cfg,out)["adversarial"]:
                 raise ValueError("Adversarial review disabled.")
-        elif row["role"]=="cartographer" or not any(x["address"]==target for x in db.rows(out,"roster")):
+        elif not any(x["address"]==target for x in db.rows(out,"roster")):
             raise ValueError("Choose an existing colleague from who.")
         matches=[q for q in initiative.catalogue(out,board.read_all(out))
                  if args[0] in (q["source"],q["key"],q.get("qid")) or args[0].upper()==q.get("qid")]

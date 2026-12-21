@@ -12,6 +12,7 @@ interface Claim {
   status: string;
   revision?: string;
   depends: string[];
+  check_witness?: { code: string; output: string };
 }
 
 interface AdvisoryLink {
@@ -34,6 +35,7 @@ interface TrackContract {
   kill_reason?: string;
   kill_refs?: string[];
   superseded_by?: string;
+  author?: string;
   phase: string;
   used_cycle: number;
   used_total: number;
@@ -41,9 +43,35 @@ interface TrackContract {
   stall_count: number;
   max_stalls: number;
   over_budget: boolean;
+  stalled?: boolean;
   sampling_blocked: boolean;
+  sampling_weight?: number;
+  tension?: string;
+  tension_note?: string;
   block_reason?: string;
   open_questions: number;
+}
+
+interface FieldHomeostasis {
+  urgent: boolean;
+  needs_curation: boolean;
+  divergence: number;
+  reads_since_synthesis: number;
+  consumption_factor: number;
+  pressure: number;
+  threshold: number;
+  stale_flags: number;
+  track_shifts?: string[];
+}
+
+function fmtTokens(n: number): string {
+  if (!n) return '0';
+  if (n >= 1000) return `${Math.round(n / 1000)}k`;
+  return String(n);
+}
+
+function safeWorkspaceName(raw: string): string {
+  return (raw || '').replace(/[^A-Za-z0-9_.-]+/g, '_').replace(/^[._]+|[._]+$/g, '') || 'worker';
 }
 
 function trackPhaseClass(phase: string, overBudget: boolean): string {
@@ -140,6 +168,10 @@ export function ResearchMap({ project }: { project: any }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showStateMd, setShowStateMd] = useState(false);
+  const [showNewTrack, setShowNewTrack] = useState(false);
+  const [newTrack, setNewTrack] = useState({ title: '', target: '', bridge: '', kill: '' });
+  const [wsPreview, setWsPreview] = useState<{ workspace: string; path: string; content: string; truncated?: boolean } | null>(null);
 
   const map = frame ? past : live;
   const timeline: any[] = live?.timeline ?? [];
@@ -187,6 +219,7 @@ export function ResearchMap({ project }: { project: any }) {
       status: String(c.status ?? 'proposed'),
       revision: c.revision,
       depends: Array.isArray(c.depends) ? c.depends : [],
+      check_witness: c.check_witness && typeof c.check_witness === 'object' ? c.check_witness : undefined,
     }));
   }, [map?.claims]);
 
@@ -197,6 +230,17 @@ export function ResearchMap({ project }: { project: any }) {
   const tracks: TrackContract[] = Array.isArray(map?.tracks) ? map.tracks : [];
   const activeTracks = useMemo(() => tracks.filter((t) => t.phase !== 'retired'), [tracks]);
   const retiredTracks = useMemo(() => tracks.filter((t) => t.phase === 'retired'), [tracks]);
+  const fieldHomeostasis: FieldHomeostasis | null = map?.field_homeostasis ?? null;
+  const stateMarkdown: string = typeof map?.state_markdown === 'string' ? map.state_markdown : '';
+  const circuits: Record<string, { failures: number; open: boolean; last_error?: string }> = map?.circuits ?? {};
+  const trippedCircuits = useMemo(
+    () => Object.entries(circuits).filter(([, entry]) => entry?.open),
+    [circuits],
+  );
+  const papers: any[] = Array.isArray(map?.papers) ? map.papers : [];
+  const workspaces: Record<string, { path: string; size: number; mtime: number }[]> = map?.workspaces ?? {};
+  const sessionContexts: Record<string, { turns: number; context_tokens: number; max_context_tokens: number; cumulative_tokens: number }> =
+    map?.session_contexts ?? {};
 
   // Count how many claims / advisory links rely on each claim (measures centrality / bottleneck weight)
   const dependentCount = useMemo(() => {
@@ -256,12 +300,17 @@ export function ResearchMap({ project }: { project: any }) {
 
   const activeTeam = useMemo(() => {
     const seen = new Set<string>();
-    const out: { address: string; label: string; question: string; live: boolean }[] = [];
+    const seatByAddr = new Map<string, string>();
+    for (const r of roster) {
+      if (r.address && r.seat) seatByAddr.set(r.address, r.seat);
+    }
+    const out: { address: string; seat: string; label: string; question: string; live: boolean }[] = [];
     for (const w of work) {
       if (w.state === 'running' && w.target && !seen.has(w.target)) {
         seen.add(w.target);
         out.push({
           address: w.target,
+          seat: seatByAddr.get(w.target) || w.target,
           label: roleName(w.target),
           question: w.question || w.objective || 'Active investigation',
           live: true,
@@ -270,10 +319,11 @@ export function ResearchMap({ project }: { project: any }) {
     }
     for (const r of roster) {
       if (!r.address || seen.has(r.address)) continue;
-      if (out.length >= 6) break;
+      if (out.length >= 8) break;
       seen.add(r.address);
       out.push({
         address: r.address,
+        seat: r.seat || r.address,
         label: r.address === 'strategist' ? 'Orchestrator' : roleName(r.address),
         question: r.question || r.specialty || r.seat || 'Roster colleague',
         live: activeWorkByTarget.has(r.address),
@@ -346,6 +396,71 @@ export function ResearchMap({ project }: { project: any }) {
       setReason('');
     } catch (e: any) {
       setError(e.message);
+    }
+  };
+
+  const resetCircuit = async (seat: string) => {
+    try {
+      setBusy(true);
+      await institutionalAction(id, 'reset-circuit', { seat });
+      setLive(await institutionalAction(id, 'network', {}));
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const flagStateStale = async () => {
+    try {
+      setBusy(true);
+      await institutionalAction(id, 'flag-state-stale', { reason: 'Flagged stale from Research Map' });
+      setLive(await institutionalAction(id, 'network', {}));
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitNewTrack = async () => {
+    try {
+      setBusy(true);
+      setError('');
+      await institutionalAction(id, 'track-action', { sub: 'open', ...newTrack });
+      setNewTrack({ title: '', target: '', bridge: '', kill: '' });
+      setShowNewTrack(false);
+      setLive(await institutionalAction(id, 'network', {}));
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const retireTrack = async (tid: string) => {
+    const why = window.prompt(`Reason for retiring ${tid} into the Graveyard:`);
+    if (!why?.trim()) return;
+    try {
+      setBusy(true);
+      await institutionalAction(id, 'track-action', { sub: 'retire', tid, reason: why.trim() });
+      setLive(await institutionalAction(id, 'network', {}));
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openWorkspaceFile = async (workspace: string, path: string) => {
+    try {
+      setBusy(true);
+      const data = await institutionalAction(id, 'workspace-file', { workspace, path });
+      setWsPreview({ workspace, path: data.path, content: data.content, truncated: data.truncated });
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -499,6 +614,100 @@ export function ResearchMap({ project }: { project: any }) {
                     </button>
                   </div>
                 )}
+
+                {/* Symbiotic Field Homeostasis Strip (STATE.md × Teacher) */}
+                {isHybrid && fieldHomeostasis && (
+                  <div className="rm-field-strip">
+                    <div className="rm-field-meta">
+                      <span className="rm-kicker">Shared Field · STATE.md</span>
+                      <span
+                        className={`rm-pill ${
+                          fieldHomeostasis.urgent
+                            ? 'bad'
+                            : fieldHomeostasis.needs_curation
+                              ? 'warn'
+                              : 'ok'
+                        }`}
+                      >
+                        {fieldHomeostasis.urgent
+                          ? 'contradiction · urgent'
+                          : fieldHomeostasis.needs_curation
+                            ? 'refresh queued'
+                            : 'in homeostasis'}
+                      </span>
+                      <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                        D={fieldHomeostasis.divergence} × C={fieldHomeostasis.consumption_factor} ({fieldHomeostasis.reads_since_synthesis} reads) → P={fieldHomeostasis.pressure}/{fieldHomeostasis.threshold}
+                      </span>
+                      {fieldHomeostasis.stale_flags > 0 && (
+                        <span className="rm-pill warn">{fieldHomeostasis.stale_flags} stale flag{fieldHomeostasis.stale_flags === 1 ? '' : 's'}</span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                      {stateMarkdown && (
+                        <button
+                          type="button"
+                          className="rm-chip"
+                          aria-pressed={showStateMd}
+                          onClick={() => setShowStateMd((v) => !v)}
+                        >
+                          {showStateMd ? 'Hide STATE.md −' : 'Read STATE.md'}
+                        </button>
+                      )}
+                      {!frame && (
+                        <button
+                          type="button"
+                          className="rm-chip"
+                          disabled={busy}
+                          onClick={() => void flagStateStale()}
+                          title="Send a chemical staleness signal to Teacher homeostasis"
+                        >
+                          Flag stale
+                        </button>
+                      )}
+                    </div>
+                    <div className="rm-track-bar" style={{ width: '100%' }} aria-label={`Field pressure ${fieldHomeostasis.pressure} of ${fieldHomeostasis.threshold}`}>
+                      <div
+                        className={`rm-track-fill${fieldHomeostasis.urgent || fieldHomeostasis.needs_curation ? ' warn' : ''}`}
+                        style={{
+                          width: `${Math.min(100, Math.round((fieldHomeostasis.pressure / Math.max(0.1, fieldHomeostasis.threshold)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                    {showStateMd && stateMarkdown && (
+                      <div className="rm-state-drawer">
+                        <MathText text={stateMarkdown} block />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Tripped Per-Seat Failure Circuit Breakers */}
+                {trippedCircuits.length > 0 && (
+                  <div className="rm-circuit-banner" role="alert">
+                    <div>
+                      <strong>Seat circuit breaker tripped:</strong>{' '}
+                      {trippedCircuits.map(([seat, entry]) => (
+                        <span key={seat} style={{ marginRight: '0.75rem' }}>
+                          <span className="mono">{seat}</span> ({entry.failures} consecutive failures
+                          {entry.last_error ? ` — ${entry.last_error.slice(0, 90)}` : ''})
+                        </span>
+                      ))}
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                      {trippedCircuits.map(([seat]) => (
+                        <button
+                          key={seat}
+                          type="button"
+                          className="rm-chip"
+                          disabled={busy}
+                          onClick={() => void resetCircuit(seat)}
+                        >
+                          Reset {seat}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Inspected Claim Spotlight Drawer (when user clicks any lemma anywhere) */}
@@ -541,6 +750,19 @@ export function ResearchMap({ project }: { project: any }) {
                     <div className="rm-card-body" style={{ color: 'var(--text)' }}>
                       <MathText text={inspectedClaim.text} block />
                     </div>
+
+                    {inspectedClaim.check_witness && (
+                      <div className="rm-witness-box">
+                        <div className="rm-kicker" style={{ marginBottom: '0.35rem', color: 'var(--ok)' }}>
+                          Monty Sandbox Witness ✓ (executed before blind Referee review)
+                        </div>
+                        <details>
+                          <summary>Python check script ({inspectedClaim.check_witness.code.split('\n').length} lines)</summary>
+                          <pre>{inspectedClaim.check_witness.code}</pre>
+                        </details>
+                        <pre style={{ marginTop: '0.4rem' }}>{inspectedClaim.check_witness.output}</pre>
+                      </div>
+                    )}
 
                     {inspectedClaim.depends.length > 0 && (
                       <div>
@@ -613,23 +835,77 @@ export function ResearchMap({ project }: { project: any }) {
                 )}
               </AnimatePresence>
 
-              {/* Section 0: Track Contracts & Bridge Status */}
-              {tracks.length > 0 && (
+              {/* Section 0: Living Proof Tracks & Bridge Interoception */}
+              {(tracks.length > 0 || isHybrid) && (
                 <div>
                   <div className="rm-section-head">
                     <div>
-                      <div className="rm-kicker">Anti-Fixation Contracts</div>
+                      <div className="rm-kicker">Living Proof Tracks</div>
                       <h3>Active Proof Tracks ({activeTracks.length})</h3>
                     </div>
+                    {!frame && (
+                      <button
+                        type="button"
+                        className="rm-chip"
+                        aria-expanded={showNewTrack}
+                        onClick={() => setShowNewTrack((v) => !v)}
+                      >
+                        {showNewTrack ? 'Cancel' : '+ Open track'}
+                      </button>
+                    )}
                   </div>
+
+                  {showNewTrack && !frame && (
+                    <form
+                      className="rm-new-track"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void submitNewTrack();
+                      }}
+                    >
+                      <input
+                        className="rm-search"
+                        required
+                        placeholder="Track title (e.g. Discharging on degree-5 triangulation)"
+                        value={newTrack.title}
+                        onChange={(e) => setNewTrack((v) => ({ ...v, title: e.target.value }))}
+                      />
+                      <input
+                        className="rm-search"
+                        required
+                        placeholder="Target sub-theorem A"
+                        value={newTrack.target}
+                        onChange={(e) => setNewTrack((v) => ({ ...v, target: e.target.value }))}
+                      />
+                      <input
+                        className="rm-search"
+                        required
+                        placeholder="Bridge (A ⇒ Main Theorem)"
+                        value={newTrack.bridge}
+                        onChange={(e) => setNewTrack((v) => ({ ...v, bridge: e.target.value }))}
+                      />
+                      <input
+                        className="rm-search"
+                        required
+                        placeholder="Kill condition (what retires this track)"
+                        value={newTrack.kill}
+                        onChange={(e) => setNewTrack((v) => ({ ...v, kill: e.target.value }))}
+                      />
+                      <button type="submit" className="rm-chip on" disabled={busy}>
+                        Open in probe phase
+                      </button>
+                    </form>
+                  )}
+
                   {activeTracks.length > 0 && (
                     <div className="rm-cards">
                       {activeTracks.map((t) => {
                         const pct = t.budget > 0 ? Math.min(100, Math.round((t.used_cycle / t.budget) * 100)) : 0;
+                        const weight = typeof t.sampling_weight === 'number' ? t.sampling_weight : 1;
                         return (
                           <article
                             key={t.id}
-                            className={`rm-card${t.phase === 'frozen' ? ' refuted' : t.over_budget ? ' rm-card-warn' : ''}`}
+                            className={`rm-card${t.phase === 'frozen' ? ' refuted' : t.over_budget || t.stalled ? ' rm-card-warn' : ''}`}
                           >
                             <div className="rm-card-top">
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -638,7 +914,7 @@ export function ResearchMap({ project }: { project: any }) {
                                 </strong>
                                 <span className={`rm-pill ${trackPhaseClass(t.phase, t.over_budget)}`}>
                                   {t.phase === 'frozen'
-                                    ? 'frozen'
+                                    ? 'bridge refuted'
                                     : t.over_budget
                                       ? `${t.phase} · checkpoint`
                                       : t.phase}
@@ -646,18 +922,49 @@ export function ResearchMap({ project }: { project: any }) {
                                 <span className={`rm-pill ${bridgeStatusClass(t.bridge_status)}`}>
                                   bridge: {t.bridge_status}
                                 </span>
+                                {weight < 1 && weight > 0 && (
+                                  <span className="rm-pill warn" title="Down-weighted in organic peer sampling; still open for bridge repair">
+                                    weight {weight}×
+                                  </span>
+                                )}
                                 {t.stall_count > 0 && (
                                   <span className="rm-pill warn">
                                     stalls {t.stall_count}/{t.max_stalls}
                                   </span>
                                 )}
                               </div>
-                              <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                                {t.budget > 0 ? `${t.used_cycle}/${t.budget} cycle` : 'paused'} · {t.open_questions} Qs
-                              </span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                                  {t.budget > 0 ? `${t.used_cycle}/${t.budget} cycle` : 'repair'} · {t.open_questions} Qs
+                                </span>
+                                {!frame && (
+                                  <button
+                                    type="button"
+                                    className="rm-chip"
+                                    style={{ height: '1.52rem', fontSize: '0.7rem', padding: '0 0.5rem' }}
+                                    disabled={busy}
+                                    onClick={() => void retireTrack(t.id)}
+                                  >
+                                    Retire
+                                  </button>
+                                )}
+                              </div>
                             </div>
 
-                            <div className="rm-card-title">{t.title}</div>
+                            <div className="rm-card-title">
+                              {t.title}
+                              {t.author && (
+                                <span className="mono" style={{ marginLeft: '0.45rem', fontSize: '0.72rem', fontWeight: 400, color: 'var(--text-muted)' }}>
+                                  by @{publicHandle(t.author)}
+                                </span>
+                              )}
+                            </div>
+
+                            {t.tension_note && (
+                              <div className="rm-why" style={{ borderLeftColor: t.phase === 'frozen' ? 'var(--bad)' : 'var(--warn)' }}>
+                                <strong>Interoception:</strong> {t.tension_note}
+                              </div>
+                            )}
 
                             {t.budget > 0 && (
                               <div className="rm-track-bar" aria-label={`Cycle budget ${t.used_cycle} of ${t.budget}`}>
@@ -918,7 +1225,7 @@ export function ResearchMap({ project }: { project: any }) {
                 </div>
               )}
 
-              {/* Section 3: Active Team Pulse */}
+              {/* Section 3: Active Team Pulse (with context pressure, circuit breakers & scratch workspaces) */}
               {activeTeam.length > 0 && (
                 <div>
                   <div className="rm-section-head">
@@ -928,18 +1235,108 @@ export function ResearchMap({ project }: { project: any }) {
                     </div>
                   </div>
                   <div className="rm-pulse">
-                    {activeTeam.map((p) => (
-                      <div key={p.address} className="rm-person">
-                        <span className="rm-avatar">{p.label.slice(0, 1).toUpperCase()}</span>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                            <strong style={{ fontSize: '0.84rem', fontFamily: 'var(--font-ui)' }}>{p.label}</strong>
-                            {p.live && <span className="rm-pill ok">working</span>}
-                          </div>
-                          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '0.18rem', lineHeight: 1.4 }}>
-                            {headlineOf(p.question)}
+                    {activeTeam.map((p) => {
+                      const ctx = sessionContexts[p.address];
+                      const ctxPct = ctx && ctx.max_context_tokens > 0 ? Math.round((ctx.context_tokens / ctx.max_context_tokens) * 100) : 0;
+                      const breaker = circuits[p.seat] || circuits[p.address];
+                      const wsKey = safeWorkspaceName(p.seat);
+                      const wsFiles = workspaces[wsKey] || workspaces[safeWorkspaceName(p.address)] || [];
+                      return (
+                        <div key={p.address} className="rm-person">
+                          <span className="rm-avatar">{p.label.slice(0, 1).toUpperCase()}</span>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: '0.84rem', fontFamily: 'var(--font-ui)' }}>{p.label}</strong>
+                              {p.live && <span className="rm-pill ok">working</span>}
+                              {ctx && ctx.context_tokens > 0 && (
+                                <span
+                                  className={`rm-pill ${ctxPct >= 75 ? 'warn' : ''}`}
+                                  title={`Live provider context window occupancy (${ctx.turns} turns)`}
+                                >
+                                  {fmtTokens(ctx.context_tokens)}
+                                  {ctx.max_context_tokens > 0 ? `/${fmtTokens(ctx.max_context_tokens)}` : ''} ctx
+                                </span>
+                              )}
+                              {breaker?.open && (
+                                <button
+                                  type="button"
+                                  className="rm-pill bad"
+                                  disabled={busy}
+                                  onClick={() => void resetCircuit(circuits[p.seat] ? p.seat : p.address)}
+                                  title={breaker.last_error || 'Circuit breaker tripped — click to reset'}
+                                >
+                                  breaker tripped · reset
+                                </button>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '0.18rem', lineHeight: 1.4 }}>
+                              {headlineOf(p.question)}
+                            </div>
+                            {wsFiles.length > 0 && (
+                              <details className="rm-ws-files">
+                                <summary>Scratch workspace ({wsFiles.length} {wsFiles.length === 1 ? 'file' : 'files'})</summary>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: '0.3rem' }}>
+                                  {wsFiles.map((f) => (
+                                    <button
+                                      key={f.path}
+                                      type="button"
+                                      className="rm-chip"
+                                      style={{ height: '1.48rem', fontSize: '0.7rem' }}
+                                      onClick={() => void openWorkspaceFile(workspaces[wsKey] ? wsKey : safeWorkspaceName(p.address), f.path)}
+                                    >
+                                      <span className="mono">{f.path}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              </details>
+                            )}
                           </div>
                         </div>
+                      );
+                    })}
+                  </div>
+                  {wsPreview && (
+                    <div className="rm-witness-box" style={{ marginTop: '0.6rem' }}>
+                      <div className="rm-card-top">
+                        <strong className="mono" style={{ fontSize: '0.78rem', color: 'var(--accent-text)' }}>
+                          workspaces/{wsPreview.workspace}/{wsPreview.path}
+                          {wsPreview.truncated ? ' (truncated)' : ''}
+                        </strong>
+                        <button type="button" className="rm-chip" style={{ height: '1.5rem', fontSize: '0.72rem' }} onClick={() => setWsPreview(null)}>
+                          Close ×
+                        </button>
+                      </div>
+                      <pre>{wsPreview.content}</pre>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Section 4: Direct Paper Reader Cache */}
+              {papers.length > 0 && (
+                <div>
+                  <div className="rm-section-head">
+                    <div>
+                      <div className="rm-kicker">Direct Literature Cache</div>
+                      <h3>Papers Consulted ({papers.length})</h3>
+                    </div>
+                  </div>
+                  <div className="rm-papers">
+                    {papers.map((p) => (
+                      <div key={p.id} className="rm-paper-row">
+                        <span className="mono" style={{ color: 'var(--accent-text)', fontSize: '0.76rem', fontWeight: 600 }}>
+                          {p.ref}
+                        </span>
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text)', flex: 1, minWidth: 0 }}>
+                          {p.url ? (
+                            <a href={p.url} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>
+                              {p.title}
+                            </a>
+                          ) : (
+                            p.title
+                          )}
+                        </span>
+                        <span className="rm-pill">{Math.max(1, Math.round(p.chars / 1000))}k chars</span>
                       </div>
                     ))}
                   </div>

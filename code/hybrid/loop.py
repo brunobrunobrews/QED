@@ -209,6 +209,18 @@ def record_circuit_outcome(out, cfg, row) -> dict:
             context=dict(circuit_breaker=seat, chair_dispatch="circuit/" + row["id"]),
         )
         db.wake(out, dict(event="circuit_breaker", seat=seat, failures=entry["failures"], error=entry["last_error"]))
+        sig_id = "signals/" + db.key("circuit-breaker", seat, entry["failures"])
+        db.write(
+            out,
+            sig_id,
+            dict(
+                id=sig_id,
+                source="circuit/" + seat,
+                target="methodologist",
+                created=time.time(),
+                material=dict(event="circuit_breaker", seat=seat, failures=entry["failures"], error=entry["last_error"]),
+            ),
+        )
     return entry
 
 
@@ -301,7 +313,9 @@ async def turn(out, cfg, tracker, row):
         "end" in row
         and not row["end"]
         and not any(
-            r["id"] != row["id"] and r["state"] not in db.FINAL | {"parked"} and r["rank"] < 4
+            r["id"] != row["id"]
+            and r["state"] not in db.FINAL | {"parked"}
+            and (r["rank"] < 4 or r["state"] == "running")
             for r in db.current_jobs(out, cfg)
         )
     ):

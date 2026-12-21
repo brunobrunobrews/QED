@@ -387,6 +387,8 @@ def scan(out, cfg) -> None:
                 **({"changed_prerequisite": True} if delta["urgent"] else {}),
             )
             watch(out, cfg, event_key, packet, ["teacher"])
+            if delta["urgent"]:
+                batch(out, flush=True)
 
 
 # ---------------------------------------------------------------------------
