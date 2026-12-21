@@ -106,7 +106,6 @@ subagents:
 # =============================================================================
 
 hybrid:
-  immune: true                   # Organ 5: Adaptive Immune System (Danger sensing, Opsonization, Memory Antibodies)
   max_concurrent_agents: 4       # Family-wide parallel worker slot cap
   verified_wave_wake: 5          # Coalesced Allocator wake every N newly verified Bank lemmas (0 = off)
   opening_readings: true         # Independent opening survey + perspectives on fresh runs
@@ -170,7 +169,6 @@ decomposition:
 
   research:
     chair_led: false             # Legacy toggle for Hybrid (prefer prover.mode: "hybrid" above)
-    immune: true
     methodologist_auto: false
     prover_residency: true       # Tight/Loose only
     review_every: 3              # Tight only

@@ -764,7 +764,7 @@ def _quick_controls(cfg: dict, out_dir=None) -> dict:
         "max_decompositions": q.get("max_decompositions", 3),
         "auto_plan_budget": q["auto_plan_budget"],
         "lightbulb": q["lightbulb"],
-        **{k: q[k] for k in ("quota_only", "chair_led", "immune", "verified_wave_wake", "methodologist_auto", "communication_capacity", "opening_readings", "opening_peers", "methodologists", "method_watch", "method_review_every", *settings.LIVE_RESEARCH, "review_every", "seminar_chance")},
+        **{k: q[k] for k in ("quota_only", "chair_led", "verified_wave_wake", "methodologist_auto", "communication_capacity", "opening_readings", "opening_peers", "methodologists", "method_watch", "method_review_every", *settings.LIVE_RESEARCH, "review_every", "seminar_chance")},
         "plan_budget": strategies.plan_budget(out_dir, cfg),
         "quota_brakes": _s().quota_brakes.snapshot(cfg, out_dir),
         "max_revisions": q.get("max_revisions", 2),

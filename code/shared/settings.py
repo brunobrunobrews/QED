@@ -192,13 +192,8 @@ def research(config, root=None):
     hybrid = quota and live_flags.get("hybrid", raw.get("hybrid")) is True
     modes = {key: (quota or key == "adversarial") and live_flags.get(key, raw.get(key, True)) is True
              for key in RESEARCH_MODES}
-    own_research_immune = raw.get("immune") if "immune" in raw else None
-    own_hybrid_immune = ((config or {}).get("hybrid") or {}).get("immune")
-    immune_default = own_hybrid_immune if own_hybrid_immune is not None else (
-        own_research_immune if own_research_immune is not None else hyb.get("immune", modes["adversarial"])
-    )
     return dict(**modes, quota_only=quota, hybrid=hybrid,
-                immune=live_flags.get("immune", immune_default) is True,
+                immune=True,
                 prover_residency=live_flags.get("prover_residency", raw.get("prover_residency", True)) is True,
                 chair_led=is_hybrid_mode or (quota and raw.get("chair_led") is True),
                 methodologist_auto=raw.get("methodologist_auto") is True,

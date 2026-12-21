@@ -21,7 +21,6 @@ export function RunLimits({ controls, meta, refresh, query }: {
   const lightbulb = quick.lightbulb !== false;
   const all: Row[] = quick.quota_brakes?.models ?? [];
 
-  const showImmune = 'config immune adaptive antibody danger falsification counterexample verification'.includes(query);
   const showNetwork = 'network hybrid colony wave wake messenger communication capacity opening independent explorers researchers profile openai'.includes(query);
   const showMethod = 'config methodologist methodology review automatic retrospective efficiency periodic interval investigations auditor'.includes(query);
   const showTightExtras = !isHybrid && quick.harness_mode !== 'loose' && (
@@ -31,7 +30,7 @@ export function RunLimits({ controls, meta, refresh, query }: {
   const rows = 'config run limits model quota brakes weekly remaining percentage safe stop'.includes(query)
     ? all : all.filter(row => (row.key + ' ' + row.label).toLowerCase().includes(query));
 
-  if (!showImmune && !showNetwork && !showMethod && !showTightExtras && !showLooseResidency && !rows.length) return null;
+  if (!showNetwork && !showMethod && !showTightExtras && !showLooseResidency && !rows.length) return null;
 
   async function update(patch: any) {
     setBusy(true);
@@ -96,29 +95,9 @@ export function RunLimits({ controls, meta, refresh, query }: {
   return (
     <>
       {/* Card 1: Mode-Scoped Colony / Research Controls */}
-      {(showImmune || showNetwork || showMethod || showTightExtras || showLooseResidency) && (
+      {(showNetwork || showMethod || showTightExtras || showLooseResidency) && (
         <section className="sec card run-limits">
           <h3>{isHybrid ? 'Hybrid Colony Controls' : 'Research Controls'}</h3>
-
-          {isHybrid && showImmune && (
-            <div className="sw-row sub">
-              <div>
-                <strong>Adaptive Immune System (@immune)</strong>
-                <div className="fhelp">
-                  Dual-link Danger sensing across unproven track bridges and target mechanisms, Python/Monty falsification, opsonization, and persistent Memory Antibodies.
-                </div>
-              </div>
-              <div className="limit-action">
-                <b>{quick.immune !== false ? 'On' : 'Off'}</b>
-                <Switch
-                  label="Adaptive Immune System"
-                  checked={quick.immune !== false}
-                  disabled={busy}
-                  onChange={v => update({ immune: v })}
-                />
-              </div>
-            </div>
-          )}
 
           {isHybrid && showNetwork && (
             <>

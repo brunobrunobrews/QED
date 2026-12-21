@@ -485,45 +485,44 @@ def scan(out, cfg) -> None:
             watch(out, cfg, event_key, packet, ["synthesizer"])
             if delta["urgent"]:
                 batch(out, flush=True)
-        # Organ 5: Adaptive Immune System Danger Scan (Quota-leak guards #2, #3, #4, #5, #7)
-        if settings.research(cfg, out).get("immune", settings.research(cfg, out).get("adversarial", True)):
-            immune_busy = any(j["target"] == "immune" and j["state"] not in db.FINAL for j in jobs_list)
-            if not immune_busy:
-                imm_scan = immune_store.danger_scan(
-                    out, cfg, jobs=jobs_list, claims=claims, tracks=all_tracks, neo_antigens=neo_antigens
+        # Organ 5: Adaptive Immune System Danger Scan (always active in Hybrid; Quota-leak guards #2, #3, #4, #5, #7)
+        immune_busy = any(j["target"] == "immune" and j["state"] not in db.FINAL for j in jobs_list)
+        if not immune_busy:
+            imm_scan = immune_store.danger_scan(
+                out, cfg, jobs=jobs_list, claims=claims, tracks=all_tracks, neo_antigens=neo_antigens
+            )
+            candidates = imm_scan["wake_candidates"][:3]
+            if candidates:
+                # Quota-leak guard #2: dedup strictly by (target, revision, next_stage) — never float danger score!
+                sig_tuple = [(c["target"], c["revision"], c["next_stage"]) for c in candidates]
+                event_key = "immune/" + db.key(sig_tuple)
+                packet = dict(
+                    targets=[
+                        dict(
+                            target=c["target"],
+                            kind=c["kind"],
+                            title=c["title"],
+                            phase=c["phase"],
+                            revision=c["revision"],
+                            danger=c["danger"],
+                            threshold=c["threshold"],
+                            stage=c["stage"],
+                            next_stage=c["next_stage"],
+                            attack_surface=c.get("attack_surface", ""),
+                            neo_antigen=c["target"] in neo_antigens,
+                            presentations=c["presentations"],
+                            matched_antibodies=c["matched_antibodies"],
+                            opsonizations=c["opsonizations"],
+                            breakdown=c["breakdown"],
+                        )
+                        for c in candidates
+                    ],
+                    unharvested_refutations=imm_scan["unharvested_refutations"][:6],
                 )
-                candidates = imm_scan["wake_candidates"][:3]
-                if candidates:
-                    # Quota-leak guard #2: dedup strictly by (target, revision, next_stage) — never float danger score!
-                    sig_tuple = [(c["target"], c["revision"], c["next_stage"]) for c in candidates]
-                    event_key = "immune/" + db.key(sig_tuple)
-                    packet = dict(
-                        targets=[
-                            dict(
-                                target=c["target"],
-                                kind=c["kind"],
-                                title=c["title"],
-                                phase=c["phase"],
-                                revision=c["revision"],
-                                danger=c["danger"],
-                                threshold=c["threshold"],
-                                stage=c["stage"],
-                                next_stage=c["next_stage"],
-                                attack_surface=c.get("attack_surface", ""),
-                                neo_antigen=c["target"] in neo_antigens,
-                                presentations=c["presentations"],
-                                matched_antibodies=c["matched_antibodies"],
-                                opsonizations=c["opsonizations"],
-                                breakdown=c["breakdown"],
-                            )
-                            for c in candidates
-                        ],
-                        unharvested_refutations=imm_scan["unharvested_refutations"][:6],
-                    )
-                    watch(out, cfg, event_key, packet, ["immune"])
-                    immune_store.mark_wake_issued(out, sig_tuple)
-                    if any(c.get("manual_probe") for c in candidates):
-                        batch(out, flush=True)
+                watch(out, cfg, event_key, packet, ["immune"])
+                immune_store.mark_wake_issued(out, sig_tuple)
+                if any(c.get("manual_probe") for c in candidates):
+                    batch(out, flush=True)
 
 
 # ---------------------------------------------------------------------------

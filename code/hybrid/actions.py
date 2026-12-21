@@ -468,8 +468,6 @@ async def execute(out,cfg,row,verb,d,source):
             raise ValueError("Use refer SOURCE @ADDRESS followed by the connection.")
         target=args[1].lstrip("@")
         if target in ("immune", "adversarial"):
-            if not settings.research(cfg,out).get("immune", settings.research(cfg,out).get("adversarial", True)):
-                raise ValueError("Immune System organ is disabled.")
             target = "immune"
         elif not any(x["address"]==target for x in db.rows(out,"roster")):
             raise ValueError("Choose an existing colleague from who.")

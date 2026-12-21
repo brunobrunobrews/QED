@@ -858,12 +858,6 @@ def apply_quick(
             raise ValueError("Choose 0 to 50 for verified_wave_wake (0 disables).")
         cfg.setdefault("hybrid", {})["verified_wave_wake"] = wave
         cfg.setdefault("network", {})["verified_wave_wake"] = wave
-    if "immune" in chips:
-        imm = chips.pop("immune")
-        if not isinstance(imm, bool):
-            raise ValueError("Expected a switch for immune.")
-        cfg.setdefault("hybrid", {})["immune"] = imm
-        cfg.setdefault("decomposition", {}).setdefault("research", {})["immune"] = imm
     for key,minimum in (("opening_peers",0),("methodologists",1)):
         if key in chips:
             count=chips.pop(key)

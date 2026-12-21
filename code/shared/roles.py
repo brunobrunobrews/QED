@@ -57,8 +57,7 @@ def active_specialists(config):
     yield "messenger"
     if mode == "hybrid":
         yield "synthesizer"
-        if policy.get("immune", policy.get("adversarial", True)):
-            yield "immune"
+        yield "immune"
         if settings.bank(config)["independent_verify"]:
             yield "lemma_verifier"
         yield "researcher"
