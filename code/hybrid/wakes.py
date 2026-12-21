@@ -193,6 +193,13 @@ def publish(out, row, text, *, recovered=False):
         db.write(out, "insights/" + row["id"], record)
         return
     if not text or re.match(r"^PASS(?:$|[.:\s-])", text.strip(), re.I):
+        if role in ("synthesizer", "teacher") and not recovered:
+            evidence_items = (row.get("data") or {}).get("evidence") or []
+            question_queue.acknowledge_review(
+                out,
+                float(row.get("started") or row.get("created") or 0),
+                [e["delta"] for e in evidence_items if isinstance(e, dict) and isinstance(e.get("delta"), dict)],
+            )
         return
     if role == "methodologist":
         if not recovered:
@@ -397,7 +404,7 @@ def scan(out, cfg) -> None:
             )
             account = db.read(out if knowledge.independent(out) else db.root(out), "account")
             if account:
-                db.write(out if knowledge.independent(out) else db.root(out), "account", dict(account, stale=True))
+                db.write(out if knowledge.independent(out) else db.root(out), "account", dict(account, stale=True, stale_at=time.time()))
             if load_bearing:
                 db.wake(out, dict(urgent=True, changed_claim=item["id"], status=item["status"]))
         db.write(out, name, dict(revision=stamp, status=item["status"]))
@@ -818,7 +825,28 @@ def ready(out, cfg, messages, running):
                 db.write(out, "wake/" + db.key(event["event"]), dict(event, delivered=True))
             jobs_list = db.current_jobs(out, cfg)
     current = [r for r in jobs_list if r["state"] not in db.FINAL and r["state"] != "parked"]
-    # Quota-leak guard #1: Orchestrator sleeps naturally between real events; never auto-respawn on idle.
+    # Quiescent wake (Bug #6 fix + Quota Guard #1):
+    # When everything goes completely quiet (no active/ready jobs, no pending signals, no open queue work),
+    # wake the Orchestrator ONCE per new non-strategist completion signature so Hybrid can never deadlock silently
+    # AND can never spin on idle if the Orchestrator chooses not to launch new work.
+    if hybrid and state.get("serial") and not current and not running and matched and not db.read(out, "closure"):
+        pending_sigs = any(not s.get("issued") for s in db.rows(out, "signals"))
+        open_qs = question_queue.open_queue(out, messages)
+        if not pending_sigs and not open_qs:
+            non_orch_done = [
+                (j["id"], j.get("state"), j.get("finished") or j.get("served") or 0)
+                for j in jobs_list
+                if j.get("target") != "strategist" and j["state"] in db.FINAL
+            ]
+            last_non_orch_msg = max(
+                (m["id"] for m in messages if m.get("from") not in ("strategist", "orchestrator")),
+                default=0,
+            )
+            quiet_sig = db.key(len(non_orch_done), max((x[2] for x in non_orch_done), default=0), last_non_orch_msg)
+            if quiet_sig != state.get("last_quiet_sig") and (non_orch_done or last_non_orch_msg):
+                if sitting(out, "All work quiet — review frontier and decide next step"):
+                    db.write(out, "sitting", dict(db.read(out, "sitting"), last_quiet_sig=quiet_sig))
+                    jobs_list = db.current_jobs(out, cfg)
     active = [r for r in jobs_list if r["id"] in running]
     used = {r["target"] for r in active if r["target"]}
     active_lines = {r["line"] for r in active}

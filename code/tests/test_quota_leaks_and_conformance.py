@@ -2,6 +2,7 @@
 import json
 import random
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -366,6 +367,47 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         evidence.scan(self.out, cfg_imm)
         self.assertEqual(len([s for s in db.rows(self.out, "signals") if s["target"] == "immune"]), prev_imm_sigs)
         self.assertTrue(any(r["ref"] == ref_item["id"] for r in immune_store.danger_scan(self.out, cfg_imm)["unharvested_refutations"]))
+
+    async def test_quiescent_wake_once_and_immune_plausible_and_bank_stall(self):
+        from store import immune as immune_store, tracks as track_store
+
+        # Bug #6 fix: When all non-orchestrator work finishes and queue is empty, wake Orchestrator ONCE (no silent deadlock),
+        # and NEVER spin a second time if Orchestrator finishes without launching new work (Quota Guard #1).
+        done_job = db.enqueue(self.out, "fin/1", "investigation", "harness", dict(question="Done?"), target="researcher_j1")
+        done_job.update(state="done", finished=1000.0, result="Finished.")
+        db.save(self.out, done_job)
+        ready1 = list(dispatch.ready(self.out, self.cfg, board.read_all(self.out), {}))
+        self.assertEqual(len(ready1), 1)
+        self.assertEqual(ready1[0]["target"], "strategist")
+        # Mark that quiescent sitting done without spawning any new work -> MUST NOT wake again!
+        db.save(self.out, dict(ready1[0], state="done", finished=1005.0))
+        ready2 = list(dispatch.ready(self.out, self.cfg, board.read_all(self.out), {}))
+        self.assertEqual(ready2, [])
+
+        # Bug #7 fix:
+        # (a) "plausible" bridges ARE assessed by Immune (not skipped!), and
+        # (b) prose containing "unverified" MUST still count as a stalled turn (checked via Bank status, not substring!).
+        t_plaus = track_store.open_track(
+            self.out, "researcher_j1",
+            title="Cyclic 5-connected matching cover",
+            target="3-edge-coloring",
+            bridge="Matching cover recombination holds on cyclically 5-connected graphs",
+            kill_condition="Explicit 3-edge-cut obstruction",
+        )
+        track_store.update_bridge(self.out, "researcher_j1", "researcher", t_plaus["id"], status="plausible", reason="Small cases look plausible")
+        # Worker finishes with prose containing "unverified" (which contains substring "verified"!) and ZERO Bank lemmas
+        stalled_job = db.enqueue(
+            self.out, "stall/1", "investigation", "harness",
+            dict(question="Test bridge", track=t_plaus["id"]),
+            target="researcher_j2",
+        )
+        stalled_job.update(state="done", started=100.0, finished=time.time() + 5.0, result="The reduction remains unverified.")
+        db.save(self.out, stalled_job)
+        scan = immune_store.danger_scan(self.out, {**self.cfg, "network": {"immune_cooldown_s": 0}})
+        t_assess = next((a for a in scan["assessments"] if a["target"] == t_plaus["id"]), None)
+        self.assertIsNotNone(t_assess)
+        self.assertEqual(t_assess["breakdown"]["stalled_turns"], 1)
+        self.assertGreater(t_assess["danger"], 0.0)
 
 
 if __name__ == "__main__":

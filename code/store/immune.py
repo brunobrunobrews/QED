@@ -6,6 +6,7 @@ Layer 0 (store): pure on-disk state and deterministic zero-token projections.
 """
 from __future__ import annotations
 
+from datetime import datetime
 import re
 import time
 
@@ -571,9 +572,41 @@ def danger_scan(
             )
         )
 
-    # 1. Eligible Track Bridges (untested in probe/deepen)
+    # Index verified Bank claims with their timestamps/authors so stall detection uses real Bank state (never prose substring matching).
+    verified_claims = [c for c in all_claims if c.get("status") == "verified"]
+
+    def _claim_ts(c: dict) -> float:
+        for k in ("verified_at", "updated", "created", "ts"):
+            val = c.get(k)
+            if isinstance(val, (int, float)) and val > 0:
+                return float(val)
+            if isinstance(val, str) and val:
+                try:
+                    return datetime.fromisoformat(val.replace("Z", "+00:00")).timestamp()
+                except ValueError:
+                    try:
+                        return datetime.strptime(val[:19], "%Y-%m-%d %H:%M:%S").timestamp()
+                    except ValueError:
+                        pass
+        return 0.0
+
+    def _produced_verified_claim(job: dict) -> bool:
+        target = job.get("target") or ""
+        t_start = float(job.get("started") or job.get("created") or 0.0)
+        t_end = float(job.get("finished") or job.get("served") or 0.0)
+        for c in verified_claims:
+            c_author = c.get("author") or ""
+            c_ts = _claim_ts(c)
+            if target and c_author == target and (not c_ts or (t_start - 5.0) <= c_ts <= (t_end + 30.0)):
+                return True
+            if c.get("source") and c.get("source") == job.get("id"):
+                return True
+        return False
+
+    # 1. Eligible Track Bridges (untested OR plausible in probe/deepen — plausible is NOT verified!)
     for t in all_tracks:
-        if t.get("phase") not in ("probe", "deepen") or t.get("bridge_status") != "untested":
+        b_status = t.get("bridge_status", "untested")
+        if t.get("phase") not in ("probe", "deepen") or b_status not in ("untested", "plausible"):
             continue
         tid = t["id"]
         since = float(t.get("cycle_start") or t.get("created") or 0.0)
@@ -585,12 +618,19 @@ def danger_scan(
         stalled = sum(
             1 for j in turns
             if j.get("state") == "done" and not j.get("declined")
-            and "verified" not in str(j.get("result") or "").lower()
             and float(j.get("finished") or 0) > since
+            and not _produced_verified_claim(j)
         )
-        phase_mult = 2.0 if t.get("phase") == "deepen" else 1.0
+        # Also factor cumulative track stalls & deepen baseline load:
+        # Fresh probe tracks keep full Immune Privilege (0 baseline); promoted deepen tracks are already load-bearing.
+        recorded_stalls = int(t.get("stall_count") or 0)
+        effective_stalls = max(stalled, recorded_stalls)
+        effective_turns = max(len(turns), len([j for j in worker_jobs if (j.get("data") or {}).get("track") == tid]))
+        deepen_base = (2.0 if b_status == "untested" else 1.5) if t.get("phase") == "deepen" else 0.0
+        bridge_mult = 1.0 if b_status == "untested" else 0.7
+        phase_mult = (2.0 if t.get("phase") == "deepen" else 1.0) * bridge_mult
         blob = f"{t.get('title', '')} {t.get('target', '')} {t.get('bridge', '')}"
-        _assess("track", t, blob, phase_mult, len(turns), stalled, len(q_on), 0)
+        _assess("track", t, blob, round(phase_mult, 2), effective_turns + deepen_base, effective_stalls, len(q_on), 0)
 
     # 2. Eligible Bank Claims (proposed/provisional, or verified neo-antigens only)
     for c in all_claims:
