@@ -1,0 +1,349 @@
+@import '../anatomy/iso.css';
+
+/* ToggleLens 3D Fungal FairyRing Organism Visualizer (zero duplicate organ bars) */
+.org-shell {
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.85rem;
+  padding: 1rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.78rem;
+}
+
+.org-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.org-header h3 {
+  font-family: var(--font-display);
+  font-size: 1.04rem;
+  font-weight: 700;
+  margin: 0.1rem 0 0;
+  letter-spacing: -0.015em;
+}
+
+.org-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.42fr) minmax(19.5rem, 0.96fr);
+  gap: 0.88rem;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .org-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.org-plate {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.78rem;
+  overflow: hidden;
+  --anatomy-page: var(--bg);
+  --anatomy-card: var(--surface);
+  --anatomy-paper: var(--surface);
+  --anatomy-text: var(--text-secondary);
+  --anatomy-ink: var(--text);
+  --anatomy-line: var(--border);
+  --anatomy-blue: var(--accent-text);
+  --anatomy-green: var(--ok);
+  --anatomy-amber: var(--warn);
+  --anatomy-red: var(--bad);
+  --anatomy-violet: #a78bfa;
+  --anatomy-teal: #2dd4bf;
+}
+
+.org-plate svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.org-corner {
+  position: absolute;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  z-index: 2;
+  white-space: nowrap;
+}
+
+.org-corner.tl {
+  top: 11px;
+  left: 12px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.org-corner.bl {
+  bottom: 9px;
+  left: 12px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  font-size: 0.62rem;
+}
+
+.org-corner.br {
+  bottom: 9px;
+  right: 12px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Single Live / Play organ segmented toggle on plate top-right */
+.org-mode-seg {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 4;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+
+.org-mode-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  padding: 0.24rem 0.6rem;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.org-mode-seg button:hover {
+  color: var(--text);
+}
+
+.org-mode-seg button[data-on='true'] {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.org-mode-seg button[data-live='true'][data-on='true'] {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.org-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  display: inline-block;
+}
+
+/* Interactive 3D SVG parts + Spotlight sibling dimming */
+.org-plate .org-hit {
+  cursor: pointer;
+  transition: opacity 220ms cubic-bezier(0.23, 1, 0.32, 1), filter 180ms ease-out;
+}
+
+.org-plate .org-hit:hover {
+  filter: drop-shadow(0 0 6px rgba(157, 211, 245, 0.45));
+}
+
+.org-plate[data-focus] [data-organ] {
+  opacity: 0.14;
+  transition: opacity 240ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.org-plate[data-focus='explorers'] [data-organ='explorers'],
+.org-plate[data-focus='synthesizer'] [data-organ='synthesizer'],
+.org-plate[data-focus='allocator'] [data-organ='allocator'],
+.org-plate[data-focus='referee'] [data-organ='referee'],
+.org-plate[data-focus='immune'] [data-organ='immune'],
+.org-plate[data-focus='backbone'] [data-organ='backbone'] {
+  opacity: 1;
+}
+
+.org-plate .org-badge-tag {
+  font-family: var(--font-mono);
+  font-size: 8.8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+@keyframes orgDashFlow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.org-plate .org-arc-flow {
+  stroke-dasharray: 4 3;
+  animation: orgDashFlow 1.5s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .org-plate .org-arc-flow {
+    animation: none;
+  }
+}
+
+/* Right-hand ToggleLens Accordion Organ Stack */
+.org-inspector {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.78rem;
+  padding: 0.85rem 0.92rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.62rem;
+  min-width: 0;
+}
+
+.org-acc-head-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.org-acc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+}
+
+.org-acc-item {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg);
+  border-radius: 0.62rem;
+  overflow: hidden;
+  transition: border-color 150ms ease-out;
+}
+
+.org-acc-item[data-on='true'] {
+  border-color: var(--accent-border);
+}
+
+.org-acc-item[data-organ='immune'][data-on='true'] {
+  border-color: var(--warn-border);
+}
+
+.org-acc-btn {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 0.54rem 0.72rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 140ms ease-out;
+}
+
+.org-acc-btn:hover {
+  background: var(--hover);
+}
+
+.org-acc-title {
+  font-family: var(--font-ui);
+  font-size: 0.79rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.org-acc-status {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.org-acc-body {
+  padding: 0.52rem 0.72rem 0.68rem;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+}
+
+.org-now-box {
+  font-size: 0.76rem;
+  line-height: 1.46;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-left: 2.5px solid var(--accent-text);
+  border-radius: 0.44rem;
+  padding: 0.48rem 0.62rem;
+}
+
+.org-now-box.warn {
+  border-left-color: var(--warn);
+}
+
+.org-now-box.ok {
+  border-left-color: var(--ok);
+}
+
+.org-acc-desc {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.48;
+  color: var(--text-secondary);
+}
+
+.org-acc-rules {
+  margin: 0;
+  padding-left: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.24rem;
+  font-size: 0.74rem;
+  line-height: 1.44;
+  color: var(--text-muted);
+}
+
+.org-entity-card {
+  background: var(--bg);
+  border: 1px solid var(--accent-border);
+  border-radius: 0.6rem;
+  padding: 0.62rem 0.74rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.34rem;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.org-entity-card strong {
+  color: var(--text);
+}
+
+.org-live-foot {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  padding-top: 0.42rem;
+  border-top: 1px solid var(--border-subtle);
+  line-height: 1.45;
+}

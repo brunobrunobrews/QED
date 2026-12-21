@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { institutionalAction } from './Institution';
 import { MathText } from './MathText';
+import { OrganismCanvas } from './OrganismCanvas';
 import { ResearchMapSkeleton } from './Skeleton';
 import { publicHandle, roleName } from '../roles';
 import './researchMap.css';
@@ -544,7 +545,7 @@ export function ResearchMap({ project }: { project: any }) {
                     </h2>
                     <p className="rm-hero-sub">
                       {counts.total === 0
-                        ? 'As colleagues verify lemmas and Cartographer records dependencies, bottlenecks and foundational theorems appear here automatically.'
+                        ? 'As Explorers verify lemmas and the Field Synthesizer maps dependencies, bottlenecks and foundational theorems appear here automatically.'
                         : 'Click any lemma to read its full statement and support chain, or toggle Simulate proved on open proposals to preview what-if reachability.'}
                     </p>
                   </div>
@@ -684,7 +685,7 @@ export function ResearchMap({ project }: { project: any }) {
                           className="rm-chip"
                           disabled={busy}
                           onClick={() => void flagStateStale()}
-                          title="Send a chemical staleness signal to Teacher homeostasis"
+                          title="Send a staleness signal to Field Synthesizer homeostasis"
                         >
                           Flag stale
                         </button>
@@ -734,6 +735,21 @@ export function ResearchMap({ project }: { project: any }) {
                   </div>
                 )}
               </div>
+
+              {/* 5-Organ Living Colony Visualizer (ToggleLens) */}
+              {isHybrid && (
+                <OrganismCanvas
+                  tracks={tracks}
+                  immune={immune}
+                  field={fieldHomeostasis}
+                  counts={counts}
+                  runningWork={work.filter((w) => w.state === 'running')}
+                  running={Boolean(project.meta?.running)}
+                  canProbe={!frame}
+                  busy={busy}
+                  onProbe={(tid) => void triggerImmuneProbe(tid)}
+                />
+              )}
 
               {/* Inspected Claim Spotlight Drawer (when user clicks any lemma anywhere) */}
               <AnimatePresence>
@@ -842,7 +858,7 @@ export function ResearchMap({ project }: { project: any }) {
                     {inspectedLinks.length > 0 && (
                       <div>
                         <div className="rm-kicker" style={{ marginBottom: '0.3rem' }}>
-                          Cartographer Advisory Links ({inspectedLinks.length})
+                          Synthesizer Advisory Links ({inspectedLinks.length})
                         </div>
                         <div className="rm-spine">
                           {inspectedLinks.slice(0, 6).map((l, i) => (
