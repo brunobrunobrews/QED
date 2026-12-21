@@ -1,50 +1,51 @@
 # QED Harness
 
-**A multi-agent mathematical research harness you can watch, audit, and steer.**
-A fork of [proofQED/QED](https://github.com/proofQED/QED) by Chenyang An, Qihao Ye,
-Minghao Pan and Jiayun Zhang ([paper](https://arxiv.org/abs/2604.24021)). Upstream
-remains the reference for the original decomposition method and its results.
+**Multi-agent mathematical proof search you can watch, audit, and steer.**
 
-QED takes a theorem stated in LaTeX and coordinates frontier coding/reasoning CLIs
-(Claude, Codex, Gemini) across long-horizon mathematical research—producing either an
-independently verified proof or a structured, auditable record of every verified lemma,
-counterexample, obstruction, and open frontier.
+QED is a fork of [proofQED/QED](https://github.com/proofQED/QED) by Chenyang An, Qihao Ye,
+Minghao Pan, and Jiayun Zhang ([paper](https://arxiv.org/abs/2604.24021)). Give it a theorem
+in LaTeX and it coordinates frontier coding and reasoning CLIs (Claude, Codex, Gemini) to
+search for a rigorous natural-language proof—or leave behind an auditable record of verified
+lemmas, counterexamples, and open obstructions.
 
-It runs projects in three modes, centered on **Hybrid Mode**:
+<p align="center"><img src="docs/images/harness-overview.png" alt="The QED Harness desktop interface" width="100%"></p>
 
-- **Hybrid (primary)** runs a project as a self-governing research institution with
-  explicit anti-fixation guardrails. Researchers explore leads from a **Unified
-  Question Queue** (`Q…`), maintain a shared **Knowledge Bank** (`L…`), read papers
-  directly (`paper` arXiv/PDF reader + `WebFetch`), and verify claims via a blind
-  Referee (with optional **executable Python witness checks** run in an isolated
-  sandbox before LLM review). Every proof strategy is governed by a **Track Contract**
-  (`T…`) carrying an explicit reduction bridge (`A ⇒ Main Theorem`), a `probe → deepen`
-  gate, checkpoint budgets, a Magentic-One-style `stall_count` guardrail, and a
-  **Retired Tracks Graveyard**. The **Teacher** curates the queue, updates bridge
-  statuses, and maintains a living `STATE.md`; the **Orchestrator** opens, promotes,
-  pivots, or retires tracks; and the **Methodologist** audits process telemetry.
-- **Tight** runs a fixed multi-stage pipeline: strategist panel map, split key/detail
-  provers, targeted patch revisions, nested child subprojects, and a staged
-  verification cascade.
-- **Loose** gives one persistent frontier session direct tools, a shared SQLite
-  workspace, and an independent referee.
+## Three ways to run a proof
 
-<p align="center"><img src="docs/images/harness-overview.png" alt="The QED Harness Overview" width="100%"></p>
+- **Hybrid (default for open problems):** Runs the project like a small research group.
+  Researchers pull leads from a shared Question Queue, post findings, read papers directly,
+  and verify lemmas independently. High-level proof approaches are governed by **Track
+  Contracts** so the group tests whether an idea actually connects to the theorem before
+  sinking dozens of turns into local details.
+- **Tight:** Runs a structured pipeline—a panel of strategists maps candidate routes,
+  parallel branches plan and prove them with split key/detail provers, blocking lemmas spin
+  off into child subprojects, and proofs pass a staged verification cascade.
+- **Loose:** Gives one persistent frontier session direct tools, a shared SQLite workspace,
+  and an independent referee.
 
-## What the fork adds
+## What makes this fork different
 
-| Area | What the fork provides |
-| --- | --- |
-| **Hybrid Institution** | Tool-free Orchestrator, Teacher (`STATE.md` + Question Queue curator + bridge auditor), Methodologist (telemetry-driven process auditor), and peer researchers working in unified `qed` command turns with live turn mailboxes |
-| **Track Contracts & Anti-Fixation** | Structured `T…` proof tracks (`probe` / `deepen` / `frozen` / `retired`) with explicit `A ⇒ Main Theorem` bridges, kill conditions, deterministic cycle budgets (`3` probe / `8` deepen), `stall_count` caps against infinite rubber-stamped renewals, auto-freeze on refuted bridges, and a Retired Tracks Graveyard ([ADR 0005](docs/adr/0005-track-contracts-and-anti-fixation.md)) |
-| **Verification & Witnesses** | Blind isolated Referees (`tool_free=True, no_search=True`), staged screen/confirmation cascades, deterministic Python verdicts, and optional executable Python `check:` witness scripts executed in an isolated `Monty` sandbox before Referee review |
-| **Literature & Tools** | Direct read-only `paper` command (arXiv search, cached HTML/LaTeX/PDF extraction with `--find`/`--offset` slicing and SSRF guards) + `WebFetch` for workers, paired with a specialized context-isolated **Deep `literature_survey`** auditor for multi-paper obstruction and hypothesis audits |
-| **Clean 4-Layer Architecture** | Strict acyclic package DAG (`code/store/` ← `code/kernel/` ← `code/hybrid/` ← `ui/routes/`) with isolated legacy `code/modes/{tight,loose}/`, 5 clean `prompts/` folders, and automated architectural tests (`code/test_architecture_dag.py`) |
-| **React Desktop Interface** | Fast Starlette + React 19 desktop app (`ui/server.py` + `ui/routes/` + `ui/web/`): Editorial Brief **Research Map** with live Track Contract cards & Graveyard, **Slack-style Board** channels (separating discussions from turn logs), **Flow** activity visualizer, skeleton loading states, and two themes |
-| **Reliability & Limits** | Safe Stop, Safe Stop Now, and Immediate Stop across project trees; resumable provider sessions; weekly quota brakes enforced in the kernel; one-click Windows launchers |
-| **Scale & Memory** | Parallel branches, nested subprojects, pull-based Knowledge Bank with dependency demotion, provenance ledger, shared SQLite workspace, and Auto/HITL director controls |
-
-[FORK_NOTES](FORK_NOTES.md) details every design decision and module seam.
+- **Anti-fixation guardrails in Hybrid.** Every proof track declares its target sub-theorem,
+  its reduction bridge to the main theorem, and a kill condition. New tracks start in a short
+  `probe` phase before unlocking `deepen`, auto-freeze when a bridge is refuted, enforce
+  checkpoint budgets with a stall limit against rubber-stamped renewals, and record dead
+  ends in a **Retired Tracks Graveyard** so fresh agents do not repeat them.
+- **Blind verification + executable witness checks.** Referees run in clean, tool-free,
+  search-free contexts without seeing authorship or team persuasion. For finite
+  counterexamples and combinatorial claims, `verify` accepts an optional Python `check:`
+  script that QED runs inside an isolated sandbox before spending a Referee call.
+- **Direct literature access + deep surveys.** Working agents can browse URLs (`WebFetch` /
+  `WebSearch`) and read arXiv papers or PDFs directly via `paper` (with HTML/LaTeX/PDF
+  extraction and bounded slicing). Multi-paper obstruction and hypothesis audits offload to
+  a specialized `literature_survey` agent so researchers' working contexts stay clean.
+- **A live desktop Harness.** A React 19 + Starlette interface replaces the old CLI-only
+  loop: an Editorial Brief **Research Map** (showing active Track Contracts, open
+  bottlenecks, and live `what-if` simulation), a **Slack-style Board** separating discussions
+  from turn logs, a **Flow** visualizer, Auto/HITL gates, and Safe Stop / Resume across
+  provider quota limits.
+- **A simple, inspectable codebase.** Organized as a strict 4-layer acyclic DAG
+  (`code/store/` ← `code/kernel/` ← `code/hybrid/` ← `ui/routes/`), with legacy Tight/Loose
+  runners isolated under `code/modes/` and prompts organized into 5 folders under `prompts/`.
 
 ## Quick start
 
@@ -60,67 +61,64 @@ npm install -g @openai/codex   # or Claude Code: irm https://claude.ai/install.p
 codex login
 ```
 
-Double-click **`start_ui.cmd`** (or run `.\start_ui.ps1`). The Harness opens on
-<http://localhost:8501>. Choose **New project**, paste the theorem in LaTeX, select
-**Hybrid**, **Tight**, or **Loose**, and start. Closing the browser never stops a run;
-**Continue** resumes cleanly from the last checkpoint.
+Double-click **`start_ui.cmd`** (or run `.\start_ui.ps1`) to open the Harness on
+<http://localhost:8501>. Click **New project**, paste a LaTeX problem, pick **Hybrid**,
+**Tight**, or **Loose**, and start. Closing the browser never stops a run, and **Continue**
+resumes cleanly from the last checkpoint.
 
-From a terminal, `.\run_qed.ps1` proves `problem\problem.tex`. See
+From a terminal, `.\run_qed.ps1` runs `problem\problem.tex`. See
 [Setup and configuration](docs/setup.md) for macOS/Linux, API keys, models, and quota brakes.
 
-## Architecture at a glance
+## Architecture
 
 ```text
-Layer 3 · ui/          Starlette server (ui/server.py + ui/routes/*) & React 19 desktop app (ui/web/)
-Layer 2 · code/hybrid/ Hybrid engine: loop, commands, actions, initiative, wakes, review, mailbox, method_watch
-Layer 1 · code/kernel/ Unified model execution chokepoint: capability profiles, quota brakes, provider CLIs
-Layer 0 · code/store/  Pure on-disk state (zero model calls): jobs, records, questions, tracks, map
-Legacy  · code/modes/  Isolated Tight and Loose mode runners
-Prompts · prompts/     Five clean folders: hybrid/, roles/, tight/, loose/, shared/
+ui/           Starlette server (ui/server.py + ui/routes/*) and React 19 desktop app (ui/web/)
+code/hybrid/  Hybrid institution engine: turns, commands, actions, initiative, wakes, verification
+code/kernel/  Single model-call chokepoint: capability profiles, quota brakes, provider CLI runners
+code/store/   Pure on-disk state (zero model calls): jobs, records, questions, tracks, research map
+code/modes/   Isolated Tight and Loose mode runners
+prompts/      Five folders: hybrid/, roles/, tight/, loose/, shared/
 ```
 
-Architectural invariants (layer purity, zero circular imports inside `store/`, `kernel/`,
-and `hybrid/`, and prompt layout) are enforced automatically by `code/test_architecture_dag.py`.
+Layer boundaries and acyclicity are enforced automatically by `code/test_architecture_dag.py`.
 
 ## Documentation
 
-| Page | What it covers |
+| Guide | What it covers |
 | --- | --- |
-| [Setup and configuration](docs/setup.md) | Installing, authentication tracks, models, limits, quota brakes, standalone verifier, security |
-| [Editing agent prompts](prompts/README.md) | The 5-folder prompt layout, section headers, placeholders, and runtime loading |
-| [Running proofs](docs/guide.md) | Running and steering projects, subprojects, resuming, logs, and output files |
-| [Research network & Track Contracts](docs/research-network.md) | Hybrid peer initiative, Question Queue, Track Contracts, `paper` reader, Methodologist, and conditional arguments |
-| [Hybrid institution](docs/hybrid-institution.md) · [Decision records](docs/adr/) | Design notebook and ADRs `0001`–`0005` (harness powers, no pause ladder, budgets, question prompts, track contracts) |
-| [Architecture guide](docs/architecture.html) ([Spanish](docs/architecture.es.html)) | Visual system guide and diagrams |
-| [FORK_NOTES](FORK_NOTES.md) | Complete breakdown of what the fork changes, code layout, and credits |
+| [FORK_NOTES.md](FORK_NOTES.md) | Clean, end-to-end walkthrough of how QED works today and why each design choice was made |
+| [Setup & configuration](docs/setup.md) | Installation, authentication, models, limits, quota brakes, standalone verifier, and security |
+| [Running proofs](docs/guide.md) | Steering runs, Auto vs. HITL, subprojects, stopping, resuming, and output files |
+| [Research network & Track Contracts](docs/research-network.md) | Hybrid peer initiative, Question Queue, Track Contracts, `paper` reader, and Methodologist |
+| [Hybrid design notebook](docs/hybrid-institution.md) · [ADRs](docs/adr/) | Architectural principles and decision records (`ADR 0001`–`0005`) |
+| [Editing prompts](prompts/README.md) | The 5-folder prompt layout and runtime placeholder rules |
+| [Architecture guide](docs/architecture.html) ([Spanish](docs/architecture.es.html)) | Visual system diagrams |
 
 ## Safety
 
-Agents run model CLIs with workspace access inside your project folder. QED enforces
-capability profiles in `code/kernel/invoke.py` (sandboxed Codex, restricted Claude Code
-without shell execution, sandboxed Gemini, strictly tool-free & search-free Referees and
-Coordinators, and `Monty`-sandboxed Python + authorized SQLite in `code/agent_workspace.py`),
-plus SSRF guards in `code/paper_reader.py`. Even so, CLI sandboxes are not an OS security
-boundary: review `prompts/`, prefer a VM or clean environment, and read the
+Agents invoke model CLIs inside your project directory. QED enforces strict capability
+profiles in `code/kernel/invoke.py` (sandboxed Codex, restricted Claude without shell tools,
+sandboxed Gemini, strictly tool-free & search-free Coordinators and Referees), runs `qed`
+Python checks in an isolated `Monty` sandbox, locks down SQLite with an authorizer, and
+guards `paper` fetches against SSRF. Even so, CLI sandboxes are not an OS security boundary:
+inspect `prompts/`, prefer a VM or clean machine, and read the
 [security notes](docs/setup.md#security-warning).
 
-## Credits and citation
+## Credits & license
 
-QED was created by **Chenyang An, Qihao Ye, Minghao Pan and Jiayun Zhang**
-([proofQED/QED](https://github.com/proofQED/QED), [paper](https://arxiv.org/abs/2604.24021)).
-Their [five expert-verified results](docs/upstream-results.md) were produced with upstream QED.
-This fork is maintained by [brunobrunobrews](https://github.com/brunobrunobrews).
+QED was created by **Chenyang An, Qihao Ye, Minghao Pan, and Jiayun Zhang**
+([proofQED/QED](https://github.com/proofQED/QED), [paper](https://arxiv.org/abs/2604.24021)),
+whose [five expert-verified results](docs/upstream-results.md) were produced with upstream
+QED. This fork is maintained by [brunobrunobrews](https://github.com/brunobrunobrews) and
+released under the MIT license ([LICENSE](LICENSE)).
 
-The fork's multi-agent architecture also draws from:
-- OpenAI's [Cycle Double Cover prompt](https://cdn.openai.com/pdf/04d1d1e4-bc75-476a-97cf-49055cd98d31/cdc_prompt.pdf) (parallel approach families, blocked-route reopening, adversarial verification),
-- Anthropic's engineering posts on [Multi-agent governance](https://www.anthropic.com/research/multi-agent-governance), [*Unhobbling agent harnesses*](https://claude.dev/blog/unhobbling-agent-harnesses/), [*How we built our multi-agent research system*](https://www.anthropic.com/engineering/multi-agent-research-system), [*Effective harnesses for long-running agents*](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents), and [*Building a C compiler with a team of parallel Claudes*](https://www.anthropic.com/engineering/building-c-compiler),
-- Microsoft Research's **Magentic-One** (dual task/progress ledger and stall-counter replanning), Steve Yegge's **Beads** (externalized structured task state), and SAIR Foundation's **Open Math Harness** (machine-checkable verification artifacts),
-- Simon Patole's [Agent Flow](https://github.com/patoles/agent-flow) (Apache-2.0) for the Activity **Flow** visualizer.
-
-See [FORK_NOTES](FORK_NOTES.md#credits) for full attributions.
+See [FORK_NOTES.md](FORK_NOTES.md#credits--inspirations) for full attributions—including
+ideas drawn from OpenAI's Cycle Double Cover prompt, Anthropic's multi-agent and long-running
+harness research, Microsoft Research's Magentic-One, Steve Yegge's Beads, SAIR's Open Math
+Harness, and Simon Patole's Agent Flow (Apache-2.0).
 
 <details>
-<summary><b>Citations</b></summary>
+<summary><b>BibTeX citations</b></summary>
 
 ```bibtex
 @inproceedings{an2026qed,
@@ -142,7 +140,3 @@ See [FORK_NOTES](FORK_NOTES.md#credits) for full attributions.
 ```
 
 </details>
-
-## License
-
-MIT, as upstream: see [LICENSE](LICENSE).
