@@ -42,6 +42,16 @@ class OrchestratorWakes(unittest.IsolatedAsyncioTestCase):
     def answer(self, question, who="researcher_j1", key="a", **context):
         return self.say( who, "Yes, L3 proves it.", key, to=["strategist"], type="answer", reply_to=question["id"], **context)
 
+    async def test_a_message_to_yourself_is_refused_and_points_to_submit(self):
+        """A lead escalated a complete proof to @strategist, itself, then waited for a review that never began."""
+        self.enterContext(patch("hybrid.actions.targets", return_value=["strategist"]))
+        d = dict(args=["@strategist"], body="proof: complete")
+        row = dict(id="I1", target="strategist", role="strategist", line="main")
+        with self.assertRaisesRegex(ValueError, "submit"):
+            actions.conversation(self.out, self.cfg, row, "escalate", d, "self")
+        row["target"], row["role"] = "researcher_j1", "researcher"
+        self.assertTrue(actions.conversation(self.out, self.cfg, row, "escalate", d, "peer").startswith("M"))
+
     def test_first_final_answer_from_each_colleague_wakes_once(self):
         q = self.ask(self.turn("opening"))
         self.answer(q, key="p", progress=True)

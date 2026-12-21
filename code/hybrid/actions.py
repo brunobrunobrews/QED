@@ -157,8 +157,8 @@ def conversation(out,cfg,row,verb,d,source):
     request = verb in ("ask","invite") or (verb=="thread" and not reply and bool(to))
     if "network" in to and (len(to)!=1 or verb!="ask"):
         raise ValueError("Use ask @network for a single Messenger request.")
-    if request and not set(to)-{sender}:
-        raise ValueError("Choose a colleague other than yourself.")
+    if to and verb!="reply" and not set(to)-{sender}:
+        raise ValueError("That address is you. Choose a colleague, or use submit to send a complete proof to the Blind Referee.")
     if d.get("wait") and not request:
         raise ValueError("Only a question can wait for an answer.")
     decision=verb=="ask" and d.get("decision")
