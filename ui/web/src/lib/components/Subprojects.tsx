@@ -1,3 +1,4 @@
+import { lead } from '../roles';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -85,7 +86,7 @@ function childLine(r: Request) {
     case 'started':
       if (r.status !== 'Running') return `Child ${(r.status || 'unavailable').toLowerCase()}`;
       return slot?.strategy ? `Child on ${slot.strategy}, attempt ${slot.attempt}` : 'Child choosing a route';
-    case 'unproved': return r.funding_ended ? 'Family Orchestrator ended the child without a proof' : 'Child ran out of routes without a proof';
+    case 'unproved': return r.funding_ended ? 'Family ' + lead() + ' ended the child without a proof' : 'Child ran out of routes without a proof';
     case 'refuted': return `Child Orchestrator refuted ${r.strategy} at ${r.step}`;
     case 'returned': return 'Child returned a verified proof';
     case 'stopped': return 'Child stopped';
@@ -221,7 +222,7 @@ function Delegation({ project, r, locked, open, decide }: {
         </>}
       </>}>
       {r.dismiss_request && <section className="fam-sec">
-        <strong>Orchestrator requests dismissal</strong>
+        <strong>{lead()} requests dismissal</strong>
         <MathText text={r.dismiss_request.reason} block />
       </section>}
       {r.research && <section className="fam-sec">
@@ -254,7 +255,7 @@ function Delegation({ project, r, locked, open, decide }: {
       {r.state === 'started' && <p className="fam-text">Stopping only the child frees {r.slot}. Safe Stop the whole tree to resume together.</p>}
       {r.review_status && <p className="fam-text" role="status">{r.review_status}</p>}
       {r.error && <section className="fam-sec">
-        <div className="sub-cap">{r.funding_ended ? "The Family Orchestrator's call" : 'What happened'}</div>
+        <div className="sub-cap">{r.funding_ended ? `The Family ${lead()}'s call` : 'What happened'}</div>
         <p className="fam-text">{r.error}</p>
       </section>}
       {r.state === 'refuted' && r.refutation && <section className="fam-sec">
@@ -363,7 +364,7 @@ export function Subprojects({ project, open, refresh }: {
         const form = e.currentTarget;
         const fields: Record<string,string> = {};
         new FormData(form).forEach((v,k) => {fields[k] = String(v)});
-        try { await api.proposeProject(project.meta.id, fields); form.reset(); refresh(); toast.success("Proposed for Orchestrator review"); }
+        try { await api.proposeProject(project.meta.id, fields); form.reset(); refresh(); toast.success(`Proposed for ${lead()} review`); }
         catch (err: any) { toast.error(err.message); }
       }}>
         <label>Question and hypotheses<textarea name="question" required /></label>
@@ -371,12 +372,12 @@ export function Subprojects({ project, open, refresh }: {
         <label>What would settle it<input name="success" required /></label>
         <label>Suggested mode<select name="mode"><option value="loose">Loose</option><option value="tight">Tight</option><option value="hybrid">Hybrid</option></select></label>
         <button className="btn-pill" disabled={!!locked}>Save proposal</button>
-        <span className="muted">No model call. The Orchestrator reviews proposals at research checkpoints.</span>
+        <span className="muted">No model call. The {lead()} reviews proposals at research checkpoints.</span>
       </form>
       {dormant.map(r => <Delegation key={r.id} project={project} r={r} locked={!!locked} open={open} decide={decide} />)}
     </details>
     {chair.map(slot => <div className="banner accent fam-chair" key={slot.chair!.id}>
-      <strong>Orchestrator requests approval on {slot.branch}</strong>
+      <strong>{lead()} requests approval on {slot.branch}</strong>
       <p>{slot.chair!.action === 'abandon' ? 'Abandon' : 'Pause'} {slot.chair!.previous || 'normal selection'} and
         {slot.pending === 'normal selection' ? ' let the scheduler choose the next route.' : ' switch to ' + slot.pending + '.'}</p>
       <MathText text={slot.chair!.reason} block />
@@ -429,8 +430,8 @@ export function RouteFamily({ project, routeId, open, refresh }: {
   const locked = busy || asking || project.meta.inherited_stop || project.meta.stopping;
 
   async function delegate(t: string) {
-    const ok = await ask({ title: `Ask the Orchestrator about delegating ${t}?`, confirm: 'Ask the Orchestrator',
-      body: 'The Orchestrator delegates only if this step would nearly finish the route and cheaper repairs are exhausted. '
+    const ok = await ask({ title: `Ask the ${lead()} about delegating ${t}?`, confirm: `Ask the ${lead()}`,
+      body: 'The ' + lead() + ' delegates only if this step would nearly finish the route and cheaper repairs are exhausted. '
         + 'If it agrees, a child project starts and uses model quota.' });
     if (!ok) return;
     setAsking(true);
@@ -438,7 +439,7 @@ export function RouteFamily({ project, routeId, open, refresh }: {
       const res = await api.postBoard(project.meta.id, '/subproject ' + t + '\nOnly delegate if this theorem would nearly finish '
         + 'the strategy and cheaper repairs are exhausted. Otherwise move on and record when to revisit it. Preserve unrelated branches.',
         { to: ['strategist'] });
-      toast.success(res.mode === 'queued' ? 'Queued for the Orchestrator on Continue' : 'Sent to the Orchestrator');
+      toast.success(res.mode === 'queued' ? `Queued for the ${lead()} on Continue` : `Sent to the ${lead()}`);
       refresh();
     } catch (e: any) { toast.error(e.message); }
     finally { setAsking(false); }
@@ -451,7 +452,7 @@ export function RouteFamily({ project, routeId, open, refresh }: {
     {target && <div className="fam-row static">
       <span className="fam-ring" />
       <span className="fam-main"><b>{target.split(' ')[1]}</b> is blocked and could become its own project</span>
-      <button className="btn-pill" disabled={!!locked} onClick={() => delegate(target)}>Ask the Orchestrator</button>
+      <button className="btn-pill" disabled={!!locked} onClick={() => delegate(target)}>Ask the {lead()}</button>
     </div>}
   </div>;
 }

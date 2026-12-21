@@ -102,7 +102,7 @@ def _build_stage_flow(out_dir: str, scan: dict, hb: dict, running: bool, has_map
     live_detail = ""
     if running and active_calls:
         first = active_calls[0]
-        rname = agents_panel.NAME.get(agents_panel.role_of(first.get("call", "")), "Agent")
+        rname = agents_panel.title(agents_panel.role_of(first.get("call", "")), cfg, "Agent")
         elapsed = telemetry.fmt_duration(time.time() - float(first.get("started") or time.time()))
         live_detail = f"{rname} · {elapsed}" + (f" (+{len(active_calls) - 1})" if len(active_calls) > 1 else "")
     elif running and hb.get("state") == "starting":
@@ -581,7 +581,7 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
     for pending in _s()._PENDING_BOARD_CHATS.get(os.path.abspath(out_dir), []):
         role = pending["role"]
         label = pending.get("task") or f"Replying to Board message #{pending['id']}"
-        work.append(dict(name=agents_panel.NAME.get(role, role), mode="BOARD", task=label,
+        work.append(dict(name=agents_panel.title(role, cfg), mode="BOARD", task=label,
                          elapsed=telemetry.fmt_duration(time.time() - pending["started"])))
     for r in rows:
         r["color"] = graphs._role_color(r["role"]) if r["role"] != "summary" else graphs.H["mute"]
@@ -664,7 +664,7 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
         if a.get("waiting_until"):
             continue
         role = agents_panel.call_role(a)
-        rname = agents_panel.NAME.get(role, role)
+        rname = agents_panel.title(role, cfg)
         active_avatars.append({"initial": rname[:1].upper(), "name": rname, "color": graphs._role_color(role)})
 
     journal = hybrid_store.folder(out_dir)
@@ -729,8 +729,10 @@ def _quick_controls(cfg: dict, out_dir=None) -> dict:
         })
 
     loose = q["harness_mode"] == "loose"
+    hybrid = q["harness_mode"] == "hybrid"
+    category = _s().projects.HYBRID_CATEGORIES if hybrid else {}
     for role, description in _s().projects.ROLES.items():
-        _add_role(role, role.capitalize(), description)
+        _add_role(role, *category.get(role, (role.capitalize(), description)))
     tiers = roles
     roles = []
     seats = ((cfg.get("decomposition") or {}).get("strategist") or {}).get("models") or []
@@ -742,14 +744,17 @@ def _quick_controls(cfg: dict, out_dir=None) -> dict:
     for rid, (label, default) in _s().projects.AGENTS.items():
         if loose and rid == "loose_verifier":
             label = "Loose Referee / Writeup Verifier"
+        if hybrid:
+            label = agents_panel.HYBRID_NAME.get("strategist" if rid == "chair" else rid, label)
         tier = _s().projects.agent_tier(cfg, rid)
-        desc = f"Follows {tier.capitalize()}." if tier else "Independent model."
+        named = lambda t: category.get(t, (t.capitalize(),))[0]
+        desc = f"Follows {named(tier)}." if tier else "Independent model."
         if rid == "literature_survey":
             desc += " Surveys the literature before proof search."
         _add_role(rid, label, desc)
-        roles[-1].update(agent=True, source=tier.capitalize() if tier else "Override")
+        roles[-1].update(agent=True, source=named(tier) if tier else "Override")
         if default:
-            roles[-1]["inherit"] = default.capitalize()
+            roles[-1]["inherit"] = named(default)
 
     used = list(dict.fromkeys(r["model"] for r in tiers + roles))
     summary = used[0] if len(used) == 1 else f"Models ({len(used)})"

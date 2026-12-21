@@ -1,6 +1,7 @@
+import { lead } from '../roles';
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AgentVisualizer } from '../../vendor/agent-flow/components/agent-visualizer';
-import { QedEventStream, useQedBridge } from '../../vendor/agent-flow/qed-bridge';
+import { QedEventStream, setMain, useQedBridge } from '../../vendor/agent-flow/qed-bridge';
 import { applyQedTheme } from '../../vendor/agent-flow/qed-theme';
 import '../../vendor/agent-flow/agent-flow.css';
 
@@ -50,6 +51,7 @@ function FlowSession({projectId, activity, recording, watching}: Props & {record
 }
 
 export default function RunFlow({projectId, activity}: Props) {
+  setMain(lead());
   const [scope, setScope] = useState('family');
   const [logs, setLogs] = useState<Recording[]>([]);
   const [error, setError] = useState('');
@@ -176,7 +178,7 @@ export default function RunFlow({projectId, activity}: Props) {
         <small>Observed files show their latest modification. Shell arguments and private reviews are omitted.</small>
         {!filteredActions.length&&<p>{actionCount ? 'No matching actions.' : 'No public actions recorded yet.'}</p>}
         {filteredActions.slice(0, actionLimit).map(a=>
-          <details key={(a.project??'')+a.id}><summary><time>{new Date(a.at*1000).toLocaleTimeString()}</time> {a.project} {a.actor==='strategist'?'Orchestrator':a.actor}
+          <details key={(a.project??'')+a.id}><summary><time>{new Date(a.at*1000).toLocaleTimeString()}</time> {a.project} {a.actor==='strategist'?lead():a.actor}
             <span className="qed-action-phase" data-phase={a.phase}>{a.phase}</span>
             <b>{a.tool} · {a.label}</b></summary>{new Date(a.at*1000).toLocaleString()} · {a.call||'Workspace'}</details>)}
         {filteredActions.length > actionLimit && (
@@ -185,7 +187,7 @@ export default function RunFlow({projectId, activity}: Props) {
           </button>
         )}
       </aside>}
-      <FlowSession key={JSON.stringify([projectId,selected,generation])} projectId={child?.projectId || projectId}
+      <FlowSession key={JSON.stringify([projectId,selected,generation,lead()])} projectId={child?.projectId || projectId}
         activity={snapshot} recording={recording} watching={!!watch}/>
     </div>
   );

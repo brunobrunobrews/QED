@@ -4,7 +4,7 @@ import { institutionalAction } from './Institution';
 import { MathText } from './MathText';
 import { OrganismCanvas } from './OrganismCanvas';
 import { ResearchMapSkeleton } from './Skeleton';
-import { publicHandle, roleName } from '../roles';
+import { publicHandle, roleName, lead } from '../roles';
 import './researchMap.css';
 
 interface Claim {
@@ -337,7 +337,7 @@ export function ResearchMap({ project }: { project: any }) {
       out.push({
         address: r.address,
         seat: r.seat || r.address,
-        label: r.address === 'strategist' ? 'Orchestrator' : roleName(r.address),
+        label: roleName(r.address),
         question: r.question || r.specialty || r.seat || 'Roster colleague',
         live: activeWorkByTarget.has(r.address),
       });
@@ -1189,7 +1189,7 @@ export function ResearchMap({ project }: { project: any }) {
 
                           {whyLink?.why && (
                             <div className="rm-why">
-                              <strong>Cartographer ({whyLink.relation}):</strong> {whyLink.why}
+                              <strong>{roleName('cartographer')} ({whyLink.relation}):</strong> {whyLink.why}
                             </div>
                           )}
 
@@ -1517,7 +1517,7 @@ export function ResearchMap({ project }: { project: any }) {
               {/* Collapsible Power-User Tools (keeps every backend capability without cluttering Overview) */}
               <div className="rm-advanced">
                 <details>
-                  <summary>Scenario queries, Cartographer log & family tools</summary>
+                  <summary>Scenario queries, map log & family tools</summary>
                   <form
                     className="rm-toolbar"
                     style={{ marginTop: '0.65rem' }}

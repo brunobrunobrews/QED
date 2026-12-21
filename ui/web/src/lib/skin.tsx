@@ -153,9 +153,9 @@ function SwimFrame({ calls, span, children }: { calls: number; span: string; chi
 export const defaultSkin: Skin = {
   copy: {
     composerHint: 'Type @ to message an agent, or write guidance for all provers… (Ctrl+Enter)',
-    composerBriefHint: 'Brief for the strategist (routes to try or avoid, or rules for verifiers)… (Ctrl+Enter)',
-    newBriefHint: 'Optional strategist brief: approaches to try or avoid, verifier rules…',
-    briefLabel: 'Brief for the strategist',
+    composerBriefHint: 'Brief for the research lead (routes to try or avoid, or rules for verifiers)… (Ctrl+Enter)',
+    newBriefHint: 'Optional brief: approaches to try or avoid, verifier rules…',
+    briefLabel: 'Brief for the research lead',
     brainstormTitle: 'Optional strategist brainstorm',
     brainstormHelp: 'Run the strategist panel once for read-only IDEAS.md inspiration.',
     panelSize: 'Strategists (panel)',

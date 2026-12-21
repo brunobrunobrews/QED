@@ -171,7 +171,7 @@ def get_resume_options(output_dir: str) -> list[dict]:
         options.append({
             "kind": "after_survey",
             "attempt": None, "revision": None, "proof": None,
-            "label": "After survey (start decomposition from attempt 1)",
+            "label": "After survey",
         })
 
     for n in list_attempt_dirs(output_dir):

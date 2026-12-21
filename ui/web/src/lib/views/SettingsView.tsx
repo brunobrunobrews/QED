@@ -249,224 +249,9 @@ export function SettingsView({
         />
       </div>
 
-      <RunLimits key={mode === 'project' ? project?.meta?.id : 'defaults'}
-        controls={mode === 'project' ? project?.controls : defaults}
-        meta={mode === 'project' ? project?.meta : undefined} refresh={onRefresh} query={q} />
-
-      <AgentModels quick={mode === 'project' ? project?.controls?.quick : defaults?.quick}
-        meta={mode === 'project' ? project?.meta : undefined} refresh={onRefresh} query={q}
-        dirty={JSON.stringify(cfg) !== JSON.stringify((mode === 'project' ? project?.controls : defaults)?.config)} />
-
-      {mode === 'defaults' && hit('interface', 'scale', 'theme', 'eva', 'default', 'dark', 'light', 'motion', 'animation', 'sound', 'sounds', 'chime', 'audio', 'notifications', 'notify', 'alerts', 'keyboard', 'shortcuts') ? (
-        <div className="sec card">
-          <h3>Interface</h3>
-          <ThemeSwitch />
-          <div className="row-grid">
-            <div className="field">
-              <div className="flbl">UI Scale</div>
-              <Slider
-                value={Math.round(prefs.ui_scale * 100)}
-                min={80}
-                max={125}
-                step={5}
-                unit="%"
-                label="UI Scale"
-                onChange={(v) => onPrefChange({ ui_scale: v / 100 })}
-              />
-            </div>
-            <div className="field">
-              <div className="flbl">Appearance</div>
-              <div className="seg-track" ref={themePillRef}>
-                <button type="button" className={prefs.theme === 'dark' ? 'on' : undefined} onClick={() => onPrefChange({ theme: 'dark' })}>
-                  {skin.copy.themeDark}
-                </button>
-                <button type="button" className={prefs.theme === 'light' ? 'on' : undefined} onClick={() => onPrefChange({ theme: 'light' })}>
-                  {skin.copy.themeLight}
-                </button>
-              </div>
-            </div>
-            <div className="field inline-sw">
-              <div>
-                <div className="flbl">{skin.copy.motionLabel}</div>
-                <div className="fhelp">{skin.copy.motionHelp}</div>
-              </div>
-              {MotionControl ? (
-                <MotionControl motion={prefs.motion} change={(motion) => onPrefChange({ motion })} />
-              ) : (
-                <Switch checked={prefs.motion === 'off'} label="Reduce motion" onChange={(off) => onPrefChange({ motion: off ? 'off' : 'on' })} />
-              )}
-            </div>
-            <div className="field inline-sw">
-              <div>
-                <div className="flbl">Sounds</div>
-                <div className="fhelp">A chime when the run moves to its next stage, and a success sound when a main theorem is proved.</div>
-              </div>
-              <Switch checked={prefs.sounds !== 'off'} label="Sounds" onChange={(on) => onPrefChange({ sounds: on ? 'on' : 'off' })} />
-            </div>
-            <NotifyField on={prefs.notify === 'on'} change={(notify) => onPrefChange({ notify })} />
-          </div>
-
-          <div className="kbd-strip">
-            <span>
-              <kbd>1</kbd>–<kbd>{skin.copy.viewKeys}</kbd> Switch views
-            </span>
-            <span>
-              <kbd>,</kbd> Project settings
-            </span>
-            <span>
-              <kbd>/</kbd> Search projects
-            </span>
-            <span>
-              <kbd>Esc</kbd> Close popovers
-            </span>
-            <span>
-              <kbd>Ctrl+Enter</kbd> Send prompt
-            </span>
-          </div>
-        </div>
-      ) : null}
-
-      {mode === 'project' && project ? (
-        <>
-          {hit('folder', 'delete', 'remove', 'trash', 'project', 'path', 'explorer', 'problem', 'theorem', 'latex') ? (
-            <div className="sec card">
-              <h3>Project Files</h3>
-              <div className="folder-row">
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <CopyPill doneLabel={skin.copy.copied} value={project.meta.folder} label="Folder" />
-                </div>
-                {project.meta.can_reveal ? (
-                  <button type="button" className="btn-pill" onClick={() => api.reveal(project.meta.id)}>
-                    Show in Explorer
-                  </button>
-                ) : null}
-              </div>
-              <Accordion title="Problem statement (LaTeX)">
-                <MathText text={project.meta.problem_tex} block className={skin.mathClass} />
-                <div style={{ marginTop: '0.5rem' }}>
-                  <CopyPill doneLabel={skin.copy.copied} value={project.meta.statement} copyText={project.meta.problem_tex} label="Copy LaTeX" />
-                </div>
-              </Accordion>
-              <DeleteProject key={project.meta.id + project.meta.name + project.meta.running}
-                meta={project.meta} onRemoved={() => { onOpenProject(null); onRefresh(); }} />
-            </div>
-          ) : null}
-
-          {hit('brief', 'attachments', 'guidance', 'prover', 'verifier', 'rules', 'strategist') ? (
-            <div className="sec card">
-              <h3>Brief & Live Guidance</h3>
-              <div className="field">
-                <label className="flbl" htmlFor="s-brief">
-                  {skin.copy.briefLabel}
-                </label>
-                <textarea
-                  id="s-brief"
-                  rows={3}
-                  value={brief}
-                  onChange={(e) => setBrief(e.currentTarget.value)}
-                  placeholder="Routes to try or avoid…"
-                />
-              </div>
-              {project.controls.attachments?.length > 0 && (
-                <p className="set-muted" style={{ overflowWrap: 'anywhere' }}>
-                  Attached files &middot; {project.controls.attachments.join(', ')}
-                </p>
-              )}
-              <div className="two-col">
-                <div className="field">
-                  <label className="flbl" htmlFor="s-prove">
-                    Guidance for decomposer, provers & regulator
-                  </label>
-                  <textarea
-                    id="s-prove"
-                    rows={4}
-                    value={proveG}
-                    onChange={(e) => setProveG(e.currentTarget.value)}
-                    placeholder="Applied at each agent's next call…"
-                  />
-                </div>
-                <div className="field">
-                  <label className="flbl" htmlFor="s-ver">
-                    Rules for verifiers
-                  </label>
-                  <textarea
-                    id="s-ver"
-                    rows={4}
-                    value={verifyG}
-                    onChange={(e) => setVerifyG(e.currentTarget.value)}
-                    placeholder="Extra checks or standards for verifiers…"
-                  />
-                </div>
-              </div>
-              <div className="act-row">
-                <button type="button" className="btn-pill accent" disabled={savingGuide} onClick={saveGuidance}>
-                  {savingGuide ? 'Saving…' : 'Save guidance'}
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {hit('checkpoint', 'fork', 'resume', 'branch', 'time travel', 'rewind') ? (
-            <div className="sec card">
-              <h3>Checkpoints — Fork or Resume</h3>
-              {!project.controls.resume_options?.length ? (
-                <p className="set-muted">No checkpoints recorded yet.</p>
-              ) : project.meta.running ? (
-                <p className="set-muted">Stop the active run before forking or resuming from a checkpoint.</p>
-              ) : (
-                <>
-                  <div className="field">
-                    <label className="flbl" htmlFor="chk-sel">
-                      Checkpoint
-                    </label>
-                    <select
-                      id="chk-sel"
-                      className="sel"
-                      value={pickedResumeIdx}
-                      onChange={(e) => setPickedResumeIdx(Number(e.currentTarget.value))}
-                    >
-                      {project.controls.resume_options.map((opt: any, i: number) => (
-                        <option key={i} value={i}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {confirmDestructive && destructiveAlert ? <div className="eva-set-af">{destructiveAlert}</div> : null}
-                  <div className="act-row">
-                    <button
-                      type="button"
-                      className="btn-pill accent"
-                      onClick={doFork}
-                      title="Creates a sibling project copy up to this checkpoint without modifying the original"
-                    >
-                      Fork into new project (non-destructive)
-                    </button>
-                    {!confirmDestructive ? (
-                      <button type="button" className="btn-pill danger" onClick={() => setConfirmDestructive(true)}>
-                        Discard later work & resume…
-                      </button>
-                    ) : (
-                      <>
-                        <button type="button" className="btn-pill danger" onClick={doResume}>
-                          Confirm permanent discard & resume
-                        </button>
-                        <button type="button" className="btn-pill" onClick={() => setConfirmDestructive(false)}>
-                          Cancel
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          ) : null}
-        </>
-      ) : null}
-
       {hit('architecture', 'hybrid', 'orchestrator', 'mode', 'tight', 'loose', 'unhobbled', 'writeup', 'simplification', 'strategist', 'brainstorm', 'automatic', 'hitl', 'approval', 'gate', 'prover', 'patch', 'verification', 'cascade', 'strategy', 'parallel', 'lemma', 'economy', 'fresh plans', 'cover every strategy', 'connector', 'lightbulb', 'chair checkpoint', 'on-demand verifier', 'cross-pollinate', 'cross_pollinate', 'auto_plan_budget', 'max_decompositions', 'max_revisions', 'max_proof_attempts', 'attempts', 'budget', 'revisions') ? (
         <div className="sec card">
-          <h3>Execution Mode & Architecture</h3>
+          <h3>Mode & approvals</h3>
 
           <div className="sw-row">
             <div>
@@ -620,7 +405,7 @@ export function SettingsView({
             <div className="sw-row sub">
               <div>
                 <div>Independent lemma verification</div>
-                <div className="fhelp">Explorers verify individual lemmas directly through isolated Blind Referees.</div>
+                <div className="fhelp">{harnessMode === 'hybrid' ? 'Blind Referees check individual lemmas as Explorers find them.' : 'Check individual lemmas with a separate verifier.'}</div>
               </div>
               <Switch checked={lbCfg.independent_verify !== false} label="Independent lemma verification"
                 onChange={v => mutateDecomp(d => { d.lemma_bank.independent_verify = v; })} />
@@ -641,7 +426,7 @@ export function SettingsView({
             <div className="sw-row sub">
               <div>
                 <div>Knowledge Bank / Local lemmas</div>
-                <div className="fhelp">Share verified lemmas across tracks and subprojects.</div>
+                <div className="fhelp">{harnessMode === 'hybrid' ? 'Share verified lemmas across tracks and subprojects.' : 'Share verified lemmas across routes and subprojects.'}</div>
               </div>
               <Switch
                 checked={lbCfg.enabled !== false}
@@ -767,6 +552,221 @@ export function SettingsView({
             </button>
           </div>
         </div>
+      ) : null}
+
+      <RunLimits key={mode === 'project' ? project?.meta?.id : 'defaults'}
+        controls={mode === 'project' ? project?.controls : defaults}
+        meta={mode === 'project' ? project?.meta : undefined} refresh={onRefresh} query={q} />
+
+      <AgentModels quick={mode === 'project' ? project?.controls?.quick : defaults?.quick}
+        meta={mode === 'project' ? project?.meta : undefined} refresh={onRefresh} query={q}
+        dirty={JSON.stringify(cfg) !== JSON.stringify((mode === 'project' ? project?.controls : defaults)?.config)} />
+
+      {mode === 'defaults' && hit('interface', 'scale', 'theme', 'eva', 'default', 'dark', 'light', 'motion', 'animation', 'sound', 'sounds', 'chime', 'audio', 'notifications', 'notify', 'alerts', 'keyboard', 'shortcuts') ? (
+        <div className="sec card">
+          <h3>Interface</h3>
+          <ThemeSwitch />
+          <div className="row-grid">
+            <div className="field">
+              <div className="flbl">UI Scale</div>
+              <Slider
+                value={Math.round(prefs.ui_scale * 100)}
+                min={80}
+                max={125}
+                step={5}
+                unit="%"
+                label="UI Scale"
+                onChange={(v) => onPrefChange({ ui_scale: v / 100 })}
+              />
+            </div>
+            <div className="field">
+              <div className="flbl">Appearance</div>
+              <div className="seg-track" ref={themePillRef}>
+                <button type="button" className={prefs.theme === 'dark' ? 'on' : undefined} onClick={() => onPrefChange({ theme: 'dark' })}>
+                  {skin.copy.themeDark}
+                </button>
+                <button type="button" className={prefs.theme === 'light' ? 'on' : undefined} onClick={() => onPrefChange({ theme: 'light' })}>
+                  {skin.copy.themeLight}
+                </button>
+              </div>
+            </div>
+            <div className="field inline-sw">
+              <div>
+                <div className="flbl">{skin.copy.motionLabel}</div>
+                <div className="fhelp">{skin.copy.motionHelp}</div>
+              </div>
+              {MotionControl ? (
+                <MotionControl motion={prefs.motion} change={(motion) => onPrefChange({ motion })} />
+              ) : (
+                <Switch checked={prefs.motion === 'off'} label="Reduce motion" onChange={(off) => onPrefChange({ motion: off ? 'off' : 'on' })} />
+              )}
+            </div>
+            <div className="field inline-sw">
+              <div>
+                <div className="flbl">Sounds</div>
+                <div className="fhelp">A chime when the run moves to its next stage, and a success sound when a main theorem is proved.</div>
+              </div>
+              <Switch checked={prefs.sounds !== 'off'} label="Sounds" onChange={(on) => onPrefChange({ sounds: on ? 'on' : 'off' })} />
+            </div>
+            <NotifyField on={prefs.notify === 'on'} change={(notify) => onPrefChange({ notify })} />
+          </div>
+
+          <div className="kbd-strip">
+            <span>
+              <kbd>1</kbd>–<kbd>{skin.copy.viewKeys}</kbd> Switch views
+            </span>
+            <span>
+              <kbd>,</kbd> Project settings
+            </span>
+            <span>
+              <kbd>/</kbd> Search projects
+            </span>
+            <span>
+              <kbd>Esc</kbd> Close popovers
+            </span>
+            <span>
+              <kbd>Ctrl+Enter</kbd> Send prompt
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {mode === 'project' && project ? (
+        <>
+          {hit('folder', 'delete', 'remove', 'trash', 'project', 'path', 'explorer', 'problem', 'theorem', 'latex') ? (
+            <div className="sec card">
+              <h3>Project Files</h3>
+              <div className="folder-row">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <CopyPill doneLabel={skin.copy.copied} value={project.meta.folder} label="Folder" />
+                </div>
+                {project.meta.can_reveal ? (
+                  <button type="button" className="btn-pill" onClick={() => api.reveal(project.meta.id)}>
+                    Show in Explorer
+                  </button>
+                ) : null}
+              </div>
+              <Accordion title="Problem statement (LaTeX)">
+                <MathText text={project.meta.problem_tex} block className={skin.mathClass} />
+                <div style={{ marginTop: '0.5rem' }}>
+                  <CopyPill doneLabel={skin.copy.copied} value={project.meta.statement} copyText={project.meta.problem_tex} label="Copy LaTeX" />
+                </div>
+              </Accordion>
+              <DeleteProject key={project.meta.id + project.meta.name + project.meta.running}
+                meta={project.meta} onRemoved={() => { onOpenProject(null); onRefresh(); }} />
+            </div>
+          ) : null}
+
+          {hit('brief', 'attachments', 'guidance', 'prover', 'verifier', 'rules', 'strategist') ? (
+            <div className="sec card">
+              <h3>Brief & Live Guidance</h3>
+              <div className="field">
+                <label className="flbl" htmlFor="s-brief">
+                  {skin.copy.briefLabel}
+                </label>
+                <textarea
+                  id="s-brief"
+                  rows={3}
+                  value={brief}
+                  onChange={(e) => setBrief(e.currentTarget.value)}
+                  placeholder="Routes to try or avoid…"
+                />
+              </div>
+              {project.controls.attachments?.length > 0 && (
+                <p className="set-muted" style={{ overflowWrap: 'anywhere' }}>
+                  Attached files &middot; {project.controls.attachments.join(', ')}
+                </p>
+              )}
+              <div className="two-col">
+                <div className="field">
+                  <label className="flbl" htmlFor="s-prove">
+                    {harnessMode === 'hybrid' ? 'Guidance for Explorers' : 'Guidance for decomposer, provers & regulator'}
+                  </label>
+                  <textarea
+                    id="s-prove"
+                    rows={4}
+                    value={proveG}
+                    onChange={(e) => setProveG(e.currentTarget.value)}
+                    placeholder="Applied at each agent's next call…"
+                  />
+                </div>
+                <div className="field">
+                  <label className="flbl" htmlFor="s-ver">
+                    {harnessMode === 'hybrid' ? 'Rules for Blind Referees' : 'Rules for verifiers'}
+                  </label>
+                  <textarea
+                    id="s-ver"
+                    rows={4}
+                    value={verifyG}
+                    onChange={(e) => setVerifyG(e.currentTarget.value)}
+                    placeholder="Extra checks or standards for the final review…"
+                  />
+                </div>
+              </div>
+              <div className="act-row">
+                <button type="button" className="btn-pill accent" disabled={savingGuide} onClick={saveGuidance}>
+                  {savingGuide ? 'Saving…' : 'Save guidance'}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {hit('checkpoint', 'fork', 'resume', 'branch', 'time travel', 'rewind') ? (
+            <div className="sec card">
+              <h3>Checkpoints — Fork or Resume</h3>
+              {!project.controls.resume_options?.length ? (
+                <p className="set-muted">No checkpoints recorded yet.</p>
+              ) : project.meta.running ? (
+                <p className="set-muted">Stop the active run before forking or resuming from a checkpoint.</p>
+              ) : (
+                <>
+                  <div className="field">
+                    <label className="flbl" htmlFor="chk-sel">
+                      Checkpoint
+                    </label>
+                    <select
+                      id="chk-sel"
+                      className="sel"
+                      value={pickedResumeIdx}
+                      onChange={(e) => setPickedResumeIdx(Number(e.currentTarget.value))}
+                    >
+                      {project.controls.resume_options.map((opt: any, i: number) => (
+                        <option key={i} value={i}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {confirmDestructive && destructiveAlert ? <div className="eva-set-af">{destructiveAlert}</div> : null}
+                  <div className="act-row">
+                    <button
+                      type="button"
+                      className="btn-pill accent"
+                      onClick={doFork}
+                      title="Creates a sibling project copy up to this checkpoint without modifying the original"
+                    >
+                      Fork into new project (non-destructive)
+                    </button>
+                    {!confirmDestructive ? (
+                      <button type="button" className="btn-pill danger" onClick={() => setConfirmDestructive(true)}>
+                        Discard later work & resume…
+                      </button>
+                    ) : (
+                      <>
+                        <button type="button" className="btn-pill danger" onClick={doResume}>
+                          Confirm permanent discard & resume
+                        </button>
+                        <button type="button" className="btn-pill" onClick={() => setConfirmDestructive(false)}>
+                          Cancel
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          ) : null}
+        </>
       ) : null}
     </div>
   );

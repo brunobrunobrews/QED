@@ -128,6 +128,16 @@ MENTION_HANDLES = [
     {"name": "proof_summary", "desc": "Proof Summary: writes the final summary"},
     {"name": "harness", "desc": "Harness: QED itself, posts events and routes escalations"},
 ]
+# Hybrid offers its organs and helpers, by the names shown everywhere else.
+HYBRID_KEPT = {"all", "network", "methodologist", "literature_survey", "proof_writeup", "proof_summary", "harness"}
+HYBRID_MENTIONS = [
+    {"name": "orchestrator", "kind": "role", "desc": "Attention Allocator: sets priorities and commissions research"},
+    {"name": "researcher", "kind": "role", "desc": "Explorer: investigates open questions and reports findings"},
+    {"name": "synthesizer", "kind": "role", "desc": "Field Synthesizer: keeps the shared picture current"},
+    {"name": "immune", "kind": "role", "desc": "Immune System: hunts for counterexamples and hidden assumptions"},
+    {"name": "structural_verifier", "kind": "role", "desc": "Blind Referee: checks the proof's structure"},
+    {"name": "detailed_verifier", "kind": "role", "desc": "Blind Referee: checks every step"},
+]
 # A group reaches several roles; a role reaches whoever next fills it; an agent is one exact assignment.
 MENTION_GROUPS = {"all", "architect", "provers", "verifiers", "worker"}
 for _m in MENTION_HANDLES:
@@ -140,7 +150,7 @@ def _mentions(out_dir, cfg):
              or int(m["name"][-1]) <= count]
     agents = {m["name"]:m for m in _assignment_mentions(out_dir)}
     if settings.research(cfg)["chair_led"]:
-        roles = [r for r in roles if r["name"] != "lemma_verifier"]
+        roles = HYBRID_MENTIONS + [r for r in roles if r["name"] in HYBRID_KEPT]
     for seat in hybrid_store.rows(out_dir, "roster"):
         key = seat["address"]
         if board.address(key):

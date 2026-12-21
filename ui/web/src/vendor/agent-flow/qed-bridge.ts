@@ -46,7 +46,9 @@ export interface VisualizerBridge {
 const MAX_GAP = 3;
 /** An agent with no further call within this much run time leaves the canvas. */
 const COMPLETE_AFTER = 30 * 60;
-export const MAIN = 'Orchestrator';
+export let MAIN = 'Orchestrator';
+/** The lead's name in the open project's mode. */
+export function setMain(name: string) { MAIN = name; }
 
 type Action = {actor:string; id:string; tool:string; label:string; phase:string; at:number};
 type Moment =

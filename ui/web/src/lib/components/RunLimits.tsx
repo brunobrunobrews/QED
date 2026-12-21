@@ -97,7 +97,7 @@ export function RunLimits({ controls, meta, refresh, query }: {
       {/* Card 1: Mode-Scoped Colony / Research Controls */}
       {(showNetwork || showMethod || showTightExtras || showLooseResidency) && (
         <section className="sec card run-limits">
-          <h3>{isHybrid ? 'Hybrid Colony Controls' : 'Research Controls'}</h3>
+          <h3>{isHybrid ? 'Hybrid research' : 'Research controls'}</h3>
 
           {isHybrid && showNetwork && (
             <>
@@ -270,7 +270,7 @@ export function RunLimits({ controls, meta, refresh, query }: {
             isHybrid ? (
               <details open={Boolean(query) || Boolean(quick.method_watch || quick.methodologist_auto)} style={{ marginTop: '0.4rem' }}>
                 <summary style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '0.45rem' }}>
-                  Optional Process Auditor (Methodologist · {quick.method_watch || quick.methodologist_auto ? 'active' : 'off'})
+                  Methodologist · optional process review ({quick.method_watch || quick.methodologist_auto ? 'active' : 'off'})
                 </summary>
                 {methodBlock}
               </details>

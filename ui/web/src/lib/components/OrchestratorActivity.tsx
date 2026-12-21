@@ -1,3 +1,4 @@
+import { lead } from '../roles';
 import { useEffect, useState } from 'react';
 import { api, type DecisionGuidance } from '../api';
 import { MathText } from './MathText';
@@ -42,7 +43,7 @@ function Steering({ projectId, data, refresh }: { projectId: string; data: Decis
       <span>{kind === 'decision' ? 'Ask for a decision and a memo about open questions.' :
         kind === 'delegate' ? 'Ask for a handoff to a specialist or Tight.' : 'Guide this decision.'}</span>
       <textarea aria-label="Guidance for this decision" value={text} rows={3} onChange={e => setText(e.target.value)}
-        placeholder={kind === 'message' ? 'What should the Orchestrator consider?' : 'Optional context'} />
+        placeholder={kind === 'message' ? `What should the ${lead()} consider?` : 'Optional context'} />
       <small className="muted">Only for decision #{data.number}. The agent may finish before reading it.</small>
       <button type="button" className="btn-pill primary" disabled={busy || (kind === 'message' && !text.trim())}
         onClick={() => void send()}>{busy ? 'Posting…' : 'Send request'}</button>
@@ -80,7 +81,7 @@ function PromoteAssignment({projectId, number, address, question}: {
       setBusy(true);
       try {
         await api.promoteAssignment(projectId, number, address, String(data.get('question')), String(data.get('mode')));
-        setMessage('Saved in Projects. The Orchestrator can activate it at a checkpoint.');
+        setMessage(`Saved in Projects. The ${lead()} can activate it at a checkpoint.`);
       } catch (err: any) { setMessage(err.message); } finally { setBusy(false); }
     }}>
       <label>Independent objective with hypotheses<textarea required name="question" defaultValue={question} /></label>
@@ -183,7 +184,7 @@ export function OrchestratorActivity({ projectId, version, calls, now, running, 
     return () => { live = false; clearTimeout(timer); };
   }, [projectId, now?.task, reload]);
   const steps = journal?.steps ?? [];
-  return <section className="card oa oa-rail" aria-label="Orchestrator activity">
+  return <section className="card oa oa-rail" aria-label={lead() + " activity"}>
     <div className="oa-line">
       <strong>Research journal</strong>
       {steps.length > 0 && <span className="muted">{steps.length} {steps.length === 1 ? 'action' : 'actions'}</span>}
@@ -194,7 +195,7 @@ export function OrchestratorActivity({ projectId, version, calls, now, running, 
         {now && <li className="oj-step live">
           <div className="oj-head">
             <span className="oa-line">
-              <span className={'badge' + (now.waiting ? '' : ' ok')}>{now.waiting ? 'Waiting for quota' : 'Orchestrator deciding'}</span>
+              <span className={'badge' + (now.waiting ? '' : ' ok')}>{now.waiting ? 'Waiting for quota' : lead() + ' deciding'}</span>
               <span className="muted mono">{now.elapsed}</span>
             </span>
             <span>{current?.progress.at(-1)?.subject || now.task}</span>

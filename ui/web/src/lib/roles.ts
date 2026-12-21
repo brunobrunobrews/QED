@@ -28,7 +28,7 @@ export const ROLE_NAMES: Record<string, string> = {
   loose_verifier: 'Loose Verifier',
   synthesizer: 'Field Synthesizer',
   immune: 'Immune System',
-  teacher: 'Teacher (Legacy)',
+  teacher: 'Teacher',
   methodologist: 'Methodologist',
   cartographer: 'Cartographer',
   connector: 'Connector',
@@ -47,6 +47,33 @@ export const ROLE_NAMES: Record<string, string> = {
   verifiers: 'All verifiers',
 };
 
+/** Hybrid names each agent after its organ. Keep in step with HYBRID_NAME in ui/agents_panel.py. */
+const HYBRID_NAMES: Record<string, string> = {
+  strategist: 'Attention Allocator',
+  strategists: 'Opening readers',
+  strategist_1: 'Opening Reader 1',
+  strategist_2: 'Opening Reader 2',
+  strategist_3: 'Opening Reader 3',
+  strategist_4: 'Opening Reader 4',
+  strategist_5: 'Opening Reader 5',
+  researcher: 'Explorer',
+  teacher: 'Field Synthesizer',
+  cartographer: 'Field Synthesizer',
+  connector: 'Field Synthesizer',
+  extractor: 'Field Synthesizer',
+  structural_verifier: 'Blind Referee · Structure',
+  detailed_verifier: 'Blind Referee · Detail',
+  escalated_verifier: 'Blind Referee · Escalation',
+  lemma_verifier: 'Blind Referee · Lemmas',
+  verifiers: 'All Blind Referees',
+};
+
+let hybrid = false;
+/** The open project's mode decides which names are shown. Set before its views render. */
+export function setNameMode(mode?: string) { hybrid = mode === 'hybrid'; }
+/** The agent that leads the open project: Attention Allocator in Hybrid, Orchestrator in Tight. */
+export const lead = () => roleName('strategist');
+
 /** Stored Board ids predate the separation of the Orchestrator and the Harness. */
 export function publicHandle(id: string): string {
   return (id || '').replace(/^@?(strategist|chair|orchestrator)(?=@|$)/, (_, name) =>
@@ -60,8 +87,8 @@ export function roleName(handle: string | undefined | null, strategy?: string): 
   const proof = h.match(/^(.+)_a(\d+)_r(\d+)_p(\d+)$/);
   if (proof) return [roleName(proof[1]), strategy, 'attempt ' + proof[2], 'revision ' + proof[3], 'proof ' + proof[4]].filter(Boolean).join(' · ');
   const job = h.match(/^(.+)_j(\d+)(?:_b(\d+))?$/);
-  if (job) return roleName(job[1]) + ' · Orchestrator action ' + job[2] + (job[3] ? ' · branch ' + job[3] : '');
-  return ROLE_NAMES[h] ?? h.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+  if (job) return roleName(job[1]) + (hybrid ? ' · #' : ' · Orchestrator action ') + job[2] + (job[3] ? ' · branch ' + job[3] : '');
+  return (hybrid ? HYBRID_NAMES[h] : undefined) ?? ROLE_NAMES[h] ?? h.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 }
 
 /** Readable mentions the Board also accepts, folded back to their handles. */

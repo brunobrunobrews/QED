@@ -53,6 +53,28 @@ ROLES = [
     ("summary", "Summary", "writes the proof effort summary"),
 ]
 NAME = {r: n for r, n, _ in ROLES}
+# Hybrid names each agent after its organ. Keep in step with HYBRID_NAMES in web/src/lib/roles.ts.
+HYBRID_NAME = {
+    "strategist": "Attention Allocator", "researcher": "Explorer", "synthesizer": "Field Synthesizer",
+    **dict.fromkeys(("teacher", "cartographer", "connector", "extractor"), "Field Synthesizer"),
+    "immune": "Immune System", "adversarial": "Immune System", "adversarial_reviewer": "Immune System",
+    "structural_verifier": "Blind Referee · Structure", "detailed_verifier": "Blind Referee · Detail",
+    "escalated_verifier": "Blind Referee · Escalation", "lemma_verifier": "Blind Referee · Lemmas",
+    **{f"strategist_{i}": f"Opening Reader {i}" for i in range(1, 6)},
+}
+
+
+# Hybrid's organs and helpers. Other roles appear only when they actually worked.
+HYBRID_CARDS = {"literature", "strategist", "researcher", "synthesizer", "immune", "structural_verifier",
+                "detailed_verifier", "lemma_verifier", "methodologist", "network", "summary"}
+
+
+def title(role, cfg, default=None):
+    """What people read for a role in this project's mode."""
+    names = {**NAME, **HYBRID_NAME} if settings.research_mode(cfg) == "hybrid" else NAME
+    return names.get(role, default or role)
+
+
 WHAT = {r: w for r, _, w in ROLES}
 _MODE = {"map": "drawing the strategy map", "expand": "adding strategies (EXPAND)",
          "reframe": "rethinking the routes (REFRAME)"}
@@ -131,7 +153,7 @@ def assignment(entry, cfg):
         mode = "seminar"
     if call.startswith(("loose_", "private_researcher_")):
         mode = "loose"
-    task = (job.get("task") or doing(call, branch)).replace("Hybrid Chair ·", "Hybrid Orchestrator ·")
+    task = (job.get("task") or doing(call, branch)).replace("Hybrid Chair ·", "Attention Allocator ·")
     extra = [branch if job.get("task") else "", job.get("route")]
     if job.get("task") and (stage := re.search(r"_a(\d+)_r(\d+)_p(\d+)", call)):
         extra.extend(["attempt " + stage[1], "revision " + stage[2], "proof " + stage[3]])
@@ -243,11 +265,12 @@ def agent_rows(out: str, hb: dict | None = None, config: dict | None = None) -> 
     now = time.time()
     rows: dict[str, dict] = {}
 
+    cfg = config if config is not None else projects.config(out)
+
     def row(role):
-        return rows.setdefault(role, {"role": role, "name": NAME.get(role, role), "active": [], "ids": set(),
+        return rows.setdefault(role, {"role": role, "name": title(role, cfg), "active": [], "ids": set(),
                                       "last": None, "calls": 0, "failed": 0, "seconds": 0.0, "model": ""})
 
-    cfg = config if config is not None else projects.config(out)
     for r in _expected(cfg):
         row(r)
     for e in ledger.entries(out):
@@ -286,12 +309,16 @@ def agent_rows(out: str, hb: dict | None = None, config: dict | None = None) -> 
     if settings.research(cfg)["chair_led"]:
         enabled.add("researcher")
         enabled.discard("lemma_verifier")
+    hybrid = settings.research_mode(cfg) == "hybrid"
+    if hybrid:
+        rows = {k: r for k, r in rows.items() if k in HYBRID_CARDS or r["calls"] or r["active"]}
     for role, r in rows.items():
         r["agents"] = len(r.pop("ids"))
         key = roles.model_role(role)
         if key in roles.SPECIALISTS:
             r["disabled"] = not r["active"] and key not in enabled
-            r["name"] = projects.AGENTS[key][0]
+            if not hybrid or role not in HYBRID_NAME:
+                r["name"] = projects.AGENTS[key][0]
         r["model"] = _assigned_model(cfg, role) or r["model"]
     order = {r: i for i, (r, _, _) in enumerate(ROLES)}
     return sorted(rows.values(), key=lambda r: order.get(r["role"], 99))
@@ -320,6 +347,7 @@ def flow_usage(out: str) -> list[dict]:
 
 def timeline_lanes(out: str, hb: dict | None = None) -> dict:
     """Chronological swimlane events grouped by branch (main, b1, b2, ...)."""
+    cfg = projects.config(out)
     hb = hb or projects.heartbeat(out)
     now = time.time()
     events: list[dict] = []
@@ -335,7 +363,7 @@ def timeline_lanes(out: str, hb: dict | None = None) -> dict:
             "receipt": f"{entry_index}/{end}",
             "branch": branch,
             "role": role,
-            "role_name": NAME.get(role, role),
+            "role_name": title(role, cfg),
             "agent": agent_key(e, role),
             "handle": agent_handle(e, role),
             "activity": e.get("activity"),
@@ -359,7 +387,7 @@ def timeline_lanes(out: str, hb: dict | None = None) -> dict:
         events.append({
             "branch": c.get("branch") or "main",
             "role": role,
-            "role_name": NAME.get(role, role),
+            "role_name": title(role, cfg),
             "agent": agent_key(c, role),
             "handle": agent_handle(c, role),
             "activity": c.get("activity"),
@@ -379,7 +407,7 @@ def timeline_lanes(out: str, hb: dict | None = None) -> dict:
         events.append({
             "branch": c.get("branch") or "main",
             "role": role,
-            "role_name": NAME.get(role, role),
+            "role_name": title(role, cfg),
             "agent": agent_key(c, role),
             "handle": agent_handle(c, role),
             "activity": c.get("activity"),

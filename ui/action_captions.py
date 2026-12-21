@@ -57,7 +57,7 @@ def describe(folder, row):
     data = job.get("data", {})
     handle = row.get("agent") or job.get("target") or ""
     base = board.base_handle(handle)
-    name = agents_panel.NAME.get(base, base.replace("_"," ").title()) or "Agent"
+    name = {**agents_panel.NAME, **agents_panel.HYBRID_NAME}.get(base, base.replace("_"," ").title()) or "Agent"
     if handle != base:
         name += " · @" + handle
     reason = row.get("reason")

@@ -1,3 +1,4 @@
+import { roleName } from '../roles';
 import { Cartographer, CartographerNotes, type useCartography } from './Cartographer';
 import { symmetric } from '../cartography';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -668,7 +669,7 @@ export function ConstellationGraph({
             </div>
           ) : null}
           {hoverNode.notes ? (
-            <div className="tip-h">Cartographer · {hoverNode.notes} {hoverNode.notes === 1 ? 'note' : 'notes'}</div>
+            <div className="tip-h">{roleName('cartographer')} · {hoverNode.notes} {hoverNode.notes === 1 ? 'note' : 'notes'}</div>
           ) : null}
           <div className="tip-h">Click to inspect</div>
         </div>

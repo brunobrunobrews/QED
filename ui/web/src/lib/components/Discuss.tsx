@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../api';
-import { handleOf, roleName } from '../roles';
+import { handleOf, roleName, lead } from '../roles';
 import { useSlidingPill } from '../useSlidingPill';
 import { AgentPicker, useAgentMap, type AgentMap, type PickAgent, type PickOption, type PickRoute } from './AgentPicker';
 import './discuss.css';
@@ -12,9 +12,9 @@ type Mode = 'interview' | 'pollinate' | 'seminar';
 const NOT_A_GUEST = new Set(['all', 'architect', 'provers', 'verifiers', 'worker', 'orchestrator', 'strategist', 'chair', 'harness']);
 
 const MODES: { id: Mode; label: string; help: string }[] = [
-  { id: 'interview', label: 'Interview', help: 'The Orchestrator asks each agent you name, in order. Each answers once.' },
+  { id: 'interview', label: 'Interview', help: 'The LEAD asks each agent you name, in order. Each answers once.' },
   { id: 'pollinate', label: 'Pollinate', help: 'Agents share leads from their work and react to each other. The first speaker closes.' },
-  { id: 'seminar', label: 'Seminar', help: 'The agents you choose present their work, review each other, share a Coffee, and the Orchestrator sums up. Only agents with new work since the last seminar can take part.' },
+  { id: 'seminar', label: 'Seminar', help: 'The agents you choose present their work, review each other, share a Coffee, and the LEAD sums up. Only agents with new work since the last seminar can take part.' },
 ];
 
 type Seat = { id: string; role: string; project: string; branch: string; strategy: string; closed: boolean };
@@ -88,7 +88,7 @@ export function Discuss({ project, route }: { project: any; route?: { id: string
   const pill = useSlidingPill(mode);
   const all = useMemo(() => guests(project), [project]);
   const map = useAgentMap(project, h => NOT_A_GUEST.has(h));
-  const help = MODES.find(m => m.id === mode)!.help;
+  const help = MODES.find(m => m.id === mode)!.help.replace('LEAD', lead());
   // Who could speak changes as work lands; read it when the seminar tab opens.
   useEffect(() => {
     if (mode !== 'seminar') return;

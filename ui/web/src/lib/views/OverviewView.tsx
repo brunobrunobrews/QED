@@ -125,7 +125,7 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
                 </div>
                 <div className="eh-sub">
                   {project.meta?.harness_mode === 'hybrid' && !quotaWaiting && stt!=='Failed' ? (
-                    <>Open Research for current questions, colleagues and the Teacher’s account. A strategy map is optional in Hybrid.</>
+                    <>Open Research for current questions, colleagues and the Field Synthesizer’s account. A strategy map is optional in Hybrid.</>
                   ) : quotaWaiting ? (
                     <>
                       Agents are paused until <strong>{quota.until_hm || 'quota refills'}</strong> and will resume

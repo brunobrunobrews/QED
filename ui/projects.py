@@ -440,6 +440,14 @@ TIERS = {
     "worker": "Detail Prover, proof assembly and Evidence Extractor.",
     "librarian": "Literature Survey, Proof Summary, Teacher and Connector.",
 }
+# The same categories as Hybrid uses them: name, what follows it.
+HYBRID_CATEGORIES = {
+    "orchestrator": ("Allocator", "Attention Allocator."),
+    "strategist": ("Explorers", "Explorers and the opening readers."),
+    "architect": ("Review", "Blind Referees, Immune System, Methodologist and final writeup."),
+    "worker": ("Support", "Messenger and routine help."),
+    "librarian": ("Synthesis", "Field Synthesizer, literature survey and final summary."),
+}
 # Roles the model wheel edits: the model tiers (+ per-seat strategist overrides).
 ROLES = dict(TIERS)
 
@@ -754,7 +762,8 @@ def quick(cfg: dict) -> dict:
                 rule[level] = out[role+"_effort"]
         out["watcher_efforts"][role] = rule
     out["branches"] = settings.parallel(cfg)["branches"]
-    out.update(settings.research(cfg))
+    # "immune" names the Immune System's model here; its on/off value would replace it.
+    out.update({k: v for k, v in settings.research(cfg).items() if k not in AGENTS})
     network = {**(cfg.get("network") or {}), **(cfg.get("hybrid") or {})}
     out["communication_capacity"]=network.get("communication_capacity",True)
     out["opening_peers"]=network.get("opening_peers",2 if network.get("opening","inherit")!=0 else 0)

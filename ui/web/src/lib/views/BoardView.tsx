@@ -35,7 +35,16 @@ const QUICK_TARGETS = ([
   ['structural_verifier', 'Checks the proof\'s structure'],
   ['detailed_verifier', 'Checks every step'],
   ['all', 'Every agent'],
-] as const).map(([handle, desc]) => ({ handle, label: roleName(handle), desc }));
+] as const);
+const HYBRID_TARGETS = ([
+  ['strategist', 'Sets priorities and commissions research'],
+  ['researcher', 'Investigate open questions'],
+  ['synthesizer', 'Keeps the shared picture current'],
+  ['immune', 'Hunts for counterexamples and hidden assumptions'],
+  ['structural_verifier', 'Checks the proof\'s structure'],
+  ['detailed_verifier', 'Checks every step'],
+  ['all', 'Every agent'],
+] as const);
 
 function parseVerificationReceipt(m: any): { requestName: string; depends: string[]; rest: string } | null {
   if (m.from !== 'orchestrator' || typeof m.text !== 'string') return null;
@@ -242,7 +251,7 @@ function ThreadDrawer({
                 <details key={w.id} className="research-thread">
                   <summary>
                     {w.number ? `#${w.number} · ` : ''}
-                    {w.kind === 'connector' ? 'Connector · Advisory' : `${w.seat} · ${w.state}`}
+                    {w.kind === 'connector' ? `${roleName('connector')} · Advisory` : `${w.seat} · ${w.state}`}
                     {w.report ? ` · Report M${w.report}` : ''}
                   </summary>
                   {w.text && <MathText text={w.text} block />}
@@ -330,7 +339,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh, project }:
     return [...older, ...recent];
   }, [rawMessages, flowHistory, historyLoaded]);
 
-  const targetOptions = useMemo(() => recipientOptions([...QUICK_TARGETS], mentions), [mentions]);
+  const targetOptions = useMemo(() => recipientOptions((project?.controls?.quick?.harness_mode === 'hybrid' ? HYBRID_TARGETS : QUICK_TARGETS).map(([handle, desc]) => ({ handle, label: roleName(handle), desc })), mentions), [mentions, project?.controls?.quick?.harness_mode]);
   const map = useAgentMap(project, (h) => h === 'human');
 
   const sender = (m: any) => {
@@ -915,7 +924,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh, project }:
                     onClick={() => setIntent((v) => (v === 'contribute' ? 'direct' : 'contribute'))}
                     title="Toggle between peer researcher contribution and Director guidance"
                   >
-                    {intent === 'direct' ? '★ Directing as Director' : 'Role: Researcher'}
+                    {intent === 'direct' ? '★ Directing as Director' : 'Role: Contributor'}
                   </button>
                 )}
                 {!newThread && (

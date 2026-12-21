@@ -24,7 +24,7 @@ class Captions(unittest.TestCase):
         db.write(self.out,"9",dict(agent="strategist",execution=row["id"],action="turn",done=True,reason="Programme update"))
         journal = server._orchestrator_action(self.out)
         step=journal["steps"][0]
-        self.assertEqual(step["agent"],"Orchestrator")
+        self.assertEqual(step["agent"],"Attention Allocator")
         self.assertEqual(step["reason"],"Which disks?")
         self.assertEqual(step["caption"],"Start investigation")
         self.assertEqual(journal["action"]["choices"][0]["target"],"researcher_j1")

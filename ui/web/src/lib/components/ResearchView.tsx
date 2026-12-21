@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useBoard } from '../../Workspace';
-import { publicHandle, roleName } from '../roles';
+import { publicHandle, roleName, lead } from '../roles';
 import { KnowledgeBank } from '../views/RoutesView';
 import { MathText } from './MathText';
 import { ResearchListSkeleton } from './Skeleton';
@@ -82,7 +82,7 @@ export function BoardThread({id,message,links=[]}:{id:string;message:number;link
     <summary>Discussion · M{message}
       {links.some(l=>l.kind==='investigation') && <> · Investigations {links.filter(l=>l.kind==='investigation').length}</>}
       {links.some(l=>l.state==='running') && <> · {links.filter(l=>l.state==='running').length} running</>}
-      {links.some(l=>l.kind==='connector') && <> · Connector findings {links.filter(l=>l.kind==='connector').length}</>}
+      {links.some(l=>l.kind==='connector') && <> · Linked findings {links.filter(l=>l.kind==='connector').length}</>}
     </summary>
     {open && <Reading id={id} thread={message} contact={(from,n)=>{
       setTarget(from);
@@ -100,7 +100,7 @@ function Reading({id,page,thread,contact}:{id:string;page?:string;thread?:number
     <small>M{m.id} · {name(m.from)} {m.context?.progress && '· Progress'}</small>
     <MathText text={m.text} block />
     {m.linkedWork?.map((w:any)=><details key={w.id} className="research-thread">
-      <summary>{w.number ? '#'+w.number+' · ' : ''}{w.kind==='connector'?'Connector · Advisory':w.seat+' · '+(labels[w.state]||w.state)}{w.report?' · Report M'+w.report:''}</summary>
+      <summary>{w.number ? '#'+w.number+' · ' : ''}{w.kind==='connector'?name('connector')+' · Advisory':w.seat+' · '+(labels[w.state]||w.state)}{w.report?' · Report M'+w.report:''}</summary>
       {w.text && <MathText text={w.text} block />}
       {w.answer && <MathText text={w.answer} block />}
     </details>)}
@@ -199,7 +199,7 @@ export function Institution({project,refresh,openProject,onBoard}:{
   const loose=state.mode==='loose';
   const tight=state.mode==='tight';
   const leadership=loose?'Loose · Key Prover':tight?'Tight · Pipeline':
-      'Hybrid · '+(family?.projects.find(p=>p.current)?.root===false?'Local':'Family')+' Orchestrator';
+      'Hybrid · '+(family?.projects.find(p=>p.current)?.root===false?'Local':'Family')+' '+lead();
   const title=state.closure==='complete'?'Proof accepted':!running?project.meta.status:
       state.closure==='closing'?'Final report':loose?'Prover session':tight?'Pipeline running':
       sitting.waiting?'Awaiting '+(sitting.waiting.startsWith('I')?'an investigation':sitting.waiting):
@@ -207,7 +207,7 @@ export function Institution({project,refresh,openProject,onBoard}:{
   return <div className="institution">
     <header className="rs-top">
       <div><div className="rs-kicker">{leadership}</div>
-        <h2>Research</h2><span className="rs-sub">{title}{state.hitl?' · '+(state.human.joined?(state.human.available?'Researcher':'Away'):'Director'):' · Auto'}</span>
+        <h2>Research</h2><span className="rs-sub">{title}{state.hitl?' · '+(state.human.joined?(state.human.available?'Contributor':'Away'):'Director'):' · Auto'}</span>
       </div>
       {family && <div className="rs-capacity" title="Concurrent model calls across the parent and linked subprojects, from the latest activity reports. Waiting conversations release their slot.">
         <div><b>{family.calls} / {family.limit}</b> research calls across family <span>{family.queued} queued</span></div>
@@ -232,7 +232,7 @@ export function Institution({project,refresh,openProject,onBoard}:{
               {['All','Running','Waiting','Ready','Parked'].map(f=><option key={f}>{f}</option>)}</select>}</div>
           {data && !filtered.length && <div className="rs-empty"><strong>{rows.length?'No matches':section==='History'?'No completed work yet':'No open work'}</strong>
             <p>{rows.length?'Try a different question or state.':section==='History'?'Finished investigations and decisions will appear here.':
-              state.closure?'The final account is in Memory.':loose?'The Key Prover leads one session and can consult colleagues.':tight?'The pipeline leads the proof search. Follow each stage on Overview.':'The Orchestrator begins with the theorem and Brief. Research appears here as colleagues join.'}</p></div>}
+              state.closure?'The final account is in Memory.':loose?'The Key Prover leads one session and can consult colleagues.':tight?'The pipeline leads the proof search. Follow each stage on Overview.':'The '+lead()+' begins with the theorem and Brief. Research appears here as colleagues join.'}</p></div>}
           {filtered.slice(0,limit).map(w=><WorkRow key={w.id} item={w} id={id} running={running} contact={contact} deliveries={data!.deliveries}/>)}
           {filtered.length>limit && <button className="rs-morebtn" onClick={()=>more(limit+30)}>Show more · {filtered.length-limit} remaining</button>}
         </>}
@@ -240,7 +240,7 @@ export function Institution({project,refresh,openProject,onBoard}:{
         {section==='People' && data && <People id={id} seats={seats} contact={contact} data={data}/>}
         {section==='Memory' && <div className="rs-memory">
           {data?.report && <details open><summary>Final research report</summary><MathText block text={data.report}/></details>}
-          {data?.account && <details open><summary>Teacher’s family account {data.account.stale?'· Needs review':''}</summary>
+          {data?.account && <details open><summary>Field Synthesizer’s family account {data.account.stale?'· Needs review':''}</summary>
             <MathText block text={data.account.statement}/><small>{data.account.sources?.join(' · ')}</small></details>}
           <KnowledgeBank projectId={id} expanded/>
         </div>}
@@ -253,18 +253,18 @@ export function Institution({project,refresh,openProject,onBoard}:{
             <small>{p.mode} · {p.live?p.calls+' active':'Offline'} {p.current?'· Here':'↗'}</small></button>)}
         </section>
         <section className="rs-panel">
-          <div className="rs-kicker">Teacher’s account</div>
+          <div className="rs-kicker">Field Synthesizer’s account</div>
           {data?.account ? <><small>{data.account.stale?'Review pending · ':''}{time(data.account.created)}</small>
             <p>{data.account.statement}</p><button onClick={()=>choose('Memory')}>Read full account →</button></> :
-            <p>Family findings and unresolved questions appear here after the Teacher’s first review.</p>}
+            <p>Family findings and unresolved questions appear here after the Field Synthesizer’s first review.</p>}
         </section>
         <section className="rs-panel">
           <div className="rs-kicker">Participation</div>
           <p>{state.hitl ? state.human.joined ? state.human.topic||'You can contribute and still make director decisions.' :
-            'Join as a researcher to receive invitations and share what you’re working on.' :
+            'Join as a contributor to receive invitations and share what you’re working on.' :
             'Colleagues can start investigations, Seminars and subprojects. Switch to HITL to review new work or join the team.'}</p>
           {state.hitl && <button onClick={()=>choose('People')}>{state.human.joined?'Manage availability':'Participation options'} →</button>}
-          <button onClick={()=>contact(loose?'key_prover':'strategist')}>Message {loose?'Key Prover':'Orchestrator'} ↗</button>
+          <button onClick={()=>contact(loose?'key_prover':'strategist')}>Message {loose?'Key Prover':lead()} ↗</button>
         </section>
       </aside>
     </div>

@@ -23,6 +23,7 @@ const HYBRID_CORE_ORDER = [
   'structural_verifier',
   'detailed_verifier',
   'escalated_verifier',
+  'lemma_verifier',
   'immune',
 ];
 
@@ -34,18 +35,9 @@ const HYBRID_SUPPORT_SET = new Set([
   'messenger',
   'methodologist',
   'proof_writeup',
+  'loose_verifier', // checks the final writeup
   'proof_summary',
 ]);
-
-const HYBRID_LABELS: Record<string, string> = {
-  researcher: '1. Explorers (Researcher)',
-  synthesizer: '2. Field Synthesizer (STATE.md)',
-  chair: '3. Attention Allocator (Orchestrator)',
-  structural_verifier: '4. Blind Referee · Structural',
-  detailed_verifier: '4. Blind Referee · Detailed',
-  escalated_verifier: '4. Blind Referee · Escalation',
-  immune: '5. Adaptive Immune System',
-};
 
 export function AgentModels({ quick, meta, refresh, dirty, query }: {
   quick: any; meta?: any; refresh: () => void; dirty: boolean; query: string;
@@ -56,17 +48,9 @@ export function AgentModels({ quick, meta, refresh, dirty, query }: {
   const isHybrid = quick?.harness_mode === 'hybrid' || Boolean(quick?.chair_led);
 
   const rawAgents: RoleEntry[] = (quick?.agents ?? [])
-    .filter((r: RoleEntry) => !quick.chair_led || r.id !== 'lemma_verifier')
     .filter((r: RoleEntry) => !COLLAPSED_LEGACY_IDS.has(r.id))
-    .map((r: RoleEntry) => {
-      if (isHybrid && HYBRID_LABELS[r.id]) {
-        return { ...r, label: HYBRID_LABELS[r.id] };
-      }
-      if (quick.chair_led && r.id === 'detailed_verifier') {
-        return { ...r, label: '4. Blind Referee · Detailed' };
-      }
-      return r;
-    });
+    // Hybrid shows its own organs and helpers only.
+    .filter((r: RoleEntry) => !isHybrid || HYBRID_CORE_SET.has(r.id) || HYBRID_SUPPORT_SET.has(r.id));
 
   if (!rawAgents.length) return null;
 
@@ -88,9 +72,6 @@ export function AgentModels({ quick, meta, refresh, dirty, query }: {
         .sort((a, b) => HYBRID_CORE_ORDER.indexOf(a.id) - HYBRID_CORE_ORDER.indexOf(b.id))
     : [];
   const hybridSupport = isHybrid ? visible.filter(r => HYBRID_SUPPORT_SET.has(r.id)) : [];
-  const tightOnly = isHybrid
-    ? visible.filter(r => !HYBRID_CORE_SET.has(r.id) && !HYBRID_SUPPORT_SET.has(r.id))
-    : visible;
 
   async function update(id: string, value: string | Record<string, Record<string, boolean | string>>) {
     if (busy || !value) return;
@@ -147,7 +128,7 @@ export function AgentModels({ quick, meta, refresh, dirty, query }: {
   );
 
   return <section className="sec card agent-config">
-    <h3>{isHybrid ? 'Hybrid 5-Organ Models' : 'Agent models'}</h3>
+    <h3>{isHybrid ? 'Organ models' : 'Agent models'}</h3>
     <p className="set-muted">Use the model pill below the prompt to change a category. Choose a model here to override it for one role. Changes save immediately.</p>
     {dirty && <p className="set-muted">Effort changes save immediately. Save your other settings before switching models.</p>}
     <fieldset disabled={busy}>
@@ -164,18 +145,10 @@ export function AgentModels({ quick, meta, refresh, dirty, query }: {
           {hybridSupport.length > 0 && (
             <>
               <h4 style={{ margin: '1rem 0 0.45rem', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                Optional Specialists &amp; Writeup
+                Helpers &amp; writeup
               </h4>
               {renderRows(hybridSupport)}
             </>
-          )}
-          {tightOnly.length > 0 && (
-            <details open={Boolean(query)} style={{ marginTop: '0.9rem' }}>
-              <summary style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
-                Tight &amp; Loose mode pipeline roles ({tightOnly.length} — unused in Hybrid)
-              </summary>
-              {renderRows(tightOnly)}
-            </details>
           )}
         </>
       ) : (
@@ -183,10 +156,10 @@ export function AgentModels({ quick, meta, refresh, dirty, query }: {
       )}
 
       {watchers.some(r => visible.includes(r)) && <>
-        <h3>Watcher reasoning</h3>
+        <h3>{isHybrid ? 'Routine and deep reasoning' : 'Watcher reasoning'}</h3>
         <p className="set-muted">Dynamic effort keeps the same model and session. Scheduled readings use Routine. A refutation, revised prerequisite, flagged finding or urgent source triggers Deep for that batch. Direct requests and fixed mode use the agent effort above.</p>
         <div className="agent-grid watcher-grid">
-          <b>Watcher</b><b>Mode</b><b>Routine</b><b>Deep</b>
+          <b>Agent</b><b>Mode</b><b>Routine</b><b>Deep</b>
           {watchers.filter(r => visible.includes(r)).map(r => {
             const policy = quick.watcher_efforts[r.id];
             const save = (key: string, v: boolean | string) => update('watcher_efforts', { [r.id]: { [key]: v } });

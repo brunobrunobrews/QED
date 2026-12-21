@@ -19,7 +19,7 @@ import { ProofView } from './lib/views/ProofView';
 import { ActivityView } from './lib/views/ActivityView';
 import { BoardView } from './lib/views/BoardView';
 import { SettingsView } from './lib/views/SettingsView';
-import { publicHandle, roleName } from './lib/roles';
+import { lead, publicHandle, roleName, setNameMode } from './lib/roles';
 
 const LENSES = [
   { id: 'overview', label: 'Overview' },
@@ -63,6 +63,7 @@ export default function App({session}: {session: HarnessSession}) {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<ComposerDockHandle | null>(null);
   const institution = project?.controls?.institution;
+  setNameMode(project?.controls?.quick?.harness_mode);
   const showResearch = !!institution;
   const showRoutes = !(project?.meta?.harness_mode === 'hybrid' && !project?.routes?.has_map);
   const visibleLenses = useMemo(
@@ -567,7 +568,7 @@ export default function App({session}: {session: HarnessSession}) {
                         <strong>
                           {project.controls.gate.kind === 'revision' ? 'Approval gate - referee feedback ready'
                             : project.controls.gate.kind === 'experiment' ? 'Approval gate - research assignment'
-                            : project.controls.gate.kind === 'family_release' ? 'Family Orchestrator · End this delegation?'
+                            : project.controls.gate.kind === 'family_release' ? 'Family ' + lead() + ' · End this delegation?'
                             : project.controls.gate.kind === 'exchange' ? 'Approval gate - revisit a strategy'
                             : project.controls.gate.kind === 'map'
                             ? 'Approval gate — strategy map ready'
@@ -710,7 +711,7 @@ export default function App({session}: {session: HarnessSession}) {
                             try {
                               const res = await api.overrideGiveUp(project.meta.id, giveUpExtra);
                               toast.success(`Continuing at Plan ${res.next_attempt}`, {
-                                description: project.controls.quick.quota_only ? "Continuing under Orchestrator review. Previous work preserved." : `Fresh-plan budget raised to ${res.max_decompositions}. Previous work preserved.`,
+                                description: project.controls.quick.quota_only ? `Continuing under ${lead()} review. Previous work preserved.` : `Fresh-plan budget raised to ${res.max_decompositions}. Previous work preserved.`,
                               });
                               refreshProject();
                               refreshList();

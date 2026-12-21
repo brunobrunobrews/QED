@@ -99,7 +99,7 @@ def active_context(out_dir: str) -> dict:
     if brief_raw or files:
         label = f"Brief (+{len(files)} file{'s' if len(files) != 1 else ''})" if files else "Brief"
         preview = " ".join(brief_raw.split())[:160] or f"Attached: {', '.join(files)}"
-        items.append({"id": "brief", "label": label, "scope": "Strategist", "preview": preview, "tone": "accent"})
+        items.append({"id": "brief", "label": label, "scope": "Research lead", "preview": preview, "tone": "accent"})
 
     prove_g = guidance.read(out_dir, "prove").strip()
     if prove_g:

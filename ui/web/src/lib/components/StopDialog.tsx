@@ -1,3 +1,4 @@
+import { lead } from '../roles';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../api';
@@ -120,7 +121,7 @@ export function StopDialog({ target, close, refresh, onImmediate }: {
             ? `Stopping only this child resumes branch ${parent.branch} on the same strategy without a proof.`
             : `Branch ${parent.branch} will resume without a proof when you continue the parent.`)
           : 'Stopping only this child frees the parent slot. The parent can move on without a proof.'}
-        {' '}The parent Orchestrator will be notified when this stop takes effect.
+        {' '}The parent {lead()} will be notified when this stop takes effect.
       </p>}
       {!target.inherited_stop && children > 0 && <p role="alert">
         <strong>{children} active {children === 1 ? 'subproject' : 'subprojects'}</strong> will also stop,

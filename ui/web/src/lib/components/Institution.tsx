@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import './institution.css';
-import { roleName } from '../roles';
+import { roleName, lead } from '../roles';
 import { MathText } from './MathText';
 
 
@@ -48,7 +48,7 @@ export function ResearchInbox({ project, refresh, section }: { project: any; ref
         <div className="rs-kicker">Director decision · M{m.id}</div>
         <MathText text={m.text} block />
         <form onSubmit={e => {e.preventDefault(); send('direct',{text:new FormData(e.currentTarget).get('decision'),reply_to:m.id,to:['@orchestrator']});}}>
-          <textarea name="decision" required aria-label="Director decision" placeholder="Give direction to the Orchestrator…" />
+          <textarea name="decision" required aria-label="Director decision" placeholder={`Give direction to the ${lead()}…`} />
           <button className="primary">Send decision</button>
         </form>
       </section>)}

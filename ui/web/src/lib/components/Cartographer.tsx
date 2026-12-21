@@ -97,10 +97,10 @@ export function Cartographer({ maps, reset, open, setOpen }: {
   if (!charts.length) return null;
   const count = (graph.notes?.length || 0) + (graph.repairNotes?.length || 0);
   return <>
-    <select className="chart-choice" aria-label="Cartographer map" value={chart?.id || 'off'}
+    <select className="chart-choice" aria-label="Map version" value={chart?.id || 'off'}
       onChange={e => { choose(e.target.value); reset(); }}>
       <option value="off">Proof only</option>
-      {charts.map(c => <option key={c.id} value={c.id}>Cartographer · {c.id.replace(/^plan-/, 'attempt ')}</option>)}
+      {charts.map(c => <option key={c.id} value={c.id}>Map · {c.id.replace(/^plan-/, 'attempt ')}</option>)}
     </select>
     {chart && count > 0 && <button type="button" className={'btn-pill' + (open ? ' accent' : '')} aria-expanded={open}
       onClick={() => setOpen(!open)}>Notes · {count}</button>}
@@ -118,10 +118,10 @@ export function CartographerNotes({ maps, top, mark, close }: {
   if (!chart || !(notes.length || repairs.length)) return null;
   const attempt = chart.id.match(/^plan-(\d+)$/)?.[1];
   const drawn = notes.filter(n => n.from && n.to).length;
-  return <section className="chart-key" aria-label="Cartographer notes" style={{ top }}
+  return <section className="chart-key" aria-label="Map notes" style={{ top }}
     onKeyDown={e => { if (e.key === 'Escape') close(); }} onMouseLeave={() => mark([])}>
     <header>
-      <strong>{attempt ? 'Cartographer · attempt ' + attempt : 'Cartographer · ' + chart.id}</strong>
+      <strong>{attempt ? 'Map · attempt ' + attempt : 'Map · ' + chart.id}</strong>
       <button type="button" className="btn-icon" aria-label="Close notes" onClick={close}>×</button>
     </header>
     {repairs.length > 0 && <>
