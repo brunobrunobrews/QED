@@ -2,7 +2,13 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 import time
+
+if __package__ in (None, ""):
+    _code_dir = str(Path(__file__).resolve().parents[1])
+    if _code_dir not in sys.path:
+        sys.path.insert(0, _code_dir)
 
 from shared import board
 from store import jobs as db

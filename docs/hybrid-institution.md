@@ -1,27 +1,36 @@
 # QED as a research network
 
 **Architecture & Anti-Fixation Update · 20 December 2026.**
-The Hybrid implementation has been reorganized into a strict 4-layer acyclic package DAG
-(`code/store/` ← `code/kernel/` ← `code/hybrid/` ← `ui/routes/`, verified by
-`code/test_architecture_dag.py`) with legacy Tight/Loose isolated under `code/modes/`
-and prompts consolidated into 5 folders (`prompts/README.md`). Three shipped capabilities
-extend the baseline below:
+The codebase has been reorganized into **3 CLI entrypoints** (`code/pipeline.py`,
+`code/launch_guard.py`, `code/smoke_test.py`) and **6 packages** enforcing an acyclic
+architecture DAG (`code/store/` ← `code/kernel/` ← `code/hybrid/` ← `ui/routes/`,
+verified by `code/tests/test_architecture_dag.py`), with Tight/Loose under
+`code/modes/{tight,loose}/`, cross-mode infrastructure in `code/shared/`, all 38 test
+suites in `code/tests/`, and prompts consolidated into 5 folders (`prompts/README.md`).
+All 32 legacy top-level compatibility shims have been removed. Four shipped capabilities
+extend or supersede the baseline below:
 1. **Unified Question Queue + Living `STATE.md` (`code/store/questions.py`)** and
    **Track Contracts & Anti-Fixation Gates (`code/store/tracks.py`, [ADR 0005](adr/0005-track-contracts-and-anti-fixation.md))**
    — `probe`/`deepen`/`frozen`/`retired` phases, explicit `A ⇒ Main Theorem` bridges,
-   checkpoint budgets, `stall_count` caps, Hybrid peer-sampling gating, and a Retired
-   Tracks Graveyard rendered in `STATE.md` and the Editorial Brief Research Map.
-2. **Direct Worker Paper Reader + Specialized Deep `literature_survey` (`code/paper_reader.py`)**
-   — workers get Claude `WebFetch` and read-only `paper` (arXiv search + cached
-   HTML/LaTeX/PDF extraction with SSRF guards) for quick lookups, while `literature_survey`
-   focuses on context-isolated multi-paper obstruction and verbatim-hypothesis audits.
-3. **Executable Python Witness Checks inside `verify` (`code/hybrid/review.py`, `code/agent_workspace.py`)**
+   checkpoint budgets (`probe=3`, `deepen=8`), `stall_count` cap (`2`), Track-filtered
+   peer sampling (`code/hybrid/initiative.py`), and a Retired Tracks Graveyard rendered
+   in `STATE.md` and the Editorial Brief Research Map (`ui/web/`).
+2. **Kernel Execution Profiles & Demand-Driven Curation (`code/kernel/runtime.py`, `code/hybrid/wakes.py`)**
+   — tool-free Coordinator profile (`strategist`, `teacher`, `methodologist`), isolated
+   Referee lane, question-scoped worker sessions with turn-cap rotation, demand-driven
+   Teacher `STATE.md` curation via `curation_delta()` (eliminating blind watcher push
+   cascades), and auto-deactivating repeat-wake listeners (`MAX_REPEAT_WAKES`).
+3. **Direct Worker Paper Reader + Specialized Deep `literature_survey` (`code/hybrid/paper_reader.py`)**
+   — workers get Claude `WebFetch` and read-only `paper` (arXiv/Semantic Scholar search +
+   cached HTML/LaTeX/PDF extraction with SSRF guards) for quick lookups, while isolated
+   `literature` focuses on deep multi-paper obstruction and verbatim-hypothesis audits.
+4. **Executable Python Witness Checks inside `verify` (`code/hybrid/review.py`, `code/shared/agent_workspace.py`)**
    — optional `check:` scripts run deterministically in the isolated `Monty` sandbox
    before blind Referee grading.
 
-Historical module names below (`hybrid_engine.py`, `hybrid_dispatch.py`, `hybrid_store.py`,
-`hybrid_commands.py`) now map to `code/hybrid/{loop,wakes,commands,actions,initiative,review}.py`
-and `code/store/{jobs,records,questions,tracks,map}.py` (thin top-level compatibility shims remain).
+Historical flat module names (`hybrid_engine.py`, `hybrid_dispatch.py`, `hybrid_store.py`,
+`hybrid_commands.py`, `migrate_hybrid.py`) have been replaced by `code/hybrid/*`,
+`code/store/*`, `code/kernel/*`, `code/shared/*`, and `code/modes/*` (see [Section 9](#9-where-each-part-lives)).
 
 **Implementation notebook and design review · 17 December 2026.**
 [Section 12](#12-design-for-an-adaptable-research-network) records the proposed
@@ -107,8 +116,8 @@ the [agent experience](#agent-experience-ax).
 
 | Change | Reason |
 |---|---|
-| The numbered decision loop (one JSON action per Orchestrator turn, in `hybrid_chair.run`) is removed. `hybrid_engine` runs sittings: every colleague, the Orchestrator included, works in turns of `qed` commands, and every Hybrid call goes through `hybrid_engine.ask`. | Two loops for one mode meant two sets of rules for the same work. The engine already did everything the loop did. |
-| A Board message to a colleague gets one delivery receipt per recipient, with one rule for its states (`hybrid_dispatch.receipt`, `advance`). | Cancel, acknowledge and resume each moved receipts by their own rules, so a late delivery could undo a cancellation. |
+| The numbered decision loop (one JSON action per Orchestrator turn, formerly in `hybrid_chair.run`) is removed. `code/hybrid/loop.py` runs sittings: every colleague, the Orchestrator included, works in turns of `qed` commands, and every Hybrid call goes through `hybrid.loop.ask`. | Two loops for one mode meant two sets of rules for the same work. The engine already did everything the loop did. |
+| A Board message to a colleague gets one delivery receipt per recipient, with one rule for its states (`code/store/jobs.py` / `code/hybrid/wakes.py`: `receipt`, `advance`). | Cancel, acknowledge and resume each moved receipts by their own rules, so a late delivery could undo a cancellation. |
 | The Harness no longer replaces a Hybrid pause with interview, pollination, branches and seminar. The Orchestrator's prompt lists the other actions, and a pause reason says for each why it failed or cannot change the evidence. | The ladder was a program decision. It also restarted after any self-chosen action, so it could repeat forever and spend an interview, a pollination and two branches each time. See [ADR 0002](adr/0002-no-pause-ladder.md). |
 | `submit` is accepted on Tight's terms: a structural pass, the referee as the detailed pass, one re-run at the escalation tier for steps a verifier marks `CANNOT FOLLOW:`, and any configured extra confirmation passes. | `submit` used to close the theorem after a single referee call, weaker than the Tight cascade. Two routes to the same verdict must mean the same thing. |
 | A child's `report` carries `conditions` and `evidence`, and the parent receives a local copy that `verify_memory` can check. | The parent could only verify its own records, so a child's result could never be checked without the Orchestrator restating it by hand. |
@@ -258,6 +267,14 @@ that merely used it as a shortcut. The Connector checks whether the surviving
 route offers an alternative. The Teacher can now explain why the old family
 summary was too broad, which work is exposed and which conclusion still stands.
 
+**Living `STATE.md` & demand-driven curation (20 December 2026).** In the current
+implementation (`code/store/questions.py`, `code/hybrid/wakes.py`), the Teacher's
+family account is rendered into a living `research/hybrid/STATE.md` briefing
+(including Active Proof Tracks and the Retired Graveyard) and updated on demand
+when `curation_delta()` crosses threshold rather than via cascading watcher chains.
+Routine `STATE.md` updates do not wake the Orchestrator; an explicit `DECISION_NEEDED`
+signal or an urgent prerequisite refutation does.
+
 ### Evidence extraction and verification
 
 The extractor watches reports, substantive Board posts and saved handoffs.
@@ -299,6 +316,14 @@ Only the admissible mathematical record travels to the Bank. The caller's
 motivation, private exchange and referee scratch work stay isolated. Future
 independent readers cannot look up earlier verdicts. The extractor can link
 other reports to the same evidence without filing the verdict twice.
+
+**Executable witness checks & role separation (20 December 2026).** When a
+`verify` request includes a `check:` Python script, `code/hybrid/review.py`
+executes it deterministically in the isolated `Monty` sandbox (`code/shared/agent_workspace.py`)
+and attaches concrete outputs or counterexamples to the blind Referee brief before
+grading. Under the Coordinator kernel profile (`code/kernel/runtime.py`), researchers
+verify individual claims with `verify`, while the tool-free Orchestrator coordinates
+and submits complete proofs via `submit`.
 
 **Corrections across projects.** A local copy retains its source project,
 record ID and revision. Citations resolve to a specific revision even when a
@@ -413,8 +438,12 @@ provider offers shell access.
 | `graph` | Which results depend on the claim, the relation involved and how certain the link is. |
 | `projects` | What linked projects are investigating, their state and where to find their reports. |
 | `history` | One view of this colleague's notebook, earlier contributions, checkpoints and recorded uses of its work, distinguishing authored notes from recorded events. |
+| `questions` | Open, claimed and resolved items in the unified Question Queue (`research/hybrid/questions/`). |
+| `tracks` | Active Proof Tracks (`T1`…), phases (`probe`/`deepen`/`frozen`), bridge status, cycle budgets, and the Retired Graveyard. |
+| `paper search`, `paper arxiv:ID [--find\|--offset]`, `paper https://URL` | Direct read-only literature search (arXiv / Semantic Scholar) and cached SSRF-safe HTML/LaTeX/PDF extraction (`code/hybrid/paper_reader.py`). |
+| `network`, `what-if`, `without`, `requires`, `affects`, `alternatives`, `compare`, `gaps`, `why`, `changed` | Revision-aware dependency queries and conditional scenarios over the family graph (`code/store/map.py`). |
 | `status` | Delivery, replies, execution state, wait reasons, human gates and recorded outcomes by ID. |
-| `help`, `help verify`, `help seminar` | Available capabilities, exact syntax, examples, consequences and recovery options for a particular action. |
+| `help`, `help verify`, `help track`, `help seminar` | Available capabilities, exact syntax, examples, consequences and recovery options for a particular action. |
 
 These queries read authorized data directly. They neither wake colleagues
 nor advance delivery acknowledgements. A search for switching arguments
@@ -634,12 +663,12 @@ self-contained argument or test
 
 | Command | Body | Answered by |
 | --- | --- | --- |
-| `verify [--depends …]` or `verify L5` | Supplied `statement:` and `proof:` with verified dependencies, or a specific Bank revision | Detailed Verifier |
+| `verify [--depends …]` or `verify L5` | Supplied `statement:`, `proof:`, optional executable Python `check:` witness (run in `Monty` before Referee grading), and verified dependencies, or a specific Bank revision | Detailed Verifier (researchers only; Orchestrator uses `submit`) |
 | `adversarial` | `statement:`, optional `focus:` | Adversarial reviewer |
 | `decompose` | `question:`, `context:` | Decomposer |
 | `strategize [--seat 2]` | `question:`, `context:` | Strategist panel, or one seat |
 | `strategize --independent` | `question:`, admissible `facts:` only. No shared `context:` | A fresh, isolated Strategist |
-| `literature` | `question:`, `context:` | Literature on demand |
+| `literature` | `question:`, `context:` | Deep isolated multi-paper obstruction & verbatim-hypothesis audit (use `paper` or `WebFetch` for routine lookups) |
 
 A proof offered in a Board reply is a proposed argument until it passes `verify`.
 
@@ -706,7 +735,21 @@ The Orchestrator can also park and resume work across the family. A colleague
 cannot undo a higher-level hold by resuming or relaunching the same work.
 Section 7 distinguishes a yield from a park and a project pause.
 
-**Orchestrator only.** A sitting supports `submit` (a whole proof for acceptance),
+**Question Queue, Track Contracts, listeners and summoning (shipped 17–20 December 2026).**
+
+| Command | Effect |
+|---|---|
+| `propose [--kind …] [--track T1]` | Enqueue an open hypothesis, lemma, counterexample or method into the unified Question Queue (`code/store/questions.py`). |
+| `disposition Q… <open\|answered\|duplicate\|obsolete>` | Curate and resolve a Question Queue item (Teacher / Orchestrator) without losing history. |
+| `track open` | Orchestrator opens a Track Contract (`T1`…) with `title:`, `target:`, `bridge:` (`A ⇒ Main Theorem`), and `kill:` condition in `probe` phase (`code/store/tracks.py`, [ADR 0005](adr/0005-track-contracts-and-anti-fixation.md)). |
+| `track bridge T1 <untested\|plausible\|verified\|refuted> [REF…]` | Record or update the bridge verdict connecting the track's target to the main theorem; required before deepening. |
+| `track verdict T1 <promote\|refine\|pivot\|retire> [REF…]` | Orchestrator checkpoint decision: promote `probe → deepen`, refine scope, pivot to a replacement track, or retire to the Retired Graveyard with a concrete obstruction. |
+| `track assign T1 Q…` | Bind a question or work item to an active Track Contract. |
+| `summon [preset]` / `refer` | Create a fresh colleague with its own notebook and clean context, or refer an existing colleague to an open question. |
+| `listen` / `unlisten` | Register or cancel a passive personal listener (`code/hybrid/events.py`); `--repeat --wake` caps and auto-deactivates at `MAX_REPEAT_WAKES`. |
+| `revise` / `withdraw` / `anomaly-stop` | Revise or withdraw a record, or trigger a safe anomaly stop. |
+
+**Orchestrator only.** A sitting supports `track open`, `track verdict`, `submit` (a whole proof for acceptance),
 `report` (a child's result to its parent), `pause` (with its reason for each
 action) and `end-sitting [--await <event>]`. At idle with no outstanding wait
 or gate, the Orchestrator must name an event or pause (section 7).
@@ -732,13 +775,13 @@ The assembler puts all initial material into the same three parts.
    available tools. The full handbook and programme records are available on demand.
 
 One assembler builds these parts for Hybrid: `prompt` and `assemble` in
-`hybrid_commands.py`. Every Hybrid call goes through `hybrid_engine.ask`, which
+`code/hybrid/commands.py`. Every Hybrid call goes through `code/hybrid/loop.py` (`ask`), which
 sends the assembled prompt with no other instructions. Private reviews call the
-runner directly in `private_review.ask` with only their packet.
+runner directly in `code/shared/private_review.py` (`ask`) with only their packet.
 
 **Referee view.** The material for a checker contains the exact statement,
 definitions, hypotheses, mathematical argument, admissible dependencies,
-necessary artifacts and relevant verification standards. A standalone
+necessary artifacts, any deterministic `Monty` witness output from `check:`, and relevant verification standards. A standalone
 independent Strategist receives the question and admissible facts. Neither
 receives authorship, the Board, previous judgments, strategic preferences,
 a desired outcome or a Teacher interpretation. Escalation may identify the
@@ -749,16 +792,16 @@ independent.
 
 | Where | What it adds |
 | --- | --- |
-| `qed_mailbox.call` | While a turn runs, the mailbox path `inbox.json` and the `live` (or `guided`) section of the help. The agent writes `qed` commands to `requests/NAME.qed` and reads each answer under `answers.NAME` during the same turn; `new` lists every message since the turn began with its receipt. Every working call in every mode has one, and no second (operator) inbox. |
-| `model_runner` | Removes budget and quota meters from every prompt (ADR 0003). |
-| `model_runner` | After a model switch, "Read problem.tex and the saved proof before continuing" and the model-switch reference. |
-| `model_runner` | For Codex and Gemini, moves the same three parts into the provider's format. |
+| `code/hybrid/mailbox.py` (`call`) | While a turn runs, the mailbox path `inbox.json` and the `live` (or `guided`) section of the help. The agent writes `qed` commands to `requests/NAME.qed` and reads each answer under `answers.NAME` during the same turn; `new` lists every message since the turn began with its receipt. Every working call in every mode has one, and no second (operator) inbox. |
+| `code/shared/model_runner.py` & `code/kernel/runtime.py` | Removes budget and quota meters from every prompt (ADR 0003) and enforces the Coordinator (tool-free) / Worker / Referee execution profiles. |
+| `code/shared/model_runner.py` | After a model switch, "Read problem.tex and the saved proof before continuing" and the model-switch reference. |
+| `code/kernel/providers/{codex,gemini}.py` | For Codex and Gemini, moves the same three parts into the provider's format. |
 
 *Reason.* Before the rewrite, about fifteen places along the Tight call path
 appended their own text (orders, command syntax for some tools, notices the
 agent did not ask for). Agents received several copies of overlapping rules in
 different formats, which defeated the three-part prompt and P3. Tight and Loose
-keep that assembly (`agent_runner.call` adds the Brief and unread directed Board
+keep that assembly (`code/shared/agent_runner.py` adds the Brief and unread directed Board
 messages); bringing them into the network is outside this notebook (section 11).
 
 ## 5. Research questions and the Board
@@ -819,11 +862,16 @@ evidence would make a parked line worth revisiting. Specialists decide how
 to contribute within the available resources. A question can remain open
 without consuming a slot or repeatedly waking agents.
 
-**Design boundary.** Board posts hold the conversation. The Knowledge Bank
-holds reusable evidence and the Teacher's synthesis. The journal records
-execution receipts, coordination decisions and checkpoints. Hybrid adds no
-separate question registry, ownership field or question lifecycle. Only
-executable work competes for slots.
+**Design boundary (updated 20 December 2026).** Board posts hold the conversation,
+the Knowledge Bank holds reusable evidence, and the journal records execution receipts,
+coordination decisions and checkpoints. The original 16 December baseline added no
+separate question or track store; on 20 December 2026 this boundary was refined with two
+lightweight, inspectable stores in `research/hybrid/`: the **Unified Question Queue**
+(`code/store/questions.py`, `propose`/`questions`/`disposition`) paired with the living
+`STATE.md` briefing, and **Track Contracts** (`code/store/tracks.py`, `track open|bridge|verdict|assign`,
+[ADR 0005](adr/0005-track-contracts-and-anti-fixation.md)). Questions remain unowned and
+only executable work competes for slots, while Track Contracts enforce bridge-first
+probing and anti-fixation checkpoints.
 
 ### Volunteering when idle
 
@@ -978,18 +1026,25 @@ argument until then.
 *Reason.* A three-line argument may need no decomposition. Its verification
 still has to establish the same claim under the same hypotheses.
 
-**Literature on demand.** A colleague can request a fresh search with a
-specific question and context, just as they can request VERIFY, ADVERSARIAL,
-DECOMPOSE or STRATEGIZE. An existing citation can be retrieved from the Bank.
+**Direct paper lookup vs. deep literature survey (updated 20 December 2026).**
+For quick lookups, any researcher can use read-only `paper search`, `paper arxiv:ID`,
+or `paper https://URL` (`code/hybrid/paper_reader.py`, cached and SSRF-guarded) as well
+as Claude `WebFetch`. Isolated `literature` (`literature_survey`) is reserved for deep
+multi-paper obstruction and verbatim-hypothesis audits when a line of attack needs
+context-isolated synthesis. Existing citations can always be retrieved from the Bank.
 
 ### Autonomous research and shared capacity
 
 **Hybrid has no internal funding system.** In Auto every agent can initiate
 research. This includes experiments, consultations, interviews, pollination,
 independent readings, sustained investigations, Tight pipelines, Seminars
-and subprojects in any supported mode. A researcher can continue useful work
-across rounds without renewal. There are no individual allowances, grants,
-internal spending receipts or fixed round budgets. No question is exclusive.
+and subprojects in any supported mode. There are no individual allowances, grants,
+or internal spending receipts, and no question is exclusive. To prevent ungrounded
+over-fixation on dead-end sub-lemmas, **Track Contracts** ([ADR 0005](adr/0005-track-contracts-and-anti-fixation.md))
+add deterministic checkpoint budgets per track (`probe=3` cycles before proving the
+bridge to the main theorem, `deepen=8` cycles, `stall_count` cap = 2) that wake the
+Orchestrator for an explicit `promote | refine | pivot | retire` verdict rather than
+cutting off work silently.
 
 The decision to start belongs to the initiator. The dispatcher makes the work
 ready and reports any wait. The Orchestrator can intervene when priorities
@@ -1238,6 +1293,15 @@ evidence cannot cause a new cycle of extraction and synthesis. A genuinely
 new deduction or relationship cites those sources and records what changed.
 Direct questions retain their own IDs even if they refer to familiar evidence.
 
+**Demand-driven curation (20 December 2026).** To prevent watcher push cascades
+and quota leaks (`code/hybrid/wakes.py`, verified by `code/tests/test_quota_leaks_and_conformance.py`),
+Cartographer and Extractor outputs no longer automatically chain-wake the Teacher or
+Orchestrator. Teacher updates `STATE.md` on demand when `curation_delta()` crosses
+threshold, and only wakes the Orchestrator on an explicit `DECISION_NEEDED` signal or
+an urgent prerequisite refutation. Voluntary peer completions do not wake the
+Orchestrator, and `--repeat --wake` personal listeners cap and auto-deactivate after
+`MAX_REPEAT_WAKES`.
+
 ### Delivery and recovery
 
 1. **Notice.** Board, Bank and report writes signal the dispatcher.
@@ -1325,19 +1389,28 @@ for delivery before new research on Continue.
 
 | Part | Module |
 | --- | --- |
-| Sittings, jobs, every agent call, closeout, upgrade of older runs | `hybrid_engine.py` |
-| Board routing, delivery receipts, seats, wake events | `hybrid_dispatch.py` |
-| Records in `research/hybrid/` and the overview the interface shows | `hybrid_store.py` |
-| The `qed` grammar, the three-part prompt, lookups and seat mail | `hybrid_commands.py` |
-| Command effects, authority checks, replayable receipts | `hybrid_actions.py` |
-| The live mailbox during a turn | `qed_mailbox.py` |
-| Call names: `turn_<role>_<n>` for colleague turns, `investigation_<role>_<id>_<n>` for funded investigations (older runs: `hybrid_`) | `hybrid_engine.py`, `hybrid_chair.work` |
-| What changed since the Orchestrator's last sitting | `hybrid_commands.changes` |
-| Versioned evidence and the watchers (sections 3 and 8) | `hybrid_evidence.py` |
-| Programme snapshot, independent readings, proof acceptance | `hybrid_chair.py` |
-| Family authority, HITL review and shared slots | `family_chair.py`, `family_capacity.py` |
-| Offline preview and migration of older records | `migrate_hybrid.py` |
-| Prompts | `prompts/hybrid/` (questions, handbook, help, Orchestrator, watch) |
+| Sittings, jobs, every Hybrid agent call (`ask`), closeout, upgrade of older runs | `code/hybrid/loop.py` |
+| Opening panel (Literature Survey → independent Strategists → Orchestrator + researchers), family roster, `summon`, `recall` | `code/hybrid/opening.py` |
+| Board routing, delivery receipts, wake events, demand-driven evidence scanning, watcher effort policy | `code/hybrid/wakes.py` |
+| Durable records in `research/hybrid/`, job store, approval gates, overview | `code/store/jobs.py`, `code/store/records.py` |
+| Unified Question Queue, living `STATE.md`, `curation_delta()`, process telemetry | `code/store/questions.py` |
+| Track Contracts (`T1`…), bridge-first gates, cycle budgets, Retired Graveyard | `code/store/tracks.py` |
+| Revision-aware dependency graph & `what-if`/`without`/`gaps` query engine | `code/store/map.py` |
+| The `qed` grammar, three-part prompt assembly, lookups and seat mail | `code/hybrid/commands.py` |
+| Command effects, authority checks, replayable receipts | `code/hybrid/actions.py` |
+| The live mailbox during a turn (`inbox.json`) | `code/hybrid/mailbox.py` |
+| `@network` Messenger translation & forwarding | `code/hybrid/mail.py` |
+| Personal listeners (`listen`/`unlisten`) & capped repeat wakes | `code/hybrid/events.py` |
+| Track-filtered idle peer sampling & fair draw | `code/hybrid/initiative.py` |
+| Isolated Referee review + `Monty` Python `check:` witness runner & proof acceptance | `code/hybrid/review.py`, `code/shared/agent_workspace.py` |
+| Direct cached SSRF-safe arXiv / HTML / LaTeX / PDF reader (`paper`) | `code/hybrid/paper_reader.py` |
+| Methodologist seat & process-telemetry watch | `code/hybrid/method_watch.py`, `code/shared/methodology.py` |
+| Execution kernel, Coordinator/Worker/Referee profiles, quota brakes & provider CLIs | `code/kernel/{runtime,invoke,brakes,codex_usage}.py`, `code/kernel/providers/{claude,codex,gemini}.py` |
+| Family authority, HITL review and shared slots | `code/shared/family_chair.py`, `code/shared/family_capacity.py` |
+| Offline preview and migration of older records | `code/hybrid/migrate.py` |
+| Prompts (5 clean folders) | `prompts/{hybrid,roles,tight,loose,shared}/` |
+| Web API & React 19 UI (Editorial Brief Research Map, Slack-style Board, Flow, skeletons) | `ui/server.py`, `ui/routes/*`, `ui/web/src/` |
+| Architecture DAG & conformance test suites | `code/tests/test_architecture_dag.py`, `code/tests/test_quota_leaks_and_conformance.py`, `code/tests/test_tracks.py`, `code/tests/test_paper_and_verify_check.py` |
 
 ## 10. Migrating existing runs
 
@@ -1348,18 +1421,18 @@ suggestion into a launch.
 
 ### Preserve execution state
 
-- `python code/migrate_hybrid.py <project>` previews the linked family without
-  starting a model: per project, the Board boundary, the number of sources and the
-  unfinished journal rows.
+- `python code/hybrid/migrate.py <project>` (or `PYTHONPATH=code python -m hybrid.migrate <project>`)
+  previews the linked family without starting a model: per project, the Board boundary,
+  the number of sources and the unfinished journal rows.
 - `--apply` writes a receipt to `research/hybrid/migration.json`: the Board
   message boundary, the last journal number, a revision for each source (Board
   messages, finished journal rows, notes, checkpoints, Teacher, graph and finding
   records, Bank entries) and the unfinished rows. It retires an unfinished legacy
   `rescue` action with a journal note and replays the family's knowledge records
-  locally (`institution.consolidate`, no model calls). A second pass keeps the
+  locally (`modes.tight.institution.consolidate`, no model calls). A second pass keeps the
   first boundary. Journal numbering is never changed.
 - Without migration, the first Continue upgrades the run itself. When there is no
-  `sitting` record, `hybrid_engine.run` ends the run if a proof was accepted under
+  `sitting` record, `code/hybrid/loop.py` (`run`) ends the run if a proof was accepted under
   the old journal, after the original consistency checks. It retires every other
   unfinished old action with a journal note instead of resuming it; the
   Orchestrator can ask for that work again.
@@ -1411,11 +1484,19 @@ a child result does not reopen the child or start new work there.
 
 ## 12. Design for an adaptable research network
 
-**17 December 2026 · agreed direction and proposed mechanics · not implemented here.**
-Sections 1–11 describe the earlier design and implementation. Sections 12–16
-take precedence for future work where they differ. Examples below illustrate proposed
-behaviour, including UI labels and record fields. They do not extend the command
-reference. The design applies to Tight, Hybrid and Loose.
+**17 December 2026 · design direction (implementation status updated 20 December 2026).**
+Sections 1–11 preserve the baseline Hybrid design and its 20 December updates.
+Most core capabilities proposed in Sections 12–16 have **now shipped**: the layered
+execution kernel (`code/kernel/`), opening panel (`code/hybrid/opening.py`), family
+identities & capped roles, `summon`/`refer`/`revise`/`withdraw`, personal listeners
+(`code/hybrid/events.py`), revision-aware graph queries (`code/store/map.py`: `what-if`,
+`without`, `requires`, `affects`, `alternatives`, `compare`, `gaps`, `why`, `changed`),
+`@network` Messenger (`code/hybrid/mail.py`), Track Contracts & anti-fixation gates
+(`code/store/tracks.py`, [ADR 0005](adr/0005-track-contracts-and-anti-fixation.md)),
+and the Editorial Brief Research Map + Slack-style Board (`ui/web/`). Items still
+remaining as future design notes (such as OS-level workspace sandboxing for shell
+tools, a local semantic retrieval index, and interactive graph time-scrubbing UI) are
+kept below for reference. The design applies to Tight, Hybrid and Loose.
 
 The aim is a family of researchers that can improve how it works while pursuing
 a theorem. A project can solve its problem without inventing a single convention.
@@ -2144,9 +2225,17 @@ An outstanding reminder alone cannot prevent closure.
 
 ### 13.4 Research Map
 
-Extend the existing proof constellation. Flow shows live execution and the
-Board holds conversations. The Research Map offers several views of the same
-entities, retaining selection and positions across views.
+**Shipped UI (20 December 2026).** In Hybrid mode, Overview renders the **Editorial
+Brief Research Map** (`ui/web/src/lib/components/ResearchMap.tsx`), replacing the
+legacy Tight Routes tab: it surfaces Active Proof Tracks (`T1`…) with phase badges
+(`probe`/`deepen`/`frozen`), bridge verdicts, checkpoint cycle budgets, open questions,
+Knowledge Bank entries, and the Retired Tracks Graveyard. The **Board** uses a
+Slack-style channel workspace (`#general`, `#turn-logs` for completed turn digests,
+and directed threads) with skeleton loading screens; **Flow** shows live execution.
+
+**Broader multi-lens map design (future exploration).** Beyond the shipped Editorial
+Brief Research Map, the long-term multi-lens constellation design below records how
+richer graph views can extend the same underlying entities (`code/store/map.py`):
 
 | Lens | Question | Visible relationships |
 |---|---|---|
@@ -2698,8 +2787,15 @@ idle alarm or automatic retry ladder.
 
 ## Shared awareness of unfinished work
 
-Researchers decide when to share an obstacle, conjecture, observation or experiment. An update belongs to one active investigation. The Board preserves the public record. Peers can compare current approaches through shared references, direct introductions and public replies. A conversation with repeated participation can become a persistent community without a separate organizer. Participation, membership and invitations remain different decisions. No mandatory reviews, polling calls or collaboration targets accompany a work update. See [work in progress](research-network.md#work-in-progress).
+**Updated 20 December 2026.** The earlier ad-hoc `share obstacle`, `in-progress`,
+`introduce @A @B`, `opportunities`, and `join` commands have been **superseded** by
+the unified Question Queue (`propose`, `questions`, `disposition`), living `STATE.md`,
+and explicit Track Contracts (`tracks`, `track open|bridge|verdict|assign`,
+[ADR 0005](adr/0005-track-contracts-and-anti-fixation.md)). Researchers still decide
+when to post an obstacle, conjecture, observation or experiment on the Board, and
+public discussions (`thread open discussion`, `volunteer`) remain voluntary without
+mandatory reviews or polling calls. See [research-network.md](research-network.md).
 
 ## Independent work from open questions
 
-This decision supersedes a fixed population of potential researchers and any coin toss between a new and an existing colleague. The opening count seeds Hybrid. Thereafter open questions can support additional investigations directly. The ordinary Teacher and Connector readings can suggest candidates. The scheduler prefers those eligible colleagues, then relevant idle interests, then a new researcher. An agent chooses the intellectual direction and can decline. A reviewer keeps independent sessions. Watchers continue their primary work. See [the live rules](research-network.md#open-questions) and [the diagram](hybrid-map.svg#initiative).
+This decision supersedes a fixed population of potential researchers and any coin toss between a new and an existing colleague. The opening count seeds Hybrid. Thereafter open questions in the unified Question Queue can support additional investigations directly (`code/hybrid/initiative.py`). When Track Contracts are open, peer sampling filters to questions tied to an active track (or general/bridge questions) and excludes tracks that are frozen, retired, or blocked pending a bridge/checkpoint verdict. The ordinary Teacher and Connector readings can suggest candidates. The scheduler prefers those eligible colleagues, then relevant idle interests, then a new researcher. An agent chooses the intellectual direction and can decline. A reviewer keeps independent sessions. Watchers continue their primary work. See [the live rules](research-network.md#open-questions) and [the diagram](hybrid-map.svg#initiative).
