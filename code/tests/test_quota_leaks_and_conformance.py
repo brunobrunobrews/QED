@@ -576,6 +576,63 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rep_res["freeze_reason"], "")
         self.assertNotEqual(immune_store.target_revision("track", t1), immune_store.target_revision("track", rep_res))
 
+    async def test_direct_explorer_submit_ready_to_submit_and_verified_wave_wake(self):
+        from hybrid import actions, commands as cmd, wakes as evidence
+
+        cfg = {**self.cfg, "network": {"verified_wave_wake": 3}}
+        res_row = dict(id="r1", role="researcher", target="researcher_j1", seat="researcher#1", line="l1", data={})
+        imm_row = dict(id="i1", role="immune", target="immune", seat="immune#1", line="l1", data={})
+
+        # 1. Direct Explorer submit is allowed (goes to Blind Referee), deduplicated while in review, blocked for @immune
+        l1 = bank.add(self.out, "researcher_j1", "Five-color theorem", 1, 1, 1)
+        bank.independent_result(self.out, l1, "VERIFIED", "Clean induction", "ok", {})
+        with self.assertRaisesRegex(ValueError, "Only Explorers"):
+            await actions.execute(self.out, cfg, imm_row, *cmd.parse("submit\nproof: Complete proof."), "sub_imm")
+        sub1, _ = await actions.execute(
+            self.out, cfg, res_row,
+            *cmd.parse(f"submit --depends {l1['id']}\nproof: Complete five-color proof using {l1['id']}."),
+            "sub_res_1",
+        )
+        self.assertEqual(db.job(self.out, sub1["id"])["kind"], "submit")
+        with self.assertRaisesRegex(ValueError, "already in Blind Referee review"):
+            await actions.execute(
+                self.out, cfg, res_row,
+                *cmd.parse("submit\nproof: Duplicate concurrent submission."),
+                "sub_res_2",
+            )
+
+        # 2. Synthesizer READY_TO_SUBMIT (even with markdown prefix!) emits urgent wake; routine prose stays silent
+        s_row = dict(id="syn1", target="synthesizer", watch="synthesizer", data=dict(sources=["L1"]))
+        evidence.publish(self.out, s_row, "Routine STATE.md refresh.")
+        evidence.scan(self.out, cfg)
+        self.assertFalse(any(w["event"].get("update") == "syn1" for w in db.rows(self.out, "wake")))
+
+        s_row2 = dict(id="syn2", target="synthesizer", watch="synthesizer", data=dict(sources=["L1"]))
+        evidence.publish(self.out, s_row2, "## **READY_TO_SUBMIT**\nL1 settles the main theorem.")
+        evidence.scan(self.out, cfg)
+        w2 = [w for w in db.rows(self.out, "wake") if w["event"].get("update") == "syn2"]
+        self.assertEqual(len(w2), 1)
+        self.assertTrue(w2[0]["event"].get("urgent"))
+
+        # 3. Coalesced progress-wave wake: 2 new verified -> 0 wave wakes; 3rd -> exactly 1 wave wake (no duplicate spin!)
+        # Establish sitting baseline at 1 verified lemma (l1)
+        sit = db.read(self.out, "sitting")
+        db.write(self.out, "sitting", dict(sit, serial=1, verified_at_sitting=1, last_wave_verified_count=1))
+        for idx in (2, 3):
+            item = bank.add(self.out, "researcher_j1", f"Lemma {idx}", 1, 1, 1)
+            bank.independent_result(self.out, item, "VERIFIED", "Checked", "ok", {})
+        evidence.scan(self.out, cfg)
+        self.assertEqual([w for w in db.rows(self.out, "wake") if w["event"].get("event") == "verified_wave"], [])
+
+        item4 = bank.add(self.out, "researcher_j1", "Lemma 4", 1, 1, 1)
+        bank.independent_result(self.out, item4, "VERIFIED", "Checked", "ok", {})
+        evidence.scan(self.out, cfg)
+        waves = [w for w in db.rows(self.out, "wake") if w["event"].get("event") == "verified_wave"]
+        self.assertEqual(len(waves), 1)
+        # Re-scanning with no new verified lemmas MUST NOT re-fire!
+        evidence.scan(self.out, cfg)
+        self.assertEqual(len([w for w in db.rows(self.out, "wake") if w["event"].get("event") == "verified_wave"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

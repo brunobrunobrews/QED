@@ -222,9 +222,11 @@ def publish(out, row, text, *, recovered=False):
         if edges:
             sp.write(knowledge.folder(out) / ("graph-" + row["id"] + ".json"), dict(edges=edges, sources=sources))
         # Quota-leak guard #6: Routine synthesis silently updates STATE.md & graph edges;
-        # only explicit DECISION_NEEDED / UPDATE wakes the Orchestrator.
-        escalate = bool(re.match(r"^(?:DECISION_NEEDED|UPDATE)\b", prose.strip()))
+        # explicit READY_TO_SUBMIT / DECISION_NEEDED / UPDATE on the first non-empty line wakes the Allocator.
+        first_line = next((ln.strip().lstrip("#*_>- \t") for ln in prose.splitlines() if ln.strip()), "")
+        escalate = bool(re.match(r"^(?:READY_TO_SUBMIT|DECISION_NEEDED|UPDATE)\b", first_line))
         record["signal"] = escalate
+        record["urgent"] = bool(re.match(r"^(?:READY_TO_SUBMIT|DECISION_NEEDED)\b", first_line))
         record["statement"] = prose
         if not recovered or db.read(out, "account").get("created", 0) < record["created"]:
             saved_state = question_queue.write_state(
@@ -359,7 +361,7 @@ def scan(out, cfg) -> None:
         if v.get("routed"):
             continue
         if v["role"] in ("synthesizer", "teacher") and v.get("signal"):
-            db.wake(out, dict(update=v["id"], source=v["role"], change=v["statement"]))
+            db.wake(out, dict(urgent=bool(v.get("urgent")), update=v["id"], source=v["role"], change=v["statement"]))
         db.write(out, "insights/" + v["id"], dict(v, routed=True))
     claims = bank.load(out)
     dependents = {d for c in claims for d in (c.get("depends") or ())}
@@ -428,6 +430,30 @@ def scan(out, cfg) -> None:
                     )
                 db.write(out, tname, dict(bridge_status=b_status, updated=tr.get("updated", 0)))
         track_store.check_checkpoints(out, cfg=cfg, jobs=jobs_list)
+        # Coalesced progress-wave wake: wake the Attention Allocator once per N newly verified Bank lemmas
+        # since its last sitting (default N=5; 0 disables) so medium/long runs stay steered without per-lemma spam.
+        wave_n = int((cfg.get("network") or {}).get("verified_wave_wake", 5))
+        if wave_n > 0:
+            verified_ids = [c["id"] for c in claims if c.get("status") == "verified"]
+            sit = db.read(out, "sitting")
+            base_verified = int(sit.get("verified_at_sitting") or 0)
+            last_wave = int(sit.get("last_wave_verified_count") or 0)
+            if sit.get("serial") and len(verified_ids) - base_verified >= wave_n and len(verified_ids) > last_wave:
+                gained = len(verified_ids) - base_verified
+                recent = verified_ids[-wave_n:]
+                db.wake(
+                    out,
+                    dict(
+                        event="verified_wave",
+                        verified_count=len(verified_ids),
+                        recent_verified=recent,
+                        change=(
+                            f"{gained} new Bank lemma(s) verified since your last sitting ({', '.join(recent)}). "
+                            "Check whether the main theorem is ready to submit or whether tracks need re-allocation."
+                        ),
+                    ),
+                )
+                db.write(out, "sitting", dict(sit, last_wave_verified_count=len(verified_ids)))
         delta = question_queue.curation_delta(out, cfg, messages=messages, jobs=jobs_list)
         synth_busy = any(
             j["target"] in ("synthesizer", "teacher") and j["state"] not in db.FINAL for j in jobs_list
@@ -570,7 +596,14 @@ def sitting(out, reason, **context) -> bool:
         if r.get("mode", "hybrid") == state.get("mode", "hybrid")
     ):
         return False
-    state.update(serial=state["serial"] + 1, waiting="", idle=reason == "idle")
+    verified_now = sum(1 for c in bank.load(out) if c.get("status") == "verified")
+    state.update(
+        serial=state["serial"] + 1,
+        waiting="",
+        idle=reason == "idle",
+        verified_at_sitting=verified_now,
+        last_wave_verified_count=verified_now,
+    )
     row = db.enqueue(
         out,
         "sitting/" + str(state["serial"]),

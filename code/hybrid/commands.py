@@ -63,8 +63,22 @@ VERBS = (
 )
 
 
+def split_message(head, body):
+    """`ask @colleague Please check...` on one line: keep the addresses, move the words to the body."""
+    flags = "|".join(map(re.escape, FLAGS))
+    # Without an @ the first word is the address, and only if no text follows on later lines.
+    first = r"@\S+" if body.strip() else r"@?[\w/-]+[:,]?"
+    m = re.match(rf"(ask|invite|post(?=\s+@))((?:\s+--(?:{flags}))*\s+{first}(?:\s+(?:@\S+|--(?:{flags})(?!\S)))*)\s+(?!--|@)(.+)", head)
+    if m and not (body.strip() and (" --" in m[3] or " " not in m[3].strip())):
+        head, body = m[1] + m[2], m[3] + "\n" + body
+    if re.match(r"(ask|invite|post)\s", head):
+        head = re.sub(r"(?<=\w)[:,](?=\s|$)", "", head)
+    return head, body
+
+
 def parse(text):
     head, _, body = text.strip().partition("\n")
+    head, body = split_message(head, body)
     words = shlex.split(head, comments=False)
     if not words or words[0] not in VERBS:
         raise ValueError("Unknown command. Use help.")
@@ -515,11 +529,11 @@ def prompt(out, cfg, row):
             material["active_opsonizations"] = immune_store.all_opsonizations(out)
             material["tracks"] = track_store.views(out, cfg=cfg)
         else:
-            section = "synthesizer" if watch_kind in ("synthesizer", "teacher") else watch_kind
+            section = "synthesizer" if watch_kind in ("synthesizer", "teacher", "connector", "cartographer", "extractor") else watch_kind
             try:
                 reference.append(prompt_text.load("hybrid/watch#" + section))
-            except KeyError:
-                reference.append(prompt_text.load("hybrid/watch#teacher"))
+            except (KeyError, ValueError):
+                reference.append(prompt_text.load("hybrid/watch#synthesizer"))
         if watch_kind in ("synthesizer", "teacher", "connector", "cartographer"):
             from hybrid import initiative
             material.update(initiative.recommendation_context(out, cfg, "synthesizer"))

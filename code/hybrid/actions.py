@@ -405,7 +405,14 @@ async def execute(out,cfg,row,verb,d,source):
                                    conditions=d.get("conditions",""), evidence_text=d.get("evidence",""),
                                    source=source, track=tid)
         return dict(id=entry["id"], key=entry["key"], status=entry["status"], track=entry.get("track","")), False
-    if verb in db.CONTROL and row["role"]!="strategist":
+    if verb == "submit":
+        from shared import provider_sessions
+
+        if row["role"] in ("immune", "synthesizer", "teacher", "methodologist") or row["role"] in provider_sessions.INDEPENDENT:
+            raise ValueError("Only Explorers or the Attention Allocator can submit a complete proof.")
+        if any(r["kind"] == "submit" and r["state"] not in db.FINAL and r["origin"] != source for r in db.rows(out)):
+            raise ValueError("A proof submission is already in Blind Referee review. Wait for its verdict.")
+    elif verb in db.CONTROL and row["role"] != "strategist":
         raise ValueError("Only the Orchestrator can issue that decision.")
     if verb=="disposition":
         if row.get("role")=="methodologist":
