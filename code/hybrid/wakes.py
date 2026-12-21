@@ -17,6 +17,7 @@ from shared import knowledge
 from shared import lemma_bank as bank
 from hybrid import method_watch
 from shared import settings
+from store import immune as immune_store
 from store import jobs as db
 from store import questions as question_queue
 from store import records as evidence
@@ -43,12 +44,14 @@ verify = review_mod.verify_claim
 # Watcher effort policy (formerly standalone 36-line watcher_effort.py)
 # ---------------------------------------------------------------------------
 
-WATCHER_ROLES = ("teacher", "cartographer", "connector", "extractor", "methodologist")
+WATCHER_ROLES = ("synthesizer", "immune", "methodologist", "teacher")
 
 
 def effort_policy(cfg, role):
     policies = (cfg or {}).get("watcher_efforts") or {}
     rule = policies.get(role) if isinstance(policies, dict) else None
+    if rule is None and role == "synthesizer":
+        rule = policies.get("teacher") if isinstance(policies, dict) else None
     rule = rule if isinstance(rule, dict) else {}
     return dict(
         dynamic=rule.get("dynamic", True) is True,
@@ -61,6 +64,15 @@ def effort_reading(row) -> str:
     """Use structured provenance only. A long batch or alarming prose isn't a trigger."""
     if not row or row.get("watch") not in WATCHER_ROLES or not row.get("origin", "").startswith("watch/"):
         return ""
+    watch_role = row.get("watch")
+    if watch_role == "immune":
+        for item in row["data"].get("evidence", []):
+            if not isinstance(item, dict):
+                continue
+            for t in item.get("targets") or ():
+                if isinstance(t, dict) and (int(t.get("next_stage") or t.get("stage") or 1) >= 2 or t.get("neo_antigen")):
+                    return "deep"
+        return "routine"
     for item in row["data"].get("evidence", []):
         if not isinstance(item, dict):
             continue
@@ -112,8 +124,74 @@ def _clean_signal(value):
     return text
 
 
+_GRAPH_FENCE = re.compile(r"```json\s*(\{.*?\})\s*```", re.S)
+
+
+def _extract_graph_edges(text: str) -> tuple[str, list[dict]]:
+    """Optionally extract a fenced or bare JSON {\"edges\": [...]} block from Synthesizer prose."""
+    edges: list[dict] = []
+    valid_rel = ("requires", "sufficient", "equivalent", "generalizes", "weakens", "contradicts", "alternative", "suggests")
+    cleaned = text or ""
+
+    def _collect(parsed):
+        if isinstance(parsed, dict) and isinstance(parsed.get("edges"), list):
+            for e in parsed["edges"]:
+                if (
+                    isinstance(e, dict)
+                    and all(isinstance(e.get(k), str) and e[k] for k in ("from", "to", "why"))
+                    and e.get("confidence") in ("low", "medium", "high")
+                    and e.get("relation") in valid_rel
+                ):
+                    edges.append(e)
+            return True
+        return False
+
+    for match in list(_GRAPH_FENCE.finditer(cleaned)):
+        try:
+            parsed = json.loads(match.group(1))
+        except ValueError:
+            continue
+        if _collect(parsed):
+            cleaned = cleaned.replace(match.group(0), "").strip()
+    if not edges and cleaned.strip().startswith("{"):
+        try:
+            parsed = json.loads(cleaned.strip())
+        except ValueError:
+            parsed = None
+        if _collect(parsed):
+            cleaned = ""
+    return cleaned, edges
+
+
 def publish(out, row, text, *, recovered=False):
     role = row.get("watch")
+    # Quota-leak guard #2: Auto-apoptosis on ANY @immune turn exit (even PASS or plain prose).
+    if role == "immune":
+        probed = [
+            dict(target=t["target"], revision=t["revision"], stage=t.get("next_stage") or t.get("stage") or 1)
+            for ev in (row.get("data", {}).get("evidence") or [])
+            if isinstance(ev, dict)
+            for t in (ev.get("targets") or [])
+            if isinstance(t, dict) and t.get("target") and t.get("revision")
+        ]
+        if not recovered and probed:
+            immune_store.mark_auto_apoptosis(out, probed)
+        if not text or re.match(r"^PASS(?:$|[.:\s-])", text.strip(), re.I):
+            return
+        sources = row["data"].get("sources", [])
+        # Quota-leak guard #7: @immune insights never directly wake Orchestrator (only track bridge refuted does).
+        record = dict(
+            sources=sources,
+            created=time.time(),
+            statement=text,
+            role="immune",
+            author=row["target"],
+            status="advisory",
+            signal=False,
+            id=row["id"],
+        )
+        db.write(out, "insights/" + row["id"], record)
+        return
     if not text or re.match(r"^PASS(?:$|[.:\s-])", text.strip(), re.I):
         return
     if role == "methodologist":
@@ -132,72 +210,21 @@ def publish(out, row, text, *, recovered=False):
     )
     if recovered:
         record.update(recovered=True, routed=True, created=row.get("served") or row["created"])
-    if role == "cartographer":
-        try:
-            parsed = json.loads(text.removeprefix("```json").removesuffix("```").strip())
-        except ValueError:
-            parsed = {}
-        if isinstance(parsed, dict) and isinstance(parsed.get("edges"), list):
-            edges = [
-                e
-                for e in parsed["edges"]
-                if isinstance(e, dict)
-                and all(isinstance(e.get(k), str) and e[k] for k in ("from", "to", "why"))
-                and e.get("confidence") in ("low", "medium", "high")
-                and e.get("relation")
-                in ("requires", "sufficient", "equivalent", "generalizes", "weakens", "contradicts", "alternative", "suggests")
-            ]
+    if role in ("synthesizer", "teacher"):
+        prose, edges = _extract_graph_edges(text)
+        if edges:
             sp.write(knowledge.folder(out) / ("graph-" + row["id"] + ".json"), dict(edges=edges, sources=sources))
-            record["signal"] = _clean_signal(parsed.get("signal"))
-            if record["signal"]:
-                ev = row.get("data", {}).get("evidence") or []
-                record["urgent_signal"] = any(
-                    isinstance(x, dict) and (x.get("status") == "refuted" or x.get("changed_prerequisite"))
-                    for x in ev
-                )
-    if role == "teacher":
-        escalate = bool(re.match(r"^(?:DECISION_NEEDED|UPDATE)\b", text.strip()))
+        # Quota-leak guard #6: Routine synthesis silently updates STATE.md & graph edges;
+        # only explicit DECISION_NEEDED / UPDATE wakes the Orchestrator.
+        escalate = bool(re.match(r"^(?:DECISION_NEEDED|UPDATE)\b", prose.strip()))
         record["signal"] = escalate
+        record["statement"] = prose
         if not recovered or db.read(out, "account").get("created", 0) < record["created"]:
             saved_state = question_queue.write_state(
-                out, text, sources=sources, author=row["target"], decision_needed=escalate
+                out, prose, sources=sources, author=row["target"], decision_needed=escalate
             )
             record["created"] = saved_state["created"]
         sp.write(knowledge.folder(out) / ("teacher-" + row["id"] + ".json"), record)
-    if role == "extractor":
-        try:
-            findings = json.loads(text.removeprefix("```json").removesuffix("```").strip())
-        except ValueError:
-            findings = []
-        saved = []
-        for finding in findings if isinstance(findings, list) else []:
-            if (
-                not isinstance(finding, dict)
-                or not all(isinstance(finding.get(k), str) and finding[k].strip() for k in ("claim", "conditions", "evidence", "source"))
-                or finding["source"] not in sources
-            ):
-                continue
-            fields = ("claim", "conditions", "evidence", "question", "scope", "dependencies", "next", "why", "category")
-            note = {k: finding[k].strip() for k in fields if isinstance(finding.get(k), str) and finding[k].strip()}
-            if note.get("category") not in ("observation", "technique", "conjecture", "negative_result", "counterexample"):
-                note["category"] = "observation"
-            identity = db.key(note["claim"], note["conditions"], note["evidence"], note.get("dependencies"))
-            path = knowledge.folder(out) / ("note-extracted-" + identity + ".json")
-            with db.lock(out):
-                existing = sp.read_object(path)
-                links = list(dict.fromkeys([*existing.get("sources", []), finding["source"]]))
-                sp.write(
-                    path,
-                    dict(existing or note, sources=links, actor="extractor", status="provisional", revision=identity),
-                )
-            saved.append(path.stem)
-        if saved:
-            record["records"] = saved
-        else:
-            sp.write(
-                knowledge.folder(out) / ("note-" + row["id"] + ".json"),
-                dict(claim=text, sources=sources, category="observation", actor="extractor", status="provisional"),
-            )
     db.write(out, "insights/" + row["id"], record)
 
 
@@ -324,18 +351,31 @@ def scan(out, cfg) -> None:
     for v in db.rows(out, "insights"):
         if v.get("routed"):
             continue
-        if v["role"] == "teacher" and v.get("signal"):
+        if v["role"] in ("synthesizer", "teacher") and v.get("signal"):
             db.wake(out, dict(update=v["id"], source=v["role"], change=v["statement"]))
         db.write(out, "insights/" + v["id"], dict(v, routed=True))
     claims = bank.load(out)
     dependents = {d for c in claims for d in (c.get("depends") or ())}
+    neo_antigens: set[str] = set()
     for item in claims:
         name = "tracked/" + db.key(item["id"])
         stamp = archive(out, item)
         previous = db.read(out, name)
         if previous.get("revision") == stamp:
             continue
+        if item["status"] == "refuted":
+            ind = item.get("independent") or {}
+            immune_store.record_refutation(
+                out,
+                item["id"],
+                kind="claim",
+                summary=f"{item.get('statement', '')[:140]} — {ind.get('reason') or ind.get('evidence') or 'refuted'}",
+                actor=str(ind.get("verifier") or item.get("author") or "referee"),
+            )
         if item["status"] == "refuted" or previous.get("status") == "verified":
+            for other in claims:
+                if item["id"] in (other.get("depends") or ()) and other.get("status") == "verified":
+                    neo_antigens.add(other["id"])
             pattern = re.compile(r"(?<!\w)" + re.escape(item["id"]) + r"(?!\w)")
             affected = {
                 r["target"]
@@ -363,10 +403,29 @@ def scan(out, cfg) -> None:
         db.write(out, name, dict(revision=stamp, status=item["status"]))
     if db.read(out, "sitting").get("mode", "hybrid") == "hybrid" and not db.read(out, "closure"):
         jobs_list = db.current_jobs(out, cfg)
+        all_tracks = track_store.all_tracks(out)
+        # Passively harvest refuted track bridges into Memory Antibody inbox (Quota-leak guard #3: 0 extra wakes)
+        for tr in all_tracks:
+            tname = "tracked-track/" + db.key(tr["id"])
+            prev_tr = db.read(out, tname)
+            b_status = tr.get("bridge_status", "untested")
+            if prev_tr.get("bridge_status") != b_status:
+                if b_status == "refuted":
+                    last_hist = (tr.get("history") or [{}])[-1]
+                    immune_store.record_refutation(
+                        out,
+                        tr["id"],
+                        kind="track",
+                        summary=f"{tr.get('title', '')}: {tr.get('bridge_note') or tr.get('bridge', '')}",
+                        actor=str(last_hist.get("actor") or ""),
+                    )
+                db.write(out, tname, dict(bridge_status=b_status, updated=tr.get("updated", 0)))
         track_store.check_checkpoints(out, cfg=cfg, jobs=jobs_list)
         delta = question_queue.curation_delta(out, cfg, messages=messages, jobs=jobs_list)
-        teacher_busy = any(j["target"] == "teacher" and j["state"] not in db.FINAL for j in jobs_list)
-        if delta["needs_curation"] and not teacher_busy:
+        synth_busy = any(
+            j["target"] in ("synthesizer", "teacher") and j["state"] not in db.FINAL for j in jobs_list
+        )
+        if delta["needs_curation"] and not synth_busy:
             event_key = "curate/" + db.key(
                 delta["new_verified"],
                 delta["new_refuted"],
@@ -384,11 +443,52 @@ def scan(out, cfg) -> None:
             packet = dict(
                 delta=delta,
                 claims=new_claims,
+                unharvested_refutations=immune_store.danger_scan(
+                    out, cfg, jobs=jobs_list, claims=claims, tracks=all_tracks
+                )["unharvested_refutations"][:6],
                 **({"changed_prerequisite": True} if delta["urgent"] else {}),
             )
-            watch(out, cfg, event_key, packet, ["teacher"])
+            watch(out, cfg, event_key, packet, ["synthesizer"])
             if delta["urgent"]:
                 batch(out, flush=True)
+        # Organ 5: Adaptive Immune System Danger Scan (Quota-leak guards #2, #3, #4, #5, #7)
+        if settings.research(cfg, out).get("immune", settings.research(cfg, out).get("adversarial", True)):
+            immune_busy = any(j["target"] == "immune" and j["state"] not in db.FINAL for j in jobs_list)
+            if not immune_busy:
+                imm_scan = immune_store.danger_scan(
+                    out, cfg, jobs=jobs_list, claims=claims, tracks=all_tracks, neo_antigens=neo_antigens
+                )
+                candidates = imm_scan["wake_candidates"][:3]
+                if candidates:
+                    # Quota-leak guard #2: dedup strictly by (target, revision, next_stage) — never float danger score!
+                    sig_tuple = [(c["target"], c["revision"], c["next_stage"]) for c in candidates]
+                    event_key = "immune/" + db.key(sig_tuple)
+                    packet = dict(
+                        targets=[
+                            dict(
+                                target=c["target"],
+                                kind=c["kind"],
+                                title=c["title"],
+                                phase=c["phase"],
+                                revision=c["revision"],
+                                danger=c["danger"],
+                                threshold=c["threshold"],
+                                stage=c["stage"],
+                                next_stage=c["next_stage"],
+                                neo_antigen=c["target"] in neo_antigens,
+                                presentations=c["presentations"],
+                                matched_antibodies=c["matched_antibodies"],
+                                opsonizations=c["opsonizations"],
+                                breakdown=c["breakdown"],
+                            )
+                            for c in candidates
+                        ],
+                        unharvested_refutations=imm_scan["unharvested_refutations"][:6],
+                    )
+                    watch(out, cfg, event_key, packet, ["immune"])
+                    immune_store.mark_wake_issued(out, sig_tuple)
+                    if any(c.get("manual_probe") for c in candidates):
+                        batch(out, flush=True)
 
 
 # ---------------------------------------------------------------------------
@@ -707,7 +807,7 @@ def ready(out, cfg, messages, running):
                     yield r
             return
         jobs_list = db.current_jobs(out, cfg)
-    if hybrid and (not state["serial"] or (matched and (events or wait))):
+    if hybrid and (not state["serial"] or (matched and events)):
         if sitting(
             out,
             "Opening sitting" if not state["serial"] else "Programme update",
@@ -718,13 +818,11 @@ def ready(out, cfg, messages, running):
                 db.write(out, "wake/" + db.key(event["event"]), dict(event, delivered=True))
             jobs_list = db.current_jobs(out, cfg)
     current = [r for r in jobs_list if r["state"] not in db.FINAL and r["state"] != "parked"]
-    if hybrid and not any(r["rank"] < 4 or r["state"] in ("ready", "running") for r in current) and matched:
-        sitting(out, "Opening sitting" if not state["serial"] else "idle")
-        jobs_list = db.current_jobs(out, cfg)
+    # Quota-leak guard #1: Orchestrator sleeps naturally between real events; never auto-respawn on idle.
     active = [r for r in jobs_list if r["id"] in running]
     used = {r["target"] for r in active if r["target"]}
     active_lines = {r["line"] for r in active}
-    reserved = {"pipeline", "submit", "seminar"}
+    reserved = {"pipeline", "submit"}
     busy = {r["kind"] for r in active}
     holds = set()
     for request in db.rows(out, "human_waits"):

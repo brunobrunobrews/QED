@@ -15,10 +15,11 @@ _SCOPE = ContextVar("qed_session_scope", default=None)
 CURRENT = ContextVar("qed_provider_turn", default=None)
 INDEPENDENT = {"strategy_judge", "adversarial", "adversarial_reviewer", "lemma_verifier", "structural_verifier",
                "detailed_verifier", "loose_verifier", "escalated_verifier"}
-WATCHER_AGENTS = {"research/teacher", "research/connector", "research/cartographer",
-                  "research/extractor", "research/methodologist"}
-COORDINATOR_AGENTS = {"research/strategist", "research/teacher", "research/methodologist",
-                      "discussion/strategist", "discussion/teacher", "discussion/methodologist"}
+WATCHER_AGENTS = {"research/synthesizer", "research/immune", "research/teacher", "research/connector",
+                  "research/cartographer", "research/extractor", "research/methodologist"}
+COORDINATOR_AGENTS = {"research/strategist", "research/synthesizer", "research/immune", "research/teacher",
+                      "research/methodologist", "discussion/strategist", "discussion/synthesizer",
+                      "discussion/immune", "discussion/teacher", "discussion/methodologist"}
 WATCHER_MAX_TURNS = 4
 COORDINATOR_MAX_TURNS = 4
 WORKER_MAX_TURNS = 10

@@ -241,6 +241,16 @@ export function ResearchMap({ project }: { project: any }) {
   const workspaces: Record<string, { path: string; size: number; mtime: number }[]> = map?.workspaces ?? {};
   const sessionContexts: Record<string, { turns: number; context_tokens: number; max_context_tokens: number; cumulative_tokens: number }> =
     map?.session_contexts ?? {};
+  const immune: any = map?.immune ?? null;
+  const immuneByTarget = useMemo(() => {
+    const m = new Map<string, any>();
+    for (const a of (immune?.assessments ?? []) as any[]) {
+      if (a?.target) m.set(a.target, a);
+    }
+    return m;
+  }, [immune]);
+  const antibodies: any[] = Array.isArray(immune?.antibodies) ? immune.antibodies : [];
+  const activeOpsonizations: any[] = Array.isArray(immune?.opsonizations) ? immune.opsonizations : [];
 
   // Count how many claims / advisory links rely on each claim (measures centrality / bottleneck weight)
   const dependentCount = useMemo(() => {
@@ -457,6 +467,19 @@ export function ResearchMap({ project }: { project: any }) {
       setBusy(true);
       const data = await institutionalAction(id, 'workspace-file', { workspace, path });
       setWsPreview({ workspace, path: data.path, content: data.content, truncated: data.truncated });
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const triggerImmuneProbe = async (target: string) => {
+    try {
+      setBusy(true);
+      setError('');
+      await institutionalAction(id, 'immune-probe', { target });
+      setLive(await institutionalAction(id, 'network', {}));
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -994,6 +1017,41 @@ export function ResearchMap({ project }: { project: any }) {
                               <strong>Kill condition:</strong> <MathText text={t.kill_condition} />
                             </div>
 
+                            {(() => {
+                              const imm = immuneByTarget.get(t.id);
+                              const ops = activeOpsonizations.filter((o) => o.target === t.id);
+                              if (!imm && ops.length === 0) return null;
+                              return (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.32rem', marginTop: '0.2rem' }}>
+                                  {imm && (
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                      <span className={`rm-pill ${imm.danger >= imm.threshold ? 'warn' : ''}`}>
+                                        Immune danger {imm.danger}/{imm.threshold}
+                                        {imm.anergic ? ' · anergic' : imm.stage > 0 ? ` · stage ${imm.stage}` : ' · privileged'}
+                                      </span>
+                                      {!frame && (
+                                        <button
+                                          type="button"
+                                          className="rm-chip"
+                                          style={{ height: '1.48rem', fontSize: '0.7rem' }}
+                                          disabled={busy}
+                                          onClick={() => void triggerImmuneProbe(t.id)}
+                                        >
+                                          Probe now
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                  {ops.map((op) => (
+                                    <div key={op.id} className="rm-why" style={{ borderLeftColor: op.severity === 'critical' ? 'var(--bad)' : 'var(--warn)' }}>
+                                      <strong>{op.id} ({op.severity}):</strong> {op.epitope}
+                                      {op.witness ? ` — ${op.witness}` : ''}
+                                    </div>
+                                  ))}
+                                </div>
+                              );
+                            })()}
+
                             {(t.bridge_refs?.length ?? 0) > 0 && (
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: 'auto', paddingTop: '0.2rem' }}>
                                 {t.bridge_refs!.map((ref) => {
@@ -1309,6 +1367,42 @@ export function ResearchMap({ project }: { project: any }) {
                       <pre>{wsPreview.content}</pre>
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Section 3b: Adaptive Immune Memory (Memory Antibodies A#) */}
+              {(antibodies.length > 0 || activeOpsonizations.length > 0) && (
+                <div>
+                  <div className="rm-section-head">
+                    <div>
+                      <div className="rm-kicker">Adaptive Immune Memory</div>
+                      <h3>
+                        Memory Antibodies ({antibodies.length})
+                        {activeOpsonizations.length > 0 ? ` · ${activeOpsonizations.length} Active Opsonizations` : ''}
+                      </h3>
+                    </div>
+                  </div>
+                  <div className="rm-papers">
+                    {antibodies.map((ab) => (
+                      <div key={ab.id} className="rm-paper-row" style={{ alignItems: 'flex-start' }}>
+                        <span className="mono" style={{ color: 'var(--bad)', fontSize: '0.76rem', fontWeight: 700 }}>
+                          {ab.id}
+                        </span>
+                        <div style={{ flex: 1, minWidth: 0, fontSize: '0.8rem', color: 'var(--text)' }}>
+                          <div>
+                            <strong>{ab.epitope}</strong>
+                            {ab.source_ref && <span className="rm-pill" style={{ marginLeft: '0.4rem' }}>from {ab.source_ref}</span>}
+                            {ab.hits > 0 && <span className="rm-pill warn" style={{ marginLeft: '0.35rem' }}>{ab.hits} hits</span>}
+                          </div>
+                          {ab.witness && (
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.18rem' }}>
+                              Witness: {ab.witness}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 

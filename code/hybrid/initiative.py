@@ -14,8 +14,8 @@ from shared import settings
 from shared import subprojects as sp
 
 # These addresses have ongoing service obligations or a privileged coordination role.
-SERVICE = {"strategist","orchestrator","human","network","methodologist","connector","extractor",
-           "teacher","cartographer","seminar","subagent"}
+SERVICE = {"strategist","orchestrator","human","network","methodologist","synthesizer","immune",
+           "connector","extractor","teacher","cartographer","seminar","subagent"}
 RNG = random.SystemRandom()
 
 
@@ -166,7 +166,7 @@ def decide(out,row,d,source):
         raise ValueError("Use verified support or cite a public discussion for Teacher review.")
     if args[1]=="blocked" and not any(r in bank and bank[r]["status"]!="verified" for r in args[2:]):
         raise ValueError("Specify an unmet Bank prerequisite.")
-    confirmed=row["role"] in ("teacher","strategist") or (row["target"]==q["author"] and not q.get("disposition")
+    confirmed=row["role"] in ("synthesizer","teacher","strategist") or (row["target"]==q["author"] and not q.get("disposition")
                                          and not q.get("proposals"))
     if confirmed and q.get("qid"):
         question_queue.curate(out, row["target"], row["role"], q["qid"], args[1],
@@ -339,10 +339,10 @@ def recommendation_context(out,cfg,role=None):
     pool=catalogue(out,board.read_all(out))
     leads=list(available(pool,jobs,network_events.records(out)))
     pending=[dict(key=q["key"],qid=q.get("qid"),question=q["question"],proposals=q["proposals"][-3:])
-             for q in pool if q.get("proposals")] if role=="teacher" else []
-    # Give Teacher full visibility over the open Question Queue (up to 40 leads) to deduplicate
+             for q in pool if q.get("proposals")] if role in ("synthesizer","teacher") else []
+    # Give Synthesizer full visibility over the open Question Queue (up to 40 leads) to deduplicate
     # and retire subsumed leads directly, instead of only seeing the newest 4.
-    cap = 40 if role=="teacher" else 8
+    cap = 40 if role in ("synthesizer","teacher") else 8
     return dict(disposition_requests=pending[:10],
                 open_leads=[{k:q[k] for k in ("qid","track","source","key","question","depends","author") if q.get(k)}
                             for q in leads[-cap:]],
@@ -437,14 +437,15 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
         if info:
             q = dict(q, track_weight=info["weight"], track_tension=info["note"] if info["tension"] else "")
         pool.append(q)
-    challenges=[q for q in pool if "adversarial" in q["shortlist"] and "adversarial" not in q["declined"]]
-    if (challenges and settings.research(cfg,out)["adversarial"]
-            and not any(j["target"]=="adversarial" and j["state"] not in db.FINAL for j in jobs)):
+    challenges=[q for q in pool if ({"immune","adversarial"} & set(q["shortlist"]))
+                and "immune" not in q["declined"] and "adversarial" not in q["declined"]]
+    if (challenges and settings.research(cfg,out).get("immune", settings.research(cfg,out)["adversarial"])
+            and not any(j["target"]=="immune" and j["state"] not in db.FINAL for j in jobs)):
         q=rng.choice(challenges)
         return db.enqueue(out,"challenge/"+q["edition"],"investigation","harness",
             dict(sample=[q],question=q["question"],voluntary=True,challenge_lead=True,
                  **({"track": q["track"]} if q.get("track") else {})),
-            target="adversarial",rank=4,gated=family_chair.human_review(out,cfg))
+            target="immune",rank=4,gated=family_chair.human_review(out,cfg))
     # After two attempts keep the question visible to peers, without buying more blind calls.
     pool=[q for q in pool if len(q["attempts"])<2 or participant(out,cfg,jobs,[q],rng)]
     # Split the shortlist across simultaneous draws without handing out the same question twice.

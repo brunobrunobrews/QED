@@ -23,8 +23,8 @@ QUERIES = research_map.QUERIES
 ACTIONS = {"disposition", "refer", "withdraw", "revise", "summon", "listen", "unlisten"}
 PRESETS = {"key_prover", "detail_prover", "researcher", "decomposer", "single_prover", "literature_survey"}
 DESIGNATED = {
-    "orchestrator", "strategist", "messenger", "network", "teacher", "connector",
-    "extractor", "evidence_extractor", "cartographer", "methodologist",
+    "orchestrator", "strategist", "messenger", "network", "synthesizer", "immune",
+    "teacher", "connector", "extractor", "evidence_extractor", "cartographer", "methodologist",
 }
 
 # Re-export pure store views so callers have one clean surface

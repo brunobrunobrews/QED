@@ -9,7 +9,7 @@ from store import jobs as dispatch
 from shared import prompt_text
 from shared import provider_sessions
 from hybrid import opening as network
-from shared import seminar
+from shared import roles
 
 
 def lane(row):
@@ -39,7 +39,7 @@ async def respond(out,cfg,tracker,row):
             request["thread"]=[m["text"] for m in thread if m["from"] in (sender,"network") and m["id"]<i]
         with provider_sessions.restricted(out,"network",isolated=True) as scratch, agent_runner.activity(
                 handle="network",mode="messenger",task=data["question"]):
-            reply=await agent_runner.current()(agent_role_cfg=dict(seminar.model(cfg,"messenger"),tools=[],permission_mode="plan"),
+            reply=await agent_runner.current()(agent_role_cfg=dict(roles.model(cfg,"messenger"),tools=[],permission_mode="plan"),
                 prompt=json.dumps(request,ensure_ascii=False),config=cfg,working_dir=scratch,tracker=tracker,
                 instructions=prompt_text.load("hybrid/messenger"),call_name="private_messenger_"+row["id"])
         cached=dict(reply=reply if isinstance(reply,str) else "")

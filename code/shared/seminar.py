@@ -43,19 +43,7 @@ def members(out, config):
             yield root, cfg
 
 
-def model(config, handle):
-    name = roles.model_role(handle)
-    if re.fullmatch(r"strategist_[1-5]", name):
-        return roles.seat(config, int(name[-1]))
-    if name in ("loose_prover", "loose_verifier"):
-        return roles.apply_tier(config, (config.get("loose") or {}).get(name[6:]), "strategist")
-    if name in ("literature_survey", "proof_summary", "proof_writeup"):
-        return roles.apply_tier(config, (config.get("pipeline") or {}).get(name),
-                                "architect" if name == "proof_writeup" else "librarian")
-    models = (config.get("decomposition") or {}).get("models") or {}
-    if name == "escalated_verifier" and not models.get(name):
-        name = "detailed_verifier"
-    return roles.agent(config, name)
+model = roles.model
 
 
 def _identity(call):

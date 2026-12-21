@@ -79,7 +79,7 @@ def question_role(role):
     if re.fullmatch(r"strategist_\d+", role):
         return "panel"
     return {"strategist": "orchestrator", "network": "messenger",
-            "adversarial_reviewer": "adversarial", "loose_prover": "key_prover",
+            "adversarial": "immune", "adversarial_reviewer": "immune", "loose_prover": "key_prover",
             "lemma_verifier": "detailed_verifier", "escalated_verifier": "detailed_verifier",
             "loose_verifier": "detailed_verifier"}.get(role, role)
 
@@ -93,7 +93,7 @@ def standing(role):
     if role in ("researcher", "key_prover", "single_prover", "detail_prover", "decomposer"):
         parts.append("reflection")
     if role in ("researcher", "key_prover", "single_prover", "detail_prover", "decomposer",
-                "orchestrator", "teacher", "connector"):
+                "orchestrator", "synthesizer", "teacher", "connector"):
         parts.append("peers")
     parts.append("frame")
     return "\n".join(load("hybrid/questions#" + part) for part in parts)

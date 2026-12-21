@@ -292,15 +292,11 @@ class HarnessSafeguardsTests(unittest.IsolatedAsyncioTestCase):
         rec, _ = await actions.execute(self.out, self.cfg, res_row, verb, parsed, "ref/1")
         self.assertEqual(rec["address"], "detail_prover_j1")
 
-        # 3. Orchestrator end-sitting is allowed when a rank-4 voluntary peer investigation is actively running
-        vol = db.enqueue(self.out, "vol/live", "investigation", "harness", dict(question="Explore", voluntary=True),
-                         target="researcher_j2", rank=4)
-        vol.update(state="running", number=7, role="researcher", seat="researcher#2")
-        db.save(self.out, vol)
+        # 3. Orchestrator finishes naturally without end-sitting ceremony and sleeps cleanly
         orch = db.enqueue(self.out, "orch/end", "turn", "orchestrator", dict(question="Check"), target="strategist")
         orch.update(state="running", number=8, role="strategist", seat="strategist#1")
         db.save(self.out, orch)
-        with patch("hybrid.loop.ask", new=AsyncMock(return_value="```qed\nend-sitting\n```")):
+        with patch("hybrid.loop.ask", new=AsyncMock(return_value="Active peer investigations are progressing cleanly; letting them run.")):
             await engine.turn(self.out, self.cfg, None, orch)
         self.assertEqual(orch["state"], "done")
 

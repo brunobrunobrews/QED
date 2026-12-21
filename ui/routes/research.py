@@ -176,6 +176,12 @@ async def api_institution(request: Request) -> JSONResponse:
                     )
                     return JSONResponse({"ok": True, "track": entry})
                 raise ValueError("Choose track-action sub: open, bridge, or retire.")
+            if body.get("action")=="immune-probe":
+                from store import immune as immune_store
+                target_id = str(body.get("target") or "").strip()
+                res = await asyncio.to_thread(immune_store.force_probe, out, target_id, actor="human")
+                await _s().HUB.broadcast({"type": "changed"})
+                return JSONResponse({"ok": True, "probe": res})
             if body.get("action")=="personal-listener":
                 from hybrid import events as network_events
                 from hybrid import commands as hybrid_commands

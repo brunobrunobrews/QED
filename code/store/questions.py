@@ -72,7 +72,7 @@ def _field_base(out):
 
 def record_state_read(out, actor: str) -> dict:
     """Record that an active colleague inhaled STATE.md (metabolic consumption signal)."""
-    if not actor or actor == "teacher":
+    if not actor or actor in ("synthesizer", "teacher"):
         return {}
     base = _field_base(out)
     with db.lock(base):
@@ -98,7 +98,7 @@ def flag_state_stale(out, actor: str, reason: str = "") -> dict:
     return field
 
 
-def write_state(out, text: str, *, sources=(), author="teacher", decision_needed=False) -> dict:
+def write_state(out, text: str, *, sources=(), author="synthesizer", decision_needed=False) -> dict:
     """Persist STATE.md (with live Track Contracts header), mirror to account.json, and reset field homeostasis."""
     base = _field_base(out)
     body = _compose_state(out, text)
@@ -112,7 +112,7 @@ def write_state(out, text: str, *, sources=(), author="teacher", decision_needed
         statement=body,
         sources=list(sources),
         author=author,
-        role="teacher",
+        role="synthesizer",
         status="advisory",
         created=now,
         stale=False,
@@ -314,10 +314,10 @@ def curate(out, actor: str, role: str, target: str, status: str, ref: str = "", 
                 support_revs[lid] = evidence.revision(item)
     # Any non-referee colleague may resolve/supersede a question when backed by a verified Bank lemma.
     verified_settlement = status in ("resolved", "superseded") and bool(support_revs)
-    authority = role in ("teacher", "strategist") or actor == match.get("author") or verified_settlement
+    authority = role in ("synthesizer", "teacher", "strategist") or actor == match.get("author") or verified_settlement
     if not authority:
         raise ValueError(
-            "Only the Teacher, Orchestrator, question author, or any colleague citing a verified Bank ID can set this disposition."
+            "Only the Synthesizer, Orchestrator, question author, or any colleague citing a verified Bank ID can set this disposition."
         )
     updated = dict(
         match,

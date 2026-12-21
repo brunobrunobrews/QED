@@ -11,6 +11,7 @@ import time
 
 from shared import board
 from shared import lemma_bank as bank
+from store import immune as immune_store
 from store import jobs as db
 from store import questions as question_queue
 from store import records as evidence
@@ -192,6 +193,7 @@ def topology(out, view=None) -> dict:
         roster=db.rows(out, "roster"),
         records=_network_records(out),
         tracks=track_store.views(out),
+        immune=immune_store.danger_scan(out),
         field_homeostasis=question_queue.curation_delta(out, {}),
         state_markdown=question_queue.read_state(out),
         circuits=circuits,

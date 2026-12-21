@@ -94,7 +94,7 @@ def allowed(cfg, address):
     role=board.base_handle(address)
     if role=="methodologist":
         return address in seats(cfg)
-    if role in ("teacher","cartographer","connector","extractor","network","strategist") or role.startswith("strategist_"):
+    if role in ("synthesizer","immune","teacher","cartographer","connector","extractor","network","strategist") or role.startswith("strategist_"):
         return address==role
     return True
 

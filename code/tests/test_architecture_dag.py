@@ -13,6 +13,7 @@ UI = REPO / "ui"
 
 FORBIDDEN_IN_STORE = frozenset({
     "kernel", "hybrid", "ui", "quota_brakes",
+    "modes", "modes.tight", "seminar", "shared.seminar",
     "model_runner", "agent_runner", "private_review",
     "shared.model_runner", "shared.agent_runner", "shared.private_review",
     "decomposition_prover", "strategies", "branches", "investigations",
@@ -27,6 +28,7 @@ FORBIDDEN_IN_KERNEL = frozenset({
 
 FORBIDDEN_IN_HYBRID = frozenset({
     "ui", "quota_brakes", "awareness",
+    "modes", "modes.tight", "seminar", "shared.seminar",
     "decomposition_prover", "strategies", "branches", "investigations",
     "loose_prover", "loose_research", "hybrid_chair", "pipeline_advice",
     "research_landscape", "institution",

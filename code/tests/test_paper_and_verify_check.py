@@ -117,7 +117,7 @@ class PaperReaderTests(unittest.TestCase):
                 self.assertIn("cyclically 5-edge-connected", res2["matches"][0]["excerpt"])
 
                 # Coordinators stay tool-free / no-search
-                with self.assertRaisesRegex(ValueError, "Only working researchers"):
+                with self.assertRaisesRegex(ValueError, "Only working explorers"):
                     asyncio.run(actions.execute(out, cfg, orchestrator, verb, parsed, "s/3"))
 
 

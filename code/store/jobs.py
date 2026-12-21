@@ -19,9 +19,9 @@ from shared import settings
 from shared import subprojects as sp
 
 FINAL = {"done", "cancelled", "rejected", "withdrawn", "failed"}
-GATED = {"investigation", "project", "seminar", "prove", "pipeline", "submit"}
-CONTROL = {"prioritize", "redirect", "pause", "submit", "end-sitting", "report"}
-PRIVATE = {"verify", "adversarial", "decompose", "strategize", "literature"}
+GATED = {"investigation", "project", "prove", "pipeline", "submit"}
+CONTROL = {"prioritize", "redirect", "pause", "submit", "report"}
+PRIVATE = {"verify", "decompose", "strategize", "literature"}
 BLOCK = re.compile(r"^```qed[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.M | re.S)
 
 

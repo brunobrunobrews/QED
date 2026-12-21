@@ -103,7 +103,11 @@ def watch(out, cfg, event: str, material, targets) -> None:
     for role in targets:
         if role == "connector" and not settings.parallel(cfg)["lightbulb"]:
             continue
-        target_root = db.root(out) if not knowledge.independent(out) and role in ("connector", "teacher") else Path(out)
+        target_root = (
+            db.root(out)
+            if not knowledge.independent(out) and role in ("synthesizer", "immune", "connector", "teacher")
+            else Path(out)
+        )
         if target_root != Path(out).resolve() and not db.read(target_root, "sitting"):
             target_root = Path(out)
         source = Path(out).name + "/" + event

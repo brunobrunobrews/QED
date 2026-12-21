@@ -196,14 +196,16 @@ def record(params, row, verb, data):
         missing = [k for k in PROPOSAL if not fields.get(k)]
         if missing:
             raise ValueError("start investigation needs " + ", ".join(k + ":" for k in missing) + ".")
-        inv_mod = sys.modules.get("modes.tight.investigations")
-        if inv_mod is None:
-            import importlib
-            inv_mod = importlib.import_module("modes.tight.investigations")
-        return dict(
-            id=inv_mod.propose(work, actor, {PROPOSAL[k]: fields[k] for k in PROPOSAL}, call_name, route),
-            state="proposed",
+        from store import questions as question_queue
+        entry = question_queue.add(
+            work,
+            actor,
+            fields["question"],
+            why=fields.get("test", ""),
+            conditions=fields.get("failure", ""),
+            source=call_name or "proposal",
         )
+        return dict(id=entry["id"], state="proposed")
     elif data["args"] == ["project"]:
         return dict(id=research_projects.propose(work, actor, fields, route)["id"], state="proposed")
     else:

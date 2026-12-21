@@ -38,8 +38,8 @@ from shared import prompt_text
 from shared import proof_writeup
 from shared import qed_tool
 from shared import research_projects as projects
+from shared import roles
 from shared import safe_stop
-from shared import seminar
 from shared import settings
 from store import jobs as db
 from shared import strategist_panel
@@ -298,34 +298,9 @@ async def turn(out, cfg, tracker, row):
     row.pop("practice_revisions", None)
     row["result"] = plain or responses
     if row.get("pending") or row.get("wait"):
-        row.pop("end", None)
         row["state"] = "waiting"
         return
-    if "end" in row and row["end"]:
-        name = row["end"]
-        if wakes.awaitable(out, name, board.read_all(out)):
-            db.write(out, "sitting", dict(db.read(out, "sitting"), waiting=name))
-        else:
-            responses.append(dict(error="Name an event with an available source, or pause."))
-            row.pop("end")
-            follow = True
-    if (
-        "end" in row
-        and not row["end"]
-        and not any(
-            r["id"] != row["id"]
-            and r["state"] not in db.FINAL | {"parked"}
-            and (r["rank"] < 4 or r["state"] == "running")
-            for r in db.current_jobs(out, cfg)
-        )
-    ):
-        responses.append(dict(error="Nothing scheduled. Start work, await a real event or pause with reasons."))
-        row.pop("end")
-        follow = True
-    if row["role"] == "strategist" and not blocks:
-        responses.append(dict(error="A sitting requires a qed action fence."))
-        follow = True
-    elif not row.get("pause"):
+    if not row.get("pause"):
         invalid_reason = validate_turn_output(cached["text"], plain, blocks, row)
         if invalid_reason:
             responses.append(dict(error=invalid_reason))
@@ -461,12 +436,8 @@ async def perform(out, cfg, tracker, prompts, opts, row, pipeline):
         row.update(child=launch_child(out, cfg, row), state="child")
         return
     if kind == "pipeline":
-        import importlib
-        pipeline_advice = importlib.import_module("modes.tight.pipeline_advice")
-        with pipeline_advice.handoff(
-            out, dict(number=n, text=d.get("question") or d.get("body", ""), reason=d.get("why", ""))
-        ):
-            verified = await pipeline()
+        # Black-box handoff boundary to an externally supplied Tight pipeline runner.
+        verified = await pipeline()
         if hitl.active_gate(out) or db.paused(out):
             row.update(state="pipeline_wait")
             return
@@ -495,27 +466,6 @@ async def perform(out, cfg, tracker, prompts, opts, row, pipeline):
         result = "Reported to parent."
     elif kind in commands.PRIVATE:
         result = await private(out, cfg, tracker, n, kind, d)
-    elif kind == "seminar":
-        import importlib
-        research_mod = importlib.import_module("modes.tight.research")
-        spec = {}
-        peers = d.get("with", [])
-        speakers = [p for p in peers if p.lstrip("@") != "human"]
-        if speakers:
-            spec["agents"] = speakers
-        plan = research_mod.session_plan(out, cfg, row["id"], request=spec)
-        if len(speakers) < len(peers) and db.profile(out, cfg).get("available"):
-            invitation = board.post(
-                out,
-                row["actor"],
-                "Seminar · " + d["agenda"] + "\nReply here to share a short presentation, question or Coffee contribution.",
-                type="question",
-                to=["human"],
-                parse_mentions=False,
-                context=dict(request=True, seminar=True, chair_dispatch=row["id"] + "/human"),
-            )
-            plan = dict(plan, human_thread=invitation["id"])
-        result = await research_mod.hold_seminar(out, cfg, tracker, d["agenda"], plan, row["id"])
     else:
         raise ValueError("Unknown execution kind " + kind)
     row.update(result=result, state="done")
@@ -618,7 +568,7 @@ async def run_one(out, cfg, tracker, prompts, opts, pipeline, row):
         if row["state"] in db.FINAL:
             row["finished"] = time.time()
             should_wake = not row.get("declined") and (
-                row["kind"] in ("project", "prove", "pipeline", "seminar", "submit")
+                row["kind"] in ("project", "prove", "pipeline", "submit")
                 or (row["kind"] == "investigation" and row["state"] == "failed")
             )
             if should_wake:
@@ -673,10 +623,10 @@ async def close(out, cfg, tracker, row):
             out,
             cfg,
             tracker,
-            "teacher",
-            "turn_teacher_closeout",
+            "synthesizer",
+            "turn_synthesizer_closeout",
             commands.assemble(
-                "teacher",
+                "synthesizer",
                 prompt_text.load("hybrid/watch#close"),
                 dict(
                     proof=proof,
@@ -689,7 +639,7 @@ async def close(out, cfg, tracker, row):
             "Consolidating final research report",
         )
         if not report:
-            raise ValueError("Empty final Teacher report. Continue to retry closeout.")
+            raise ValueError("Empty final Synthesizer report. Continue to retry closeout.")
         report_path.write_text(report, "utf8")
     db.write(out, "closure", dict(state="complete", execution=row["id"], report=report_path.name))
     network.capture(out)
@@ -832,7 +782,7 @@ async def ask(out, cfg, tracker, role, call_name, prompt, task, *, row=None, **a
     coordinator = bool(row and mode == "hybrid" and role in kernel.COORDINATOR_HANDLES)
     work_dir = db.worker_workspace(out, row) if (row and not coordinator) else out
     params = dict(
-        agent_role_cfg=seminar.model(cfg, role),
+        agent_role_cfg=roles.model(cfg, role),
         config=cfg,
         working_dir=work_dir,
         prompt=prompt,

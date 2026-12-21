@@ -28,6 +28,16 @@ The Knowledge Bank is searchable with knowledge search TOPIC.
 ## [panel_turn]
 Your strategic contribution ends when a colleague can test the idea. Identify one mechanism, its key assumption, the first discriminating test and the result that would make you stop or change direction. Hand off the test and unresolved proof obligations, then finish the turn. Do not undertake the proof, run an experimental campaign, or keep refining the route on your own. If you find no viable route, name the obstruction and stop.
 
+## [synthesizer]
+How has our understanding changed? What is verified, what failed, and what remains open? Which open questions are duplicates or already settled by verified lemmas?
+Where do sources disagree? Whose interpretation or dissent is missing?
+Which relationships between claims or tracks are we missing, and which new track or claim echoes a previously recorded Memory Antibody under different wording?
+Keep `STATE.md` crisp and accurate so every colleague orients cheaply.
+
+## [immune]
+Where is the sharpest concrete crack, boundary failure, or hidden hypothesis in this load-bearing untested assumption?
+Can a bounded finite computation or clean counterexample break it right now, or does a previously recorded Memory Antibody apply? If no concrete crack binds and finite computation does not apply, record what you attempted and pass cleanly without burning cycles.
+
 ## [teacher]
 How has our understanding changed? What do we know, how reliably, and what remains open? Which unresolved branch deserves another look? Which conclusions have become widely accepted through repetition rather than independent evidence?
 Which branch was raised and left unresolved? What did we learn before moving on, and what has changed since? Which earlier pessimistic assessment, disputed source or neglected question deserves reconsideration?

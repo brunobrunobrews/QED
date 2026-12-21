@@ -21,8 +21,8 @@ from hybrid import method_watch
 from hybrid import events as network_events
 from shared import prompt_text
 from shared import roles
-from shared import seminar
 from shared import settings
+from store import immune as immune_store
 from store import jobs as db
 from store import questions as question_queue
 from store import tracks as track_store
@@ -32,12 +32,14 @@ BLOCK = db.BLOCK
 FIELDS = re.compile(
     r"^(question|open_question|statement|proof|check|context|focus|resume|why|success|stop_if|conditions|"
     r"evidence|next|artifacts|obstruction|resume_when|claim|agenda|topic|sketch|facts|signal|"
-    r"established|test|failure|specialty|title|target|bridge|kill|track):[ \t]*",
+    r"established|test|failure|specialty|title|target|bridge|kill|track|"
+    r"epitope|severity|witness|keywords|assay|attempted|reopen_if|source):[ \t]*",
     re.M,
 )
 FLAGS = {
     "public", "unless-peer", "literal", "now", "repeat", "wake", "exploratory",
     "all-active-succeed", "decision", "wait", "independent", "progress", "wait-only", "all", "any",
+    "mature",
 }
 OPTIONS = {
     "confidence", "objective", "replaces", "panel", "n", "seat", "depends", "refs",
@@ -45,11 +47,11 @@ OPTIONS = {
     "find", "offset",
 }
 READS = network.QUERIES | {
-    "questions", "tracks", "mail", "context", "help", "who", "knowledge", "graph", "projects", "history", "board", "status",
+    "questions", "tracks", "antibodies", "mail", "context", "help", "who", "knowledge", "graph", "projects", "history", "board", "status",
 }
 PRIVATE = db.PRIVATE
 RECORD = {"finding", "note", "checkpoint", "observe"}
-PUBLIC = {"post", "ask", "invite", "reply", "escalate", "cannot-follow", "ack", "cancel", "wait", "thread"}
+PUBLIC = {"post", "ask", "invite", "reply", "escalate", "cannot-follow", "cancel", "wait", "thread"}
 VERBS = (
     network.ACTIONS
     | READS
@@ -57,7 +59,7 @@ VERBS = (
     | RECORD
     | PUBLIC
     | db.CONTROL
-    | {"start", "propose", "track", "paper", "volunteer", "park", "resume", "python", "sql", "pipeline", "prove", "milestone", "anomaly-stop"}
+    | {"start", "propose", "track", "antibody", "paper", "volunteer", "park", "resume", "python", "sql", "pipeline", "prove", "milestone", "anomaly-stop"}
 )
 
 
@@ -104,6 +106,8 @@ def guide(verb):
         return prompt_text.load("hybrid/network#dispositions")
     if verb in ("track", "tracks"):
         return prompt_text.load("hybrid/network#tracks")
+    if verb in ("antibody", "antibodies", "immune"):
+        return prompt_text.load("hybrid/immune")
     if verb == "listen":
         return prompt_text.load("hybrid/network#operations") + "\n" + prompt_text.load("hybrid/network#settled")
     if verb in network.ACTIONS | network.QUERIES:
@@ -118,9 +122,6 @@ def guide(verb):
         "project": "start",
         "investigation": "start",
         "thread": "thread",
-        "seminar": "thread",
-        "interview": "thread",
-        "pollination": "thread",
         "prove": "consult",
         "paper": "consult",
         "start": "start",
@@ -141,10 +142,19 @@ def lookup(out, cfg, actor, verb, args):
         return initiative.catalogue(out, board.read_all(out))
     if verb == "tracks":
         return track_store.views(out, cfg=cfg)
+    if verb == "antibodies":
+        scan = immune_store.danger_scan(out, cfg=cfg)
+        return dict(
+            antibodies=scan["antibodies"],
+            opsonizations=scan["opsonizations"],
+            danger=[
+                {k: a[k] for k in ("target", "kind", "danger", "threshold", "stage", "anergic", "presentations", "matched_antibodies")}
+                for a in scan["assessments"][:12]
+            ],
+        )
     if verb == "who":
         return dict(
             methodologists=method_watch.seats(cfg),
-            seminar=seminar.estimate(seminar.agenda(out, cfg)),
             roles=dialogue.specialties(cfg, out),
             addresses=assignment_directory.describe(out),
             roster=db.rows(out, "roster"),
@@ -346,7 +356,7 @@ def context(out, cfg, row, args):
         )
     if list(args) == ["handoff"]:
         return db.read(out, "opening-released").get("handoff", "")
-    if list(args) == ["teacher"]:
+    if list(args) in (["synthesizer"], ["teacher"]):
         return db.read(out if knowledge.independent(out) else db.root(out), "account")
     if list(args) == ["recent"]:
         return knowledge.recent(out, 4)
@@ -360,15 +370,11 @@ def context(out, cfg, row, args):
         ]
     if knowledge.independent(out):
         raise ValueError("Independent inquiry has local evidence only.")
-    # Prefer legacy hybrid_chair.snapshot if already loaded (Tight/Loose or patched tests);
-    # otherwise stay strictly inside Hybrid with zero Tight/Loose imports.
-    chair_mod = sys.modules.get("modes.tight.hybrid_chair") or sys.modules.get("hybrid_chair")
-    snap_fn = getattr(chair_mod, "snapshot", None) if chair_mod is not None else None
-    programme = dict(snap_fn(out, cfg, db.folder(out), row["number"]) if callable(snap_fn) else _hybrid_programme_snapshot(out, cfg, db.folder(out), row["number"]))
+    programme = dict(_hybrid_programme_snapshot(out, cfg, db.folder(out), row["number"]))
     programme.pop("resources", None)
     programme["child_briefs"] = programme.pop("teacher", [])
     if not args:
-        return sorted(set(programme) | {"family", "teacher", "recent"})
+        return sorted(set(programme) | {"family", "synthesizer", "recent"})
     if len(args) != 1 or args[0] not in programme:
         raise ValueError("Use context for the programme index.")
     return programme[args[0]]
@@ -394,7 +400,7 @@ def prompt(out, cfg, row):
         inputs["specialty"] = identity["specialty"]
     if identity.get("origin"):
         inputs["handoff"] = dict(origin=identity["origin"], history="history family/" + identity["identity"])
-    if row.get("kind") == "investigation" or role in ("teacher", "connector"):
+    if row.get("kind") == "investigation" or role in ("synthesizer", "teacher"):
         from hybrid import initiative
         inputs["colleagues"] = initiative.connections(out, row, question)
     inbox = mailbox(out, row)
@@ -409,7 +415,7 @@ def prompt(out, cfg, row):
         project=Path(out).name,
         human=profile,
     )
-    if state_brief and role != "teacher":
+    if state_brief and role not in ("synthesizer", "teacher"):
         material["state_of_proof"] = state_brief
         question_queue.record_state_read(out, row["target"])
     if inbox["mail"]:
@@ -434,7 +440,7 @@ def prompt(out, cfg, row):
         if material["latest"] and material["prior"][-1].get("effects") == material["latest"]:
             material["prior"][-1].pop("effects")
     mode = settings.research_mode(cfg)
-    is_worker = role not in ("strategist", "teacher", "methodologist")
+    is_worker = role not in ("strategist", "synthesizer", "teacher", "methodologist")
     workspace_path = str(db.worker_workspace(out, row, create=False)) if (mode == "hybrid" and is_worker) else str(out)
     reference = [
         prompt_text.load(
@@ -448,8 +454,10 @@ def prompt(out, cfg, row):
     ]
     if data.get("sample"):
         reference.append(prompt_text.load("hybrid/opening#initiative"))
-    if role == "teacher":
+    if role in ("synthesizer", "teacher"):
         reference.append(prompt_text.load("hybrid/network#dispositions"))
+    if role == "immune":
+        reference.append(prompt_text.load("hybrid/immune"))
     if knowledge.independent(out):
         reference.append(prompt_text.load("hybrid/network#sealed"))
     if profile.get("available"):
@@ -462,9 +470,6 @@ def prompt(out, cfg, row):
         focused = not settings.research(cfg, out)["prover_residency"]
         reference.append(prompt_text.load("hybrid/opening#focused" if focused else "hybrid/opening#residency"))
     if role == "strategist" and not previous_sitting(out, row) and db.read(out, "migration"):
-        inst = sys.modules.get("modes.tight.institution") or sys.modules.get("institution")
-        if inst is not None and hasattr(inst, "recall"):
-            material["prior_research"] = inst.recall(out, question or theorem)
         material["previous_handoffs"] = [
             dict(id=m["id"], author=m["from"], text=m["text"])
             for m in board.read_all(out)
@@ -479,6 +484,12 @@ def prompt(out, cfg, row):
         track_views = track_store.views(out, cfg=cfg)
         if track_views:
             material["tracks"] = track_views
+        ab_digest = immune_store.digest(out)
+        if ab_digest:
+            material["memory_antibodies"] = ab_digest
+        ops = immune_store.all_opsonizations(out)
+        if ops:
+            material["active_opsonizations"] = ops[-8:]
         if data.get("question") == "Opening sitting":
             opened = db.read(out, "opening-released")
             if opened:
@@ -487,14 +498,25 @@ def prompt(out, cfg, row):
                 material["survey"] = opened.get("survey")
                 material["handoff"] = opened.get("handoff")
         if change := teacher_change(out, row):
-            material["teacher_account"] = change
+            material["synthesizer_account"] = change
         reference.append(prompt_text.load("hybrid/opening#orchestrator"))
     elif row.get("watch"):
-        reference.append(prompt_text.load("hybrid/watch#" + row["watch"]))
-        if row["watch"] in ("teacher", "connector", "cartographer"):
+        watch_kind = row["watch"]
+        if watch_kind == "immune":
+            reference.append(prompt_text.load("hybrid/immune"))
+            material["memory_antibodies"] = immune_store.all_antibodies(out)
+            material["active_opsonizations"] = immune_store.all_opsonizations(out)
+            material["tracks"] = track_store.views(out, cfg=cfg)
+        else:
+            section = "synthesizer" if watch_kind in ("synthesizer", "teacher") else watch_kind
+            try:
+                reference.append(prompt_text.load("hybrid/watch#" + section))
+            except KeyError:
+                reference.append(prompt_text.load("hybrid/watch#teacher"))
+        if watch_kind in ("synthesizer", "teacher", "connector", "cartographer"):
             from hybrid import initiative
-            material.update(initiative.recommendation_context(out, cfg, row["watch"]))
-        if row["watch"] == "methodologist":
+            material.update(initiative.recommendation_context(out, cfg, "synthesizer"))
+        if watch_kind == "methodologist":
             method_watch.compact_review(out, cfg, row, material)
             reference.append(prompt_text.load("hybrid/network#compact"))
             material["personal_listeners"] = [
@@ -503,11 +525,14 @@ def prompt(out, cfg, row):
                 if r["kind"] == "listen" and r["author"] == row["target"] and r["active"]
             ]
             reference.append(prompt_text.load("hybrid/watch#follow-up"))
-        if row["watch"] == "teacher":
+        if watch_kind in ("synthesizer", "teacher"):
             material["previous_state"] = state_brief or db.read(out if knowledge.independent(out) else db.root(out), "account")
             track_views = track_store.views(out, cfg=cfg)
             if track_views:
                 material["tracks"] = track_views
+            ab_digest = immune_store.digest(out)
+            if ab_digest:
+                material["memory_antibodies"] = ab_digest
     if role in ("strategist", "methodologist"):
         reference.append(prompt_text.load("hybrid/watch#anomaly"))
     if role == "methodologist" and not row.get("watch"):

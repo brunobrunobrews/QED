@@ -1,0 +1,628 @@
+"""Adaptive Immune System store: Danger sensing (DAMPs), Epitope opsonization,
+bounded Affinity Maturation (Stage 0 -> 1 -> max 2), conditional Anergy,
+Antigen Presentation (APC), and persistent Memory Antibodies.
+
+Layer 0 (store): pure on-disk state and deterministic zero-token projections.
+"""
+from __future__ import annotations
+
+import re
+import time
+
+from shared import knowledge
+from shared import lemma_bank as bank
+from store import jobs as db
+from store import questions as question_queue
+from store import tracks as track_store
+
+DEFAULT_PRIMARY_THRESHOLD = 4.0
+DEFAULT_SECONDARY_THRESHOLD = 2.0
+DEFAULT_COOLDOWN_SECONDS = 120.0
+MAX_APC_REOPENS_PER_REVISION = 1
+
+PASS_REASONS = frozenset({"survived_probe", "non_attackable"})
+SEVERITIES = frozenset({"partial", "critical"})
+
+_TARGET_RE = re.compile(r"^[TL][1-9]\d*$")
+_ANTIBODY_RE = re.compile(r"^A[1-9]\d*$")
+_WORD_RE = re.compile(r"[a-z0-9][a-z0-9_-]{2,}")
+
+
+def _base(out):
+    return out if knowledge.independent(out) else db.root(out)
+
+
+def norm(text: str | None) -> str:
+    return " ".join(str(text or "").split())
+
+
+def clean_target(value: str | None) -> str:
+    tok = str(value or "").strip().upper()
+    return tok if _TARGET_RE.fullmatch(tok) else ""
+
+
+def clean_antibody_id(value: str | None) -> str:
+    tok = str(value or "").strip().upper()
+    return tok if _ANTIBODY_RE.fullmatch(tok) else ""
+
+
+def config_limits(cfg=None) -> dict[str, float]:
+    net = (cfg or {}).get("network") or {}
+
+    def _pos_float(key: str, default: float) -> float:
+        val = net.get(key, default)
+        return float(val) if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0 else default
+
+    def _nonneg_float(key: str, default: float) -> float:
+        val = net.get(key, default)
+        return float(val) if isinstance(val, (int, float)) and not isinstance(val, bool) and val >= 0 else default
+
+    return dict(
+        primary_threshold=_pos_float("immune_primary_threshold", DEFAULT_PRIMARY_THRESHOLD),
+        secondary_threshold=_pos_float("immune_secondary_threshold", DEFAULT_SECONDARY_THRESHOLD),
+        cooldown_s=_nonneg_float("immune_cooldown_s", DEFAULT_COOLDOWN_SECONDS),
+    )
+
+
+def _load_state(base) -> dict:
+    raw = db.read(base, "immune") or {}
+    return dict(
+        targets=dict(raw.get("targets") or {}),
+        opsonizations=list(raw.get("opsonizations") or []),
+        unharvested_refutations=list(raw.get("unharvested_refutations") or []),
+        last_wake_ts=float(raw.get("last_wake_ts") or 0.0),
+    )
+
+
+def _save_state(base, state: dict) -> None:
+    db.write(base, "immune", state)
+
+
+def target_revision(kind: str, obj: dict) -> str:
+    if kind == "track":
+        return db.key(
+            "track",
+            obj.get("id"),
+            obj.get("phase"),
+            obj.get("bridge"),
+            obj.get("bridge_status"),
+        )
+    return db.key(
+        "claim",
+        obj.get("id"),
+        obj.get("status"),
+        obj.get("statement"),
+        obj.get("depends") or [],
+    )
+
+
+def resolve_target(out, target_id: str) -> tuple[str, dict]:
+    key = clean_target(target_id)
+    if not key:
+        raise ValueError("Specify a valid track or claim ID (e.g. T1 or L4).")
+    if key.startswith("T"):
+        t = track_store.get(out, key)
+        if not t:
+            raise ValueError(f"Unknown track {key}.")
+        return "track", t
+    item = bank.get(str(out), key)
+    if not item:
+        raise ValueError(f"Unknown Bank claim {key}.")
+    return "claim", item
+
+
+def all_antibodies(out) -> list[dict]:
+    base = _base(out)
+    rows = db.rows(base, "antibodies")
+    rows.sort(
+        key=lambda a: (
+            int(a["id"][1:]) if _ANTIBODY_RE.fullmatch(str(a.get("id") or "")) else 0,
+            a.get("created", 0),
+        )
+    )
+    return rows
+
+
+def get_antibody(out, aid: str) -> dict:
+    key = clean_antibody_id(aid)
+    return db.read(_base(out), "antibodies/" + key) if key else {}
+
+
+def digest(out, limit: int = 15) -> list[dict]:
+    """Compact 1-line-per-antibody digest for Antigen-Presenting Cells (Orchestrator & Synthesizer)."""
+    items = all_antibodies(out)
+    return [
+        {
+            "id": a["id"],
+            "epitope": a.get("epitope", ""),
+            "keywords": a.get("keywords") or [],
+            "source_ref": a.get("source_ref", ""),
+            **({"assay_path": a["assay_path"]} if a.get("assay_path") else {}),
+            "hits": int(a.get("hits") or 0),
+        }
+        for a in items[-limit:]
+    ]
+
+
+def all_opsonizations(out, target: str = "", active_only: bool = True) -> list[dict]:
+    base = _base(out)
+    state = _load_state(base)
+    key = clean_target(target) if target else ""
+    out_rows = []
+    for op in state["opsonizations"]:
+        if active_only and not op.get("active", True):
+            continue
+        if key and op.get("target") != key:
+            continue
+        out_rows.append(op)
+    return out_rows
+
+
+def _parse_keywords(raw) -> list[str]:
+    if isinstance(raw, str):
+        parts = [p.strip().lower() for p in re.split(r"[,;\n]+", raw) if p.strip()]
+    else:
+        parts = [str(p).strip().lower() for p in (raw or ()) if str(p).strip()]
+    out = []
+    for p in parts:
+        if p and p not in out:
+            out.append(p)
+    return out[:10]
+
+
+def remember(
+    out,
+    actor: str,
+    *,
+    epitope: str,
+    keywords=(),
+    source_ref: str = "",
+    witness: str = "",
+    assay_path: str = "",
+) -> dict:
+    """Persist a Memory Antibody A# from a real refutation or structural failure family."""
+    ep = norm(epitope)
+    wit = norm(witness)
+    if not ep or not wit:
+        raise ValueError("antibody remember requires epitope: and witness:.")
+    kw = _parse_keywords(keywords)
+    if not kw:
+        # Derive fallback domain keywords from the epitope text
+        kw = list(dict.fromkeys(_WORD_RE.findall(ep.lower())))[:6]
+    src = norm(source_ref).upper()
+    assay = norm(assay_path)
+    base = _base(out)
+    now = time.time()
+    with db.lock(base):
+        existing = all_antibodies(base)
+        for item in existing:
+            if norm(item.get("epitope")).casefold() == ep.casefold():
+                updated = dict(
+                    item,
+                    keywords=list(dict.fromkeys([*(item.get("keywords") or []), *kw]))[:10],
+                    witness=wit or item.get("witness", ""),
+                    assay_path=assay or item.get("assay_path", ""),
+                    updated=now,
+                )
+                db.write(base, "antibodies/" + item["id"], updated)
+                state = _load_state(base)
+                if src:
+                    state["unharvested_refutations"] = [
+                        r for r in state["unharvested_refutations"] if r.get("ref") != src
+                    ]
+                    _save_state(base, state)
+                return updated
+        nums = [int(a["id"][1:]) for a in existing if _ANTIBODY_RE.fullmatch(str(a.get("id") or ""))]
+        aid = f"A{max(nums, default=0) + 1}"
+        entry = dict(
+            id=aid,
+            epitope=ep,
+            keywords=kw,
+            source_ref=src,
+            witness=wit,
+            assay_path=assay,
+            author=actor,
+            hits=0,
+            created=now,
+            updated=now,
+        )
+        db.write(base, "antibodies/" + aid, entry)
+        state = _load_state(base)
+        if src:
+            state["unharvested_refutations"] = [
+                r for r in state["unharvested_refutations"] if r.get("ref") != src
+            ]
+            _save_state(base, state)
+    return entry
+
+
+def opsonize(
+    out,
+    actor: str,
+    target_id: str,
+    *,
+    epitope: str,
+    severity: str = "partial",
+    witness: str = "",
+    mature: bool = False,
+) -> dict:
+    """Attach a structured weak-seam opsonization tag OP# to an untested track or unverified claim."""
+    kind, obj = resolve_target(out, target_id)
+    key = obj["id"]
+    if kind == "claim" and obj.get("status") == "verified":
+        raise ValueError(f"Self-tolerance: verified claim {key} cannot be opsonized unless an upstream dependency changed.")
+    ep = norm(epitope)
+    wit = norm(witness)
+    sev = (severity or "partial").strip().lower()
+    if sev not in SEVERITIES:
+        sev = "partial"
+    if not ep:
+        raise ValueError("antibody opsonize requires epitope: describing the concrete weak seam.")
+    rev = target_revision(kind, obj)
+    base = _base(out)
+    now = time.time()
+    with db.lock(base):
+        state = _load_state(base)
+        op_id = f"OP{len(state['opsonizations']) + 1}"
+        op = dict(
+            id=op_id,
+            target=key,
+            kind=kind,
+            revision=rev,
+            epitope=ep,
+            severity=sev,
+            witness=wit,
+            author=actor,
+            active=True,
+            ts=now,
+        )
+        state["opsonizations"].append(op)
+        rec = dict(state["targets"].get(key) or {})
+        if rec.get("revision") != rev:
+            rec = dict(revision=rev, stage=1, anergic=False, apc_reopens=0, presentations=[])
+        current_stage = int(rec.get("stage") or 0)
+        if mature and current_stage < 2:
+            rec["stage"] = 1
+            rec["mature_requested"] = True
+            rec["anergic"] = False
+        else:
+            rec["stage"] = max(current_stage, 1)
+            rec["mature_requested"] = False
+            rec["anergic"] = True
+        rec["last_probed"] = now
+        rec["manual_probe"] = False
+        state["targets"][key] = rec
+        _save_state(base, state)
+    return dict(op, mature_scheduled=bool(rec.get("mature_requested")))
+
+
+def record_pass(
+    out,
+    actor: str,
+    target_id: str,
+    *,
+    attempted: str,
+    why: str,
+    reopen_if: str,
+) -> dict:
+    """Explicit binding failure (Apoptosis + Conditional Anergy) requiring an epistemic receipt."""
+    kind, obj = resolve_target(out, target_id)
+    key = obj["id"]
+    att = norm(attempted)
+    reason = str(why or "").strip().lower()
+    reopen = norm(reopen_if)
+    if not att:
+        raise ValueError("antibody pass requires attempted: (the sharpest concrete crack you tried).")
+    if reason not in PASS_REASONS:
+        raise ValueError("antibody pass requires why: survived_probe or non_attackable.")
+    if not reopen:
+        raise ValueError("antibody pass requires reopen_if: (what mutation would warrant re-probing).")
+    rev = target_revision(kind, obj)
+    base = _base(out)
+    now = time.time()
+    receipt = dict(actor=actor, attempted=att, why=reason, reopen_if=reopen, ts=now)
+    with db.lock(base):
+        state = _load_state(base)
+        rec = dict(state["targets"].get(key) or {})
+        if rec.get("revision") != rev:
+            rec = dict(revision=rev, stage=1, apc_reopens=0, presentations=[])
+        rec["stage"] = max(int(rec.get("stage") or 0), 1)
+        rec["anergic"] = True
+        rec["mature_requested"] = False
+        rec["manual_probe"] = False
+        rec["last_probed"] = now
+        rec["pass_receipt"] = receipt
+        state["targets"][key] = rec
+        _save_state(base, state)
+    return dict(target=key, revision=rev, anergic=True, receipt=receipt)
+
+
+def present(out, actor: str, target_id: str, antibody_id: str, *, why: str = "") -> dict:
+    """Antigen Presentation (APC): bind an existing Memory Antibody A# to a target via semantic analogy.
+
+    Quota-leak guard #4: never enqueues a job directly; deduped by (revision, antibody_id);
+    clears anergy at most once per (target, revision).
+    """
+    kind, obj = resolve_target(out, target_id)
+    key = obj["id"]
+    aid = clean_antibody_id(antibody_id)
+    ab = get_antibody(out, aid)
+    if not ab:
+        raise ValueError(f"Unknown Memory Antibody {antibody_id}. Use antibodies to list recorded IDs.")
+    note = norm(why)
+    if not note:
+        raise ValueError("antibody present requires why: explaining the structural analogy.")
+    rev = target_revision(kind, obj)
+    base = _base(out)
+    now = time.time()
+    reopened = False
+    with db.lock(base):
+        state = _load_state(base)
+        rec = dict(state["targets"].get(key) or {})
+        if rec.get("revision") != rev:
+            rec = dict(revision=rev, stage=0, anergic=False, apc_reopens=0, presentations=[])
+        pres = list(rec.get("presentations") or [])
+        already = any(p.get("antibody_id") == aid and p.get("revision") == rev for p in pres)
+        if not already:
+            pres.append(dict(antibody_id=aid, by=actor, why=note, revision=rev, ts=now))
+            rec["presentations"] = pres[-12:]
+            # Clear anergy at most once per revision on a brand-new APC presentation
+            if rec.get("anergic") and int(rec.get("apc_reopens") or 0) < MAX_APC_REOPENS_PER_REVISION:
+                rec["anergic"] = False
+                rec["apc_reopens"] = int(rec.get("apc_reopens") or 0) + 1
+                if int(rec.get("stage") or 0) >= 2:
+                    rec["stage"] = 1
+                reopened = True
+            state["targets"][key] = rec
+            _save_state(base, state)
+            db.write(base, "antibodies/" + aid, dict(ab, hits=int(ab.get("hits") or 0) + 1, updated=now))
+    return dict(target=key, antibody=aid, already_presented=already, reopened_anergy=reopened)
+
+
+def record_refutation(out, ref_id: str, *, kind: str, summary: str, actor: str = "") -> None:
+    """Queue a passive unharvested refutation for piggybacked Memory Antibody distillation.
+
+    Quota-leak guard #3: never triggers a dedicated harvest turn, and skips immune's own refutations.
+    """
+    if actor == "immune":
+        return
+    base = _base(out)
+    ref = str(ref_id or "").strip().upper()
+    if not ref:
+        return
+    with db.lock(base):
+        state = _load_state(base)
+        if any(r.get("ref") == ref for r in state["unharvested_refutations"]):
+            return
+        state["unharvested_refutations"].append(
+            dict(ref=ref, kind=kind, summary=norm(summary)[:320], actor=actor, ts=time.time())
+        )
+        state["unharvested_refutations"] = state["unharvested_refutations"][-20:]
+        _save_state(base, state)
+
+
+def mark_wake_issued(out, target_revs: list[tuple[str, str, int]]) -> None:
+    """Record wake timestamp and stage transitions when an @immune turn is queued."""
+    base = _base(out)
+    now = time.time()
+    with db.lock(base):
+        state = _load_state(base)
+        state["last_wake_ts"] = now
+        for key, rev, stage in target_revs:
+            rec = dict(state["targets"].get(key) or {})
+            if rec.get("revision") != rev:
+                rec = dict(revision=rev, stage=0, anergic=False, apc_reopens=0, presentations=[])
+            rec["stage"] = max(int(rec.get("stage") or 0), int(stage))
+            rec["manual_probe"] = False
+            if stage >= 2:
+                rec["mature_requested"] = False
+            state["targets"][key] = rec
+        _save_state(base, state)
+
+
+def mark_auto_apoptosis(out, batch_targets: list[dict]) -> None:
+    """Quota-leak guard #2: any target probed by @immune that did NOT explicitly request
+    Stage-2 affinity maturation is automatically stamped anergic on its current revision."""
+    if not batch_targets:
+        return
+    base = _base(out)
+    now = time.time()
+    with db.lock(base):
+        state = _load_state(base)
+        changed = False
+        for item in batch_targets:
+            key = clean_target(item.get("target"))
+            rev = str(item.get("revision") or "")
+            if not key or not rev:
+                continue
+            rec = dict(state["targets"].get(key) or {})
+            if rec.get("revision") != rev:
+                rec = dict(revision=rev, stage=int(item.get("stage") or 1), anergic=True, apc_reopens=0, presentations=[])
+            if not rec.get("mature_requested"):
+                rec["anergic"] = True
+                rec["stage"] = max(int(rec.get("stage") or 0), int(item.get("stage") or 1))
+                rec["last_probed"] = now
+                rec["manual_probe"] = False
+                state["targets"][key] = rec
+                changed = True
+        if changed:
+            _save_state(base, state)
+
+
+def force_probe(out, target_id: str, *, actor: str = "human") -> dict:
+    """Allow the human director to manually request a Stage-1 probe from the UI."""
+    kind, obj = resolve_target(out, target_id)
+    key = obj["id"]
+    rev = target_revision(kind, obj)
+    base = _base(out)
+    with db.lock(base):
+        state = _load_state(base)
+        rec = dict(state["targets"].get(key) or {})
+        if rec.get("revision") != rev:
+            rec = dict(revision=rev, stage=0, anergic=False, apc_reopens=0, presentations=[])
+        rec["anergic"] = False
+        rec["manual_probe"] = True
+        rec["requested_by"] = actor
+        state["targets"][key] = rec
+        _save_state(base, state)
+    return dict(target=key, revision=rev, manual_probe=True)
+
+
+def _keyword_matches(text: str, antibodies: list[dict]) -> list[dict]:
+    low = (text or "").lower()
+    hits = []
+    for ab in antibodies:
+        kws = [k for k in (ab.get("keywords") or []) if len(k) >= 3]
+        matched = [k for k in kws if k in low]
+        if len(matched) >= 2:
+            hits.append(dict(id=ab["id"], epitope=ab.get("epitope", ""), matched_keywords=matched, assay_path=ab.get("assay_path", "")))
+    return hits
+
+
+def danger_scan(
+    out,
+    cfg=None,
+    *,
+    jobs: list[dict] | None = None,
+    claims: list[dict] | None = None,
+    questions: list[dict] | None = None,
+    tracks: list[dict] | None = None,
+    neo_antigens: set[str] | None = None,
+) -> dict:
+    """Pure, zero-token Danger Theory projection across all untested tracks and unverified claims."""
+    base = _base(out)
+    limits = config_limits(cfg)
+    state = _load_state(base)
+    ab_list = all_antibodies(base)
+    all_jobs = db.rows(out) if jobs is None else list(jobs)
+    all_claims = bank.load(str(out)) if claims is None else list(claims)
+    all_qs = question_queue.all_questions(out) if questions is None else list(questions)
+    all_tracks = track_store.all_tracks(out) if tracks is None else list(tracks)
+    neo = set(neo_antigens or ())
+
+    # Exclude @immune's own turns from load calculation to prevent self-amplification.
+    worker_jobs = [
+        j for j in all_jobs
+        if j.get("target") != "immune"
+        and j.get("kind") in ("investigation", "turn")
+        and j.get("role") not in ("strategist", "synthesizer", "teacher", "methodologist", "immune")
+    ]
+    open_qs = [q for q in all_qs if q.get("status") in ("open", "reopened")]
+    now = time.time()
+    cooldown_rem = max(0.0, limits["cooldown_s"] - (now - float(state.get("last_wake_ts") or 0.0)))
+
+    assessments: list[dict] = []
+
+    def _assess(kind: str, obj: dict, text_blob: str, phase_mult: float, turns_on: int, stalled: int, q_deps: int, child_claims: int):
+        key = obj["id"]
+        rev = target_revision(kind, obj)
+        rec = state["targets"].get(key) or {}
+        if rec.get("revision") != rev:
+            # Mutation clears anergy and resets stage to 0
+            rec = dict(revision=rev, stage=0, anergic=False, apc_reopens=0, presentations=[])
+        stage = int(rec.get("stage") or 0)
+        anergic = bool(rec.get("anergic"))
+        mature_req = bool(rec.get("mature_requested"))
+        manual = bool(rec.get("manual_probe"))
+        presentations = [p for p in (rec.get("presentations") or []) if p.get("revision") == rev]
+        kw_matches = _keyword_matches(text_blob, ab_list)
+        has_memory_match = bool(presentations or kw_matches)
+        threshold = limits["secondary_threshold"] if has_memory_match else limits["primary_threshold"]
+        danger = round(phase_mult * (1.0 * turns_on + 1.5 * q_deps + 2.0 * child_claims + 2.5 * stalled), 2)
+        ops = [op for op in state["opsonizations"] if op.get("active", True) and op.get("target") == key]
+
+        next_stage = 0
+        if manual and stage < 2:
+            next_stage = max(stage, 1)
+        elif mature_req and stage < 2:
+            next_stage = 2
+        elif not anergic and stage == 0 and danger >= threshold:
+            next_stage = 1
+        elif not anergic and stage == 1 and presentations and danger >= threshold:
+            # APC reopen (already capped by MAX_APC_REOPENS_PER_REVISION)
+            next_stage = 1
+
+        assessments.append(
+            dict(
+                target=key,
+                kind=kind,
+                title=obj.get("title") or (obj.get("statement") or "")[:120],
+                phase=obj.get("phase") if kind == "track" else obj.get("status"),
+                revision=rev,
+                danger=danger,
+                threshold=threshold,
+                stage=stage,
+                next_stage=next_stage,
+                anergic=anergic,
+                mature_requested=mature_req,
+                manual_probe=manual,
+                wake_ready=bool(next_stage > 0 and (manual or cooldown_rem <= 0.0)),
+                matched_antibodies=kw_matches,
+                presentations=presentations,
+                opsonizations=ops,
+                pass_receipt=rec.get("pass_receipt"),
+                breakdown=dict(
+                    phase_mult=phase_mult,
+                    turns_on=turns_on,
+                    stalled_turns=stalled,
+                    open_questions=q_deps,
+                    dependent_claims=child_claims,
+                ),
+            )
+        )
+
+    # 1. Eligible Track Bridges (untested in probe/deepen)
+    for t in all_tracks:
+        if t.get("phase") not in ("probe", "deepen") or t.get("bridge_status") != "untested":
+            continue
+        tid = t["id"]
+        since = float(t.get("cycle_start") or t.get("created") or 0.0)
+        q_on = [q for q in open_qs if q.get("track") == tid]
+        turns = [
+            j for j in worker_jobs
+            if (j.get("data") or {}).get("track") == tid and float(j.get("created") or 0) >= since
+        ]
+        stalled = sum(
+            1 for j in turns
+            if j.get("state") == "done" and not j.get("declined")
+            and "verified" not in str(j.get("result") or "").lower()
+            and float(j.get("finished") or 0) > since
+        )
+        phase_mult = 2.0 if t.get("phase") == "deepen" else 1.0
+        blob = f"{t.get('title', '')} {t.get('target', '')} {t.get('bridge', '')}"
+        _assess("track", t, blob, phase_mult, len(turns), stalled, len(q_on), 0)
+
+    # 2. Eligible Bank Claims (proposed/provisional, or verified neo-antigens only)
+    for c in all_claims:
+        st = c.get("status") or ""
+        cid = c.get("id") or ""
+        if st == "verified" and cid not in neo:
+            continue
+        if st not in ("proposed", "provisional") and cid not in neo:
+            continue
+        pat = re.compile(r"(?<!\w)" + re.escape(cid) + r"(?!\w)")
+        q_on = [
+            q for q in open_qs
+            if cid in (q.get("depends") or ()) or pat.search(q.get("question") or "")
+        ]
+        turns = [
+            j for j in worker_jobs
+            if pat.search(str((j.get("data") or {}).get("question") or ""))
+        ]
+        child_claims = sum(1 for other in all_claims if other.get("id") != cid and cid in (other.get("depends") or ()))
+        phase_mult = 2.0 if cid in neo else 1.0
+        blob = f"{c.get('statement', '')} {c.get('conditions', '')}"
+        _assess("claim", c, blob, phase_mult, len(turns), 0, len(q_on), child_claims)
+
+    assessments.sort(key=lambda a: (not a["wake_ready"], -a["danger"], a["target"]))
+    wake_candidates = [a for a in assessments if a["wake_ready"]]
+
+    return dict(
+        assessments=assessments,
+        wake_candidates=wake_candidates,
+        cooldown_remaining=round(cooldown_rem, 1),
+        thresholds=limits,
+        antibodies=ab_list,
+        opsonizations=[op for op in state["opsonizations"] if op.get("active", True)],
+        unharvested_refutations=list(state["unharvested_refutations"]),
+    )

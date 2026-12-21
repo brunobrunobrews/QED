@@ -7,6 +7,8 @@ handoff or effort change) are applied later by ``model_runner``.
 """
 from __future__ import annotations
 
+import re
+
 from shared import settings
 
 PROVERS = frozenset(("single_prover", "key_prover", "detail_prover", "loose_prover"))
@@ -19,11 +21,12 @@ AGENTS = ("decomposer", "single_prover", "regulator", "structural_verifier", "de
 # Board handles and internal review task names are distinct from model settings.
 # In particular, "adversarial" is already the independent feature switch.
 PRIVATE = {"structure": "decomposer", **{f"idea{i}": f"strategist_{i}" for i in range(1,6)},
-           "monitor": "connector", "extract": "extractor", "chair": "strategist",
-           "lemma": "lemma_verifier", "teacher": "teacher", "cartographer": "cartographer",
-           "proposer": "decomposer", "critic": "adversarial_reviewer", "researcher": "researcher"}
-SPECIALISTS = ("messenger", "teacher", "connector", "extractor", "cartographer", "lemma_verifier",
-               "adversarial_reviewer", "researcher")
+           "monitor": "synthesizer", "extract": "synthesizer", "chair": "strategist",
+           "lemma": "lemma_verifier", "teacher": "synthesizer", "synthesizer": "synthesizer",
+           "cartographer": "synthesizer", "proposer": "decomposer", "critic": "adversarial_reviewer",
+           "immune": "immune", "researcher": "researcher"}
+SPECIALISTS = ("messenger", "synthesizer", "immune", "lemma_verifier", "researcher",
+               "teacher", "connector", "extractor", "cartographer", "adversarial_reviewer")
 
 
 def model_role(handle):
@@ -31,21 +34,35 @@ def model_role(handle):
         return "messenger"
     if handle == "loose_prover":
         return "key_prover"
-    return "adversarial_reviewer" if handle == "adversarial" else handle
+    if handle in ("teacher", "cartographer", "connector", "extractor"):
+        return "synthesizer"
+    if handle in ("adversarial", "adversarial_reviewer"):
+        return "immune"
+    return handle
 
 
 def activity_handle(model_key):
     """The same identity in the Activity roster, live calls, ledger and Board."""
     if model_key == "messenger":
         return "network"
-    return "adversarial" if model_key == "adversarial_reviewer" else model_key
+    if model_key == "adversarial_reviewer":
+        return "immune"
+    return model_key
 
 
 def active_specialists(config):
     """Only check provider prerequisites for work this project can commission."""
     policy = settings.research(config)
-    # Separate communication slots affect scheduling only. @network is always available.
+    mode = settings.research_mode(config)
     yield "messenger"
+    if mode == "hybrid":
+        yield "synthesizer"
+        if policy.get("immune", policy.get("adversarial", True)):
+            yield "immune"
+        if settings.bank(config)["independent_verify"]:
+            yield "lemma_verifier"
+        yield "researcher"
+        return
     yield "teacher"
     if policy["adversarial"]:
         yield "adversarial_reviewer"
@@ -110,6 +127,10 @@ def raw(config: dict | None, name: str) -> dict:
             return dict(own, tier="orchestrator")
         return dict(own)
     base = settings.value({}, "decomposition", "models", name, default=None)
+    if base is None and name == "synthesizer":
+        base = settings.value({}, "decomposition", "models", "teacher", default=None)
+    if base is None and name == "immune":
+        base = settings.value({}, "decomposition", "models", "adversarial_reviewer", default=None)
     return dict(base) if isinstance(base, dict) else {"provider": "claude"}
 
 
@@ -156,3 +177,22 @@ def escalation_override(config: dict | None) -> dict | None:
     if not tier_name or tier_name not in tiers:
         return None
     return dict(tiers[tier_name] or {}) | {"tier_name": tier_name}
+
+
+def model(config: dict | None, handle: str) -> dict:
+    """Resolve provider/model/effort config for any Hybrid or Tight handle."""
+    name = model_role(handle)
+    if re.fullmatch(r"strategist_[1-5]", name):
+        return seat(config, int(name[-1]))
+    if name in ("loose_prover", "loose_verifier"):
+        return apply_tier(config, (config.get("loose") or {}).get(name[6:]), "strategist")
+    if name in ("literature_survey", "proof_summary", "proof_writeup"):
+        return apply_tier(
+            config,
+            (config.get("pipeline") or {}).get(name),
+            "architect" if name == "proof_writeup" else "librarian",
+        )
+    models = ((config or {}).get("decomposition") or {}).get("models") or {}
+    if name == "escalated_verifier" and not models.get(name):
+        name = "detailed_verifier"
+    return agent(config, name)

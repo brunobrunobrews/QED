@@ -34,15 +34,13 @@ class NetworkEvents(unittest.IsolatedAsyncioTestCase):
                     cmd.parse(retired)
 
     def test_semantic_is_passive(self):
-        sub=self.send("listen finding involutions")
-        m=board.post(self.out,"key_prover","Self-inverse permutations",context=dict(research=True))
+        self.send("listen finding involutions")
+        board.post(self.out,"key_prover","Self-inverse permutations",context=dict(research=True))
         net.notify(self.out,board.read_all(self.out))
-        source=db.rows(self.out,"signals")[0]["material"]
-        row=dict(watch="connector",data=dict(evidence=[source]))
-        d=dict(args=[sub["revision"],"M"+str(m["id"])],body="Definition")
-        self.assertRaises(ValueError,net.match,self.out,dict(row,watch="teacher"),d)
-        for _ in range(2):
-            net.match(self.out,row,d)
+        # Retired connector no longer receives push signals; direct keyword hits still deliver passively.
+        self.assertFalse([s for s in db.rows(self.out,"signals") if s["target"]=="connector"])
+        board.post(self.out,"key_prover","These involutions split cleanly",context=dict(research=True))
+        net.notify(self.out,board.read_all(self.out))
         notices=[m for m in board.read_all(self.out) if m["context"].get("listener")]
         self.assertEqual(len(notices),1)
         self.assertFalse(notices[0]["context"]["request"])

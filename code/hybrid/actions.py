@@ -13,6 +13,7 @@ from hybrid import method_watch
 from shared import family_chair
 from hybrid import commands as cmd
 from store import jobs as dispatch
+from store import immune as immune_store
 from store import jobs as db
 from store import questions as question_queue
 from store import tracks as track_store
@@ -102,16 +103,13 @@ def control(out,row,verb,jid,reason):
 def conversation(out,cfg,row,verb,d,source):
     args, text, sender = d["args"],d["body"],row["target"]
     msgs = {m["id"]:m for m in board.read_all(out)}
-    if verb in ("ack","wait","cancel"):
+    if verb in ("wait","cancel"):
         ids = [mid(s) for s in args]
         if not ids or any(i not in msgs for i in ids):
             raise ValueError("Supply existing message IDs.")
-        if verb=="ack":
-            for i in ids:
-                acknowledge(out,row,i)
-        elif any(msgs[i]["from"]!=sender for i in ids):
+        if any(msgs[i]["from"]!=sender for i in ids):
             raise ValueError("Only the sender can wait on or withdraw a request.")
-        elif verb=="wait":
+        if verb=="wait":
             if any(msgs[i]["type"]!="question" or not msgs[i]["to"] for i in ids):
                 raise ValueError("Wait on addressed questions only.")
             row.update(wait=ids,match="any" if d.get("any") else "all")
@@ -146,17 +144,10 @@ def conversation(out,cfg,row,verb,d,source):
             if reply not in msgs or msgs[reply]["from"]!=sender:
                 raise ValueError("Only the opener can change this thread.")
             text = args[0] + "\n" + text
-        elif args[:1]==["open"] and args[1:] in (["discussion"],["interview"],["pollination"]):
-            names = d.get("with")
-            if not names and args[1]!="discussion":
-                peers = [h for h in dialogue.eligible(cfg,out) if h!=board.base_handle(sender)]
-                if db.profile(out,cfg).get("available"):
-                    peers.append("human")
-                names = random.Random(source).sample(peers,min(d.get("n",2),len(peers)))
-            to = targets(out,cfg,names or [])
-            text = text or "Which connection would you like to share?"
+        elif args[:1]==["open"] and args[1:]==["discussion"]:
+            to = targets(out,cfg,d.get("with") or [])
         else:
-            raise ValueError("Use thread open, close or reopen.")
+            raise ValueError("Use thread open discussion, thread close M…, or thread reopen M….")
     else:
         if verb=="invite" and len(args)==1 and args[0].startswith("family/") and text:
             args=[network.recall(out,args[0][7:])]
@@ -307,6 +298,57 @@ def _execute_track(out, cfg, row, d, source):
     raise ValueError("Unknown track subcommand. Use open, bridge, verdict, or assign.")
 
 
+def _execute_antibody(out, cfg, row, d, source):
+    """Execute Adaptive Immune System & APC actions: present, opsonize, remember, pass."""
+    from shared import provider_sessions
+
+    actor, role = row["target"], row["role"]
+    if role in provider_sessions.INDEPENDENT:
+        raise ValueError("Isolated referees cannot mutate immune state.")
+    args = d.get("args") or []
+    if not args:
+        raise ValueError("Use antibody present <T#|L#> <A#>, antibody opsonize <T#|L#>, antibody remember, or antibody pass <T#|L#>.")
+    sub = args[0].lower()
+    if sub == "present":
+        if len(args) < 3:
+            raise ValueError("Use antibody present <T#|L#> <A#> followed by why:.")
+        return immune_store.present(out, actor, args[1], args[2], why=d.get("why") or d.get("body") or "")
+    if sub == "opsonize":
+        if len(args) < 2:
+            raise ValueError("Use antibody opsonize <T#|L#> [--mature] with epitope: and witness:.")
+        return immune_store.opsonize(
+            out,
+            actor,
+            args[1],
+            epitope=d.get("epitope") or d.get("body") or "",
+            severity=d.get("severity") or "partial",
+            witness=d.get("witness") or d.get("evidence") or "",
+            mature=bool(d.get("mature")),
+        )
+    if sub == "remember":
+        return immune_store.remember(
+            out,
+            actor,
+            epitope=d.get("epitope") or "",
+            keywords=d.get("keywords") or "",
+            source_ref=d.get("source") or (args[1] if len(args) >= 2 else ""),
+            witness=d.get("witness") or d.get("evidence") or d.get("body") or "",
+            assay_path=d.get("assay") or "",
+        )
+    if sub == "pass":
+        if len(args) < 2:
+            raise ValueError("Use antibody pass <T#|L#> with attempted:, why: (survived_probe|non_attackable), and reopen_if:.")
+        return immune_store.record_pass(
+            out,
+            actor,
+            args[1],
+            attempted=d.get("attempted") or "",
+            why=d.get("why") or "",
+            reopen_if=d.get("reopen_if") or "",
+        )
+    raise ValueError("Unknown antibody subcommand. Use present, opsonize, remember, or pass.")
+
+
 async def execute(out,cfg,row,verb,d,source):
     args, body, actor = d["args"],d["body"],row["target"]
     if verb=="anomaly-stop":
@@ -321,8 +363,12 @@ async def execute(out,cfg,row,verb,d,source):
         raise ValueError("The selected pipeline or lead prover controls this project. Send advice on the Board.")
     if row["role"]=="strategist" and verb=="verify" and not row.get("guided"):
         raise ValueError("Researchers verify individual lemmas. Use submit for a complete proof or start investigation.")
+    if row["role"]=="immune" and verb=="verify":
+        raise ValueError("Self-tolerance: @immune falsifies and opsonizes; only Blind Referees certify verified lemmas.")
     if verb=="track":
         return _execute_track(out, cfg, row, d, source), False
+    if verb=="antibody":
+        return _execute_antibody(out, cfg, row, d, source), False
     if verb=="propose":
         if not d.get("question"):
             raise ValueError("propose requires question: (and optionally why:, depends:, track:).")
@@ -336,10 +382,10 @@ async def execute(out,cfg,row,verb,d,source):
         raise ValueError("Only the Orchestrator can issue that decision.")
     if verb=="disposition":
         if row.get("role")=="methodologist":
-            raise ValueError("The Teacher curates question dispositions. The Methodologist audits research process.")
+            raise ValueError("The Synthesizer curates question dispositions. The Methodologist audits research process.")
         from hybrid import initiative
         return initiative.decide(out,row,d,source),False
-    if row.get("role")=="methodologist" and verb not in cmd.READS|{"reply","ack","post","listen","unlisten"}:
+    if row.get("role")=="methodologist" and verb not in cmd.READS|{"reply","post","listen","unlisten"}:
         raise ValueError("The Methodologist advises colleagues. Use a reply or post.")
     if row.get("watch")=="methodologist" and verb not in cmd.READS|{"listen","unlisten"}:
         raise ValueError("During an efficiency review, return advice in plain text or PASS.")
@@ -387,9 +433,10 @@ async def execute(out,cfg,row,verb,d,source):
         if len(args)!=2 or not body:
             raise ValueError("Use refer SOURCE @ADDRESS followed by the connection.")
         target=args[1].lstrip("@")
-        if target=="adversarial":
-            if not settings.research(cfg,out)["adversarial"]:
-                raise ValueError("Adversarial review disabled.")
+        if target in ("immune", "adversarial"):
+            if not settings.research(cfg,out).get("immune", settings.research(cfg,out).get("adversarial", True)):
+                raise ValueError("Immune System organ is disabled.")
+            target = "immune"
         elif not any(x["address"]==target for x in db.rows(out,"roster")):
             raise ValueError("Choose an existing colleague from who.")
         matches=[q for q in initiative.catalogue(out,board.read_all(out))
@@ -401,20 +448,13 @@ async def execute(out,cfg,row,verb,d,source):
     if verb in network.ACTIONS:
         receipt=_events.record(out,row,verb,d,source)
         # A watcher can leave advice and a listener in the same final answer.
-        return receipt,not (row.get("watch") in ("methodologist","teacher") and verb in ("listen","unlisten","disposition"))
+        return receipt,not (row.get("watch") in ("methodologist","synthesizer","teacher","immune") and verb in ("listen","unlisten","disposition"))
     if verb=="mail":
         return cmd.mailbox(out,row,args),True
     if verb=="context":
         return cmd.context(out,cfg,row,args),True
     if verb in cmd.READS:
         return cmd.lookup(out,cfg,row["seat"],verb,args),True
-    if verb=="thread" and args==["open","seminar"]:
-        if not d.get("agenda"):
-            raise ValueError("A Seminar needs agenda:.")
-        opening=board.post(out,actor,"Seminar · "+d["agenda"],parse_mentions=False,
-                 context=dict(chair_dispatch=source+"/topic",thread="seminar",derived=True))
-        d["discussion"]=opening["id"]
-        verb="seminar"
     if verb in cmd.PUBLIC:
         return conversation(out,cfg,row,verb,d,source),False
     if verb in ("park","resume","redirect","prioritize") or (verb=="checkpoint" and args):
@@ -431,8 +471,8 @@ async def execute(out,cfg,row,verb,d,source):
     if verb=="paper":
         if knowledge.independent(out):
             raise ValueError("External literature lookup is unavailable during independent inquiry.")
-        if row["role"] in ("strategist","teacher","methodologist") or row.get("watch"):
-            raise ValueError("Only working researchers and literature_survey can fetch external papers.")
+        if row["role"] in ("strategist","synthesizer","teacher","methodologist","immune") or row.get("watch"):
+            raise ValueError("Only working explorers and literature_survey can fetch external papers.")
         from hybrid import paper_reader
         if not args:
             raise ValueError("Use paper search QUERY, paper arxiv:ID [--find TEXT|--offset N], or paper https://URL.")
@@ -474,11 +514,6 @@ async def execute(out,cfg,row,verb,d,source):
                 board.post(out,actor,body,parse_mentions=False,context=dict(chair_dispatch=source,
                            research=True,derived=row.get("watch"),record=verb))
         return "Recorded",False
-    if verb=="end-sitting":
-        if d.get("await")==row["id"]:
-            raise ValueError("A sitting cannot wait for itself.")
-        row["end"]=d.get("await","")
-        return "End sitting",False
     if verb=="pause":
         if not body:
             raise ValueError("Explain why alternatives cannot change the evidence.")
@@ -558,12 +593,12 @@ async def execute(out,cfg,row,verb,d,source):
         address=recipients[0]
     if verb in cmd.PRIVATE or verb=="prove":
         row["continuation"]=d.pop("resume","")
-    result=db.enqueue(out,source,verb,actor,d,parent=row if verb in cmd.PRIVATE or verb=="seminar" else None,target=address,
+    result=db.enqueue(out,source,verb,actor,d,parent=row if verb in cmd.PRIVATE else None,target=address,
                       rank=1 if verb in cmd.PRIVATE else 3,
                       gated=verb in db.GATED and family_chair.human_review(out,cfg))
     if verb in cmd.PRIVATE or verb=="prove" and d.get("wait"):
         row.setdefault("pending",[]).append(result["id"])
-    if row["role"]!="strategist" and (verb in ("project","prove","seminar","pipeline") or result["state"]=="approval"):
+    if row["role"]!="strategist" and (verb in ("project","prove","pipeline") or result["state"]=="approval"):
         dispatch.wake(out,dict(requested=verb,execution=result["id"],by=actor,state=result["state"]))
     receipt=dict(id=result["id"],state=result["state"])
     if verb=="investigation":

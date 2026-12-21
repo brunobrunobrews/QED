@@ -177,6 +177,7 @@ def research(config, root=None):
     modes = {key: (quota or key == "adversarial") and live_flags.get(key, raw.get(key, True)) is True
              for key in RESEARCH_MODES}
     return dict(**modes, quota_only=quota, hybrid=hybrid,
+                immune=live_flags.get("immune", raw.get("immune", modes["adversarial"])) is True,
                 prover_residency=live_flags.get("prover_residency", raw.get("prover_residency", True)) is True,
                 chair_led=quota and raw.get("chair_led") is True,
                 methodologist_auto=raw.get("methodologist_auto") is True,

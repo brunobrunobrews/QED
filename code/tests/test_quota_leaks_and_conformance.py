@@ -89,29 +89,34 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(db.rows(self.out, "wake"))
         self.assertFalse([s for s in db.rows(self.out, "signals") if s["target"] in ("teacher", "connector", "cartographer")])
 
-        # 1 verified claim alone does not immediately wake Teacher; 3 verified claims triggers demand-driven curation ONCE.
+        # 1 verified claim alone does not immediately wake Synthesizer; 3 verified claims triggers demand-driven curation ONCE.
         long_proof = "Step " * 2000
         for idx in range(1, 4):
             item = bank.add(self.out, "researcher_j1", f"Property P{idx} holds", 1, 1, idx)
             bank.independent_result(self.out, item, "VERIFIED", f"Sound {idx}", long_proof, {})
         evidence.scan(self.out, self.cfg)
-        sigs = [s for s in db.rows(self.out, "signals") if s["target"] == "teacher"]
+        sigs = [s for s in db.rows(self.out, "signals") if s["target"] == "synthesizer"]
         self.assertEqual(len(sigs), 1)
         ev = sigs[0]["material"]["claims"][0]["independent"]["evidence"]
         self.assertLess(len(ev), 700)
         self.assertIn("knowledge history", ev)
-        # Routine STATE.md write updates STATE.md without waking Orchestrator.
+        # Routine STATE.md + fenced graph edges write silently without waking Orchestrator (Guard #6).
         evidence.batch(self.out, flush=True)
-        tjob = next(j for j in db.rows(self.out) if j["target"] == "teacher")
-        evidence.publish(self.out, dict(tjob, watch="teacher"), "Verified L1-L3. Next frontier: odd degree.")
+        tjob = next(j for j in db.rows(self.out) if j["target"] == "synthesizer")
+        synth_reply = (
+            "Verified L1-L3. Next frontier: odd degree.\n"
+            '```json\n{"edges": [{"from": "L1", "to": "L2", "relation": "requires", "why": "direct", "confidence": "high"}]}\n```'
+        )
+        evidence.publish(self.out, dict(tjob, watch="synthesizer"), synth_reply)
         evidence.scan(self.out, self.cfg)
         self.assertFalse(db.rows(self.out, "wake"))
         from store import questions as question_queue
         self.assertIn("Verified L1-L3", question_queue.read_state(self.out))
+        self.assertNotIn('"edges"', question_queue.read_state(self.out))
 
-        # Explicit DECISION_NEEDED from Teacher DOES wake Orchestrator.
-        tjob2 = db.enqueue(self.out, "watch/t2", "turn", "orchestrator", dict(watch="teacher", sources=[]), target="teacher")
-        evidence.publish(self.out, dict(tjob2, watch="teacher"), "DECISION_NEEDED Main route falsified; reallocate.")
+        # Explicit DECISION_NEEDED from Synthesizer DOES wake Orchestrator.
+        tjob2 = db.enqueue(self.out, "watch/t2", "turn", "orchestrator", dict(watch="synthesizer", sources=[]), target="synthesizer")
+        evidence.publish(self.out, dict(tjob2, watch="synthesizer"), "DECISION_NEEDED Main route falsified; reallocate.")
         evidence.scan(self.out, self.cfg)
         self.assertEqual(len(db.rows(self.out, "wake")), 1)
 
@@ -119,12 +124,18 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         import kernel
         from hybrid import actions
         from hybrid import commands as cmd
-        # Coordinator profile enforces tool-free on Hybrid Orchestrator, Teacher, Methodologist.
-        for handle in ("strategist", "teacher", "methodologist"):
+        # Coordinator profile enforces tool-free on Hybrid Orchestrator, Synthesizer, Methodologist.
+        for handle in ("strategist", "synthesizer", "methodologist"):
             p = kernel.profile_for(f"turn_{handle}_1", dict(handle=handle, mode="hybrid"))
             self.assertEqual(p.name, "coordinator")
             self.assertTrue(p.tool_free)
             self.assertTrue(p.no_search)
+        # Immune profile enforces local compute (not tool-free) with NO web search (Guard #5).
+        imm_p = kernel.profile_for("turn_immune_1", dict(handle="immune", mode="hybrid"))
+        self.assertEqual(imm_p.name, "immune")
+        self.assertFalse(imm_p.tool_free)
+        self.assertTrue(imm_p.no_search)
+        self.assertFalse(imm_p.isolated)
         # Referee profile enforces isolated + dedicated referee lane.
         ref = kernel.profile_for("private_lemma_abc", dict(handle="lemma_verifier", mode="verify"))
         self.assertEqual(ref.name, "referee")
@@ -255,6 +266,106 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(notices), network_events.MAX_REPEAT_WAKES)
         self.assertIn("deactivated", notices[-1]["text"])
         self.assertFalse(any(r["revision"] == sub["revision"] and r.get("active") for r in network_events.records(self.out)))
+
+    async def test_five_organ_immune_system_and_all_seven_quota_guards(self):
+        from hybrid import actions, commands as cmd
+        from store import immune as immune_store, questions as question_queue, tracks as track_store
+
+        # Guard #1: Orchestrator sleeps naturally without end-sitting and wakes.ready() never respawns idle sitting.
+        before_serial = db.read(self.out, "sitting")["serial"]
+        ready_jobs = list(dispatch.ready(self.out, self.cfg, board.read_all(self.out), {}))
+        self.assertEqual(ready_jobs, [])
+        self.assertEqual(db.read(self.out, "sitting")["serial"], before_serial)
+
+        # Immune privilege: fresh probe track has danger=0 and does NOT wake @immune.
+        t1 = track_store.open_track(
+            self.out, "researcher_j1",
+            title="Discharging Approach",
+            target="Positive average charge on minimal counterexample",
+            bridge="Every triangulation has a reducible configuration",
+            kill_condition="Icosahedral cap with adjacent 3-faces has charge < 12",
+        )
+        cfg_imm = {**self.cfg, "network": {"immune_cooldown_s": 0}}
+        scan0 = immune_store.danger_scan(self.out, cfg_imm)
+        self.assertEqual(scan0["wake_candidates"], [])
+
+        # Accumulate load-bearing danger on T1 (3 open questions -> 4.5 >= 4.0)
+        for i in range(3):
+            question_queue.add(self.out, "researcher_j1", f"Does discharging hold for case {i}?", track=t1["id"])
+        evidence.scan(self.out, cfg_imm)
+        imm_sigs = [s for s in db.rows(self.out, "signals") if s["target"] == "immune"]
+        self.assertEqual(len(imm_sigs), 1)
+        # Guard #2: Re-scanning after adding a 4th question (danger drift 4.5 -> 6.0) MUST NOT emit a second signal.
+        question_queue.add(self.out, "researcher_j1", "Does discharging hold for case 4?", track=t1["id"])
+        evidence.scan(self.out, cfg_imm)
+        imm_sigs2 = [s for s in db.rows(self.out, "signals") if s["target"] == "immune"]
+        self.assertEqual(len(imm_sigs2), 1)
+
+        # Stage-1 effort is "routine"
+        evidence.batch(self.out, flush=True)
+        ijob = next(j for j in db.rows(self.out) if j["target"] == "immune")
+        self.assertEqual(watcher_effort.reading(dict(ijob, watch="immune")), "routine")
+
+        # Guard #5 (Self-Tolerance): @immune cannot call verify or paper
+        imm_row = dict(ijob, role="immune", seat="immune#1", line="l1")
+        with self.assertRaisesRegex(ValueError, "Self-tolerance"):
+            await actions.execute(self.out, cfg_imm, imm_row, *cmd.parse("verify\nstatement: X\nproof: Y"), "iv1")
+        with self.assertRaisesRegex(ValueError, "explorers"):
+            await actions.execute(self.out, cfg_imm, imm_row, *cmd.parse("paper search planar"), "ip1")
+
+        # Guard #2 (Auto-Apoptosis) + Guard #7 (No Orchestrator wake on plain exit)
+        evidence.publish(self.out, dict(ijob, watch="immune"), "Checked small triangulations; no crack bound.")
+        db.save(self.out, dict(ijob, state="done"))
+        evidence.scan(self.out, cfg_imm)
+        self.assertFalse(db.rows(self.out, "wake"))
+        scan_after = immune_store.danger_scan(self.out, cfg_imm)
+        self.assertTrue(scan_after["assessments"][0]["anergic"])
+        self.assertEqual(scan_after["wake_candidates"], [])
+
+        # Memory Antibody + APC Presentation (Guard #4: deduped, clears anergy at most ONCE per revision)
+        orch_row = dict(id="o1", role="strategist", target="strategist", seat="strategist#1", line="m", data={})
+        ab, _ = await actions.execute(
+            self.out, cfg_imm, imm_row,
+            *cmd.parse("antibody remember\nepitope: Adjacent 3-faces break discharging sum\nkeywords: discharging, 3-face\nsource: T0\nwitness: G12 gives 11.4 < 12"),
+            "ab1",
+        )
+        self.assertEqual(ab["id"], "A1")
+        p1, _ = await actions.execute(
+            self.out, cfg_imm, orch_row,
+            *cmd.parse(f"antibody present {t1['id']} A1\nwhy: Same dual-graph obstruction"),
+            "ap1",
+        )
+        self.assertTrue(p1["reopened_anergy"])
+        p2, _ = await actions.execute(
+            self.out, cfg_imm, orch_row,
+            *cmd.parse(f"antibody present {t1['id']} A1\nwhy: Repeated"),
+            "ap2",
+        )
+        self.assertTrue(p2["already_presented"])
+
+        # Opsonize with --mature unlocks ONE Stage-2 deep follow-up, and does NOT wake Orchestrator (Guard #7)
+        op, _ = await actions.execute(
+            self.out, cfg_imm, imm_row,
+            *cmd.parse(f"antibody opsonize {t1['id']} --mature\nepitope: Margin shrinks at n=12\nseverity: partial\nwitness: min charge 0.02"),
+            "op1",
+        )
+        self.assertTrue(op["mature_scheduled"])
+        scan_s2 = immune_store.danger_scan(self.out, cfg_imm)
+        self.assertEqual(scan_s2["wake_candidates"][0]["next_stage"], 2)
+        self.assertFalse(db.rows(self.out, "wake"))
+
+        # Guard #3: Blind Referee refutation is recorded passively in unharvested_refutations with ZERO dedicated wake!
+        ref_item = bank.add(self.out, "researcher_j1", "False conjecture F", 1, 1, 1)
+        bank.independent_result(self.out, ref_item, "REFUTED", "Counterexample n=5", "n=5 fails", {})
+        await actions.execute(
+            self.out, cfg_imm, imm_row,
+            *cmd.parse(f"antibody pass {t1['id']}\nattempted: Tried n<=14 sweep\nwhy: survived_probe\nreopen_if: bridge drops planarity"),
+            "pass1",
+        )
+        prev_imm_sigs = len([s for s in db.rows(self.out, "signals") if s["target"] == "immune"])
+        evidence.scan(self.out, cfg_imm)
+        self.assertEqual(len([s for s in db.rows(self.out, "signals") if s["target"] == "immune"]), prev_imm_sigs)
+        self.assertTrue(any(r["ref"] == ref_item["id"] for r in immune_store.danger_scan(self.out, cfg_imm)["unharvested_refutations"]))
 
 
 if __name__ == "__main__":

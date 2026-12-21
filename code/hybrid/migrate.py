@@ -12,7 +12,6 @@ if __package__ in (None, ""):
 
 from shared import board
 from store import jobs as db
-from modes.tight import institution
 from shared import knowledge
 from shared import lemma_bank
 from shared import subprojects as sp
@@ -67,8 +66,6 @@ def migrate(out, *, apply=False, retrospective=False):
             db.write(project,"migration",receipt)
         result[project.name]=dict(network_schema=2,identities=research_network.migrate(project,apply),board=boundary,sources=len(sources),pending=receipt["pending"],
                                   queued_revisions=len(receipt["archived"]),applied=apply)
-    if apply:
-        institution.consolidate(root)
     return result
 
 

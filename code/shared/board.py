@@ -43,7 +43,8 @@ from shared.locks import FileLock, replace_file
 
 ROLES = (
     "orchestrator", "human", "network",
-    "methodologist", "teacher", "cartographer", "connector", "adversarial", "lemma_verifier",
+    "methodologist", "synthesizer", "immune",
+    "teacher", "cartographer", "connector", "adversarial", "lemma_verifier",
     "escalated_verifier", "extractor", "seminar", "researcher", "subagent",
     "literature_survey", "strategist",
     "strategist_1", "strategist_2", "strategist_3", "strategist_4", "strategist_5",

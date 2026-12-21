@@ -36,6 +36,14 @@ PROFILES: dict[str, CapabilityProfile] = {
         lane="",
         max_turns=4,
     ),
+    "immune": CapabilityProfile(
+        name="immune",
+        tool_free=False,  # Needs local Monty/Python sandbox for counterexample assays
+        no_search=True,   # Quota-leak guard #5: never run open web search
+        isolated=False,   # Stateful inside organism, scoped to workspaces/immune/
+        lane="",
+        max_turns=4,
+    ),
     "referee": CapabilityProfile(
         name="referee",
         tool_free=True,
@@ -46,8 +54,8 @@ PROFILES: dict[str, CapabilityProfile] = {
     ),
 }
 
-COORDINATOR_HANDLES = frozenset({"strategist", "teacher", "methodologist"})
-WATCHER_HANDLES = frozenset({"teacher", "connector", "cartographer", "extractor", "methodologist"})
+COORDINATOR_HANDLES = frozenset({"strategist", "synthesizer", "teacher", "methodologist"})
+WATCHER_HANDLES = frozenset({"synthesizer", "teacher", "immune", "methodologist"})
 REFEREE_PREFIXES = (
     "private_idea",
     "private_lemma_",
@@ -91,6 +99,8 @@ def profile_for(
         return PROFILES["coordinator"]
     if mode == "hybrid" and call_name.startswith("turn_") and handle in COORDINATOR_HANDLES:
         return PROFILES["coordinator"]
+    if handle == "immune" and not isolated_project:
+        return PROFILES["immune"]
     return PROFILES["worker"]
 
 

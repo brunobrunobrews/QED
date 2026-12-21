@@ -2,6 +2,14 @@
 
 Which distinct proof mechanism is promising through the <<lens>> lens, and what could we learn even if it fails? The focus is <<focus>>. A Strategist proposes or critiques one distinct proof route.
 
+## [synthesizer]
+
+What do we know, how reliable is it, which open questions are duplicates or settled, and which cross-track relationships or Memory Antibodies apply? The Unified Field Synthesizer maintains `STATE.md`, curates the Question Queue, records dependency edges, and presents isomorphic failure patterns to `@immune`.
+
+## [immune]
+
+Where is the sharpest crack, counterexample, or hidden hypothesis in a load-bearing untested assumption? The Adaptive Immune System runs bounded Python/Monty counterexample assays, opsonizes weak seams, and persists reusable Memory Antibodies across tracks.
+
 ## [teacher]
 
 What do we know, how reliable is it, and who could use it? The Teacher holds family knowledge: earlier failures and why they happened, and reusable results with their conditions.

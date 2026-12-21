@@ -114,9 +114,9 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(self.draw()["target"],"adversarial")
 
     async def test_critic_and_independent_check(self):
-        await self.act("cartographer","refer M2 @adversarial\nTry the odd case")
+        await self.act("synthesizer","refer M2 @immune\nTry the odd case")
         j=self.draw()
-        self.assertEqual(j["target"],"adversarial")
+        self.assertEqual(j["target"],"immune")
         j["number"]=5
         with patch("shared.private_review.challenge",return_value=dict(outcome="CANDIDATE",evidence="witness",limitations="check")):
             await engine.challenge_lead(self.out,self.cfg,None,j)

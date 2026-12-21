@@ -98,10 +98,10 @@ class Watchers(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([m["text"] for m in board.read_all(self.out)[-2:]],["first","second"])
 
     def test_graph_report_is_machine_readable(self):
-        row=self.enqueue("cartographer",1)
+        row=self.enqueue("synthesizer",1)
         edge=dict(relation="requires",confidence="high",why="A prerequisite",to="L1")
         edge["from"]="L2"
-        evidence.publish(self.out,dict(row,watch="cartographer"),json.dumps(dict(edges=[edge])))
+        evidence.publish(self.out,dict(row,watch="synthesizer"),json.dumps(dict(edges=[edge])))
         from hybrid import opening as research_network
         self.assertEqual(research_network.graph(self.out)["links"][0]["to"],"L1")
 

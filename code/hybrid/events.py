@@ -207,8 +207,5 @@ def notify(out, messages, cfg=None):
                     candidates.setdefault(event, dict(candidate=event, passage=m["text"], interests={}))["interests"][sub["revision"]] = target
         if events:
             deliver(out, sub, events)
-    for event, packet in candidates.items():
-        ident = "signals/" + db.key("interest", event)
-        if not db.read(out, ident):
-            db.write(out, ident, dict(id=ident, source=Path(out).name + "/" + event, target="connector",
-                                       created=time.time(), material=packet))
+    # Semantic listeners are now folded into the Unified Field Synthesizer (no legacy connector signals).
+    return

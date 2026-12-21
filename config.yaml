@@ -277,7 +277,8 @@ decomposition:
     methodologist_auto: false  # opt in to retrospective calls while idle
     # The Orchestrator reviews all mapped Tight work. Weekly reserves are independent.
     prover_residency: true     # let provers follow useful leads within their assignment, in every mode
-    adversarial: true          # challenge a pivotal claim or assumption
+    immune: true               # adaptive Immune System organ (Danger sensing, Opsonization, Memory Antibodies)
+    adversarial: true          # legacy Tight-mode flag; Hybrid uses immune: above
     seminar: true           # brief talks, optional Q&A, one shared Coffee and Orchestrator notes
     hybrid: false              # optional Loose revisit of saved work
     competing: false           # allow the assignment alongside another active Tight line
@@ -310,17 +311,11 @@ decomposition:
       tier: "worker"
     methodologist:
       tier: "architect"
-    teacher:
-      tier: "librarian"
-    connector:
-      tier: "librarian"
-    cartographer:
-      tier: "architect"
-    extractor:
-      tier: "worker"
+    synthesizer:
+      tier: "librarian"            # Unified Field Synthesizer (STATE.md homeostasis, queue curation, graph edges)
+    immune:
+      tier: "architect"            # Adaptive Immune System (Danger probes, Opsonization, Memory Antibodies)
     lemma_verifier:
-      tier: "architect"
-    adversarial_reviewer:
       tier: "architect"
     researcher:
       tier: "strategist"
