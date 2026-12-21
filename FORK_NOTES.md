@@ -9,18 +9,22 @@ desktop interface for steering a run.
 These notes say **what the fork changes and why**. They describe the system as
 it works today; older designs that were replaced are left to the git history.
 
-Today the Harness runs a project in one of three modes. Tight follows a fixed
-pipeline of strategy map, plan, proof and verification cascade, across parallel
-branches and child projects. Loose lets one Key Prover lead a long session with
-direct tools until an independent referee accepts a manuscript. Hybrid hands the
-research decisions to the agents: each colleague works in turns of `qed`
-commands, the Orchestrator holds sittings to set priorities, and watchers keep
-the family's knowledge current. There the Harness keeps only checks of finished
-work, human approvals, hard spending limits and the independence of verifiers
-([ADR 0001](docs/adr/0001-harness-powers.md)).
-The sections follow [the architecture guide](docs/architecture.html)
-([Spanish](docs/architecture.es.html)), which has the diagrams. Section numbers
-match.
+Today the Harness runs a project in one of three modes, centered on **Hybrid**.
+Hybrid runs a project as a self-governing research institution with explicit
+anti-fixation guardrails: colleagues work in turns of `qed` commands, pull leads
+from a Unified Question Queue (`Q…`), verify claims with a blind Referee (optionally
+backed by executable Python `check:` scripts in an isolated sandbox), and read
+papers directly (`paper` arXiv/PDF reader + `WebFetch`). Proof strategies are
+governed by structured **Track Contracts** (`T…`) with explicit `A ⇒ Main Theorem`
+bridges, `probe → deepen` gates, deterministic cycle budgets, `stall_count`
+guardrails, and a Retired Tracks Graveyard ([ADR 0005](docs/adr/0005-track-contracts-and-anti-fixation.md)).
+The Harness enforces verification, human approvals, hard spending limits, referee
+independence ([ADR 0001](docs/adr/0001-harness-powers.md)), and track sampling gates.
+**Tight** preserves the fixed multi-stage pipeline (strategy map, split provers,
+nested subprojects, verification cascade), and **Loose** gives one Key Prover a long
+session with direct tools and an independent referee.
+The sections below follow [the architecture guide](docs/architecture.html)
+([Spanish](docs/architecture.es.html)), with the 4-layer code layout updated in §14.
 
 ## Institutional memory
 
@@ -34,19 +38,20 @@ check of one local source. An explicit block parks only its author. See
 
 | Area | What the fork adds |
 | --- | --- |
-| [Hybrid mode](docs/guide.md#hybrid-mode) | Research as an institution: every colleague works in `qed` command turns, asks and invites others, starts investigations or child projects, and records findings. The Orchestrator runs sittings and can resume Tight at a saved checkpoint. Only verification changes a result's status. |
-| [Methodologist](docs/guide.md#review-architecture-changes) | Separate retrospective in Activity with evidence, usage, recommendations and trade-offs. Automatic reviews require opt-in. |
+| [Hybrid mode](docs/guide.md#hybrid-mode) | Research institution with unified `qed` command turns, Unified Question Queue (`Q…`), living `STATE.md`, Track Contracts (`T…`) with Bridge-first / Probe-then-Deepen gates and `stall_count` caps, direct `paper` arXiv/PDF lookup, specialized deep `literature_survey`, and executable Python `check:` witness scripts inside `verify`. |
+| [Methodologist](docs/guide.md#review-architecture-changes) | Tool-free Process Auditor reading zero-token `process_telemetry` (including per-track bridge/budget/stall health) on periodic/incident cadence without mathematical curation overlap. |
+| Architecture | Strict 4-layer acyclic package DAG (`code/store/` ← `code/kernel/` ← `code/hybrid/` ← `ui/routes/`), isolated legacy `code/modes/{tight,loose}/`, 5 clean `prompts/` folders, and automated DAG invariant tests (`code/test_architecture_dag.py`). |
 | Agent conversations | Brief a future proof assignment, ping an individual, interview named agents or convene a random POLLINATE group. |
-| Running | Native Windows launchers; Safe Stop, Safe Stop Now and Immediate Stop; resumable calls on every provider |
+| Running | Native Windows launchers; Safe Stop, Safe Stop Now and Immediate Stop; resumable calls on every provider; weekly quota brakes enforced in `code/kernel/` |
 | Proof cycle | Strategy map before planning; split key/detail provers; targeted patches; escalation instead of improvising |
 | Loose Mode | One warm frontier session with direct tools, a shared SQLite workspace and an independent referee |
-| Verification | Cheap screens that can only reject; full-effort confirmation that alone can accept; Python verdict |
+| Verification | Cheap screens that can only reject; full-effort confirmation that alone can accept; Python verdict; `Monty`-sandboxed `check:` witness verification |
 | Strategies | A panel of strategists; a judge that rules on routes; full coverage of the map in Auto; stagnation reviews |
 | Scale | Parallel branches; nested subprojects that prove a blocking lemma as a child project |
-| Memory | Message board, pull-based lemma bank, provenance ledger, subagents |
+| Memory | Slack-channel Message Board, pull-based Knowledge Bank, Unified Question Queue, Track Contracts, provenance ledger, subagents |
 | People | Auto or HITL approval, live guidance, the Orchestrator's steering, an attention inbox |
-| Interface | React desktop harness with five lenses, a live Flow view, sounds and desktop notifications, two themes |
-| Cost | Context isolation, Python pre-checks, a literature digest, slimmer prompts |
+| Interface | React 19 desktop harness (Starlette + modular `ui/routes/`): Editorial Brief Research Map with Track Contracts, Slack-style Board rooms, live Flow view, skeleton loading states, two themes |
+| Cost | Context isolation, Python pre-checks, a literature digest, demand-driven curation deltas, slimmer 5-folder prompts |
 
 ## 1 · Overview
 
@@ -122,7 +127,7 @@ still matter. So Loose Mode drops the upfront plan, the split provers and the
 regulator, and keeps:
 
 - **one persistent session** (or one per branch) with a short skill
-  (`prompts/guides/loose_math.md`) and direct tools: Bash with Python, file
+  (`prompts/loose/loose_math.md`) and direct tools: Bash with Python, file
   editing, web search, and `qed_tool.py` (`verify`, `ask-human`, `checkpoint`,
   `db`);
 - **a shared workspace**, `loose/workspace.db`, a SQLite database in WAL mode
@@ -133,6 +138,54 @@ regulator, and keeps:
   (`--resume`), up to `loose.max_verify_rounds`;
 - **optional ideas**: `loose.brainstorm` runs the strategist panel once and
   writes `strategies/IDEAS.md` as read-only inspiration.
+
+## 3c · Hybrid Mode, Track Contracts & Anti-Fixation Gates
+
+Hybrid Mode is the primary architecture for open-ended mathematical research. Rather
+than running a rigid attempt loop, it coordinates autonomous colleagues over three
+lightweight on-disk primitives (`code/store/`) and a unified execution kernel
+(`code/kernel/invoke.py`):
+
+- **Unified Question Queue & Living `STATE.md` (`code/store/questions.py`).**
+  Researchers add concrete leads via `propose` or `finding` (`open_question:`). The
+  tool-free **Teacher** curates duplicate/settled questions (`disposition`), maintains
+  a compact living `STATE.md` brief, and runs only when deterministic `curation_delta()`
+  shows material Bank or queue changes.
+- **Track Contracts & Anti-Fixation Gates (`code/store/tracks.py`, [ADR 0005](docs/adr/0005-track-contracts-and-anti-fixation.md)).**
+  To prevent multi-agent "lemma-accumulation" drift (proving dozens of locally true
+  lemmas inside a sub-model whose reduction to the main theorem is broken or untested),
+  active proof approaches are tracked as structured `T…` contracts:
+  - **Contract fields:** `title`, `target` (sub-theorem `A`), `bridge` (`A ⇒ Main Theorem`),
+    `bridge_status` (`untested | plausible | verified | refuted`), `kill_condition`,
+    `phase` (`probe | deepen | frozen | retired`), deterministic cycle budgets (default
+    `probe=3`, `deepen=8`), and `stall_count` (default max `2`).
+  - **Split ownership:** the Orchestrator opens, promotes, refines, pivots, or retires
+    tracks (`track open`, `track verdict T1 promote|refine|pivot|retire`); the Teacher
+    audits `bridge_status` (`track bridge`) and links open questions (`track assign`);
+    the Methodologist audits systemic fixation from zero-token `telemetry.tracks`.
+  - **Hybrid enforcement gate:** marking a bridge `refuted` auto-freezes the track;
+    hitting a `probe`/`deepen` cycle budget pauses background peer sampling
+    (`initiative.offer`) on that track and wakes the Orchestrator once per cycle, while
+    untagged exploratory leads remain open for horizontal serendipity and Orchestrator
+    can still explicitly dispatch bridge-repair investigations.
+  - **Stall guardrail & Retired Graveyard:** renewing `deepen` via `refine` without new
+    bridge progress increments `stall_count` and blocks `refine` at `2` consecutive
+    stalled cycles (forcing `pivot` or `retire`). Retired tracks stay rendered at the top
+    of `STATE.md` and in the Research Map as a Graveyard so fresh agents never resurrect
+    killed approaches under minor rewordings.
+- **Direct `paper` Reader vs. Deep `literature_survey` (`code/paper_reader.py`).**
+  Working researchers have `WebSearch` + `WebFetch` (Claude) / `--search` (Codex) plus
+  a bounded read-only `paper` command (`paper search`, `paper arxiv:ID [--find|--offset]`,
+  `paper https://URL`) with SSRF guards and HTML/LaTeX/PDF extraction for targeted checks.
+  `literature_survey` is specialized for context-isolated, multi-paper obstruction and
+  verbatim-hypothesis audits (`[OPENED]` vs. `[UNVERIFIED LEAD]`) during `probe` or `pivot`.
+- **Executable Python Witness Checks inside `verify` (`code/hybrid/review.py`).**
+  `verify` accepts an optional `check:` Python script alongside `statement:` and `proof:`.
+  The Harness runs `check:` in the isolated `Monty` sandbox (`code/agent_workspace.py`)
+  *before* calling the blind Referee: failing assertions return `UNRESOLVED` immediately
+  (zero Referee tokens), while passing scripts attach the Harness-certified script and
+  stdout to the Referee packet so the Referee audits specification fidelity rather than
+  eyeballing finite graphs or combinatorial tables in prose.
 
 ## 4 · Verification
 
@@ -177,7 +230,7 @@ routes to the theorem (`strategies/strategies.yaml`, rendered as
 a reason. Each strategy has a core idea, outline, main obstacle, prior art,
 kill criteria, promise and cost. The map also marks strategies known to fail
 and ranks the rest for diversity. The strategist surveys and does not prove: it
-gets `prompts/guides/strategy.md` rather than the provers' manual, and saves the
+gets `prompts/shared/strategy.md` rather than the provers' manual, and saves the
 map in small steps (`complete: false` until it is done).
 
 **The panel** (`decomposition.strategist.count`, default 3, 1 to 5). The
@@ -472,27 +525,31 @@ turns the feature off.
 
 ## 10 · The desktop interface
 
-`ui/server.py` (Starlette, Uvicorn and a Watchdog WebSocket) serves the React
-19 app built from `ui/web/` (Vite, TypeScript, Motion, Sonner, offline KaTeX).
+`ui/server.py` + `ui/routes/*` (Starlette, Uvicorn, and a Watchdog WebSocket) serve the
+React 19 app built from `ui/web/` (Vite, TypeScript, Motion, Sonner, offline KaTeX).
+The legacy Streamlit interface (`ui/app.py`) has been removed.
 
-- **Four lenses** (keys 1 to 4): **Overview** (stage strip, the project
-  constellation, Loose milestones and database, subagents), **Routes**
-  (strategy cards, step strips, the step graph, the lemma bank, the panel),
-  **Proof** (polished, raw and step-by-step proof, `.tex` copy, proof-to-proof
-  diff) and **Activity** (branch swimlanes, the agent grid, messages and the
-  communication graph, `qed:` lookup).
-- **The composer dock** holds the theorem and the brief, with an `@` picker for
-  agents. Its chips set models and efforts, branches, Tight, Hybrid or Loose,
-  Auto or HITL, and Start, Continue or Stop.
-- **Two themes**, Default and EVA, share one set of views; the EVA look is a
-  skin over them.
-- **Liveness.** The pipeline writes `heartbeat.json` every 5 s and around every
-  agent call, with the stage, the calls in flight and the last 30 that
-  finished. The header shows whether the run is alive, quiet (no beat for 20
-  s), starting or waiting for quota; the agent grid shows what each role is
-  doing and for how long.
-- The earlier Streamlit app (`ui/app.py`) remains available with
-  `start_ui.ps1 --legacy`.
+- **Hybrid-first views:**
+  - **Overview & Editorial Brief Research Map** (`ResearchMap.tsx`): replaces the old
+    strategy-map view in Hybrid mode with a proof readiness brief, **Active Proof Tracks**
+    contract cards (phase/bridge/stall pills, cycle progress bar, clickable Bank `L`-IDs,
+    collapsible **Retired Tracks / Graveyard**), open bottlenecks with live `what-if`
+    simulation, verified backbone lemmas, and timeline playback.
+  - **Slack-style Board** (`Discuss.tsx`): channelized rooms separating `#general`
+    research discussions, `#turn-logs` (agent turn completion reports), and direct/role
+    threads without flooding the main board.
+  - **Proof** (polished, raw, and step-by-step proof, `.tex` copy, proof-to-proof diff)
+    and **Activity / Flow** (optimized non-blocking Flow visualizer, branch swimlanes,
+    agent grid, `qed:` lookup).
+  - **Routes** remains visible in Tight mode and is hidden in Hybrid mode where Research
+    Map supersedes it.
+- **Skeleton loading screens** (`Skeleton.tsx`) keep view switches responsive instead of
+  freezing during snapshots.
+- **The composer dock** holds the theorem and brief, `@` recipient picker, model/effort
+  and mode chips (Hybrid / Tight / Loose, Auto / HITL), and Start / Continue / Stop.
+- **Two themes**, Default and EVA, share one set of views.
+- **Liveness.** The pipeline writes `heartbeat.json` every 5 s and around every agent
+  call; the header shows alive, quiet, starting, or quota-wait status.
 
 ## 11 · Files on disk
 
@@ -585,29 +642,24 @@ from ordinary errors, which retry after 30, 60 and 120 s.
 
 ## 14 · Code layout
 
-The architecture guide's module index lists every module. These are the seams
-callers use instead of re-deriving the rules themselves:
+The codebase is organized into a **strict 4-layer acyclic DAG** (`store ← kernel ← hybrid ← ui`)
+with isolated legacy modes and thin top-level compatibility shims. Every layer boundary
+and acyclicity invariant is verified automatically by `code/test_architecture_dag.py`.
 
-| Module | Owns |
+| Layer / Module | Owns |
 | --- | --- |
-| `code/settings.py` | Every setting for a run: the live overlay (`.qed-parallel.json`), then the project config, then `config.yaml`, with one table of limits. `config.yaml` is the only source of defaults. |
-| `code/roles.py` | Resolving an agent's or a strategist seat's tier, model and effort, the same way for the runner, the panel, the writeup and the UI. |
-| `code/hybrid_engine.py` | The one Hybrid loop. Every Hybrid agent call goes through `hybrid_engine.ask`; a run from before the engine is upgraded once on Continue. |
-| `code/hybrid_dispatch.py` | Board delivery in Hybrid: one receipt per message and recipient (`receipt`), with one rule for its states (`advance`). |
-| `code/hybrid_store.py` · `code/hybrid_commands.py` | The `research/hybrid/` records (`folder`, `read`, `write`, locked job updates); the `qed` grammar, the three-part prompt (`assemble`) and seat mail (`mail`). |
-| `code/agent_runner.py` | The agent-call seam. Tight and Loose agents ask through `agent_runner.call`, whose Board guidance counts as read only once the call returns. Production installs the CLI runner wrapped in layers (ledger, delegated-slot wait, concurrency limit); tests install `agent_runner.Scripted`, which answers from a script. |
-| `code/subagents.py` | Serving `qed-subagents` requests, as a layer of that seam. |
-| `code/strategies.py` | The strategy map and the route portfolio: `assign`, `settle`, `steer`, `apply_steering`, `decide_switch`, budgets and pauses. |
-| `code/chair_control.py` | What the Orchestrator may do when the operator asks: validate a `qed-control` block, and queue panel rounds and step jumps for the runner. |
-| `code/attempt_store.py` | The attempt, revision and proof folders, and the line's status record (`status.json` under a lock, rendered to `STATUS.md`). |
-| `code/locks.py` | The run-folder file lock, usable with `with` and `async with`, and the order to take locks in. |
-| `code/model_runner.py` | The CLI runner: providers, resume, quota waits, heartbeat, and the run's identity (`run_dir`, `run_id`). |
-| `ui/run_control.py` | Stopping a project tree as one group, for Stop, quota brakes, Orchestrator review and crash recovery. |
+| **Layer 0 · `code/store/`** (`jobs.py`, `records.py`, `questions.py`, `tracks.py`, `map.py`) | Pure on-disk state with zero model calls: locked `research/hybrid/` jobs & receipts, evidence records, Unified Question Queue + living `STATE.md` + `process_telemetry`, Track Contracts & stall/checkpoint projections, and read-only Research Map topology & frame playback. |
+| **Layer 1 · `code/kernel/`** (`invoke.py`, `brakes.py`, `runtime.py`, `providers/{claude,codex,gemini}.py`) | Single execution chokepoint for capability profiles (`worker`, `coordinator`, `referee`), weekly quota brakes, session scoping/resume, usage accounting, and provider CLI runners (`code/model_runner.py` stays a thin facade). |
+| **Layer 2 · `code/hybrid/`** (`loop.py`, `commands.py`, `actions.py`, `initiative.py`, `wakes.py`, `review.py`, `opening.py`, `mailbox.py`, `mail.py`, `events.py`, `method_watch.py`) | Strictly acyclic Hybrid engine: Stage 0 opening, `qed` grammar & prompt assembly, replayable action execution, track-gated peer initiative, demand-driven wakes & curation, blind Referee + executable `check:` verification, live turn mailbox, and Methodologist incident/periodic watch. |
+| **Tools · `code/agent_workspace.py`, `code/paper_reader.py`** | `Monty`-sandboxed Python (`compute`, `run_check`), authorized SQLite workspace, and bounded SSRF-safe arXiv/PDF reader (`paper`). |
+| **Legacy · `code/modes/{tight,loose}/`** | Isolated Tight (`decomposition_prover`, `strategies`, `branches`, `hybrid_chair`, `investigations`, `pipeline_advice`) and Loose (`loose_prover`, `loose_research`) runners—never imported by `store/`, `kernel/`, or `hybrid/`. |
+| **Layer 3 · `ui/server.py`, `ui/routes/*`, `ui/web/`** | Thin Starlette app assembling 6 domain route modules (`board_chat`, `progress_scan`, `projects_api`, `research`, `runs`, `snapshots`), `institution_panel.py`, `run_control.py`, and the React 19 desktop frontend. |
+| **Prompts · `prompts/`** | Five clean folders (`hybrid/`, `roles/`, `tight/`, `loose/`, `shared/`) loaded dynamically by `code/prompt_text.py` (see `prompts/README.md`). |
+| **Core shared seams** | `code/settings.py` (single config/overlay reader), `code/roles.py` (tier/model/effort resolution), `code/agent_runner.py` (scriptable call seam), `code/locks.py` (run-folder file locks), `code/lemma_bank.py`, `code/board.py`, `code/ledger.py`. |
 
-**Tests** are `unittest` files in `code/` and `ui/`, run from their folder
-with the project's virtual environment. `code/test_proof_cycle.py` drives the
-verdict check, the key-step check, the pre-checks and the verification cascade
-through the scripted runner, with no model.
+**Tests** are `unittest` files in `code/` (`381` tests including `test_architecture_dag.py`,
+`test_tracks.py`, `test_paper_and_verify_check.py`, `test_proof_cycle.py`) and `ui/` (`248`
+tests), run with `.venv\Scripts\python.exe -m unittest discover -p "test_*.py"`.
 
 ## Research network
 
@@ -676,6 +728,21 @@ The fork also borrows from published work:
   composer.
 - **Station**: the stagnation review.
 - **Stemma**: the provenance ledger.
+- **Anthropic, *How we built our multi-agent research system*, *Effective harnesses
+  for long-running agents*, *Harness design for long-running application development*,
+  and *Building a C compiler with a team of parallel Claudes***: informed QED's
+  structured sprint/track contracts, Probe-then-Deepen effort scaling, isolated
+  context windows for deep literature surveys, and guarding against Goodharting local
+  verifiers.
+- **Microsoft Research, *Magentic-One***: inspired the per-track `stall_count`
+  guardrail that prevents infinite rubber-stamped renewals and forces an outer-loop
+  pivot or retirement.
+- **Steve Yegge, *Beads / Gas Town***: validated externalizing structured track and
+  question state outside ephemeral LLM context windows and minimizing human supervision
+  tax via contract cards.
+- **SAIR Foundation, *Open Math Harness (Nucleus)***: inspired attaching deterministic,
+  machine-checkable verification artifacts (`check:` Python witness scripts in `verify`)
+  alongside prose proofs.
 - **Anthropic, *Unhobbling Agent Harnesses***: Loose Mode and the prompt
   slimming.
 

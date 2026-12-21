@@ -1,5 +1,28 @@
 # QED as a research network
 
+**Architecture & Anti-Fixation Update · 20 December 2026.**
+The Hybrid implementation has been reorganized into a strict 4-layer acyclic package DAG
+(`code/store/` ← `code/kernel/` ← `code/hybrid/` ← `ui/routes/`, verified by
+`code/test_architecture_dag.py`) with legacy Tight/Loose isolated under `code/modes/`
+and prompts consolidated into 5 folders (`prompts/README.md`). Three shipped capabilities
+extend the baseline below:
+1. **Unified Question Queue + Living `STATE.md` (`code/store/questions.py`)** and
+   **Track Contracts & Anti-Fixation Gates (`code/store/tracks.py`, [ADR 0005](adr/0005-track-contracts-and-anti-fixation.md))**
+   — `probe`/`deepen`/`frozen`/`retired` phases, explicit `A ⇒ Main Theorem` bridges,
+   checkpoint budgets, `stall_count` caps, Hybrid peer-sampling gating, and a Retired
+   Tracks Graveyard rendered in `STATE.md` and the Editorial Brief Research Map.
+2. **Direct Worker Paper Reader + Specialized Deep `literature_survey` (`code/paper_reader.py`)**
+   — workers get Claude `WebFetch` and read-only `paper` (arXiv search + cached
+   HTML/LaTeX/PDF extraction with SSRF guards) for quick lookups, while `literature_survey`
+   focuses on context-isolated multi-paper obstruction and verbatim-hypothesis audits.
+3. **Executable Python Witness Checks inside `verify` (`code/hybrid/review.py`, `code/agent_workspace.py`)**
+   — optional `check:` scripts run deterministically in the isolated `Monty` sandbox
+   before blind Referee grading.
+
+Historical module names below (`hybrid_engine.py`, `hybrid_dispatch.py`, `hybrid_store.py`,
+`hybrid_commands.py`) now map to `code/hybrid/{loop,wakes,commands,actions,initiative,review}.py`
+and `code/store/{jobs,records,questions,tracks,map}.py` (thin top-level compatibility shims remain).
+
 **Implementation notebook and design review · 17 December 2026.**
 [Section 12](#12-design-for-an-adaptable-research-network) records the proposed
 kernel boundary, organic adaptation, biological analogies and future changes

@@ -236,7 +236,7 @@ QED takes a LaTeX problem statement, orchestrates multiple LLMs to search for a 
 
 The pipeline runs in three stages: literature survey (Stage 0), the decomposition prover (Stage 1), and the proof-effort summary (Stage 2).
 
-The literature survey, decomposer, and prover share the mathematical guidance in [`prompts/guides/mathematics.md`](../prompts/guides/mathematics.md).
+The literature survey, decomposer, and prover share the mathematical guidance in [`prompts/shared/mathematics.md`](../prompts/shared/mathematics.md).
 
 **Easy short-circuit.** During Stage 0, the survey agent classifies the problem as Easy / Medium / Hard. If the classification is **Easy**, the survey agent writes `proof.md` directly and the pipeline exits — Stages 1 and 2 are skipped, so `proof_effort_summary.md`, `summary_log/`, and `decomposition/` are not produced. Medium / Hard problems run all three stages.
 

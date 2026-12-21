@@ -77,17 +77,19 @@ theme, and the theme switch at the bottom of the sidebar changes it at any
 time.
 
 1. **New project**: paste the problem statement in LaTeX.
-2. Choose **Tight** or **Loose** mode, **Auto** or **HITL** approval, the
+2. Choose **Hybrid**, **Tight**, or **Loose** mode, **Auto** or **HITL** approval, the
    models and the limits in the composer bar, then start the run.
-3. Follow it in **Overview** (stages and the proof map), **Routes** (the
-   strategy map), **Proof**, **Board** (messages between agents and you) and
-   **Activity**. Type in the composer to guide every prover, or `@` an agent.
+3. Follow it in **Overview** (stages and the Editorial Brief **Research Map** with
+   Active Proof Tracks in Hybrid), **Routes** (strategy map in Tight mode), **Proof**,
+   **Board** (Slack-style channels separating discussions from turn logs), and
+   **Activity** (including the live **Flow** visualizer). Type in the composer to guide
+   colleagues, or `@` a specific agent.
 4. **Stop** offers Safe Stop, Safe Stop Now (also requests prompt wrap-up)
    and Immediate Stop. **Continue** resumes from the last checkpoint.
 
 The run is a separate process: closing the browser or the server never stops
-it. Each project is one folder under `ui/proof_runs/`. Upstream's Streamlit
-interface is still available with `.\start_ui.ps1 --legacy`.
+it. Each project is one folder under `ui/proof_runs/`. The React 19 app served
+by `ui/server.py` is the sole interface (the earlier Streamlit app was retired).
 
 ## Run from a terminal
 
