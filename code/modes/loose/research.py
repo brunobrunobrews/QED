@@ -4,18 +4,18 @@ import json
 from pathlib import Path
 import re
 
-import agent_runner
-import board
-import hitl
-import investigations
-import research_projects as rp
-import knowledge
-import private_review
-import prompt_text
-import safe_stop
-import settings
-import strategies
-import subprojects as sp
+from shared import agent_runner
+from shared import board
+from shared import hitl
+from modes.tight import investigations
+from shared import research_projects as rp
+from shared import knowledge
+from shared import private_review
+from shared import prompt_text
+from shared import safe_stop
+from shared import settings
+from modes.tight import strategies
+from shared import subprojects as sp
 
 REQUEST = re.compile(r"```qed-tight[ \t]*\r?\n(.*?)\r?\n```", re.S)
 STAGES = ("survey", "map", "plan", "prove", "verify", "regulate", "pipeline", "investigate", "subproject")
@@ -148,8 +148,8 @@ class Round:
                    parse_mentions=False, context={"chair_dispatch":"loose-return/"+key})
 
     async def tight(self, pending, cfg, prompts, opts, tracker):
-        import decomposition_prover as dp
-        import model_runner
+        from modes.tight import prover as dp
+        from shared import model_runner
         key, req = pending["id"], pending["request"]
         stage = req["stage"]
         root = self.root

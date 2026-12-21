@@ -7,17 +7,17 @@ from __future__ import annotations
 from pathlib import Path
 import time
 
-import board
-import family_capacity
-import family_chair
-import knowledge
-import lemma_bank as bank
-import prompt_text
-import settings
+from shared import board
+from shared import family_capacity
+from shared import family_chair
+from shared import knowledge
+from shared import lemma_bank as bank
+from shared import prompt_text
+from shared import settings
 from store import jobs as db
 from store import map as research_map
 from store import records as evidence
-import subprojects as sp
+from shared import subprojects as sp
 
 QUERIES = research_map.QUERIES
 ACTIONS = {"disposition", "refer", "withdraw", "revise", "summon", "listen", "unlisten"}

@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import os
 
-from locks import FileLock, read_json, replace_file
+from shared.locks import FileLock, read_json, replace_file
 
 STATUSES = ("running", "exhausted", "done", "stopped")
 

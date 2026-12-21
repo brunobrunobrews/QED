@@ -10,15 +10,15 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import server
-import agent_runner
-import board
+from shared import agent_runner
+from shared import board
 import board_queue
-import decision_inbox
-import live_mail
-import model_runner
+from shared import decision_inbox
+from shared import live_mail
+from shared import model_runner
 import projects
-import settings
-import subprojects
+from shared import settings
+from shared import subprojects
 import telemetry
 
 
@@ -112,7 +112,7 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         self.provider.assert_not_called()
 
     async def test_hybrid_answer_uses_board_number_and_preserves_action(self):
-        import hybrid_chair
+        from modes.tight import hybrid_chair
         board.post(self.out,"teacher","Earlier event",to=["human"])
         decision_inbox.start(self.out,3,self.run)
         action = '{"action":"summon","to":"key_prover"}'

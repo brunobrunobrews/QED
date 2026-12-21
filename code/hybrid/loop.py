@@ -11,12 +11,12 @@ import json
 from pathlib import Path
 import time
 
-import agent_runner
-import board
-import family_capacity
-import family_chair
-import flow_events
-import hitl
+from shared import agent_runner
+from shared import board
+from shared import family_capacity
+from shared import family_chair
+from shared import flow_events
+from shared import hitl
 from hybrid import commands
 from hybrid import mailbox as qed_mailbox
 from hybrid import opening as network
@@ -24,25 +24,25 @@ from hybrid import review
 from hybrid import wakes
 from hybrid import actions
 from hybrid import initiative
-import interim_report
+from shared import interim_report
 import kernel
-import knowledge
-import ledger
-import lemma_bank
-import model_runner
+from shared import knowledge
+from shared import ledger
+from shared import lemma_bank
+from shared import model_runner
 from hybrid import events as network_events
 from hybrid import mail as network_mail
-import private_review
-import prompt_text
-import proof_writeup
-import qed_tool
-import research_projects as projects
-import safe_stop
-import seminar
-import settings
+from shared import private_review
+from shared import prompt_text
+from shared import proof_writeup
+from shared import qed_tool
+from shared import research_projects as projects
+from shared import safe_stop
+from shared import seminar
+from shared import settings
 from store import jobs as db
-import strategist_panel
-import subprojects as sp
+from shared import strategist_panel
+from shared import subprojects as sp
 
 
 def _stop_safely(out, message, decision=None):
@@ -368,7 +368,7 @@ async def perform(out, cfg, tracker, prompts, opts, row, pipeline):
         return
     if kind == "pipeline":
         import importlib
-        pipeline_advice = importlib.import_module("pipeline_advice")
+        pipeline_advice = importlib.import_module("modes.tight.pipeline_advice")
         with pipeline_advice.handoff(
             out, dict(number=n, text=d.get("question") or d.get("body", ""), reason=d.get("why", ""))
         ):
@@ -403,7 +403,7 @@ async def perform(out, cfg, tracker, prompts, opts, row, pipeline):
         result = await private(out, cfg, tracker, n, kind, d)
     elif kind == "seminar":
         import importlib
-        research_mod = importlib.import_module("research")
+        research_mod = importlib.import_module("modes.tight.research")
         spec = {}
         peers = d.get("with", [])
         speakers = [p for p in peers if p.lstrip("@") != "human"]

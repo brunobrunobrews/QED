@@ -6,13 +6,13 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
-import method_observations as obs
-import methodology
+from shared import method_observations as obs
+from shared import methodology
 import methodologist as jobs
-import model_runner
+from shared import model_runner
 import projects
-import settings
-import subprojects as sp
+from shared import settings
+from shared import subprojects as sp
 
 
 def answer(**kw):
@@ -155,8 +155,8 @@ class MethodologistTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("evidence", jobs.latest(self.out)["error"])
 
     async def test_private_observations_leave_the_verdict_unchanged(self):
-        import private_review
-        import agent_runner
+        from shared import private_review
+        from shared import agent_runner
         async def simulated(**kwargs):
             return json.dumps(dict(verdict="REFUTED", reason="Witness", observation="Missing context"))
         with agent_runner.use(simulated):

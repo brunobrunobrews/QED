@@ -16,7 +16,7 @@ import re
 
 import yaml
 
-from locks import FileLock
+from shared.locks import FileLock
 
 GROUP = {1: "actionable", 2: "actionable", 3: "open", 4: "open", 5: "closed", 6: "closed"}
 
@@ -211,7 +211,7 @@ def reward(out: str, attempt: int) -> float:
     if facts["accepted"]:
         return 1.0
     try:
-        import lemma_bank
+        from shared import lemma_bank
         # Only what the verifiers confirmed: the judge's own records (failed
         # approaches, partial results) must not score the judge's verdicts.
         new_bank = any(l["status"] == "verified" and int(l["source"]["attempt"]) == attempt

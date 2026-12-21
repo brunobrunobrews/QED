@@ -8,15 +8,15 @@ from unittest.mock import AsyncMock, Mock, patch
 import yaml
 
 import server
-import branches
-import decomposition_prover as dp
-import live_branches
-import settings
-import model_runner
+from modes.tight import branches
+from modes.tight import prover as dp
+from modes.tight import live_branches
+from shared import settings
+from shared import model_runner
 import projects
 import run_watch
-import strategies
-import subprojects as sp
+from modes.tight import strategies
+from shared import subprojects as sp
 
 
 class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
@@ -113,7 +113,7 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
         strategies.pause(self.root, 4, "every branch ran out of strategies")
         dec = self.cfg["decomposition"]
         dec["auto_plan_budget"] = False
-        with patch("hitl.active_gate", return_value={"id": "pending"}):
+        with patch("shared.hitl.active_gate", return_value={"id": "pending"}):
             self.assertFalse(strategies.resume_coverage(self.root, self.cfg))
         first = set(strategies.tried(self.root))
 
@@ -177,7 +177,7 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(dp.parse_regulator_decision(path.read_text()), expected)
 
     async def test_connector_and_adversarial_toggle_live_without_reload(self):
-        import lightbulb
+        from modes.tight import lightbulb
         self.assertTrue(projects.quick(self.cfg)["lightbulb"])
         projects.save_config(self.root, self.cfg)
         beat = dict(switch_run="lamp", live_strategy_controls=True, live_branches=True)

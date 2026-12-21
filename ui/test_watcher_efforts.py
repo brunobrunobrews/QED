@@ -2,7 +2,7 @@ import tempfile
 import unittest
 import server
 import projects
-import model_handoff
+from shared import model_handoff
 
 
 class Levels(unittest.TestCase):

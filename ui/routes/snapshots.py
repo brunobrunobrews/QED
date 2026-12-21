@@ -19,44 +19,44 @@ from starlette.responses import FileResponse, JSONResponse, Response
 
 import action_captions
 import agents_panel
-import assignment_directory
-import attempt_store
-import board
-import branches
-import chair_actions
-import chair_control
+from shared import assignment_directory
+from modes.tight import attempt_store
+from shared import board
+from modes.tight import branches
+from modes.tight import chair_actions
+from modes.tight import chair_control
 import constellation
-import decision_inbox
+from shared import decision_inbox
 import diff_view
-import family_chair
-import flow_events
+from shared import family_chair
+from shared import flow_events
 import graphs
 import guidance
-import hitl
-import hybrid_store
-import interim_report
-import knowledge
-import lemma_bank
-import live_mail
-import locks
+from shared import hitl
+from store import jobs as hybrid_store
+from shared import interim_report
+from shared import knowledge
+from shared import lemma_bank
+from shared import live_mail
+from shared import locks
 import methodologist
-import model_handoff
-import model_runner
-import private_review
-import prompt_text
+from shared import model_handoff
+from shared import model_runner
+from shared import private_review
+from shared import prompt_text
 import refutation_review
-import roles
+from shared import roles
 import run_control
 import run_watch
-import safe_stop
-import selection
-import settings
-import strategies
+from shared import safe_stop
+from modes.tight import selection
+from shared import settings
+from modes.tight import strategies
 import subproject_manager
-import subprojects
+from shared import subprojects
 import telemetry
 import tex
-from model_runner import USAGE_LIMIT_FILE, clear_usage_limit, redact_config
+from shared.model_runner import USAGE_LIMIT_FILE, clear_usage_limit, redact_config
 from process_manager import clear_completion_markers, get_resume_options
 from routes.progress_scan import parse_smoke_test_status, scan_progress
 from utils import DEFAULT_OUTPUT_ROOT, list_attempt_dirs, read_file, write_file
@@ -279,7 +279,7 @@ def _build_routes(out_dir: str) -> dict:
     families = [f for f in (m.get("families") or []) if isinstance(f, dict)]
 
     try:
-        import strategist_panel
+        from shared import strategist_panel
         panel_info = strategist_panel.load_summary(out_dir)
     except Exception:
         panel_info = {}
@@ -549,7 +549,7 @@ def _flow_family(out_dir):
             if not live or beat.get("state") == "quiet":
                 beat = {**beat, "active": []}
             events = agents_panel.timeline_lanes(child, beat)["events"]
-            import research_projects
+            from shared import research_projects
             nodes.append(dict(id=path.name, projectId=child, parent=parent, label=row["step"], mode=row.get("mode", "tight"),
                 ephemeral=research_projects.ephemeral(row), state=row["state"], active=bool(live),
                 created=row["created"], started=row.get("started"), owner=row.get("owner") or row["actor"],
@@ -794,9 +794,9 @@ def build_project_snapshot(out_dir: str) -> dict:
     brief_raw = read_file(os.path.join(out_dir, "human_help", "strategist_brief.md"))
 
     try:
-        import qed_tool
-        import loose_prover
-        import strategist_panel
+        from shared import qed_tool
+        from modes.loose import prover as loose_prover
+        from shared import strategist_panel
         loose_info = {
             "milestones": qed_tool.load_milestones(out_dir),
             "state": loose_prover.load_state(out_dir),

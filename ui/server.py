@@ -46,45 +46,45 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-import prompt_text
-import assignment_directory
+from shared import prompt_text
+from shared import assignment_directory
 import agents_panel
-import flow_events
-import board
-import locks
+from shared import flow_events
+from shared import board
+from shared import locks
 import board_queue
-import live_mail
-import branches
+from shared import live_mail
+from modes.tight import branches
 import constellation
 import diff_view
 import graphs
 import guidance
-import hitl
-import hybrid_store
-import ledger
-import lemma_bank
+from shared import hitl
+from store import jobs as hybrid_store
+from shared import ledger
+from shared import lemma_bank
 import projects
-import safe_stop
+from shared import safe_stop
 import quota_brakes
-import selection
-import attempt_store
-import strategies
-import settings
-import chair_actions
-import chair_control
+from modes.tight import selection
+from modes.tight import attempt_store
+from modes.tight import strategies
+from shared import settings
+from modes.tight import chair_actions
+from modes.tight import chair_control
 import run_control
-import decision_inbox
+from shared import decision_inbox
 import run_watch
-import subprojects
-import knowledge
+from shared import subprojects
+from shared import knowledge
 import subproject_manager
-import family_chair
-import interim_report
+from shared import family_chair
+from shared import interim_report
 import methodologist
 import refutation_review
 import telemetry
 import tex
-from model_runner import USAGE_LIMIT_FILE, clear_usage_limit, redact_config
+from shared.model_runner import USAGE_LIMIT_FILE, clear_usage_limit, redact_config
 from process_manager import clear_completion_markers, get_resume_options, prepare_resume, start_pipeline
 from routes.progress_scan import parse_smoke_test_status, scan_progress
 from utils import DEFAULT_OUTPUT_ROOT, list_attempt_dirs, read_file, write_file

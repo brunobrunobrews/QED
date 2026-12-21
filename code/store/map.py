@@ -9,12 +9,12 @@ from pathlib import Path
 import re
 import time
 
-import board
-import lemma_bank as bank
+from shared import board
+from shared import lemma_bank as bank
 from store import jobs as db
 from store import records as evidence
 from store import tracks as track_store
-import subprojects as sp
+from shared import subprojects as sp
 
 QUERIES = {"network", "what-if", "without", "affects", "requires", "gaps", "alternatives", "why", "changed", "compare"}
 

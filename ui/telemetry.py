@@ -11,13 +11,13 @@ import os
 import re
 import time
 
-import board
+from shared import board
 import guidance
-import hitl
-import ledger
-import lemma_bank
+from shared import hitl
+from shared import ledger
+from shared import lemma_bank
 import projects
-import strategies
+from modes.tight import strategies
 from utils import parse_token_usage, read_file
 
 

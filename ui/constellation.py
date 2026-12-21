@@ -36,9 +36,9 @@ def _short(text: str, n: int = 80) -> str:
 
 
 def graph_data(out_dir: str) -> dict:
-    import branches  # noqa: F401
-    import lemma_bank
-    import strategies
+    from modes.tight import branches  # noqa: F401
+    from shared import lemma_bank
+    from modes.tight import strategies
     from graphs import _plan_state, plans
     from projects import statement
 

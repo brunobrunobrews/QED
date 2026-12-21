@@ -11,22 +11,22 @@ import re
 import shlex
 import sys
 
-import assignment_directory
-import board
-import dialogue
-import family_chair
+from shared import assignment_directory
+from shared import board
+from shared import dialogue
+from shared import family_chair
 from hybrid import opening as network
-import knowledge
+from shared import knowledge
 from hybrid import method_watch
 from hybrid import events as network_events
-import prompt_text
-import roles
-import seminar
-import settings
+from shared import prompt_text
+from shared import roles
+from shared import seminar
+from shared import settings
 from store import jobs as db
 from store import questions as question_queue
 from store import tracks as track_store
-import subprojects as sp
+from shared import subprojects as sp
 
 BLOCK = db.BLOCK
 FIELDS = re.compile(
@@ -362,7 +362,7 @@ def context(out, cfg, row, args):
         raise ValueError("Independent inquiry has local evidence only.")
     # Prefer legacy hybrid_chair.snapshot if already loaded (Tight/Loose or patched tests);
     # otherwise stay strictly inside Hybrid with zero Tight/Loose imports.
-    chair_mod = sys.modules.get("hybrid_chair")
+    chair_mod = sys.modules.get("modes.tight.hybrid_chair") or sys.modules.get("hybrid_chair")
     snap_fn = getattr(chair_mod, "snapshot", None) if chair_mod is not None else None
     programme = dict(snap_fn(out, cfg, db.folder(out), row["number"]) if callable(snap_fn) else _hybrid_programme_snapshot(out, cfg, db.folder(out), row["number"]))
     programme.pop("resources", None)
@@ -458,7 +458,7 @@ def prompt(out, cfg, row):
         focused = not settings.research(cfg, out)["prover_residency"]
         reference.append(prompt_text.load("hybrid/opening#focused" if focused else "hybrid/opening#residency"))
     if role == "strategist" and not previous_sitting(out, row) and db.read(out, "migration"):
-        inst = sys.modules.get("institution")
+        inst = sys.modules.get("modes.tight.institution") or sys.modules.get("institution")
         if inst is not None and hasattr(inst, "recall"):
             material["prior_research"] = inst.recall(out, question or theorem)
         material["previous_handoffs"] = [

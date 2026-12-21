@@ -22,44 +22,44 @@ from starlette.responses import FileResponse, JSONResponse, Response
 
 import action_captions
 import agents_panel
-import assignment_directory
-import attempt_store
-import board
-import branches
-import chair_actions
-import chair_control
+from shared import assignment_directory
+from modes.tight import attempt_store
+from shared import board
+from modes.tight import branches
+from modes.tight import chair_actions
+from modes.tight import chair_control
 import constellation
-import decision_inbox
+from shared import decision_inbox
 import diff_view
-import family_chair
-import flow_events
+from shared import family_chair
+from shared import flow_events
 import graphs
 import guidance
-import hitl
-import hybrid_store
-import interim_report
-import knowledge
-import lemma_bank
-import live_mail
-import locks
+from shared import hitl
+from store import jobs as hybrid_store
+from shared import interim_report
+from shared import knowledge
+from shared import lemma_bank
+from shared import live_mail
+from shared import locks
 import methodologist
-import model_handoff
-import model_runner
-import private_review
-import prompt_text
+from shared import model_handoff
+from shared import model_runner
+from shared import private_review
+from shared import prompt_text
 import refutation_review
-import roles
+from shared import roles
 import run_control
 import run_watch
-import safe_stop
-import selection
-import settings
-import strategies
+from shared import safe_stop
+from modes.tight import selection
+from shared import settings
+from modes.tight import strategies
 import subproject_manager
-import subprojects
+from shared import subprojects
 import telemetry
 import tex
-from model_runner import USAGE_LIMIT_FILE, clear_usage_limit, redact_config
+from shared.model_runner import USAGE_LIMIT_FILE, clear_usage_limit, redact_config
 from process_manager import clear_completion_markers, get_resume_options
 from routes.progress_scan import parse_smoke_test_status, scan_progress
 from utils import DEFAULT_OUTPUT_ROOT, list_attempt_dirs, read_file, write_file
@@ -320,7 +320,7 @@ def _recent_proof_context(path):
 
 
 async def _summarize_run(path, cfg, role, provider, model):
-    import model_runner as mr
+    from shared import model_runner as mr
     _, options = mr.resolve_agent_provider_config(cfg, {"provider": provider, "model": model})
     options.update(call_timeout_seconds=60, permission_mode="plan", tools=["Read"])
     active = _s().projects.heartbeat(path).get("active", [])
@@ -348,7 +348,7 @@ async def _summarize_run(path, cfg, role, provider, model):
 
 
 def _publish_effort_settings(path, beat, quick, changed):
-    import model_handoff
+    from shared import model_handoff
     run = beat.get("switch_run")
     if not run:
         return "resume"
@@ -375,7 +375,7 @@ def _publish_effort_settings(path, beat, quick, changed):
 
 
 async def api_switch_model(request: Request) -> JSONResponse:
-    import model_handoff
+    from shared import model_handoff
     body = await request.json()
     path = _s()._resolve_project(body.get("id"))
     if not path:
@@ -531,7 +531,7 @@ def _save_settings(out_dir, body):
         dynamic_changed = before["watcher_efforts"] != after["watcher_efforts"]
         effort_timing = None
         if transition:
-            import research_projects
+            from shared import research_projects
             research_projects.record_transition(out_dir, before["harness_mode"], after["harness_mode"],
                                                 "Operator changed mode at a stopped checkpoint.")
         _s().projects.save_config(out_dir, cfg)

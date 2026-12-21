@@ -8,9 +8,9 @@ from starlette.requests import Request
 
 import server
 import diff_view
-import strategies
+from modes.tight import strategies
 import telemetry
-import board
+from shared import board
 
 
 class BoardExpansionTests(unittest.TestCase):

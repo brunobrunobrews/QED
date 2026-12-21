@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock, patch
 
 import server
 import projects
-import model_runner
-import model_handoff
+from shared import model_runner
+from shared import model_handoff
 
 
 class SwitchTest(unittest.IsolatedAsyncioTestCase):
@@ -254,8 +254,8 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(agents["key_prover"]["source"], "Worker")
 
     async def test_loose_winner_supersedes_revision_pause(self):
-        import hitl
-        import loose_prover as lp
+        from shared import hitl
+        from modes.loose import prover as lp
         cfg = projects.apply_quick({"loose": {"brainstorm": False}}, harness_mode="loose",
                                    branches=2, hitl_mode="hitl")
         async def branch(*, branch, **kwargs):
@@ -277,7 +277,7 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
         return json.loads(response.body)
 
     async def test_safe_stop_drains_active_calls_and_blocks_new_ones(self):
-        import safe_stop
+        from shared import safe_stop
         self.beat.return_value = {"safe_stop": True, "switch_run": "test"}
         cfg = projects.config(self.root)
         release, started = asyncio.Event(), asyncio.Event()
@@ -317,8 +317,8 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
         self.stop.assert_called_once_with(self.root, expected_pid=1234)
 
     async def test_safe_stop_drains_parallel_siblings(self):
-        import live_branches
-        import safe_stop
+        from modes.tight import live_branches
+        from shared import safe_stop
         release = asyncio.Event()
         async def line(slot):
             if slot == 1:
@@ -336,7 +336,7 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
             pool.check_stop()
 
     async def test_safe_stop_exits_quota_wait(self):
-        import safe_stop
+        from shared import safe_stop
         with patch.dict(model_runner._HB, dir=self.root, switch_run="test"):
             safe_stop.request(self.root, "test")
             with self.assertRaises(safe_stop.SafeStop):
@@ -344,8 +344,8 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(Path(self.root, "usage_limit.json").exists())
 
     async def test_loose_safe_stop_resumes_at_referee(self):
-        import safe_stop
-        import loose_prover as lp
+        from shared import safe_stop
+        from modes.loose import prover as lp
         cfg = projects.apply_quick({"loose": {"brainstorm": False}},
                                    strategist="Sonnet 5", architect="Opus 5", harness_mode="loose")
         params = dict(problem_file=str(Path(self.root, "problem.tex")), output_dir=self.root,
@@ -372,8 +372,8 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.call.await_count, 2)
 
     async def test_loose_partial_checkpoint_resumes_same_round(self):
-        import safe_stop
-        import loose_prover as lp
+        from shared import safe_stop
+        from modes.loose import prover as lp
         cfg = projects.apply_quick({"loose": {"brainstorm": False}}, strategist="Sonnet 5",
                                    architect="Opus 5", harness_mode="loose")
         params = dict(problem_file=str(Path(self.root, "problem.tex")), output_dir=self.root,
@@ -424,7 +424,7 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
         return json.loads((await server.api_abort_safe_stop(request)).body)
 
     async def test_abort_pending_stop_unblocks_queued_call(self):
-        import safe_stop
+        from shared import safe_stop
         self.beat.return_value = {"safe_stop": True, "abort_safe_stop": True, "switch_run": "test"}
         cfg = projects.config(self.root)
         with patch.dict(model_runner._HB, dir=self.root, switch_run="test"):
@@ -442,7 +442,7 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
             self.start.assert_not_called()
 
     async def test_abort_rejects_stale_duplicate_and_committed_requests(self):
-        import safe_stop
+        from shared import safe_stop
         self.beat.return_value = {"safe_stop": True, "abort_safe_stop": True, "switch_run": "test"}
         await self.stop_request()
         token = safe_stop.pending_id(self.root, "test")
@@ -460,8 +460,8 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(safe_stop.pending_id(self.root, "test"))
 
     async def test_abort_during_loose_checkpoint_resumes_same_round(self):
-        import loose_prover as lp
-        import safe_stop
+        from modes.loose import prover as lp
+        from shared import safe_stop
         self.beat.return_value = {"safe_stop": True, "abort_safe_stop": True, "switch_run": "test"}
         cfg = projects.apply_quick({"loose": {"brainstorm": False}}, strategist="Sonnet 5",
                                    architect="Opus 5", harness_mode="loose")
@@ -495,7 +495,7 @@ class SwitchTest(unittest.IsolatedAsyncioTestCase):
             self.start.assert_not_called()
 
     async def test_final_stop_waits_for_siblings_and_then_commits(self):
-        import safe_stop
+        from shared import safe_stop
         with patch.dict(model_runner._HB, dir=self.root, switch_run="test"), \
                 patch.dict(model_runner._ACTIVE, {88: {"call": "sibling"}}, clear=True):
             token = safe_stop.request(self.root, "test", reversible=True)

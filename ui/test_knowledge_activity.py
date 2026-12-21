@@ -7,16 +7,16 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import server
-import agent_runner
-import board
-import knowledge
-import lemma_bank
-import model_runner
-import private_review
+from shared import agent_runner
+from shared import board
+from shared import knowledge
+from shared import lemma_bank
+from shared import model_runner
+from shared import private_review
 import projects
-import roles
-import seminar
-import subprojects
+from shared import roles
+from shared import seminar
+from shared import subprojects
 
 
 class KnowledgeActivity(unittest.IsolatedAsyncioTestCase):
@@ -81,7 +81,7 @@ class KnowledgeActivity(unittest.IsolatedAsyncioTestCase):
         self.cfg = {"decomposition": {"strategist": {"enabled": True}, "research": {"quota_only": True}}}
 
     async def test_decision_guidance_through_desktop_heartbeat(self):
-        import decision_inbox as inbox
+        from shared import decision_inbox as inbox
         import time
         from types import SimpleNamespace
         beat = dict(ts=time.time(), switch_run="run-a", decision_guidance=True,
@@ -243,7 +243,7 @@ class KnowledgeActivity(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Compare the two cycles", runner.calls[-1]["prompt"])
 
     def test_old_runner_pause_is_visible_and_archived_once(self):
-        import interim_report
+        from shared import interim_report
         board.post(self.out, "strategist", "Family Chair paused research. Gap in parity.",
                    to=["human"], type="event", parse_mentions=False)
         for _ in range(2):
@@ -254,7 +254,7 @@ class KnowledgeActivity(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(activity["messages"][0]["type"], "info")
 
     async def test_board_seminar_runs_one_family_session(self):
-        import ledger
+        from shared import ledger
         for role in ("decomposer", "key_prover"):
             ledger.record(self.out, role + "_a1_r1_p1", role + "@b1", "test", [])
         def respond(_):

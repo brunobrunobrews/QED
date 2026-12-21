@@ -19,15 +19,15 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import prompt_text
+from shared import prompt_text
 from pipeline import load_prompt
-from model_runner import (DEFAULT_CODEX_MODEL, check_codex_workspace, claude_cli_flags, claude_environment, claude_result_text,
+from shared.model_runner import (DEFAULT_CODEX_MODEL, check_codex_workspace, claude_cli_flags, claude_environment, claude_result_text,
                           codex_reasoning_effort, gemini_model, is_antigravity_cli,
                           make_claude_options, parse_codex_result, parse_gemini_result,
                           resolve_agent_provider_config, run_codex_cli, run_gemini_cli)
-from decomposition_prover import load_prompt as decomp_load_prompt
-from roles import apply_tier
-import roles
+from modes.tight.prover import load_prompt as decomp_load_prompt
+from shared.roles import apply_tier
+from shared import roles
 
 
 def check_claude_settings(provider: str) -> None:
@@ -458,7 +458,7 @@ async def run_smoke_test(config: dict, config_path: str | None = None) -> bool:
             check(label, False, f"Timed out after {exc.timeout}s")
         except Exception as exc:
             check(label, False, str(exc))
-            from model_runner import is_usage_limit, record_usage_limit
+            from shared.model_runner import is_usage_limit, record_usage_limit
             if is_usage_limit(str(exc)):
                 # run.sh stops here; the note tells the UI why the run did not start.
                 print(f"  USAGE LIMIT ({provider}): the account is out of usage; try again after it resets.")

@@ -6,15 +6,15 @@ import time
 import uuid
 
 import board_queue
-import locks
-import method_observations
-import methodology
+from shared import locks
+from shared import method_observations
+from shared import methodology
 import projects
 import quota_brakes
-import roles
-import settings
+from shared import roles
+from shared import settings
 import subproject_manager
-import subprojects as sp
+from shared import subprojects as sp
 
 THRESHOLD = 5
 _tasks = {}

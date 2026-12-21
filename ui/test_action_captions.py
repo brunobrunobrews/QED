@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 import server
-import hybrid_store as db
+from store import jobs as db
 
 
 class Captions(unittest.TestCase):

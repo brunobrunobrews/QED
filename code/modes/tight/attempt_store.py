@@ -18,7 +18,7 @@ import os
 import re
 from datetime import datetime
 
-from locks import FileLock, read_json, replace_file
+from shared.locks import FileLock, read_json, replace_file
 
 DIR = "decomposition"
 FIELDS = ("state", "attempt", "revision", "proof", "recent_activity", "last_update")

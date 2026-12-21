@@ -5,13 +5,13 @@ references to completed judge reports, frozen when a fresh plan is assigned.
 """
 from __future__ import annotations
 
-import prompt_text
+from shared import prompt_text
 import json
 import re
 
 
 def enabled(config):
-    import settings
+    from shared import settings
     return settings.parallel(config)["cross_pollinate"]
 
 

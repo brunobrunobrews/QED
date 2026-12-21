@@ -6,10 +6,10 @@ mathematical verdicts or changes to the Harness.
 from collections import defaultdict
 from pathlib import Path
 
-import board
+from shared import board
 from store import jobs as db
-import method_observations
-import subprojects as sp
+from shared import method_observations
+from shared import subprojects as sp
 
 
 def interval(cfg):

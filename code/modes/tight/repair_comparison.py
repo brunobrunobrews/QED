@@ -4,10 +4,10 @@ import re
 
 import yaml
 
-import attempt_store
-import board
-import private_review
-import strategies
+from modes.tight import attempt_store
+from shared import board
+from shared import private_review
+from modes.tight import strategies
 
 
 def previous(out, stage, work):
@@ -82,7 +82,7 @@ def comparison(stage, work, prior, answer):
 
 def report(out, repair):
     """One Board dispatch per transition, replayable after a checkpoint or interrupted delivery."""
-    import family_chair
+    from shared import family_chair
     source = Path(out).resolve()
     recipients = [source]
     try:

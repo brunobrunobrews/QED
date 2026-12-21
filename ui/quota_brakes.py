@@ -71,7 +71,7 @@ def reason(path):
     target = Path(path, ".research-quota.json")
     try:
         if target.is_file() and target.stat().st_size > 3:
-            import subprojects
+            from shared import subprojects
             subprojects.write(target, {})
     except OSError:
         pass  # A stale cache cannot disable the brake.

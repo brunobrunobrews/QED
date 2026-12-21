@@ -6,17 +6,17 @@ import json
 from pathlib import Path
 import re
 
-import board
-import hybrid_store
-import investigations
-import institution
-import knowledge
-import lightbulb
-import private_review
-import prompt_text
-import settings
-import strategies
-import subprojects as sp
+from shared import board
+from store import jobs as hybrid_store
+from modes.tight import investigations
+from modes.tight import institution
+from shared import knowledge
+from modes.tight import lightbulb
+from shared import private_review
+from shared import prompt_text
+from shared import settings
+from modes.tight import strategies
+from shared import subprojects as sp
 
 
 def review_evidence(out, key, feedback, owner, route=""):

@@ -27,9 +27,9 @@ from pathlib import Path
 
 import yaml
 
-from locks import replace_file
-from safe_stop import SafeStop
-from model_runner import (make_claude_options, redact_config, UsageLimitError,
+from shared.locks import replace_file
+from shared.safe_stop import SafeStop
+from shared.model_runner import (make_claude_options, redact_config, UsageLimitError,
                           record_usage_limit, clear_usage_limit, heartbeat_loop, set_stage, set_run_dir,
                           write_heartbeat)
 
@@ -40,14 +40,14 @@ from model_runner import (make_claude_options, redact_config, UsageLimitError,
 
 def load_prompt(prompts_dir: str, name: str, **kwargs) -> str:
     """Load a prompt template and fill placeholders (every prompt uses prompt_text's <<name>> fields)."""
-    import prompt_text
+    from shared import prompt_text
     return prompt_text.file(os.path.join(prompts_dir, name), **kwargs)
 
 
 def check_prerequisites(config: dict):
     """Check only the CLIs used by the configured pipeline roles."""
-    import roles as role_rules
-    from model_runner import resolve_agent_provider_config
+    from shared import roles as role_rules
+    from shared.model_runner import resolve_agent_provider_config
 
     prover_mode = str((config.get("prover") or {}).get("mode", "tight")).strip().lower()
     pipeline_cfg = config.get("pipeline") or {}
@@ -320,7 +320,7 @@ class TokenTracker:
         except (OSError, ValueError):
             return
         self.start_time = previous.get("started", self.start_time)
-        import codex_usage
+        from kernel import codex_usage
         calls = previous.get("calls", [])
         if previous.get("usage_format") != "incremental-v1":
             calls = codex_usage.restore(self.output_dir, calls)
@@ -345,7 +345,7 @@ class TokenTracker:
                extra: dict | None = None):
         with self._lock:
             if provider == "codex" and extra and extra.get("codex_meter"):
-                import codex_usage
+                from kernel import codex_usage
                 delta = codex_usage.incremental(self.calls, extra["codex_meter"])
                 input_tokens, output_tokens = delta["input_tokens"], delta["output_tokens"]
                 extra = {**extra, **delta}
@@ -506,7 +506,7 @@ async def run_auxiliary_agent(
     The chosen provider's global section is overlaid with these overrides
     before the call.
     """
-    import agent_runner
+    from shared import agent_runner
 
     if logger:
         logger.log(f"[Auxiliary] Running {call_name} with role config={redact_config(agent_role_cfg)}")
@@ -529,7 +529,7 @@ async def run_auxiliary_agent(
 # ---------------------------------------------------------------------------
 
 def save_literature_notes(output_dir):
-    import knowledge
+    from shared import knowledge
     folder=Path(output_dir,"related_info")
     for name in ("related_work_digest.md","related_work.md"):
         path=folder/name
@@ -567,7 +567,7 @@ async def run_literature_survey(
     logger = PipelineLogger(log_dir, "Literature Survey")
     logger.update_status(1, 1, "Literature Survey", "RUNNING", "Running literature survey agent...")
 
-    from roles import apply_tier
+    from shared.roles import apply_tier
     agent_role_cfg = apply_tier(config, config.get("pipeline", {}).get("literature_survey", {}))
 
     proof_file = os.path.join(output_dir, "proof.md")
@@ -592,7 +592,7 @@ async def run_literature_survey(
         instructions=math_skill or None,
     )
 
-    import knowledge
+    from shared import knowledge
     # Structured entries remain provisional even when the source was opened.
     response = knowledge.collect(output_dir,"literature_survey",response or "",address="literature_survey")
 
@@ -701,10 +701,10 @@ async def main():
 
     os.makedirs(output_dir, exist_ok=True)
     clear_usage_limit(output_dir)   # a new start: the smoke test already got through
-    import settings
+    from shared import settings
     set_run_dir(output_dir, loose=prover_mode == "loose",
                 methodologist_auto=settings.research(config)["methodologist_auto"])
-    from strategies import promote_checkpoint
+    from modes.tight.strategies import promote_checkpoint
     asyncio.create_task(heartbeat_loop(output_dir, maintenance=promote_checkpoint))
 
     problem_copy = os.path.join(output_dir, "problem.tex")
@@ -771,14 +771,14 @@ async def main():
         os.path.join(output_dir, "human_help", "additional_verify_rule_global.md"),
     )
 
-    import research_projects
+    from shared import research_projects
     await research_projects.teach_transition(output_dir,config,tracker)
-    import hybrid_engine
+    from hybrid import loop as hybrid_engine
     mode = settings.research_mode(config)
 
     async def lead():
         if mode == "hybrid":
-            import decomposition_prover
+            from modes.tight import prover as decomposition_prover
             set_stage("proof search")
             try:
                 return await decomposition_prover.run_decomposition_prover(
@@ -791,7 +791,7 @@ async def main():
             print("STAGE 1: Proof Search  [LOOSE MODE — Unhobbled]")
             print("  (Persistent tool-empowered frontier session + independent verification gate)")
             print("=" * 60)
-            from loose_prover import run_loose_prover
+            from modes.loose.prover import run_loose_prover
             set_stage("loose proving")
             verified = await run_loose_prover(
                 problem_file=problem_file,
@@ -833,12 +833,12 @@ async def main():
             proof_file = os.path.join(output_dir, "proof.md")
             easy_verified = False
             if difficulty == "easy" and _file_nonempty(proof_file):
-                import proof_writeup
+                from shared import proof_writeup
                 print("=" * 60)
                 print("EASY PATH: Survey agent produced proof directly — verifying independently")
                 print("=" * 60)
                 set_stage("verifying easy proof")
-                import roles
+                from shared import roles
                 ver_role = roles.agent(config, "detailed_verifier")
                 easy_report = os.path.join(related_info_dir, "easy_verification.md")
                 easy_ok, _ = await proof_writeup.run_independent_verifier(
@@ -873,7 +873,7 @@ async def main():
                 print("  (Structured decomposition-based proving with step-by-step verification)")
                 print("=" * 60)
 
-                from decomposition_prover import run_decomposition_prover
+                from modes.tight.prover import run_decomposition_prover
                 set_stage("proof search")
 
                 related_work_file = os.path.join(related_info_dir, "related_work.md")
@@ -922,8 +922,8 @@ async def main():
     # enough: it is written for every proof attempt, verified or not.
     ok = bool((verified or "").strip())
 
-    import hitl
-    import strategies
+    from shared import hitl
+    from modes.tight import strategies
     gate = hitl.active_gate(output_dir)
     if gate:
         print(f"  PAUSED (HITL gate): {gate.get('summary', gate.get('kind'))}")
@@ -938,7 +938,7 @@ async def main():
     if ok:
         origin = Path(output_dir, "subproject_origin.json")
         if origin.is_file():
-            import subprojects
+            from shared import subprojects
             link = subprojects.origin(output_dir)
             if link:
                 subprojects.write(Path(output_dir, "subproject_result.json"), {
@@ -948,7 +948,7 @@ async def main():
         # -------------------------------------------------------
         # Stage 1.5: Final Proof Writeup & Simplification
         # -------------------------------------------------------
-        import proof_writeup
+        from shared import proof_writeup
         await proof_writeup.run_proof_writeup(
             output_dir=output_dir,
             problem_file=problem_file,
@@ -988,7 +988,7 @@ async def main():
         summary_log_dir = os.path.join(output_dir, "summary_log")
         summary_logger = PipelineLogger(summary_log_dir, "Proof Effort Summary")
 
-        from roles import apply_tier
+        from shared.roles import apply_tier
         summary_role_cfg = apply_tier(config, config.get("pipeline", {}).get("proof_summary", {}))
         summary_logger.update_status(1, 1, "Summary", "RUNNING",
                                      f"Writing proof effort summary ({summary_role_cfg.get('provider', '?')})...")
@@ -1044,11 +1044,11 @@ def stop_for_usage_limit(output_dir: str, exc: Exception) -> None:
     message = str(exc.args[0] if getattr(exc, "args", None) else exc)
     record_usage_limit(output_dir, provider, message)
     try:
-        from decomposition_prover import DecompositionLogger
+        from modes.tight.prover import DecompositionLogger
         if os.path.isdir(os.path.join(output_dir, "decomposition")):
             DecompositionLogger(output_dir).update_status(
                 state="USAGE_LIMIT", recent_activity=f"Usage limit reached ({provider}); Continue after it resets")
-        import board
+        from shared import board
         board.post(output_dir, "orchestrator",
                    f"Usage limit reached ({provider}): {message}. The run stopped; finished work is kept "
                    "and Continue resumes from it once the limit resets.", type="info", parse_mentions=False)
@@ -1081,7 +1081,7 @@ if __name__ == "__main__":
         else:
             first_line = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else ""
             ended_msg = f"crashed: {type(exc).__name__}" + (f": {first_line}" if first_line else "")
-            import safe_stop
+            from shared import safe_stop
             safe_stop.crash_stop(exc)
         write_heartbeat(ended=ended_msg)
         raise

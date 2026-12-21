@@ -1,15 +1,15 @@
 """Restricted translation of natural language to existing reads or one direct recipient."""
 import json
 import shlex
-import agent_runner
-import board
+from shared import agent_runner
+from shared import board
 from hybrid import commands
 from store import jobs as db
 from store import jobs as dispatch
-import prompt_text
-import provider_sessions
+from shared import prompt_text
+from shared import provider_sessions
 from hybrid import opening as network
-import seminar
+from shared import seminar
 
 
 def lane(row):
@@ -22,7 +22,7 @@ def lane(row):
 
 
 async def respond(out,cfg,tracker,row):
-    import dialogue
+    from shared import dialogue
     from hybrid import actions as hybrid_actions, method_watch
     data=row["data"]
     i=data["message"]

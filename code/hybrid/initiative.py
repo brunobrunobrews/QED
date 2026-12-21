@@ -4,14 +4,14 @@ from pathlib import Path
 import random
 import re
 
-import board
-import family_chair
+from shared import board
+from shared import family_chair
 from store import jobs as db
 from store import tracks as track_store
 from hybrid import events as network_events
-import provider_sessions
-import settings
-import subprojects as sp
+from shared import provider_sessions
+from shared import settings
+from shared import subprojects as sp
 
 # These addresses have ongoing service obligations or a privileged coordination role.
 SERVICE = {"strategist","orchestrator","human","network","methodologist","connector","extractor",
@@ -113,7 +113,7 @@ def catalogue(out,messages):
         item["group"]=next((groups[r] for r in refs if r in groups),item["group"])
     # Dispositions are reversible scheduling decisions. Never rewrite the source
     # note or the Bank's independent verdict. Old decisions expire on revision.
-    import lemma_bank
+    from shared import lemma_bank
     facts={r["id"]:r for r in lemma_bank.load(out)}
     for q in result.values():
         if q.get("queue_status"):
@@ -144,7 +144,7 @@ def catalogue(out,messages):
 
 
 def decide(out,row,d,source):
-    import lemma_bank
+    from shared import lemma_bank
     from store import questions as question_queue
     args=d["args"]
     if len(args)<3 or args[1] not in ("open","resolved","superseded","duplicate","blocked","reopened") or not d["body"]:
@@ -440,7 +440,7 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
 def schedule(out,cfg,messages,candidates,free,maintenance):
     from store import records as hybrid_evidence
     from store import jobs as network_mail
-    import family_capacity
+    from shared import family_capacity
     jobs=db.current_jobs(out,cfg)
     regular=[r for r in candidates if not network_mail.lane(r)
              and not (maintenance and hybrid_evidence.routine(r))]

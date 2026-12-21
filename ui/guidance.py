@@ -10,7 +10,7 @@ import difflib
 import os
 from datetime import datetime
 
-import board
+from shared import board
 
 FILES = {
     "prove": ("additional_prove_human_help_global.md", ["decomposer", "provers", "regulator"]),

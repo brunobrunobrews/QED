@@ -9,19 +9,19 @@ from pathlib import Path
 import re
 import time
 
-import board
-import dialogue
+from shared import board
+from shared import dialogue
 from hybrid import opening as opening_mod
 from hybrid import review as review_mod
-import knowledge
-import lemma_bank as bank
+from shared import knowledge
+from shared import lemma_bank as bank
 from hybrid import method_watch
-import settings
+from shared import settings
 from store import jobs as db
 from store import questions as question_queue
 from store import records as evidence
 from store import tracks as track_store
-import subprojects as sp
+from shared import subprojects as sp
 
 # Re-export pure store primitives so callers have one cohesive scheduling & evidence surface
 post = db.post
@@ -85,6 +85,12 @@ def choose_effort(cfg, role, level, allowed=None) -> str:
     if allowed is not None and effort not in allowed:
         return ""
     return effort
+
+
+ROLES = WATCHER_ROLES
+policy = effort_policy
+reading = effort_reading
+choose = choose_effort
 
 
 # ---------------------------------------------------------------------------

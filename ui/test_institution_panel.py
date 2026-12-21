@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
-import board
-import hybrid_store as db
+from shared import board
+from store import jobs as db
 import institution_panel as panel
 import server
 

@@ -5,18 +5,18 @@ asks a prover to search other routes. Only the chosen recipient sees a lead.
 """
 from __future__ import annotations
 
-import prompt_text
+from shared import prompt_text
 from pathlib import Path
 
-import attempt_store
-import board
-import branches
-import chair_actions
-import cross_pollination as exchange
-import private_review as review
-import settings
-import strategies
-import subprojects
+from modes.tight import attempt_store
+from shared import board
+from modes.tight import branches
+from modes.tight import chair_actions
+from modes.tight import cross_pollination as exchange
+from shared import private_review as review
+from shared import settings
+from modes.tight import strategies
+from shared import subprojects
 
 
 def enabled(config, out=None):
@@ -144,7 +144,7 @@ async def observe(state, config, tracker, documents):
         return
     packet = dict(lead=lead, gap=gap)
     if settings.research(config)["quota_only"]:
-        import knowledge
+        from shared import knowledge
         packet["family"] = knowledge.overview(out)
     task = prompt_text.load("tight/orchestrator/routes#decision")
     if not settings.bank(config)["independent_verify"]:
@@ -205,7 +205,7 @@ async def review_paused(state, config, tracker, finished):
     if strategies._load_status(out).get("pause_reviews", {}).get(decision_id):
         return
     if settings.research(config)["quota_only"]:
-        import knowledge
+        from shared import knowledge
         payload["family"] = knowledge.overview(out)
     answer = await review.ask(out, config, tracker, "chair", prompt_text.load("tight/orchestrator/routes#resume"), payload)
     reason = answer.get("reason")
@@ -250,7 +250,7 @@ async def before_panel(state, mode, config, tracker, *, requested=False):
     data = dict(mode=mode, requested=requested, gaps=registry, bookmarks=bookmarks, targets=targets,
                 previous_tests=[b["test"] for b in old.values() if b["state"] != "bookmark"])
     if settings.research(config)["quota_only"]:
-        import knowledge
+        from shared import knowledge
         data["family"] = knowledge.overview(out)
     answer = await review.ask(out, config, tracker, "chair", prompt_text.load("tight/orchestrator/routes#portfolio"), data)
     target = answer.get("target")

@@ -9,7 +9,7 @@ from starlette.datastructures import FormData, UploadFile
 
 import server
 import projects
-import model_runner
+from shared import model_runner
 
 
 class PromptTests(unittest.IsolatedAsyncioTestCase):

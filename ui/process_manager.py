@@ -246,14 +246,14 @@ def clear_completion_markers(output_dir: str) -> None:
 def prepare_resume(output_dir: str, option: dict) -> None:
     """Clean up for the chosen resume point, then keep the shared stores
     (agent board, lemma bank) consistent with what is left on disk."""
-    import provider_sessions
+    from shared import provider_sessions
     provider_sessions.rewind(output_dir)
     _prepare_resume_files(output_dir, option)
     if option.get("kind", "scratch") == "scratch":
         return
     try:
-        import board
-        import lemma_bank
+        from shared import board
+        from shared import lemma_bank
         dropped = lemma_bank.prune_missing(output_dir)
         board.post(output_dir, "orchestrator",
                    f"Manual resume: {option.get('label', option.get('kind'))}."

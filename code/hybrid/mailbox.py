@@ -16,24 +16,24 @@ import tempfile
 import time
 import uuid
 
-import agent_runner
-import agent_workspace
-import board
-import decision_inbox
-import family_chair
-import flow_events
+from shared import agent_runner
+from shared import agent_workspace
+from shared import board
+from shared import decision_inbox
+from shared import family_chair
+from shared import flow_events
 from hybrid import commands as cmd
 from hybrid import review as review_mod
-import knowledge
-import method_observations
-import private_review
-import prompt_text
-import qed_tool
-import research_projects
-import safe_stop
-import settings
+from shared import knowledge
+from shared import method_observations
+from shared import private_review
+from shared import prompt_text
+from shared import qed_tool
+from shared import research_projects
+from shared import safe_stop
+from shared import settings
 from store import jobs as db
-import subprojects as sp
+from shared import subprojects as sp
 
 # Compact turns and retries keep everything from this marker on, so the current path survives both.
 INBOX = "\nThe live inbox is "
@@ -54,11 +54,11 @@ PROPOSAL = {
     "success": "success", "failure": "failure", "stop_if": "stop_if",
 }
 
-_TOOL_SCRIPT = str(Path(__file__).resolve().parents[1] / "qed_mailbox.py")
+_TOOL_SCRIPT = str(Path(__file__).resolve())
 
 
 def _model_runner():
-    import model_runner
+    from shared import model_runner
     return model_runner
 
 
@@ -196,10 +196,10 @@ def record(params, row, verb, data):
         missing = [k for k in PROPOSAL if not fields.get(k)]
         if missing:
             raise ValueError("start investigation needs " + ", ".join(k + ":" for k in missing) + ".")
-        inv_mod = sys.modules.get("investigations")
+        inv_mod = sys.modules.get("modes.tight.investigations")
         if inv_mod is None:
             import importlib
-            inv_mod = importlib.import_module("investigations")
+            inv_mod = importlib.import_module("modes.tight.investigations")
         return dict(
             id=inv_mod.propose(work, actor, {PROPOSAL[k]: fields[k] for k in PROPOSAL}, call_name, route),
             state="proposed",
@@ -431,3 +431,10 @@ def outcome(job):
             return dict(error="Review deferred at the checkpoint. No verdict was issued.")
         return dict(error=str(job.exception()))
     return dict(result=job.result())
+
+
+if __name__ == "__main__":
+    _code_dir = str(Path(__file__).resolve().parents[1])
+    if _code_dir not in sys.path:
+        sys.path.insert(0, _code_dir)
+    main()

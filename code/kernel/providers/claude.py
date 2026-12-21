@@ -30,8 +30,8 @@ from kernel.runtime import (
     run_dir,
     set_session,
 )
-import provider_sessions as sessions
-import safe_stop
+from shared import provider_sessions as sessions
+from shared import safe_stop
 
 
 CLAUDE_MODEL = "claude-fable-5-2"
@@ -156,7 +156,7 @@ async def run_claude_agent(
         call_name: Human-readable label for this call.
         instructions: Optional system prompt to append.
     """
-    import flow_events
+    from shared import flow_events
     cli_path = claude_opts.get("cli_path", "claude")
     model = claude_opts.get("model", CLAUDE_MODEL)
     env = claude_environment(claude_opts)

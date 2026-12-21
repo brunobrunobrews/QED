@@ -31,8 +31,8 @@ from kernel.runtime import (
     run_dir,
     set_session,
 )
-import provider_sessions as sessions
-import safe_stop
+from shared import provider_sessions as sessions
+from shared import safe_stop
 
 
 DEFAULT_CODEX_MODEL = "gpt-6.2-astra"
@@ -197,7 +197,7 @@ def run_codex_cli(prompt: str, config: dict, working_dir: str, timeout=None, res
     try:
         for line in proc.stdout:
             lines.append(line)
-            import flow_events
+            from shared import flow_events
             flow_events.provider(line)
             if on_thread and '"thread.started"' in line:
                 try:
@@ -222,7 +222,7 @@ def parse_codex_result(result, tracker=None, call_name="", model="", elapsed=0.0
     """Read the assistant response and reject a failed turn, even after a progress message."""
     details = dict(exit_code=result.returncode, stderr=result.stderr, stdout=result.stdout)
     response = ""
-    import codex_usage
+    from kernel import codex_usage
     thread = ""
     receipt = {}
     input_tokens = output_tokens = cache_read = 0

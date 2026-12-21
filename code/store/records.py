@@ -9,9 +9,9 @@ from pathlib import Path
 import re
 import time
 
-import knowledge
-import lemma_bank as bank
-import settings
+from shared import knowledge
+from shared import lemma_bank as bank
+from shared import settings
 from store import jobs as db
 
 

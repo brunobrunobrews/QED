@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 import time
 
-import knowledge
+from shared import knowledge
 from store import jobs as db
 
 PHASES = frozenset({"probe", "deepen", "frozen", "retired"})

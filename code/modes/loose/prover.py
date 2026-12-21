@@ -12,28 +12,28 @@ regulator retries with a lightweight 4-stage pipeline:
 
 from __future__ import annotations
 
-import prompt_text
-import agent_runner
-import loose_research
-import model_runner
-import safe_stop
+from shared import prompt_text
+from shared import agent_runner
+from modes.loose import research as loose_research
+from shared import model_runner
+from shared import safe_stop
 import json
 import os
 from pathlib import Path
 import time
 from typing import Any
 
-import board
-import hitl
-import ledger
-import proof_writeup
-import qed_tool
-import strategies
-import strategist_panel
-from model_runner import set_stage
-from proof_writeup import claude_opts_for_role
-import roles
-import settings
+from shared import board
+from shared import hitl
+from shared import ledger
+from shared import proof_writeup
+from shared import qed_tool
+from modes.tight import strategies
+from shared import strategist_panel
+from shared.model_runner import set_stage
+from shared.proof_writeup import claude_opts_for_role
+from shared import roles
+from shared import settings
 
 REPO_ROOT = str(prompt_text.ROOT.parent)
 LOOSE_SKILL_PATH = os.path.join(REPO_ROOT, "prompts", "loose", "loose_math.md")
@@ -321,7 +321,7 @@ async def _run_branch(
             )
             _persist_branch(**session, current_round=rnd)
             reply = (reply or "").strip()
-            import research_projects
+            from shared import research_projects
             if reply.startswith("qed-return:") and research_projects.is_research_child(output_dir):
                 summary = reply.removeprefix("qed-return:").strip()
                 if summary:
@@ -399,7 +399,7 @@ async def _run_branch(
             board.post(output_dir, f"verifier@{branch}", f"Loose Mode proof verified on round {rnd}.", type="event", parse_mentions=False)
             return reviewed
 
-        import research_landscape
+        from modes.tight import research_landscape
         research_landscape.review_evidence(output_dir, f"loose-{branch}-{rnd}", report_text, "key_prover", branch)
         await research_landscape.refresh(output_dir, config, tracker)
         _persist_branch(last_completed_round=rnd, pending_verification=None, verified=False)

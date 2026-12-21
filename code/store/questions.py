@@ -9,9 +9,9 @@ from pathlib import Path
 import re
 import time
 
-import board
-import knowledge
-import lemma_bank as bank
+from shared import board
+from shared import knowledge
+from shared import lemma_bank as bank
 from store import jobs as db
 from store import records as evidence
 from store import tracks as track_store

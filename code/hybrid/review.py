@@ -9,20 +9,20 @@ from pathlib import Path
 import re
 import tempfile
 
-import agent_runner
-import agent_workspace
-import knowledge
-import lemma_bank as bank
-import private_review
-import prompt_text
-import proof_writeup
-import roles
-import settings
+from shared import agent_runner
+from shared import agent_workspace
+from shared import knowledge
+from shared import lemma_bank as bank
+from shared import private_review
+from shared import prompt_text
+from shared import proof_writeup
+from shared import roles
+from shared import settings
 from store import jobs as db
 from store import map as research_map
 from store import records as evidence
-import strategist_panel
-import subprojects as sp
+from shared import strategist_panel
+from shared import subprojects as sp
 
 UNFOLLOWED = re.compile(r"^[ \t>*-]*CANNOT FOLLOW:.*$", re.M)
 

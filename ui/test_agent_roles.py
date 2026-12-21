@@ -3,15 +3,15 @@ import tempfile
 import unittest
 import server
 import projects
-import model_handoff
-from decomposition_prover import reports_pass
-from roles import apply_tier, seat
+from shared import model_handoff
+from modes.tight.prover import reports_pass
+from shared.roles import apply_tier, seat
 
 
 class AgentRoles(unittest.TestCase):
     def test_key_prover_inherits_strategist_and_keeps_overrides(self):
-        import roles
-        import seminar
+        from shared import roles
+        from shared import seminar
         cfg = self.cfg
         cfg["tiers"].update(strategist=dict(provider="codex", model="gpt-lead", reasoning_effort="high"),
                             architect=dict(provider="codex", model="gpt-plan", reasoning_effort="medium"))
@@ -40,7 +40,7 @@ class AgentRoles(unittest.TestCase):
         })
 
     def test_hybrid_pill_and_orchestrator_upgrade(self):
-        import roles
+        from shared import roles
         self.cfg["tiers"].pop("orchestrator")  # Before the tier split
         self.cfg["tiers"]["strategist"] = dict(provider="codex", model="gpt-6.3-astra", reasoning_effort="high")
         self.cfg["decomposition"]["models"]["strategist"] = dict(provider="codex", model="gpt-6.3-astra",
@@ -55,7 +55,7 @@ class AgentRoles(unittest.TestCase):
         self.assertEqual(seat(self.cfg, 1)["reasoning_effort"], "high")
 
     def test_chair_is_a_separate_model_from_panel_seats(self):
-        import roles
+        from shared import roles
         self.cfg["tiers"]["strategist"] = dict(provider="codex", model="gpt-6.3-astra", reasoning_effort="high")
         self.cfg["tiers"]["orchestrator"] = dict(self.cfg["tiers"]["strategist"], reasoning_effort="medium")
         projects.apply_quick(self.cfg, chair="GPT-6.3 Astra", chair_effort="persistent")

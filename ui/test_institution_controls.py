@@ -5,10 +5,10 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
-import board
-import hybrid_store as db
+from shared import board
+from store import jobs as db
 import server
-import subprojects
+from shared import subprojects
 
 
 class HybridControls(unittest.IsolatedAsyncioTestCase):
@@ -44,7 +44,7 @@ class HybridControls(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(server.hybrid_snapshot(self.out,self.cfg)["invitations"],[])
 
     async def test_director_can_open_a_discussion_before_start(self):
-        import hybrid_dispatch as dispatch
+        from hybrid import wakes as dispatch
         import institution_panel
         self.cfg["prover"]={"mode":"loose"}
         self.assertEqual((await self.send("direct",text="Who?",thread="discussion")).status_code,409)

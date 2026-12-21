@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import re
 
-import board
-import ledger
-import strategies
+from shared import board
+from shared import ledger
+from modes.tight import strategies
 from agents_panel import call_role
 
 # Not agents one can speak to.

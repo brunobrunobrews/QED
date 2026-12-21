@@ -10,14 +10,14 @@ from __future__ import annotations
 import contextlib
 from pathlib import Path
 
-import board
+from shared import board
 import projects
 import quota_brakes
 import run_watch
-import safe_stop
+from shared import safe_stop
 import subproject_manager
-import subprojects
-from model_runner import clear_usage_limit
+from shared import subprojects
+from shared.model_runner import clear_usage_limit
 
 
 def broadcast_wrap(path, group, *, cancelled=False):

@@ -1,16 +1,16 @@
 """A Orchestrator can propose one checkpoint change against a specific branch snapshot."""
-import prompt_text
+from shared import prompt_text
 import json
 import re
 import uuid
 from pathlib import Path
 
-import board
-import branches
-import settings
-import safe_stop
-import strategies
-import subprojects
+from shared import board
+from modes.tight import branches
+from shared import settings
+from shared import safe_stop
+from modes.tight import strategies
+from shared import subprojects
 
 BLOCK = re.compile(r"^```qed-strategy[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.M | re.S)
 DIRECT = re.compile(r"^\s*(?:@(?:strategist|orchestrator|chair)[, ]+\s*)?(?:please\s+)?"

@@ -1,12 +1,12 @@
 """Durable launch records shared by all Harness listeners."""
 from pathlib import Path
 
-import board
-import locks
-import settings
+from shared import board
+from shared import locks
+from shared import settings
 import projects
-import safe_stop
-import subprojects as sp
+from shared import safe_stop
+from shared import subprojects as sp
 
 
 def watch(root):
@@ -91,7 +91,7 @@ def inspect_launch(root, stop_tree, resume):
             return
         if ended == "stopped":
             try:
-                import interim_report
+                from shared import interim_report
                 interim_report.capture_old_runner(root, launch["started"])
             except (OSError, ValueError, TypeError) as exc:
                 print(f"Could not recover the legacy interim report for {root}: {exc}", flush=True)

@@ -35,9 +35,9 @@ from kernel.runtime import (
     run_dir,
     set_session,
 )
-from locks import replace_file
-import provider_sessions as sessions
-import safe_stop
+from shared.locks import replace_file
+from shared import provider_sessions as sessions
+from shared import safe_stop
 
 
 def _run_gemini_process(cmd, **options):
@@ -138,7 +138,7 @@ def run_gemini_cli(prompt: str, config: dict, working_dir=None, timeout=None, re
         try:
             for line in proc.stdout:
                 lines.append(line)
-                import flow_events
+                from shared import flow_events
                 flow_events.provider(line)
                 if on_session and not reported_sid and '"conversation_id"' in line:
                     try:

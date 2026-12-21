@@ -152,7 +152,7 @@ def decomp_root(output_dir: str) -> str:
 
 
 def attempt_dir(output_dir: str, n: int) -> str:
-    import attempt_store
+    from modes.tight import attempt_store
     return attempt_store.attempt_dir(output_dir, n)
 
 
@@ -189,7 +189,7 @@ _LAST_UPDATED_RE = re.compile(r"\*\*Last Updated:\*\*\s*(.+)")
 
 def parse_status_md(output_dir: str) -> dict:
     """The proof line's status (attempt_store.status) in the UI's field names."""
-    import attempt_store
+    from modes.tight import attempt_store
     s = attempt_store.status(output_dir)
     return {"state": s["state"], "attempt": s["attempt"], "revision": s["revision"], "proof": s["proof"],
             "last_updated": s["last_update"], "recent_activity": s["recent_activity"]}

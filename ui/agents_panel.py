@@ -11,19 +11,19 @@ from __future__ import annotations
 import html
 import math
 from pathlib import Path
-import subprojects
+from shared import subprojects
 import re
 import time
 
-import board
+from shared import board
 import graphs
-import ledger
+from shared import ledger
 import projects
-from decomposition_prover import role_of_call
-import roles
-import settings
-from model_runner import _board_handle_for_call
-from model_handoff import role_for
+from modes.tight.prover import role_of_call
+from shared import roles
+from shared import settings
+from shared.model_runner import _board_handle_for_call
+from shared.model_handoff import role_for
 
 # Role, name, what it does. The order is the order of the pipeline.
 ROLES = [
@@ -228,7 +228,7 @@ def agent_key(entry: dict, role: str) -> str:
     call = entry.get("call", "")
     # A scheduled Hybrid reading resumes the same Board address on every turn.
     if re.fullmatch(r"(?:turn|investigation|hybrid)_" + re.escape(handle) + r"_\d+", call):
-        import provider_sessions
+        from shared import provider_sessions
         if not provider_sessions.independent(handle):
             return handle
     if loose := re.match(r"(loose_prover_.+?)_r\d+$", call):

@@ -19,44 +19,44 @@ from starlette.responses import FileResponse, JSONResponse, Response
 
 import action_captions
 import agents_panel
-import assignment_directory
-import attempt_store
-import board
-import branches
-import chair_actions
-import chair_control
+from shared import assignment_directory
+from modes.tight import attempt_store
+from shared import board
+from modes.tight import branches
+from modes.tight import chair_actions
+from modes.tight import chair_control
 import constellation
-import decision_inbox
+from shared import decision_inbox
 import diff_view
-import family_chair
-import flow_events
+from shared import family_chair
+from shared import flow_events
 import graphs
 import guidance
-import hitl
-import hybrid_store
-import interim_report
-import knowledge
-import lemma_bank
-import live_mail
-import locks
+from shared import hitl
+from store import jobs as hybrid_store
+from shared import interim_report
+from shared import knowledge
+from shared import lemma_bank
+from shared import live_mail
+from shared import locks
 import methodologist
-import model_handoff
-import model_runner
-import private_review
-import prompt_text
+from shared import model_handoff
+from shared import model_runner
+from shared import private_review
+from shared import prompt_text
 import refutation_review
-import roles
+from shared import roles
 import run_control
 import run_watch
-import safe_stop
-import selection
-import settings
-import strategies
+from shared import safe_stop
+from modes.tight import selection
+from shared import settings
+from modes.tight import strategies
 import subproject_manager
-import subprojects
+from shared import subprojects
 import telemetry
 import tex
-from model_runner import USAGE_LIMIT_FILE, clear_usage_limit, redact_config
+from shared.model_runner import USAGE_LIMIT_FILE, clear_usage_limit, redact_config
 from process_manager import clear_completion_markers, get_resume_options
 from routes.progress_scan import parse_smoke_test_status, scan_progress
 from utils import DEFAULT_OUTPUT_ROOT, list_attempt_dirs, read_file, write_file
@@ -114,18 +114,18 @@ async def api_institution(request: Request) -> JSONResponse:
     try:
         async with _s()._launch_lock(out):
             if body.get("action")=="personal-listener":
-                import research_network as network
-                import hybrid_commands
+                from hybrid import events as network_events
+                from hybrid import commands as hybrid_commands
                 import uuid
                 verb,data=hybrid_commands.parse(str(body.get("command","")))
                 if verb not in ("listen","unlisten") or data.get("wake") or hybrid_store.read(out,"closure"):
                     raise ValueError("Only passive reminders in open projects are available.")
-                if verb=="listen" and data["args"][:1]==["claim"] and (len(data["args"])!=2 or not network.bank.get(out,data["args"][1])):
+                if verb=="listen" and data["args"][:1]==["claim"] and (len(data["args"])!=2 or not lemma_bank.get(out,data["args"][1])):
                     raise ValueError("Choose a local claim.")
-                item=await asyncio.to_thread(network.record,out,dict(target="human"),verb,data,"human/"+uuid.uuid4().hex)
+                item=await asyncio.to_thread(network_events.record,out,dict(target="human"),verb,data,"human/"+uuid.uuid4().hex)
                 return JSONResponse(item)
             if body.get("action")=="withdraw-acceptance":
-                import research_network
+                from hybrid import opening as research_network
                 if _s().projects.running(out) or research_network.acceptance(out)!="Acceptance under review":
                     raise ValueError("Only a disputed acceptance on a stopped project can be withdrawn.")
                 reason=str(body.get("reason") or "").strip()
@@ -137,8 +137,8 @@ async def api_institution(request: Request) -> JSONResponse:
                            context={"chair_dispatch":"withdraw/"+execution})
                 return JSONResponse({"ok":True})
             if body.get("action")=="network":
-                import research_network as network
-                import hybrid_commands
+                from hybrid import opening as network
+                from hybrid import commands as hybrid_commands
                 verb,d=hybrid_commands.parse(str(body.get("query") or "network"))
                 if verb not in network.QUERIES:
                     raise ValueError("Choose a read-only Research Map query.")
@@ -147,8 +147,8 @@ async def api_institution(request: Request) -> JSONResponse:
                 result=await asyncio.to_thread(network.query,out,verb,d["args"],d.get("exploratory",False),d.get("all-active-succeed",False))
                 return JSONResponse(result)
             if body.get("action")=="migrate-network":
-                import migrate_hybrid
-                import knowledge
+                from hybrid import migrate as migrate_hybrid
+                from shared import knowledge
                 if any(_s().projects.running(str(p)) for p in knowledge.family(out)):
                     raise ValueError("Stop the family before migrating.")
                 result=await asyncio.to_thread(migrate_hybrid.migrate,out,apply=body.get("apply") is True,
@@ -158,7 +158,7 @@ async def api_institution(request: Request) -> JSONResponse:
                 closure=hybrid_store.read(out,"closure")
                 if closure.get("state")!="complete":
                     raise ValueError("Only closed research can provide an accepted proof.")
-                import research_network
+                from hybrid import opening as research_network
                 if research_network.acceptance(out)!="Accepted":
                     raise ValueError("This proof has a changed prerequisite.")
                 previous=hybrid_store.job(out,closure["execution"])
@@ -167,7 +167,7 @@ async def api_institution(request: Request) -> JSONResponse:
                 question=str(body.get("text") or "").strip()
                 if not question or not proof or question==theorem:
                     raise ValueError("Supply a distinct generalization of the theorem.")
-                import subprojects as sp
+                from shared import subprojects as sp
                 if hybrid_store.read(out,"goal").get("digest")!=sp.lineage(out)[-1]:
                     raise ValueError("The original theorem has changed.")
                 child=_s().projects.create(question,cfg=cfg)
@@ -193,7 +193,7 @@ async def api_institution(request: Request) -> JSONResponse:
                     import uuid
                     hybrid_store.write(out,"personal/"+uuid.uuid4().hex,dict(text=text,created=time.time()))
                 else:
-                    import hybrid_actions
+                    from hybrid import actions as hybrid_actions
                     names=[*(body.get("to") or []),*board.tags(text)]
                     targets=hybrid_actions.targets(out,cfg,names)
                     opening=body.get("thread")=="discussion"
@@ -368,7 +368,7 @@ async def api_project_knowledge(request: Request) -> JSONResponse:
     items.sort(key=lambda item: ("/teacher-retrospective-" not in item["id"], "/teacher-child-" not in item["id"]))
     data = {"local": Path(out).resolve().name, "entries": items}
     if request.query_params.get("links") == "1":
-        import investigations
+        from modes.tight import investigations
         data["graph"] = await asyncio.to_thread(investigations.graph, out)
     return JSONResponse(data)
 
@@ -378,7 +378,7 @@ async def api_project_seminar_roster(request: Request) -> JSONResponse:
     out = _s()._resolve_project(request.query_params.get("id"))
     if not out:
         return JSONResponse({"error": "Project not found."}, status_code=404)
-    import seminar
+    from shared import seminar
     cfg = _s().projects.config(out)
     seats = await asyncio.to_thread(seminar.roster, out, cfg)
     return JSONResponse({"local": Path(out).resolve().name, "seats": seats})
@@ -397,7 +397,7 @@ async def api_project_subagents(request: Request) -> JSONResponse:
     out_dir = _s()._resolve_project(request.query_params.get("id"))
     if not out_dir:
         return JSONResponse({"error": "Project not found."}, status_code=404)
-    import subagents
+    from shared import subagents
     return JSONResponse({"subagents": subagents.records(out_dir)[:200]})
 
 
@@ -405,7 +405,7 @@ async def api_project_db(request: Request) -> JSONResponse:
     out_dir = _s()._resolve_project(request.query_params.get("id"))
     if not out_dir:
         return JSONResponse({"error": "Project not found."}, status_code=404)
-    import qed_tool
+    from shared import qed_tool
     table = request.query_params.get("table") or ""
     q = request.query_params.get("q") or ""
     try:

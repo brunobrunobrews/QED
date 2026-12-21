@@ -4,12 +4,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import board
-import chair_control
-import model_runner
+from shared import board
+from modes.tight import chair_control
+from shared import model_runner
 import projects
 import server
-import settings
+from shared import settings
 
 
 class ChairControlServer(unittest.TestCase):
@@ -41,7 +41,7 @@ class ChairControlServer(unittest.TestCase):
         saved = projects.config(self.root)
         self.assertEqual(saved["decomposition"]["max_decompositions"], 3)
         self.assertEqual(saved["decomposition"]["strategist"]["stagnation_after"], 5)
-        with patch("model_runner.run_id", return_value="run-1"):
+        with patch("shared.model_runner.run_id", return_value="run-1"):
             self.assertEqual(settings.plans(self.root, saved)["max_decompositions"], 3)
             self.assertEqual(settings.strategist(self.cfg, self.root)["stagnation_after"], 5)   # live, before relaunch
         self.assertEqual(chair_control.requested_round(self.root)["mode"], "REFRAME")

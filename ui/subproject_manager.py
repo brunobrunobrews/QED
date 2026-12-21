@@ -6,17 +6,17 @@ import time
 
 import yaml
 
-import board
-import branches
-import hitl
+from shared import board
+from modes.tight import branches
+from shared import hitl
 import projects
-import prompt_text
+from shared import prompt_text
 import run_watch
-import research_projects as rp
-import safe_stop
-import settings
-import strategies
-import subprojects as sp
+from shared import research_projects as rp
+from shared import safe_stop
+from shared import settings
+from modes.tight import strategies
+from shared import subprojects as sp
 
 
 def child_path(row):
@@ -472,7 +472,7 @@ def create_child(root, cfg, row):
     (child / "project.yaml").write_text(yaml.safe_dump({"name": name}, allow_unicode=True), "utf8")
     sp.write(child / "subproject_origin.json", {"parent": str(root), "request": row["id"],
                                                  "ancestors": sp.lineage(root)})
-    import hybrid_store
+    from store import jobs as hybrid_store
     hybrid_store.write(child,"exposure",dict(independent=bool(row.get("independent")),panel=row.get("panel","0")))
     folder = child / "human_help"
     (folder / "brief_files").mkdir(parents=True)
@@ -615,7 +615,7 @@ def _retry(root, row, retry):
     sid, extra = retry["strategy"], retry["extra"]
     if branches.current(child, "b1") != retry["attempt"]:
         raise ValueError("The child assignment changed.")
-    from decomposition_prover import detect_decomposition_resume
+    from modes.tight.prover import detect_decomposition_resume
     if detect_decomposition_resume(child, retry["attempt"])["resume_point"] == "give_up":
         strategies.close_active_attempt(child, retry["attempt"], "Operator requested another attempt")
     if strategies.assigned(child, retry["attempt"]) == sid and strategies.statuses(child)[sid]["status"] == "active":

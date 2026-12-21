@@ -20,7 +20,7 @@ can each take one strategy through the same ``assign`` call.
 
 from __future__ import annotations
 
-import prompt_text
+from shared import prompt_text
 import json
 import logging
 import os
@@ -30,9 +30,9 @@ from pathlib import Path
 
 import yaml
 
-import cross_pollination as exchange
+from modes.tight import cross_pollination as exchange
 
-from locks import FileLock, read_json, replace_file, windows_file_busy
+from shared.locks import FileLock, read_json, replace_file, windows_file_busy
 
 # failed = refuted by the judge; blocked = theorem-strength gap (reopenable);
 # exhausted = still judged viable but out of attempts.
@@ -166,7 +166,7 @@ def pending_round(out: str) -> tuple[str, int] | None:
     reviews = [r for r in st.get("runs", []) if r["mode"] in ("REFRAME", "EXPAND")]
     if st.get("versions", 0) <= len(reviews):
         return None
-    import branches
+    from modes.tight import branches
     reg = branches.registry(out)["branches"]
     heads = {b["attempts"][-1] for b in reg.values() if b.get("attempts")}
     if not reg:
@@ -349,7 +349,7 @@ def full_report(out, sid, summary, *, board_post=False):
 
 
 def transfer_candidates(out, allowance, fresh):
-    import subprojects
+    from shared import subprojects
     st = _load_status(out)
     if any(e.get("revisit") for e in st["strategies"].values()):
         return {}
@@ -470,7 +470,7 @@ def steering(out):
 
 def chair_source(out, head):
     """During a review the next attempt is empty. Only its own predecessor is eligible."""
-    import branches
+    from modes.tight import branches
     sid = assigned(out, head)
     if sid or not head:
         return sid
@@ -482,7 +482,7 @@ def chair_source(out, head):
 
 
 def route_cap(out, config):
-    import settings
+    from shared import settings
     if settings.research(config)["quota_only"]:
         return 0
     limit = settings.plans(out, config)["max_strategies_tried"]
@@ -495,10 +495,10 @@ def _chair_allowed(out, config, sid, target, chair):
     if chair.get("resume"):
         return target.get("status") == "paused" and target["attempts"][-1:] == [chair["resume"]]
     if chair.get("research"):
-        import settings
+        from shared import settings
         return settings.research(config)["quota_only"] and target.get("status", "untried") in ("untried", "viable")
     if chair.get("lightbulb"):
-        import lightbulb
+        from modes.tight import lightbulb
         gap = chair["lightbulb"]
         return (target.get("judgments") and target["judgments"][-1]["attempt"] == gap["gap_attempt"]
                 and (target.get("status") == "paused" or
@@ -518,8 +518,8 @@ def _chair_allowed(out, config, sid, target, chair):
 
 def steer(out, branch, sid, expected, *, extra=0, config=None, chair=None):
     """Reserve an explicit route. Only the runner moves its own branch cursor."""
-    import branches
-    import subprojects
+    from modes.tight import branches
+    from shared import subprojects
     abandon_only = chair and chair["action"] == "abandon" and not sid
     if not abandon_only and (not get(out, sid) or subprojects.holds(out, sid)):
         raise ValueError("Strategy missing or waiting on a delegation.")
@@ -558,7 +558,7 @@ def _grant(st, budget, extra):
 
 def _allow_more(entry, config, extra, used=None, out=None):
     """Grant ``extra`` plans on top of what the strategy may already use (never fewer)."""
-    import settings
+    from shared import settings
     base = settings.strategist(config, out)["attempts_per_strategy"]
     used = len(entry.get("attempts", [])) if used is None else used
     entry["manual_until"] = max(used, base, entry.get("manual_until", 0)) + extra
@@ -571,7 +571,7 @@ def settle(out, sid, attempt, verdict, config):
     plans than its allowance (``attempts_per_strategy``, or more when the operator
     granted extra plans). Returns None to keep it, else the status it was closed with.
     """
-    import settings
+    from shared import settings
     entry = statuses(out)[sid]
     allowance = max(settings.strategist(config, out)["attempts_per_strategy"], entry.get("manual_until", 0))
     if verdict in ("VIABLE", "UNKNOWN") and (
@@ -617,8 +617,8 @@ def grant_active(out, config, sid, extra):
 
 def apply_steering(out, branch, config):
     """Commit at a stage boundary, preserving the source assignment and proof files."""
-    import branches
-    import subprojects
+    from modes.tight import branches
+    from shared import subprojects
     if branch not in steering(out):
         return False
     with subprojects.lock(out):
@@ -641,7 +641,7 @@ def apply_steering(out, branch, config):
             if target.get("status") == "paused" and target.get("parked_branch") != branch:
                 invalid = True
             if chair:
-                import chair_actions
+                from modes.tight import chair_actions
                 old = chair_source(out, current)
                 invalid = (invalid or current != req["source"] or old != chair["previous"]
                            or (old and subprojects.holds(out, old))
@@ -656,7 +656,7 @@ def apply_steering(out, branch, config):
             del st["steering"][branch]
             if invalid:
                 _save_status(out, st)
-                import board
+                from shared import board
                 board.post(out, "orchestrator", f"Skipped stale or unavailable change on {branch}.",
                            to=["human", "strategist"], type="event", parse_mentions=False)
                 return False
@@ -703,7 +703,7 @@ def apply_steering(out, branch, config):
             _save_status(out, st)
         branches.set_status(out, branch, "running")
     render(out)
-    import board
+    from shared import board
     board.post(out, "orchestrator", f"{branch} switched to {sid or 'normal selection'} at attempt {attempt}. "
                "Prior work is preserved.", to=["human", "strategist", "decomposer"],
                type="event", parse_mentions=False)
@@ -714,7 +714,7 @@ def apply_steering(out, branch, config):
 
 def _productive(out, entry, attempt):
     """Reserve permanent automatic retirement for lines without surviving work."""
-    import attempt_store
+    from modes.tight import attempt_store
     if entry["status"] != "active" or entry["attempts"][-1:] != [attempt]:
         return False
     if any(exchange.concrete(j.get("strongest")) for j in entry.get("judgments", [])):
@@ -726,7 +726,7 @@ def _productive(out, entry, attempt):
 
 def parked_routes(out, branch):
     """A paused attempt belongs to its original branch, even before its first judgment."""
-    import subprojects
+    from shared import subprojects
     return {sid: entry for sid, entry in statuses(out).items()
             if entry["status"] == "paused" and entry.get("parked_branch") == branch
             and entry["attempts"] and not subprojects.holds(out, sid)}
@@ -814,7 +814,7 @@ def resume_delegated(out, sid, previous, attempt, request, *, parked=None):
 
 
 def reopen(out: str, sid: str, mechanism: str, *, prioritize=False) -> None:
-    import subprojects
+    from shared import subprojects
     if subprojects.holds(out, sid):
         if prioritize:
             raise ValueError("This strategy is waiting for its delegated result.")
@@ -871,7 +871,7 @@ def plan_budget(out, config):
     A reserved but unassigned attempt number does not consume a plan. Retain room
     for first attempts even after a live mode change, a revisit or a map expansion.
     """
-    import settings
+    from shared import settings
     limits = settings.plans(out or None, config)
     base, enabled = limits["max_decompositions"], limits["auto_plan_budget"]
     mode = settings.approval(out or None, config)["mode"]
@@ -924,7 +924,7 @@ def resume_coverage(out, config):
     """
     if not paused(out):
         return False
-    import hitl
+    from shared import hitl
     plans = plan_budget(out, config)
     if not (plans["active"] or plans.get("quota_only")) or not plans["fresh"] or hitl.active_gate(out):
         return False

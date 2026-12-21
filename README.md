@@ -73,14 +73,17 @@ From a terminal, `.\run_qed.ps1` runs `problem\problem.tex`. See
 
 ```text
 ui/           Starlette server (ui/server.py + ui/routes/*) and React 19 desktop app (ui/web/)
-code/hybrid/  Hybrid institution engine: turns, commands, actions, initiative, wakes, verification
-code/kernel/  Single model-call chokepoint: capability profiles, quota brakes, provider CLI runners
-code/store/   Pure on-disk state (zero model calls): jobs, records, questions, tracks, research map
-code/modes/   Isolated Tight and Loose mode runners
+code/         Three CLI entrypoints (pipeline.py, smoke_test.py, launch_guard.py) and six packages:
+  hybrid/     Hybrid institution engine: turns, commands, actions, initiative, wakes, review, paper reader
+  kernel/     Single model-call chokepoint: capability profiles, quota brakes, provider CLI runners
+  store/      Pure on-disk Hybrid state (zero model calls): jobs, records, questions, tracks, research map
+  shared/     Cross-mode runtime shared by Hybrid, Tight, Loose, and UI (Board, Bank, Knowledge, Settings, Workspace)
+  modes/      Isolated Tight and Loose mode runners (modes/tight/, modes/loose/)
+  tests/      Full backend and architecture DAG test suite (382 tests)
 prompts/      Five folders: hybrid/, roles/, tight/, loose/, shared/
 ```
 
-Layer boundaries and acyclicity are enforced automatically by `code/test_architecture_dag.py`.
+Layer boundaries, acyclicity, and a clean `code/` root are enforced automatically by `code/tests/test_architecture_dag.py`.
 
 ## Documentation
 

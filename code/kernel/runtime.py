@@ -19,15 +19,15 @@ import threading
 import time
 import uuid
 
-from locks import replace_file
-import prompt_text
-import provider_sessions as sessions
-import safe_stop
+from shared.locks import replace_file
+from shared import prompt_text
+from shared import provider_sessions as sessions
+from shared import safe_stop
 
 
 def _hook(name: str, fallback):
     """Honor test patches applied to the ``model_runner`` facade when loaded."""
-    mr = sys.modules.get("model_runner")
+    mr = sys.modules.get("shared.model_runner")
     return getattr(mr, name, fallback) if mr is not None else fallback
 
 
@@ -149,7 +149,7 @@ def branch() -> str:
 
 def _branch() -> str:
     # The orchestrator keeps the branch in a context variable; read it without importing it.
-    var = getattr(sys.modules.get("decomposition_prover"), "CURRENT_BRANCH", None)
+    var = getattr(sys.modules.get("modes.tight.prover"), "CURRENT_BRANCH", None)
     try:
         return var.get() or "" if var is not None else ""
     except LookupError:
@@ -198,7 +198,7 @@ async def heartbeat_loop(output_dir: str, every: float = 5.0, *, maintenance=Non
 
 
 def _call_started(provider: str, role_cfg: dict, call_name: str) -> int:
-    import agent_runner
+    from shared import agent_runner
     _HB["seq"] += 1
     k = _HB["seq"]
     _hook("_ACTIVE", _ACTIVE)[k] = {"activity": agent_runner.current_activity(), "call": call_name or provider, "provider": provider,
@@ -299,11 +299,11 @@ def _resume_text(prompt, saving, resume, prev):
         return prompt
     if resume:
         message = prompt_text.load("shared/resume#session")
-        from qed_mailbox import INBOX
-        if INBOX in prompt:
-            message += INBOX + prompt.rsplit(INBOX,1)[1]
+        inbox_marker = "\nThe live inbox is "
+        if inbox_marker in prompt:
+            message += inbox_marker + prompt.rsplit(inbox_marker, 1)[1]
         mailboxes = re.findall(r"\.qed-message-[0-9a-f]{32}\.md", prompt)
-        import live_mail
+        from shared import live_mail
         inbox = live_mail.CURRENT.get()
         if inbox and inbox.name in prompt:
             message += live_mail.guidance(inbox)
@@ -433,7 +433,7 @@ def _quota_retry_requested(root, token):
 
 async def wait_for_quota(provider: str, message: str, config: dict | None, waited: float, hb: int | None = None) -> bool:
     """Sleep until the limit resets (plus a margin). False: do not wait (stop the run instead)."""
-    import settings
+    from shared import settings
     s = settings.usage_limit(config)
     if s["on_limit"] != "wait":
         return False

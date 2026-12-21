@@ -12,29 +12,29 @@ import yaml
 
 import run_control
 import server
-import safe_stop
-import board
+from shared import safe_stop
+from shared import board
 import board_queue
 import launch_guard
-import branches
-import chair_actions
-import family_chair
-import roles
-import settings
-import decomposition_prover as dp
-import model_runner
+from modes.tight import branches
+from modes.tight import chair_actions
+from shared import family_chair
+from shared import roles
+from shared import settings
+from modes.tight import prover as dp
+from shared import model_runner
 import projects
 import refutation_review as review
-import strategies
+from modes.tight import strategies
 import subproject_manager as manager
-import subprojects as sp
+from shared import subprojects as sp
 
 
 class Delegation(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         # Isolate this scheduler test from separate private research calls.
-        self.enterContext(patch("knowledge.debrief", AsyncMock(return_value=None)))
-        self.enterContext(patch("research.checkpoint", AsyncMock(return_value=None)))
+        self.enterContext(patch("shared.knowledge.debrief", AsyncMock(return_value=None)))
+        self.enterContext(patch("modes.tight.research.checkpoint", AsyncMock(return_value=None)))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.enterContext(patch.object(projects, "ROOT", tmp.name))
@@ -659,7 +659,7 @@ class Delegation(unittest.IsolatedAsyncioTestCase):
         self.start.assert_called_once()
 
     async def test_nested_children_inherit_every_strategist_on_one_branch(self):
-        import strategist_panel
+        from shared import strategist_panel
         seats = [dict(provider="codex", model=f"model-{i}", reasoning_effort="high")
                  for i in range(1, 6)]
         self.cfg["decomposition"]["strategist"].update(count=5, models=seats)

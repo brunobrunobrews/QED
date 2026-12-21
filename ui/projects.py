@@ -212,7 +212,7 @@ def heartbeat(out: str, alive: bool | None = None) -> dict:
     """
     alive = running(out) if alive is None else alive
     try:
-        from locks import read_json
+        from shared.locks import read_json
         hb = read_json(os.path.join(out, "heartbeat.json"))
     except (OSError, ValueError):
         hb = None
@@ -277,7 +277,7 @@ def kill(out: str, *, expected_pid: int | None = None) -> None:
                 pass
     if expected_pid is not None and (_alive(expected_pid) or pid(out) != expected_pid):
         return
-    from model_runner import clear_usage_limit
+    from shared.model_runner import clear_usage_limit
     clear_usage_limit(out)
     try:
         os.remove(os.path.join(out, PID_FILE))
@@ -305,17 +305,17 @@ def usage_limit(out: str) -> dict | None:
 
 
 def status(out: str) -> str:
-    import hitl
-    import strategies
+    from shared import hitl
+    from modes.tight import strategies
     from utils import decomp_failed, is_pipeline_complete, proof_succeeded
     if running(out):
         note = usage_limit(out)
         if note and note.get("waiting"):
             return "Waiting for quota"
         if os.path.isdir(os.path.join(out, "subprojects")):
-            import branches
-            import safe_stop
-            import subprojects
+            from modes.tight import branches
+            from shared import safe_stop
+            from shared import subprojects
             occupied = {subprojects.slot(r) for r in subprojects.requests(out) if r["state"] == "started"}
             if occupied:
                 beat = heartbeat(out, alive=True)
@@ -421,7 +421,7 @@ def config(out: str) -> dict:
 
 def save_config(out: str, cfg: dict) -> None:
     import tempfile
-    from locks import replace_file
+    from shared.locks import replace_file
     with tempfile.NamedTemporaryFile("w", dir=out, encoding="utf-8", delete=False) as stream:
         yaml.safe_dump(cfg, stream, sort_keys=False, allow_unicode=True)
     replace_file(stream.name, config_path(out))
@@ -499,7 +499,7 @@ def provider_of(model: str) -> str | None:
 def efforts(provider: str, model: str = "", cfg: dict | None = None) -> tuple:
     """Effort choices the provider accepts (Gemini: thinking levels, shown in lower case)."""
     if provider == "codex":
-        from model_runner import codex_efforts
+        from shared.model_runner import codex_efforts
         return codex_efforts(model)
     if provider == "gemini":
         agy = os.path.basename(((cfg or {}).get("gemini") or {}).get("cli_path", "agy")).lower() in ("agy", "agy.exe")
@@ -529,7 +529,7 @@ def _effort_of(cfg: dict, tc: dict) -> str:
         v = tc.get("thinking_level") or (cfg.get("gemini") or {}).get("thinking_level", "")
         return str(v).lower() or "default"
     if prov == "codex":
-        from model_runner import codex_reasoning_effort
+        from shared.model_runner import codex_reasoning_effort
         return codex_reasoning_effort({**(cfg.get(prov) or {}), **tc})
     glob = (cfg.get(prov) or {}).get("reasoning_effort", "")
     return tc.get("reasoning_effort") or glob or "default"
@@ -623,7 +623,7 @@ def agent_settings(cfg, role, create=False):
 def with_orchestrator(cfg):
     """Split the old shared tier once, preserving a project's actual decision model."""
     tiers = cfg.setdefault("tiers", {})
-    import roles
+    from shared import roles
     key = agent_settings(cfg, "key_prover")
     if key or (cfg.get("loose") or {}).get("prover"):
         resolved = roles.raw(cfg, "key_prover")
@@ -669,7 +669,7 @@ def with_agent_roles(cfg):
 
 def agent_tier(cfg, role):
     if role == "key_prover":
-        import model_handoff
+        from shared import model_handoff
         return model_handoff.role_for(cfg, role)
     raw = agent_settings(cfg, role)
     if raw.get("tier"):
@@ -686,7 +686,7 @@ def agent_tier(cfg, role):
 def agent_config(cfg, role):
     raw = agent_settings(cfg, role)
     tier = agent_tier(cfg, role)
-    import roles
+    from shared import roles
     if role in roles.SPECIALISTS or role in ("methodologist", "key_prover"):
         return roles.agent(cfg, role)
     return {**((cfg.get("tiers") or {}).get(tier) or {}), **raw}
@@ -723,7 +723,7 @@ def _edit_agent(cfg, role, value, effort=False):
 
 def quick(cfg: dict) -> dict:
     """Per tier: provider, model label and effort; plus per-seat strategist overrides and branches."""
-    import settings  # code/ is on the path once the server or runner starts
+    from shared import settings  # code/ is on the path once the server or runner starts
     out = {}
     for t in (*ROLES, *AGENTS):
         tc = agent_config(cfg, t) if t in AGENTS else _role_cfg(cfg, t)
@@ -742,7 +742,7 @@ def quick(cfg: dict) -> dict:
         prov, model = _model_of(cfg, tc)
         out[k], out[f"{k}_provider"], out[f"{k}_model_id"] = _label(model), prov, model
         out[f"{k}_effort"] = _effort_of(cfg, tc)
-    import watcher_effort
+    from hybrid import wakes as watcher_effort
     out["watcher_efforts"] = {}
     for role in watcher_effort.ROLES:
         rule = watcher_effort.policy(cfg, role)
@@ -837,7 +837,7 @@ def apply_quick(
     picker label or a model id; the provider follows the model);
     ``<tier>_effort=`` its effort. The architect's also apply to the agents
     without a tier (single prover, verifiers). ``branches`` is the number of strategies attempted at once."""
-    import settings  # code/ is on the path once the server or runner starts
+    from shared import settings  # code/ is on the path once the server or runner starts
     with_orchestrator(cfg)
     if chips.pop("openai_profile",False) is True:
         import openai_profile
@@ -939,7 +939,7 @@ def apply_quick(
     if strategist_count is not None:
         cfg.setdefault("decomposition", {}).setdefault("strategist", {})["count"] = settings.clamp("strategists", strategist_count, 3)
     if "watcher_efforts" in chips:
-        import watcher_effort
+        from hybrid import wakes as watcher_effort
         changes = chips["watcher_efforts"]
         if not isinstance(changes, dict):
             raise ValueError("Invalid watcher effort choices.")

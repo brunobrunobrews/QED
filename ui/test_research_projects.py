@@ -8,14 +8,14 @@ from unittest.mock import patch, AsyncMock
 
 import server
 import projects
-import research_projects as rp
+from shared import research_projects as rp
 import subproject_manager as manager
-import subprojects as sp
-import dialogue
-import board
-import roles
-import loose_research
-import research_landscape as landscape
+from shared import subprojects as sp
+from shared import dialogue
+from shared import board
+from shared import roles
+from modes.loose import research as loose_research
+from modes.tight import research_landscape as landscape
 
 
 class Portfolio(unittest.IsolatedAsyncioTestCase):
@@ -31,7 +31,7 @@ class Portfolio(unittest.IsolatedAsyncioTestCase):
         self.data = dict(question="Every tree of order two has a leaf.",context="Used in induction.",
                          success="Proof or counterexample.",mode="loose",reason="Settle base case.")
         self.launched = []
-        self.enterContext(patch("research_projects.wait",AsyncMock(return_value={})))
+        self.enterContext(patch("shared.research_projects.wait",AsyncMock(return_value={})))
 
     def receipts(self):
         folder = Path(self.root, "research", "hybrid")
@@ -83,7 +83,7 @@ class Portfolio(unittest.IsolatedAsyncioTestCase):
         lead = dict(source=Path(child).name + "/note-1", target=Path(self.root).name + "/" + row["id"],
                     test="count edges", conditions="finite tree")
         memory = dict.fromkeys(("established", "provisional", "refuted", "open", "unused", "owners"), "see note")
-        with patch("private_review.ask", AsyncMock(side_effect=[memory, dict(leads=[
+        with patch("shared.private_review.ask", AsyncMock(side_effect=[memory, dict(leads=[
                 dict(lead, source="forged"), lead, lead])])) as ask:
             await asyncio.gather(*(rp.reconnect(self.root,self.cfg,None) for _ in range(2)))
             self.assertEqual(ask.await_count, 2)
@@ -93,8 +93,8 @@ class Portfolio(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.launched, [child])
 
     async def test_question_visibility_follows_reciprocal_links(self):
-        import knowledge
-        import investigations
+        from shared import knowledge
+        from modes.tight import investigations
         child = manager.promote_assignment(self.root, self.receipts())
         knowledge.save_note(child, "key_prover", dict(question="Can an isolated point occur?",
             conditions="finite trees", evidence="single vertex", why="base case"))
@@ -215,7 +215,7 @@ class Portfolio(unittest.IsolatedAsyncioTestCase):
         sp.write(Path(self.root, "research", "note-1.json"), dict(claim="Found a leaf."))
         reply = dict(leads=[dict(target=Path(self.root).name + "/" + row["id"], source=source,
                                  conditions="finite tree", test="Remove the leaf.")])
-        with patch("private_review.ask", AsyncMock(side_effect=[{}, reply])) as ask:
+        with patch("shared.private_review.ask", AsyncMock(side_effect=[{}, reply])) as ask:
             await rp.reconnect(self.root,self.cfg,None)
             await rp.reconnect(self.root,self.cfg,None)
             self.assertEqual(ask.await_count, 2)
@@ -224,13 +224,13 @@ class Portfolio(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved["connection"]["source"],source)
         self.assertFalse(self.launched)
         rp.record_transition(self.root,"loose","hybrid","Review existing calculations.")
-        with patch("private_review.ask",AsyncMock(return_value={"brief":"Check the failed base case."})) as ask:
+        with patch("shared.private_review.ask",AsyncMock(return_value={"brief":"Check the failed base case."})) as ask:
             await rp.teach_transition(self.root,self.cfg,None)
             await rp.teach_transition(self.root,self.cfg,None)
             self.assertEqual(ask.await_count,1)
 
     async def test_denied_funding_and_ancestor_guards(self):
-        with patch("family_chair.consult",AsyncMock(return_value={"action":"decline","reason":"Already done."})):
+        with patch("shared.family_chair.consult",AsyncMock(return_value={"action":"decline","reason":"Already done."})):
             result = await rp.commission(self.root,self.cfg,None,self.data,"loose/1")
         self.assertIn("withheld",result["error"])
         self.assertEqual(sp.requests(self.root)[0]["state"],"proposed")

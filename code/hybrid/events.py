@@ -2,11 +2,11 @@
 import time
 from datetime import datetime
 from pathlib import Path
-import board
+from shared import board
 from store import jobs as db
 from store import records as evidence
-import lemma_bank as bank
-import settings
+from shared import lemma_bank as bank
+from shared import settings
 
 
 def records(out):

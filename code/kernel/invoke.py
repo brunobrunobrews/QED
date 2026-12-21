@@ -71,7 +71,7 @@ def profile_for(
     options: dict | None = None,
 ) -> CapabilityProfile:
     """Resolve the non-bypassable capability profile for any model invocation."""
-    import provider_sessions as sessions
+    from shared import provider_sessions as sessions
 
     act = activity or {}
     handle = act.get("handle") or ""
@@ -203,8 +203,8 @@ async def invoke(
     project_dir: str | Path | None = None,
 ) -> str:
     """Single non-bypassable gateway for direct callers (UI Board chat, Methodologist, etc.)."""
-    import model_runner as mr
-    import safe_stop
+    from shared import model_runner as mr
+    from shared import safe_stop
 
     await safe_stop.checkpoint()
     opts = claude_opts if provider == "claude" and claude_opts else (config.get(provider) or {})

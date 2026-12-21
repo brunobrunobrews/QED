@@ -8,14 +8,14 @@ import json
 import os
 import uuid
 
-import board
-import live_mail
-import decision_inbox
-import locks
+from shared import board
+from shared import live_mail
+from shared import decision_inbox
+from shared import locks
 import projects
 import quota_brakes
 import subproject_manager
-import subprojects
+from shared import subprojects
 
 
 def _file(root):

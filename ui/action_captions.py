@@ -3,9 +3,9 @@ from collections import Counter
 import re
 
 import agents_panel
-import board
-import hybrid_commands
-import subprojects
+from shared import board
+from hybrid import commands as hybrid_commands
+from shared import subprojects
 
 WATCH = {"methodologist": "Research efficiency review", "teacher": "Knowledge synthesis", "connector": "Cross-route connections",
          "cartographer": "Dependency analysis", "extractor": "Evidence extraction",

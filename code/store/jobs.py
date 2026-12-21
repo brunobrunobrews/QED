@@ -11,12 +11,12 @@ from pathlib import Path
 import re
 import time
 
-import board
-import family_chair
-import knowledge
-from locks import FileLock
-import settings
-import subprojects as sp
+from shared import board
+from shared import family_chair
+from shared import knowledge
+from shared.locks import FileLock
+from shared import settings
+from shared import subprojects as sp
 
 FINAL = {"done", "cancelled", "rejected", "withdrawn", "failed"}
 GATED = {"investigation", "project", "seminar", "prove", "pipeline", "submit"}

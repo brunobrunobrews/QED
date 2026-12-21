@@ -6,22 +6,22 @@ import re
 import time
 from pathlib import Path
 
-import agent_workspace
-import board
-import dialogue
+from shared import agent_workspace
+from shared import board
+from shared import dialogue
 from hybrid import method_watch
-import family_chair
+from shared import family_chair
 from hybrid import commands as cmd
 from store import jobs as dispatch
 from store import jobs as db
 from store import questions as question_queue
 from store import tracks as track_store
-import knowledge
-import method_observations
+from shared import knowledge
+from shared import method_observations
 from hybrid import opening as network
 from hybrid import events as _events
-import settings
-import subprojects as sp
+from shared import settings
+from shared import subprojects as sp
 
 
 def targets(out,cfg,names, *, broadcast=True):
@@ -312,7 +312,7 @@ async def execute(out,cfg,row,verb,d,source):
             raise ValueError("Only the Orchestrator and Methodologist can request an anomaly stop.")
         if args or not body:
             raise ValueError("Put the anomaly, evidence and risk on lines below anomaly-stop.")
-        import safe_stop
+        from shared import safe_stop
         safe_stop.anomaly(out,actor,body,source)
         return dict(anomaly_stop=True),False
     if db.read(out,"sitting").get("mode","hybrid")!="hybrid" and verb in db.CONTROL|{"pipeline"}:
@@ -344,7 +344,7 @@ async def execute(out,cfg,row,verb,d,source):
     if verb in network.QUERIES:
         return network.query(out,verb,args,d.get("exploratory",False),d.get("all-active-succeed",False)),True
     if d.get("now") and verb in {"start","summon","prove"}|cmd.PRIVATE:
-        import family_capacity
+        from shared import family_capacity
         root=db.root(out)
         config=cfg if root==Path(out).resolve() else family_chair.config_for(root)
         slot=family_capacity.reserve(root/"research"/".capacity",settings.parallel(config)["max_concurrent_agents"])
@@ -430,7 +430,7 @@ async def execute(out,cfg,row,verb,d,source):
             raise ValueError("External literature lookup is unavailable during independent inquiry.")
         if row["role"] in ("strategist","teacher","methodologist") or row.get("watch"):
             raise ValueError("Only working researchers and literature_survey can fetch external papers.")
-        import paper_reader
+        from hybrid import paper_reader
         if not args:
             raise ValueError("Use paper search QUERY, paper arxiv:ID [--find TEXT|--offset N], or paper https://URL.")
         if args[0].lower()=="search":
@@ -511,7 +511,7 @@ async def execute(out,cfg,row,verb,d,source):
             if "human" in d["invited"] and not db.profile(out,cfg).get("available"):
                 raise ValueError("The human is unavailable for research.")
         if d.get("depends"):
-            import lemma_bank
+            from shared import lemma_bank
             d["prerequisites"]=[]
             for lid in d["depends"].split(","):
                 item=lemma_bank.get(out,lid.strip().upper())
@@ -527,7 +527,7 @@ async def execute(out,cfg,row,verb,d,source):
         if d.get("independent") and any(d.get(k) for k in ("thread","with","depends")):
             raise ValueError("Use a self-contained question and context for independent inquiry.")
     if verb=="submit" and d.get("depends"):
-        import lemma_bank
+        from shared import lemma_bank
         from store import records as hybrid_evidence
         deps = {}
         for ref in d["depends"].split(","):

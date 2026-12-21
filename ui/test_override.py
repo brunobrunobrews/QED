@@ -5,10 +5,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import server
-import branches
+from modes.tight import branches
 import projects
-import strategies
-from decomposition_prover import detect_decomposition_resume
+from modes.tight import strategies
+from modes.tight.prover import detect_decomposition_resume
 
 
 class OverrideTest(unittest.IsolatedAsyncioTestCase):
@@ -58,7 +58,7 @@ class OverrideTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(detect_decomposition_resume(self.root)["resume_point"], "decompose")
 
     async def test_old_server_override_on_runner_start(self):
-        from decomposition_prover import _recover_pending_override
+        from modes.tight.prover import _recover_pending_override
         self.failed("b1")
         for n in (2, 3):
             Path(self.root, "decomposition", f"attempt_{n}", "revision_1", "proof_1").mkdir(parents=True)

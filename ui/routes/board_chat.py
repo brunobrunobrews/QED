@@ -20,44 +20,44 @@ from starlette.responses import FileResponse, JSONResponse, Response
 
 import action_captions
 import agents_panel
-import assignment_directory
-import attempt_store
-import board
-import branches
-import chair_actions
-import chair_control
+from shared import assignment_directory
+from modes.tight import attempt_store
+from shared import board
+from modes.tight import branches
+from modes.tight import chair_actions
+from modes.tight import chair_control
 import constellation
-import decision_inbox
+from shared import decision_inbox
 import diff_view
-import family_chair
-import flow_events
+from shared import family_chair
+from shared import flow_events
 import graphs
 import guidance
-import hitl
-import hybrid_store
-import interim_report
-import knowledge
-import lemma_bank
-import live_mail
-import locks
+from shared import hitl
+from store import jobs as hybrid_store
+from shared import interim_report
+from shared import knowledge
+from shared import lemma_bank
+from shared import live_mail
+from shared import locks
 import methodologist
-import model_handoff
-import model_runner
-import private_review
-import prompt_text
+from shared import model_handoff
+from shared import model_runner
+from shared import private_review
+from shared import prompt_text
 import refutation_review
-import roles
+from shared import roles
 import run_control
 import run_watch
-import safe_stop
-import selection
-import settings
-import strategies
+from shared import safe_stop
+from modes.tight import selection
+from shared import settings
+from modes.tight import strategies
 import subproject_manager
-import subprojects
+from shared import subprojects
 import telemetry
 import tex
-from model_runner import USAGE_LIMIT_FILE, clear_usage_limit, redact_config
+from shared.model_runner import USAGE_LIMIT_FILE, clear_usage_limit, redact_config
 from process_manager import clear_completion_markers, get_resume_options
 from routes.progress_scan import parse_smoke_test_status, scan_progress
 from utils import DEFAULT_OUTPUT_ROOT, list_attempt_dirs, read_file, write_file
@@ -69,7 +69,7 @@ def _s():
 
 def _resolve_chat_role_cfg(cfg: dict, target: str, *, review=False) -> dict:
     """Resolve a board handle to a read-only, responsive model role config."""
-    import roles
+    from shared import roles
     target = roles.model_role(board.base_handle(target))
     tiers = cfg.get("tiers") or {}
     decomp_models = (cfg.get("decomposition") or {}).get("models") or {}
@@ -206,7 +206,7 @@ async def _perform_override_give_up(
         # Advance each terminal line, leaving unrelated checkpoints alone.
         registry = branches.registry(out_dir)["branches"]
         if registry:
-            from decomposition_prover import detect_decomposition_resume
+            from modes.tight.prover import detect_decomposition_resume
             names = branches.names(settings.parallel(cfg)["branches"])
             heads = sorted(
                 ((registry[name]["attempts"][-1], name) for name in names
@@ -286,8 +286,8 @@ async def _perform_override_give_up(
 
 async def _board_agent(out_dir, cfg, role, prompt, call_name):
     """Give Board replies research tools without joining the pipeline heartbeat."""
-    import agent_runner
-    import model_runner as mr
+    from shared import agent_runner
+    from shared import model_runner as mr
 
     async def answer(agent_role_cfg, prompt, call_name, instructions=None, **kwargs):
         import kernel
@@ -369,8 +369,8 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
     try:
         if reason := _s().quota_brakes.reason(out_dir):
             raise ValueError(reason)
-        import model_runner as mr
-        import dialogue
+        from shared import model_runner as mr
+        from shared import dialogue
         cfg = _s().projects.config(out_dir)
         conversation = dialogue.command(question_text)
         if conversation:
@@ -382,12 +382,12 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
                 return await mr.run_model_for_agent(**kwargs)
 
             if kind == "seminar":
-                import agent_runner
-                import research
+                from shared import agent_runner
+                from modes.tight import research
                 with agent_runner.use(participant):
                     agenda = research.session_plan(out_dir, cfg, f"human/{msg_id}")
                     if payload.get("agents"):
-                        import seminar
+                        from shared import seminar
                         agenda = seminar.select(out_dir, agenda, payload["agents"])
                     await research.hold_seminar(out_dir, cfg, None, payload["question"], agenda, f"human/{msg_id}")
                 return True
@@ -547,7 +547,7 @@ async def _send_board_message(root, tags, text, reply_to):
             if "network" in board.resolve_handles(tags) and len(board.resolve_handles(tags))>1:
                 raise ValueError("Address Messenger separately.")
             if "network" in board.resolve_handles(tags) or (hybrid_store.read(root,"sitting") and settings.research(_s().projects.config(root))["chair_led"]):
-                import hybrid_actions
+                from hybrid import actions as hybrid_actions
                 recipients=hybrid_actions.targets(root,_s().projects.config(root),tags)
                 msg=board.post(root,"human",text,to=recipients,type="question",
                                reply_to=reply_to,parse_mentions=False,context={"director":True,"request":True})

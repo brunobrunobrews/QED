@@ -1,5 +1,5 @@
 """Review explicit reports about the immediate parent. Never infer a verdict from prose."""
-import prompt_text
+from shared import prompt_text
 import asyncio
 import hashlib
 import json
@@ -8,10 +8,10 @@ import uuid
 
 import yaml
 
-import board
+from shared import board
 import projects
 import subproject_manager as manager
-import subprojects as sp
+from shared import subprojects as sp
 
 _tasks = {}
 

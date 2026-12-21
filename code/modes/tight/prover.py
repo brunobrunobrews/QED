@@ -16,17 +16,17 @@ Pipeline flow:
 This is the Stage 1 prover orchestrated by pipeline.py.
 """
 
-import prompt_text
+from shared import prompt_text
 import asyncio
-import live_branches
-import agent_runner
-import attempt_store
-import settings
-import roles
-import chair_actions
-import chair_control
-import safe_stop
-import subprojects
+from modes.tight import live_branches
+from shared import agent_runner
+from modes.tight import attempt_store
+from shared import settings
+from shared import roles
+from modes.tight import chair_actions
+from modes.tight import chair_control
+from shared import safe_stop
+from shared import subprojects
 import glob
 import json
 import os
@@ -36,24 +36,24 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import board
-import hitl
-import lemma_bank
-import private_review
-import pipeline_advice
-import knowledge
-import research
-import family_chair
-import lightbulb
-import cross_pollination as exchange
-import branches
+from shared import board
+from shared import hitl
+from shared import lemma_bank
+from shared import private_review
+from modes.tight import pipeline_advice
+from shared import knowledge
+from modes.tight import research
+from shared import family_chair
+from modes.tight import lightbulb
+from modes.tight import cross_pollination as exchange
+from modes.tight import branches
 import contextvars
-import ledger
-import selection
+from shared import ledger
+from modes.tight import selection
 import time
-import prechecks
-import strategies
-from model_runner import (ModelRunnerError, UsageLimitError, make_claude_options, redact_config,
+from modes.tight import prechecks
+from modes.tight import strategies
+from shared.model_runner import (ModelRunnerError, UsageLimitError, make_claude_options, redact_config,
                           resolve_agent_provider_config)
 
 
@@ -322,7 +322,7 @@ async def run_strategist(state, mode: str, problem_file: str, related_work_file:
                          prompts_dir: str, config: dict, claude_opts: dict,
                          decomp_logger=None, tracker=None) -> bool:
     """Only a validated result for this round can advance the portfolio."""
-    import strategist_panel
+    from shared import strategist_panel
     out = state.output_dir
     await safe_stop.checkpoint()
     if not strategies.pending_round(out) and await lightbulb.before_panel(
@@ -356,7 +356,7 @@ async def run_strategist(state, mode: str, problem_file: str, related_work_file:
 
 async def _collect_strategy_map(state, mode, tag, problem_file, related_work_file,
                                 prompts_dir, config, claude_opts, decomp_logger, tracker):
-    import strategist_panel
+    from shared import strategist_panel
     out = state.output_dir
     scfg = settings.strategist(config)
     role_cfg = roles.agent(config, "strategist")
@@ -2333,7 +2333,7 @@ def _join(*parts: str | None) -> str:
     return "\n\n".join(p for p in parts if p)
 
 
-from roles import escalation_override  # re-exported for Tight/caller compatibility
+from shared.roles import escalation_override  # re-exported for Tight/caller compatibility
 
 
 async def run_verification_cascade(
@@ -2995,7 +2995,7 @@ async def _run_line(
         detailed_report = read_file(os.path.join(proof_dir, "detailed_verification.md"))
         if not verification_feedback and (structural_report or detailed_report):
             verification_feedback = f"# Structural Verification\n\n{structural_report}\n\n---\n\n# Detailed Verification\n\n{detailed_report}"
-        import research_landscape
+        from modes.tight import research_landscape
         research_landscape.review_evidence(output_dir, lemma_bank.proof_tag(state.attempt, state.revision, state.proof),
                                            verification_feedback, "regulator", state.branch)
         # Infer which phase produced the failure: detailed if its report
@@ -3302,7 +3302,7 @@ async def _run_line(
 
             await check_switch()
             # === Step 6: Verification failed - consult regulator ===
-            import research_landscape
+            from modes.tight import research_landscape
             research_landscape.review_evidence(output_dir, lemma_bank.proof_tag(state.attempt, state.revision, state.proof),
                                                result["feedback"], "regulator", state.branch)
             if settings.research(config)["chair_led"]:

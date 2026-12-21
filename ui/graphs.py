@@ -19,9 +19,9 @@ import textwrap
 import yaml
 import tex
 
-import board
-import lemma_bank
-from decomposition_prover import parse_failing_steps, parse_report_verdict
+from shared import board
+from shared import lemma_bank
+from modes.tight.prover import parse_failing_steps, parse_report_verdict
 from utils import is_survey_complete, parse_status_md
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -244,8 +244,8 @@ def project_graph_dot(out_dir: str, steps: bool = True, untried: bool = True, ba
                       all_revisions: bool = False) -> str:
     """Whole project: the theorem, every strategy (cluster), each strategy's
     attempts (with branch) and their plans' steps, plus bank records."""
-    import branches
-    import strategies
+    from modes.tight import branches
+    from modes.tight import strategies
     smap = strategies.load_map(out_dir)
     stat = strategies.statuses(out_dir)
     avail = plans(out_dir)

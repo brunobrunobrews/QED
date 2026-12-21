@@ -1,29 +1,29 @@
 """Orchestrator allocation decisions for mapped Tight runs, at saved boundaries only."""
 from __future__ import annotations
 
-import prompt_text
+from shared import prompt_text
 import asyncio
 import json
 import os
 import secrets
 from pathlib import Path
 
-import agent_workspace
-import board
-import dialogue
-import interim_report
-import branches
-import chair_actions
-import seminar
-import cross_pollination
-import hitl
-import family_chair
-import knowledge
-import private_review
-import safe_stop
-import settings
-import strategies
-import subprojects as sp
+from shared import agent_workspace
+from shared import board
+from shared import dialogue
+from shared import interim_report
+from modes.tight import branches
+from modes.tight import chair_actions
+from shared import seminar
+from modes.tight import cross_pollination
+from shared import hitl
+from shared import family_chair
+from shared import knowledge
+from shared import private_review
+from shared import safe_stop
+from shared import settings
+from modes.tight import strategies
+from shared import subprojects as sp
 
 
 LEGACY_PANEL = (
@@ -86,7 +86,7 @@ def _opportunity(state, config, key, sid, previous, chance):
 
 
 def _stop(out, message, decision=None, recovery=None):
-    import model_runner
+    from shared import model_runner
     interim_report.announce(out, message, decision, recovery)
     if sp.origin(out):
         path = knowledge.folder(out) / "renewal.json"
@@ -104,7 +104,7 @@ def _needs_approval(out, config, gid):
 
 def _release(out, reason, *, report=False):
     """Only a completed stop can free the parent's slot. The UI imports the receipt."""
-    import model_runner
+    from shared import model_runner
     run = model_runner.run_id(out)
     root, chain = family_chair.authority(out)
     if not run or not chain or any(r["state"] in sp.WAITING for r in sp.requests(out)):
@@ -287,7 +287,7 @@ async def _experiment(state, config, tracker, assignment, previous, failure, age
                   notes=knowledge.notes(out, attempt),
                   evidence=knowledge.search(out,assignment["question"],limit=4))
     if assignment["kind"]=="residency":
-        import attempt_store
+        from modes.tight import attempt_store
         folder = Path(attempt_store.attempt_dir(out, attempt))
         saved = [p for p in folder.glob("revision_*/proof_*/*.md") if p.name in ("key_steps.md","proof.md")]
         if saved:
@@ -377,7 +377,7 @@ def review_task(chain, experiments=()):
 
 def orders(out):
     """Investigation order rules only when a proposal or an open question could be funded."""
-    import investigations
+    from modes.tight import investigations
     brief = knowledge.question_brief(out)
     if investigations.portfolio(out) or brief["unassigned"] or brief["still_open"]:
         return prompt_text.load("shared/investigations#orders")
@@ -495,8 +495,8 @@ async def checkpoint(state, config, tracker, *, previous=None, failure=None):
     kinds = _choices(state, config)
     if not previous:
         kinds = [kind for kind in kinds if kind in settings.RESEARCH_MODES]
-    import investigations
-    import research_projects as rp
+    from modes.tight import investigations
+    from shared import research_projects as rp
     if not record:
         investigations.reconcile(out)
         trigger = agenda = None

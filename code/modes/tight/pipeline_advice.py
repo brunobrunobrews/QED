@@ -4,15 +4,15 @@ from contextvars import ContextVar
 import json
 from pathlib import Path
 
-import board
-import branches
-import chair_control
-import knowledge
-import private_review
-import prompt_text
-import settings
-import strategies
-import subprojects as sp
+from shared import board
+from modes.tight import branches
+from modes.tight import chair_control
+from shared import knowledge
+from shared import private_review
+from shared import prompt_text
+from shared import settings
+from modes.tight import strategies
+from shared import subprojects as sp
 
 
 _handoff = ContextVar("tight_handoff", default=None)
@@ -40,7 +40,7 @@ def instructions(out, handle):
 
 
 def _head(out, attempt, *, details=False):
-    from decomposition_prover import detect_decomposition_resume
+    from modes.tight.prover import detect_decomposition_resume
     info = detect_decomposition_resume(str(out), attempt, include_history=False)
     a, r, p = info["attempt"], info["revision"], info["proof"]
     a, r, p = info.get("saved_cursor", (a, r, p))

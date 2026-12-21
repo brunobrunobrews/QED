@@ -50,7 +50,7 @@ if __name__ == "__main__":
 class MentionKinds(unittest.TestCase):
     def test_roles_agents_and_groups_are_told_apart(self):
         import tempfile
-        import board
+        from shared import board
         with tempfile.TemporaryDirectory() as out:
             board.post(out, "orchestrator", "Check STEP2", to=["key_prover_a1_r1_p1"])
             cfg = {"decomposition": {"strategist": {"enabled": True, "count": 3}}}

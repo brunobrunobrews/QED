@@ -1,30 +1,30 @@
 """Hybrid helpers the engine uses: the programme snapshot, single calls, independent readings and proof acceptance."""
-import prompt_text
+from shared import prompt_text
 import json
 from pathlib import Path
 import re
 import tempfile
 
-import agent_runner
-import assignment_directory
-import board
-import branches
-import dialogue
-import family_chair
-import investigations
-import research_projects as rp
-import knowledge
-import institution
-import lemma_bank
-import private_review
-import pipeline_advice
-import research_landscape
-import proof_writeup
-import roles
-import seminar
-import settings
-import strategies
-import subprojects as sp
+from shared import agent_runner
+from shared import assignment_directory
+from shared import board
+from modes.tight import branches
+from shared import dialogue
+from shared import family_chair
+from modes.tight import investigations
+from shared import research_projects as rp
+from shared import knowledge
+from modes.tight import institution
+from shared import lemma_bank
+from shared import private_review
+from modes.tight import pipeline_advice
+from modes.tight import research_landscape
+from shared import proof_writeup
+from shared import roles
+from shared import seminar
+from shared import settings
+from modes.tight import strategies
+from shared import subprojects as sp
 
 
 def unpack(text):

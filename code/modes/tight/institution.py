@@ -2,9 +2,9 @@
 from pathlib import Path
 import re
 
-import private_review
-import subprojects as sp
-import strategies
+from shared import private_review
+from shared import subprojects as sp
+from modes.tight import strategies
 
 
 def text(row, *fields):
@@ -13,7 +13,7 @@ def text(row, *fields):
 
 def decisions(root):
     """Derive the whole history from committed actions, including decisions outside the recent window."""
-    import knowledge
+    from shared import knowledge
     family = {p.name for p in knowledge.visible(root)}
     for file in sorted((root / "research" / "allocations").glob("*.json")):
         if file.is_symlink():
@@ -85,7 +85,7 @@ def enrich(data, key, note):
 
 def consolidate(out):
     """Local replay, no provider calls, journal edits or synthetic proof judgments."""
-    import knowledge
+    from shared import knowledge
     result = {}
     for root in knowledge.visible(out):
         directory = knowledge.folder(root)
@@ -114,7 +114,7 @@ def consolidate(out):
 
 def recall(out, query, limit=5, *, exclude=()):
     """Return concise decision context and stable IDs for complete evidence via the Teacher."""
-    import knowledge
+    from shared import knowledge
     docs = {}
     excluded = {f"{Path(out).name}/decision-{n}" for n in exclude}
     for root in knowledge.visible(out):
@@ -155,9 +155,9 @@ def nominations(answer, sources):
 
 async def verify(out, cfg, tracker, source):
     """One scoped check, using the same independent verifier as on-demand VERIFY."""
-    import knowledge
-    import lemma_bank as bank
-    import settings
+    from shared import knowledge
+    from shared import lemma_bank as bank
+    from shared import settings
     if not settings.bank(cfg)["enabled"] or not settings.bank(cfg)["independent_verify"]:
         return {"error":"Independent lemma verification is disabled."}
     root = Path(out).resolve()

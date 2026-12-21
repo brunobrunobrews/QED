@@ -2,13 +2,13 @@
 from pathlib import Path
 import re
 
-import board
-import hybrid_store as store
-import knowledge
+from shared import board
+from store import jobs as store
+from shared import knowledge
 import projects
-import settings
+from shared import settings
 from store import tracks as track_store
-import subprojects as sp
+from shared import subprojects as sp
 
 
 def stages(state, flow, running):

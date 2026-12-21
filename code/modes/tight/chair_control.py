@@ -10,13 +10,13 @@ Rounds and jumps are recorded in ``strategies/status.json`` and carried out by t
 running branch at its next checkpoint (or at the next Continue). Settings are
 applied by the server through the same path as the settings screen.
 """
-import prompt_text
+from shared import prompt_text
 import json
 import re
 import uuid
 
-import settings
-import strategies
+from shared import settings
+from modes.tight import strategies
 
 BLOCK = re.compile(r"^```qed-control[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.M | re.S)
 

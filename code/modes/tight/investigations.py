@@ -14,14 +14,14 @@ import re
 import time
 import uuid
 
-import board
-import locks
-import private_review
-import prompt_text
-import safe_stop
-import settings
-import strategies
-import subprojects as sp
+from shared import board
+from shared import locks
+from shared import private_review
+from shared import prompt_text
+from shared import safe_stop
+from shared import settings
+from modes.tight import strategies
+from shared import subprojects as sp
 
 CURRENT = ContextVar("investigation", default=None)
 FIELDS = ("claim", "assumptions", "test", "why", "success", "failure", "stop_if")
@@ -250,7 +250,7 @@ def _authorize(tasks, order, batch, available, routes):
 
 
 def decide(out, cfg, batch, orders):
-    import dialogue
+    from shared import dialogue
     if not isinstance(orders, list) or not orders:
         raise ValueError("Supply at least one investigation order.")
     available = dialogue.specialties(cfg, out)
@@ -265,7 +265,7 @@ def decide(out, cfg, batch, orders):
         for order in orders:
             origin = order.get("from_question") if isinstance(order, dict) else None
             if isinstance(order, dict) and "from_question" in order:
-                import knowledge
+                from shared import knowledge
                 if (order.get("op") != "authorize" or order.get("id") or not isinstance(origin, str)
                         or not any(key == origin for key, _, _ in knowledge.questions(out))):
                     raise ValueError("A new test must cite an existing question in the attached family.")
@@ -303,7 +303,7 @@ def _claim(out, batch, session):
 
 
 def _finish(out, row, answer, available, review_every=3):
-    from hybrid_chair import unpack
+    from modes.tight.hybrid_chair import unpack
     result = unpack(answer)
     report = _text(result, "report") or answer.strip()
     if not report:
@@ -361,11 +361,11 @@ def _finish(out, row, answer, available, review_every=3):
 
 async def run(out, cfg, tracker, batch, orders, branch=None):
     """Only invoked from an approved Orchestrator journal/checkpoint. No background workers."""
-    import dialogue
-    import hybrid_chair
-    import model_runner
-    import family_chair
-    import decomposition_prover as dp
+    from shared import dialogue
+    from modes.tight import hybrid_chair
+    from shared import model_runner
+    from shared import family_chair
+    from modes.tight import prover as dp
     from contextlib import nullcontext
     await safe_stop.checkpoint()
     authority = family_chair.authority(out)
@@ -389,7 +389,7 @@ async def run(out, cfg, tracker, batch, orders, branch=None):
         tasks = read(out)["tasks"]
         origins = {}
         if row.get("questions"):
-            import knowledge
+            from shared import knowledge
             origins = {key:note for key, note, _ in knowledge.questions(out) if key in row["questions"]}
         packet = dict(original_questions=origins, theorem=sp.read(Path(out,"problem.tex")), brief=board.brief(out),
                       assignment={k:v for k,v in row.items() if k not in ("lease", "history", "returns")},
@@ -546,7 +546,7 @@ def links(root):
 
 
 def graph(out):
-    import knowledge
+    from shared import knowledge
     projects = list(knowledge.visible(out))
     nodes, edges = {}, []
     for root in projects:

@@ -37,7 +37,7 @@ REPO_ROOT = os.path.dirname(SCRIPT_DIR)
 DEFAULT_CONFIG = os.path.join(REPO_ROOT, "config.yaml")
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "code"))
-from model_runner import (CLAUDE_MODEL, claude_cli_flags, claude_environment, claude_result_text,
+from shared.model_runner import (CLAUDE_MODEL, claude_cli_flags, claude_environment, claude_result_text,
                           make_claude_options, parse_codex_result, parse_gemini_result,
                           resolve_agent_provider_config, run_codex_cli, run_gemini_cli)
 
@@ -99,7 +99,7 @@ def merge_provider_section(config: dict, role_cfg: dict) -> tuple[str, dict]:
 # ---------------------------------------------------------------------------
 
 def load_prompt(path: str, **kwargs) -> str:
-    import prompt_text
+    from shared import prompt_text
     return prompt_text.file(path, **kwargs)
 
 
