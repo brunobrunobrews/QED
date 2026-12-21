@@ -73,10 +73,16 @@ def migrate(out, apply=True):
     return len(roster)
 
 
+def started(out, state):
+    """Whether research began. Reviewing the survey's own proof comes before the opening."""
+    reviewed = db.job(out, "I" + db.key("survey-proof")).get("number")
+    return bool(state.get("serial") or state.get("number", 0) > bool(reviewed))
+
+
 def opening(out, cfg):
     """Freeze all reading packets before scheduling. An existing run never gets a new panel."""
     state = db.read(out, "sitting")
-    if state.get("mode") != "hybrid" or state.get("serial") or state.get("number") or db.read(out, "migration"):
+    if state.get("mode") != "hybrid" or started(out, state) or db.read(out, "migration"):
         return
     spec = db.read(out, "opening")
     if not spec:

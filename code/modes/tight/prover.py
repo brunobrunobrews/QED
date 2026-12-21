@@ -17,6 +17,7 @@ This is the Stage 1 prover orchestrated by pipeline.py.
 """
 
 from shared import prompt_text
+from shared import proof_writeup
 import asyncio
 from modes.tight import live_branches
 from shared import agent_runner
@@ -448,6 +449,11 @@ async def run_strategy_judge(state, sid: str, attempt: int, problem_file: str, p
             plan_history_file=state.get_plan_history_file(attempt), attempt_dir=att_dir,
             regulator_file=decisions[-1] if decisions else "",
             previous_judgments=", ".join(earlier), output_file=out_file)
+        last = os.path.dirname(decisions[-1]) if decisions else ""
+        prompt = prompt_text.attach(
+            prompt, problem_file, strategies.map_file(out), state.get_plan_history_file(attempt), *earlier,
+            *([os.path.join(os.path.dirname(last), "decomposition.yaml"), *sorted(glob.glob(os.path.join(last, "*.md")))]
+              if last else []))
         if decomp_logger:
             decomp_logger.log_agent_call("strategy_judge", f"judge {sid} (attempt {attempt})",
                                          role_cfg["provider"], {"attempt": attempt})
@@ -2192,6 +2198,8 @@ async def run_structural_verification(
         output_dir=state.output_dir,
         additional_verify_rule_global_file=additional_verify_rule_global_file,
     )
+    cited = proof_writeup._build_bank_deps(state.output_dir, read_file(proof_file), os.path.join(proof_dir, "cited_lemmas.md"))
+    prompt = prompt_text.attach(prompt, problem_file, decomposition_file, proof_file, additional_verify_rule_global_file, cited)
 
     if decomp_logger:
         decomp_logger.log_agent_call(
@@ -2275,6 +2283,9 @@ async def run_detailed_verification(
         error_file=error_file,
         output_dir=state.output_dir,
     )
+    cited = proof_writeup._build_bank_deps(state.output_dir, read_file(proof_file), os.path.join(proof_dir, "cited_lemmas.md"))
+    prompt = prompt_text.attach(prompt, problem_file, decomposition_file, proof_file, structural_report_file,
+                                additional_verify_rule_global_file, os.path.join(proof_dir, "prover_response.md"), cited)
 
     if decomp_logger:
         decomp_logger.log_agent_call(

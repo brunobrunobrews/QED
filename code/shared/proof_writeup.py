@@ -135,6 +135,7 @@ async def run_independent_verifier(
         pitfalls_file=pitfalls if os.path.isfile(pitfalls) else "(none)",
         report_file=report_file,
     )
+    prompt = prompt_text.attach(prompt, problem_file, proof_file, verify_rules, pitfalls)
     opts = claude_opts_for_role(config, role_cfg, output_dir) if role_cfg.get("provider") == "claude" else claude_opts
     reply = await agent_runner.call(
         agent_role_cfg=role_cfg,

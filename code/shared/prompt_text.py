@@ -24,6 +24,18 @@ def file(path, **values) -> str:
     return fill(str(path), template, values)
 
 
+def attach(prompt: str, *paths) -> str:
+    """Add the text of the files a prompt names: independent reviewers have no tools to open them."""
+    parts = []
+    for path in dict.fromkeys(str(p) for p in paths if p):
+        if Path(path).is_file():
+            text = Path(path).read_text(encoding="utf-8-sig", errors="replace").strip()
+            if text:
+                parts.append(f"===== {path} =====\n{text}")
+    return prompt + ("\n\nThe named files follow in full, so you need no file access. Return the report as your reply.\n\n"
+                     + "\n\n".join(parts) if parts else "")
+
+
 def _stamp(path):
     stat = path.stat()
     return stat.st_mtime_ns, stat.st_size

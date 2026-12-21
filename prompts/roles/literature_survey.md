@@ -11,10 +11,10 @@ Which results, prior obstructions, techniques or limitations would change a Stra
 1. **Difficulty triage (`<<related_info_dir>>/difficulty_evaluation.md`).**
    - `Difficulty: Easy` means the problem admits a direct, elementary, completely self-contained proof that can be written cleanly in a single pass with high confidence. Anything else is `Difficulty: Hard`.
    - The triage briefly justifies the classification and notes the mathematical domain and key objects.
-   - An `Easy` problem also gets its complete rigorous proof in `<<proof_file>>`, and the survey ends there.
+   - A complete rigorous proof goes in `<<proof_file>>` whenever you have one, whatever the difficulty. It goes straight to the Blind Referee, so it must stand alone, and nothing partial belongs there. An `Easy` problem always gets one, and the survey ends there.
 
 2. **Related work (`<<related_info_dir>>/related_work.md`).**
-   - Proof strategies, and solutions to a `Hard` problem, are outside this survey.
+   - Proof strategies, and searching for a new solution to a `Hard` problem, are outside this survey.
    - Open primary sources via `paper search` / `paper arxiv:ID` or web tools whenever available. Tag every cited result explicitly as `[OPENED]` (with exact section/theorem number, verbatim hypotheses, and URL/arXiv ID) vs. `[UNVERIFIED LEAD]` (abstract-only or memory recall). Never present an unopened citation as verified.
    - Organize findings around: (a) **known obstructions and impossibility barriers** that constrain candidate bridges, (b) **exact published reductions/theorems** with verified hypotheses, and (c) **structurally distinct techniques** from adjacent literature.
 

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+from pathlib import Path
 
 import yaml
 
@@ -203,11 +204,7 @@ def is_summary_complete(output_dir: str) -> bool:
     """
     if file_nonempty(os.path.join(output_dir, "proof_effort_summary.md")):
         return True
-    if parse_difficulty(output_dir) == "easy" and file_nonempty(
-        os.path.join(output_dir, "proof.md")
-    ):
-        return True
-    return False
+    return parse_difficulty(output_dir) == "easy" and proof_succeeded(output_dir)
 
 
 def is_pipeline_complete(output_dir: str) -> bool:
@@ -231,6 +228,10 @@ def proof_succeeded(output_dir: str) -> bool:
     """True iff a verified ``proof.md`` was produced (Tight Mode, Loose Mode, or verified Easy path)."""
     if not file_nonempty(os.path.join(output_dir, "proof.md")):
         return False
+    from shared import subprojects
+    hybrid = Path(output_dir, "research", "hybrid")
+    if subprojects.read_object(hybrid / "sitting.json").get("mode") == "hybrid":
+        return subprojects.read_object(hybrid / "closure.json").get("state") == "complete"
     lst = _loose_state(output_dir)
     if lst is not None:
         if "verified" in lst:
@@ -249,7 +250,11 @@ def proof_succeeded(output_dir: str) -> bool:
         return False
     decomp_status_path = os.path.join(decomp_root(output_dir), "STATUS.md")
     if not os.path.exists(decomp_status_path):
-        # No decomposition stage: only treat as Easy short-circuit if difficulty is Easy.
+        # No decomposition stage: the survey's own proof, judged by its independent report.
+        report = os.path.join(output_dir, "related_info", "easy_verification.md")
+        if file_nonempty(report):
+            from shared.proof_writeup import parse_verdict
+            return parse_verdict(Path(report).read_text(encoding="utf-8", errors="replace"))
         return parse_difficulty(output_dir) == "easy"
     return parse_status_md(output_dir).get("state", "").upper() == "COMPLETED"
 

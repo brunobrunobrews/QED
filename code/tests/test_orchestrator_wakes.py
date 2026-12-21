@@ -134,6 +134,15 @@ class OrchestratorWakes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(last["to"], ["researcher_j1"])
         self.assertIn("Gap in step 2", last["text"])
 
+    async def test_no_pause_while_a_proof_is_in_review(self):
+        row = self.turn("asker", state="running")
+        pending = db.enqueue(self.out, "s", "submit", "researcher_j1", dict(proof="P"))
+        with self.assertRaisesRegex(ValueError, "Finish your turn"):
+            await actions.execute(self.out, self.cfg, row, *commands.parse("pause\nNothing can change."), "p1")
+        db.save(self.out, dict(pending, state="done"))
+        await actions.execute(self.out, self.cfg, row, *commands.parse("pause\nNothing can change."), "p2")
+        self.assertEqual(row["pause"], "Nothing can change.")
+
 
 if __name__ == "__main__":
     unittest.main()

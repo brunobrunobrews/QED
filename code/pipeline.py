@@ -598,8 +598,8 @@ async def run_literature_survey(
 
     # Required output depends on the difficulty the agent chose. Easy → the
     # agent must produce proof.md directly and may skip related_work.md;
-    # Medium/Hard → the agent must produce related_work.md and must not write
-    # proof.md (Stage 1 will).
+    # Medium/Hard → the agent must produce related_work.md. A complete proof in
+    # proof.md is reviewed either way.
     difficulty = _parse_difficulty(output_dir)
     if difficulty == "easy":
         primary_files = [
@@ -828,11 +828,11 @@ async def main():
             print()
 
             # -------------------------------------------------------
-            # Easy short-circuit (ALWAYS gated by independent verification)
+            # A complete proof from the survey goes straight to independent verification
             # -------------------------------------------------------
             proof_file = os.path.join(output_dir, "proof.md")
             easy_verified = False
-            if difficulty == "easy" and _file_nonempty(proof_file):
+            if _file_nonempty(proof_file) and not os.path.isdir(os.path.join(output_dir, "decomposition")):
                 from shared import proof_writeup
                 print("=" * 60)
                 print("EASY PATH: Survey agent produced proof directly — verifying independently")
@@ -907,7 +907,7 @@ async def main():
                 if _file_nonempty(str(path)):
                     result["literature"]=path.read_text(encoding="utf-8").strip()
                     break
-            if result["difficulty"]=="easy":
+            if _file_nonempty(os.path.join(output_dir,"proof.md")):
                 result["draft"]="proof.md is an unverified survey draft."
             return result
         finally:

@@ -409,7 +409,7 @@ async def execute(out,cfg,row,verb,d,source):
         if row["role"] not in cmd.SUBMITTERS and not row["role"].startswith("strategist_"):
             raise ValueError("Only Explorers or the Attention Allocator can submit a complete proof.")
         if any(r["kind"] == "submit" and r["state"] not in db.FINAL and r["origin"] != source for r in db.rows(out)):
-            raise ValueError("A proof submission is already in Blind Referee review. Wait for its verdict.")
+            raise ValueError("A proof submission is already in Blind Referee review. Finish your turn: its verdict wakes the Orchestrator.")
     elif verb in db.CONTROL and row["role"] != "strategist":
         raise ValueError("Only the Orchestrator can issue that decision.")
     if verb=="disposition":
@@ -547,6 +547,8 @@ async def execute(out,cfg,row,verb,d,source):
     if verb=="pause":
         if not body:
             raise ValueError("Explain why alternatives cannot change the evidence.")
+        if any(r["kind"] == "submit" and r["state"] not in db.FINAL for r in db.rows(out)):
+            raise ValueError("A proof is in Blind Referee review. Finish your turn without pausing: its verdict wakes you.")
         row["pause"]=body
         return "Pause",False
     if verb=="volunteer":
