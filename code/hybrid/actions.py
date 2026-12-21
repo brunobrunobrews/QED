@@ -14,6 +14,8 @@ import family_chair
 from hybrid import commands as cmd
 from store import jobs as dispatch
 from store import jobs as db
+from store import questions as question_queue
+from store import tracks as track_store
 import knowledge
 import method_observations
 from hybrid import opening as network
@@ -202,6 +204,107 @@ def acknowledge(out,row,i):
             dispatch.advance(out,r,"acknowledged")
 
 
+def _leading_reason(d) -> str:
+    """Extract a concise reason from why:, or leading prose before structured fields, or full body."""
+    if d.get("why"):
+        return str(d["why"]).strip()
+    body = str(d.get("body") or "").strip()
+    if not body:
+        return ""
+    m = cmd.FIELDS.search(body)
+    return body[: m.start()].strip() if m else body
+
+
+def _resolve_track(out, row, d) -> str:
+    """Resolve explicit --track / track: or auto-inherit from parent investigation unless marked fresh."""
+    explicit = d.get("track")
+    if explicit is not None and str(explicit).strip():
+        raw = str(explicit).strip().lower()
+        if raw in ("fresh", "new", "none", "unassigned"):
+            return ""
+        tid = track_store.clean_tid(explicit)
+        if not tid or not track_store.get(out, tid):
+            raise ValueError(f"Unknown track {explicit}. Use tracks to list active tracks or track: fresh.")
+        return tid
+    data = row.get("data") or {}
+    inherited = track_store.clean_tid(data.get("track"))
+    if inherited:
+        return inherited
+    sample = data.get("sample") or []
+    choices = row.get("choices") or {}
+    sample_tracks = {
+        track_store.clean_tid(item.get("track"))
+        for item in sample
+        if isinstance(item, dict)
+        and track_store.clean_tid(item.get("track"))
+        and (not choices or choices.get(item.get("key")) in ("take", "open", "resolved"))
+    }
+    return next(iter(sample_tracks)) if len(sample_tracks) == 1 else ""
+
+
+def _execute_track(out, cfg, row, d, source):
+    args = d["args"]
+    actor = row["target"]
+    role = row["role"]
+    if not args:
+        raise ValueError("Use track open, track bridge, track verdict, or track assign.")
+    sub = args[0].lower()
+    if sub == "open":
+        if role != "strategist":
+            raise ValueError("Only the Orchestrator can open a new track.")
+        return track_store.open_track(
+            out,
+            actor,
+            title=d.get("title", ""),
+            target=d.get("target", ""),
+            bridge=d.get("bridge", ""),
+            kill_condition=d.get("kill", ""),
+            cfg=cfg,
+            source=source,
+        )
+    if sub == "bridge":
+        if len(args) < 2:
+            raise ValueError("Use track bridge T1 <untested|plausible|verified|refuted> [REF...] or supply bridge:.")
+        tid = args[1]
+        status = args[2] if len(args) >= 3 and args[2].lower() in track_store.BRIDGE_STATUSES else ""
+        ref_start = 3 if status else 2
+        refs = list(args[ref_start:]) + ([d["refs"]] if d.get("refs") else [])
+        return track_store.update_bridge(
+            out,
+            actor,
+            role,
+            tid,
+            status=status,
+            refs=refs,
+            bridge_text=d.get("bridge", ""),
+            reason=_leading_reason(d),
+        )
+    if sub == "verdict":
+        if len(args) < 3:
+            raise ValueError("Use track verdict T1 <promote|refine|pivot|retire> [REF...] followed by reason.")
+        tid, action = args[1], args[2]
+        refs = list(args[3:]) + ([d["refs"]] if d.get("refs") else [])
+        return track_store.verdict(
+            out,
+            actor,
+            role,
+            tid,
+            action,
+            reason=_leading_reason(d),
+            refs=refs,
+            cfg=cfg,
+            new_title=d.get("title", ""),
+            new_target=d.get("target", ""),
+            new_bridge=d.get("bridge", ""),
+            new_kill=d.get("kill", ""),
+        )
+    if sub == "assign":
+        if len(args) != 3:
+            raise ValueError("Use track assign Q5 T1 (or track assign Q5 none).")
+        return question_queue.assign_track(out, actor, role, args[1], args[2])
+    raise ValueError("Unknown track subcommand. Use open, bridge, verdict, or assign.")
+
+
 async def execute(out,cfg,row,verb,d,source):
     args, body, actor = d["args"],d["body"],row["target"]
     if verb=="anomaly-stop":
@@ -216,15 +319,17 @@ async def execute(out,cfg,row,verb,d,source):
         raise ValueError("The selected pipeline or lead prover controls this project. Send advice on the Board.")
     if row["role"]=="strategist" and verb=="verify" and not row.get("guided"):
         raise ValueError("Researchers verify individual lemmas. Use submit for a complete proof or start investigation.")
+    if verb=="track":
+        return _execute_track(out, cfg, row, d, source), False
     if verb=="propose":
-        from store import questions as question_queue
         if not d.get("question"):
-            raise ValueError("propose requires question: (and optionally why: and depends:).")
+            raise ValueError("propose requires question: (and optionally why:, depends:, track:).")
         deps = [x.strip().upper() for x in str(d.get("depends") or "").split(",") if x.strip()]
+        tid = _resolve_track(out, row, d)
         entry = question_queue.add(out, actor, d["question"], why=d.get("why",""), depends=deps,
                                    conditions=d.get("conditions",""), evidence_text=d.get("evidence",""),
-                                   source=source)
-        return dict(id=entry["id"], key=entry["key"], status=entry["status"]), False
+                                   source=source, track=tid)
+        return dict(id=entry["id"], key=entry["key"], status=entry["status"], track=entry.get("track","")), False
     if verb in db.CONTROL and row["role"]!="strategist":
         raise ValueError("Only the Orchestrator can issue that decision.")
     if verb=="disposition":
@@ -320,6 +425,20 @@ async def execute(out,cfg,row,verb,d,source):
         raise ValueError("Shared workspace tools are unavailable during independent inquiry.")
     if verb in ("python","sql"):
         return await asyncio.to_thread(agent_workspace.compute,out,verb,body),True
+    if verb=="paper":
+        if knowledge.independent(out):
+            raise ValueError("External literature lookup is unavailable during independent inquiry.")
+        if row["role"] in ("strategist","teacher","methodologist") or row.get("watch"):
+            raise ValueError("Only working researchers and literature_survey can fetch external papers.")
+        import paper_reader
+        if not args:
+            raise ValueError("Use paper search QUERY, paper arxiv:ID [--find TEXT|--offset N], or paper https://URL.")
+        if args[0].lower()=="search":
+            query=" ".join(args[1:]).strip() or body
+            return await asyncio.to_thread(paper_reader.search_arxiv,query,limit=d.get("n",6)),True
+        return await asyncio.to_thread(
+            paper_reader.read_paper,out,args[0],find=str(d.get("find") or ""),offset=int(d.get("offset") or 0)
+        ),True
     if verb in cmd.RECORD:
         if verb=="observe":
             method_observations.record(out,actor,body,source)
@@ -335,13 +454,15 @@ async def execute(out,cfg,row,verb,d,source):
                 entry=knowledge.bank_entry(out,actor,d,cfg)
                 d["bank"]=entry and entry["id"]
             if verb=="finding" and (d.get("open_question") or d.get("question")):
-                from store import questions as question_queue
                 deps = [x.strip().upper() for x in str(d.get("depends") or "").split(",") if x.strip()]
+                tid = _resolve_track(out, row, d)
                 qrec = question_queue.add(out, actor, d.get("open_question") or d["question"],
                                           why=d.get("why") or d.get("next",""), depends=deps,
                                           conditions=d.get("conditions",""), evidence_text=d.get("evidence",""),
-                                          source=source)
+                                          source=source, track=tid)
                 d["question_id"] = qrec["id"]
+                if tid:
+                    d["track"] = tid
             page(out,row,d,source)
             if verb!="note":
                 knowledge.save_note(out,actor,d,address=actor,call=source)
@@ -421,6 +542,11 @@ async def execute(out,cfg,row,verb,d,source):
         raise ValueError("submit requires proof:.")
     address=""
     if verb=="investigation":
+        if d.get("track"):
+            tid = track_store.clean_tid(d["track"])
+            if not tid or not track_store.get(out, tid):
+                raise ValueError(f"Unknown track {d['track']}. Use tracks to inspect active tracks.")
+            d["track"] = tid
         recipients=targets(out,cfg,d.get("with",["researcher"]),broadcast=False)
         if len(recipients)!=1 or recipients[0] in ("human","strategist"):
             raise ValueError("Supply one available researcher. Use invite for the human.")

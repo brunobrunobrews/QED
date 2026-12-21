@@ -4,11 +4,13 @@ Layer 2 (hybrid): imports store/* and core review helpers only (zero Tight/Loose
 """
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 import re
 import tempfile
 
 import agent_runner
+import agent_workspace
 import knowledge
 import lemma_bank as bank
 import private_review
@@ -287,19 +289,40 @@ async def verify_claim(out, cfg, tracker, data):
     claim, proof = data.get("statement"), data.get("proof")
     if not claim or not proof:
         raise ValueError("verify needs statement: and proof: or a Bank ID.")
+    check_code = str(data.get("check") or "").strip()
+    check_res = None
+    evidence_text = proof
+    if check_code:
+        check_res = await asyncio.to_thread(agent_workspace.run_check, check_code)
+        if not check_res["ok"]:
+            return dict(
+                verdict="UNRESOLVED",
+                status="failed_check",
+                reason=f"Executable Python check failed before Referee review: {check_res['error']}",
+                check=check_res,
+            )
+        evidence_text = (
+            proof
+            + "\n\n---\n[HARNESS-EXECUTED PYTHON CHECK — PASSED IN ISOLATED SANDBOX]\n```python\n"
+            + check_code
+            + "\n```\nObserved output:\n"
+            + check_res["output"]
+            + "\n[Note to blind Referee: The Harness ran the script above in a clean isolated sandbox and it exited "
+            "with zero errors. Verify that the script faithfully encodes every hypothesis and conclusion of the claim.]"
+        )
     ids = [v.strip().upper() for v in data.get("depends", "").split(",") if v.strip()]
     before = {d: bank.get(out, d) for d in ids}
     if any(not v or v["status"] != "verified" or v["kind"] == "failed_approach" for v in before.values()):
         raise ValueError("Every prerequisite must be a verified Bank result.")
     deps = {k: v["statement"] for k, v in before.items()}
-    verdict, reason = await private_review.check_claim(out, cfg, tracker, claim, proof, deps)
+    verdict, reason = await private_review.check_claim(out, cfg, tracker, claim, evidence_text, deps)
     if any(before[k] != bank.get(out, k) for k in ids):
         return {"verdict": "UNRESOLVED", "reason": "Prerequisite changed during review."}
     item = bank.add(out, "detailed_verifier", claim, 0, 0, 0, scope="general", depends=ids)
     if item["statement"] != claim or item.get("depends") != ids:
         return {"verdict": "UNRESOLVED", "reason": "A similar record has different assumptions."}
     if item["status"] == "proposed":
-        bank.independent_result(out, item, verdict, reason, proof, deps)
+        bank.independent_result(out, item, verdict, reason, evidence_text, deps)
     elif verdict == "REFUTED" and item["status"] == "verified":
         with bank._lock(out):
             entries = bank.load(out)
@@ -309,19 +332,22 @@ async def verify_claim(out, cfg, tracker, data):
                     old.update(
                         status="refuted",
                         note=reason,
-                        independent=dict(evidence=proof, reason=reason, dependencies=deps),
+                        independent=dict(evidence=evidence_text, reason=reason, dependencies=deps),
                     )
                     bank._demote_dependents(entries, old["id"])
                     bank._save(out, entries)
                     break
     current = bank.get(out, item["id"])
-    return dict(
+    result = dict(
         bank_id=item["id"],
         revision=evidence.archive(out, current),
         status=current["status"],
         verdict=verdict,
         reason=reason,
     )
+    if check_res is not None:
+        result["check"] = check_res
+    return result
 
 
 async def private_check(out, cfg, tracker, n, kind, d, *, ask_fn=None, assemble_fn=None):

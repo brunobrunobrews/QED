@@ -7,6 +7,7 @@ import re
 import board
 import family_chair
 from store import jobs as db
+from store import tracks as track_store
 from hybrid import events as network_events
 import provider_sessions
 import settings
@@ -73,7 +74,7 @@ def catalogue(out,messages):
         qstatus = qrec.get("status", "open")
         add(qrec.get("source") or qrec["id"], qrec["question"], qrec.get("author") or "researcher",
             qrec.get("author") or "researcher", qrec.get("updated") or qrec.get("created"),
-            qid=qrec["id"], why=qrec.get("why"), conditions=qrec.get("conditions"),
+            qid=qrec["id"], track=qrec.get("track") or "", why=qrec.get("why"), conditions=qrec.get("conditions"),
             evidence=qrec.get("evidence"), depends=qrec.get("depends") or [],
             queue_status=qstatus, queue_ref=qrec.get("ref") or "", queue_reason=qrec.get("reason") or "",
             priority=qrec.get("priority") or 0,
@@ -320,7 +321,7 @@ def recommendation_context(out,cfg,role=None):
     # and retire subsumed leads directly, instead of only seeing the newest 4.
     cap = 40 if role=="teacher" else 8
     return dict(disposition_requests=pending[:10],
-                open_leads=[{k:q[k] for k in ("qid","source","key","question","depends","author") if q.get(k)}
+                open_leads=[{k:q[k] for k in ("qid","track","source","key","question","depends","author") if q.get(k)}
                             for q in leads[-cap:]],
                 idle_colleagues=[dict(address=r["address"],specialty=r.get("specialty"),
                                       previous=(r.get("question") or "")[:150])
@@ -400,13 +401,17 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
         return
     if eligible and free<=priority+len(eligible) and not rng.choice([True,False]):
         return
-    pool=list(available(catalogue(out,messages),jobs,network_events.records(out)))
+    track_store.check_checkpoints(out, cfg=cfg, jobs=jobs)
+    blocked_tracks = track_store.sampling_blocked_tracks(out, cfg=cfg, jobs=jobs)
+    pool=[q for q in available(catalogue(out,messages),jobs,network_events.records(out))
+          if not q.get("track") or q.get("track") not in blocked_tracks]
     challenges=[q for q in pool if "adversarial" in q["shortlist"] and "adversarial" not in q["declined"]]
     if (challenges and settings.research(cfg,out)["adversarial"]
             and not any(j["target"]=="adversarial" and j["state"] not in db.FINAL for j in jobs)):
         q=rng.choice(challenges)
         return db.enqueue(out,"challenge/"+q["edition"],"investigation","harness",
-            dict(sample=[q],question=q["question"],voluntary=True,challenge_lead=True),
+            dict(sample=[q],question=q["question"],voluntary=True,challenge_lead=True,
+                 **({"track": q["track"]} if q.get("track") else {})),
             target="adversarial",rank=4,gated=family_chair.human_review(out,cfg))
     # After two attempts keep the question visible to peers, without buying more blind calls.
     pool=[q for q in pool if len(q["attempts"])<2 or participant(out,cfg,jobs,[q],rng)]
@@ -423,8 +428,10 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
     identity=db.key(Path(out).name,"open-questions",sorted(
         (x["edition"],x["attempts"],x["declined"]) for x in choices))
     target=address or "researcher_j"+str(int(identity[:14],16)+1)
+    choice_tracks = {x.get("track") for x in choices if x.get("track")}
     data=dict(sample=choices,question=description(choices),
-              why="Independent exploration of public questions",voluntary=True)
+              why="Independent exploration of public questions",voluntary=True,
+              **({"track": next(iter(choice_tracks))} if len(choice_tracks) == 1 else {}))
     if not address:
         data["identity"]=identity
     return db.enqueue(out,"opportunities/"+identity,"investigation","harness",data,
@@ -469,9 +476,11 @@ def commission(j):
 
 
 def revalidate(out,job,messages):
-    """A question may have been closed, edited, or taken up while awaiting approval."""
+    """A question may have been closed, edited, blocked by a track gate, or taken up while awaiting approval."""
     jobs=[j for j in db.rows(out) if j["id"]!=job["id"]]
-    current={x["revision"] for x in available(catalogue(out,messages),jobs,network_events.records(out))}
+    blocked_tracks = track_store.sampling_blocked_tracks(out, jobs=jobs)
+    current={x["revision"] for x in available(catalogue(out,messages),jobs,network_events.records(out))
+             if not x.get("track") or x.get("track") not in blocked_tracks}
     original=job["data"]["sample"]
     remaining=[x for x in original if x["revision"] in current]
     if len(remaining)==len(original):

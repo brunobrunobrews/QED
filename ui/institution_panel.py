@@ -7,6 +7,7 @@ import hybrid_store as store
 import knowledge
 import projects
 import settings
+from store import tracks as track_store
 import subprojects as sp
 
 
@@ -121,6 +122,7 @@ def details(out, cfg):
     done = [r for r in work if r["state"] in store.FINAL]
     return dict(family=members, work=[r for r in work if r["state"] not in store.FINAL],
                 history=sorted(done, key=lambda r:r["finished"] or r["created"], reverse=True),
+                tracks=track_store.views(out, cfg=cfg, jobs=jobs),
                 account={k:account.get(k) for k in ("statement","stale","sources","created")} if account else None,
                 report=sp.read(report) if store.read(out,"closure").get("state")=="complete" else "",
                 pages=[dict(id=p["id"],seat=p["seat"],created=p["created"],revision=p["revision"])

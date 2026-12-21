@@ -121,6 +121,26 @@ def compute(out, kind, code, read_only=False):
         return f"{type(exc).__name__}: {exc}"[:MAX_RESULT]
 
 
+def run_check(code: str) -> dict:
+    """Execute a self-contained Python verification check in the isolated Monty sandbox.
+
+    Returns ``{"ok": True, "output": ..., "error": ""}`` on zero-exception completion,
+    or ``{"ok": False, "output": "", "error": ...}`` when an assertion or runtime error fails.
+    """
+    src = str(code or "").strip()
+    if not src:
+        return dict(ok=False, output="", error="Empty check script.")
+    if len(src) > 32000:
+        return dict(ok=False, output="", error="Check script too large (32000 characters maximum).")
+    try:
+        output = _python(src)
+        return dict(ok=True, output=output[:MAX_RESULT], error="")
+    except ImportError:
+        return dict(ok=False, output="", error="Isolated Python (Monty) is unavailable.")
+    except Exception as exc:
+        return dict(ok=False, output="", error=f"{type(exc).__name__}: {exc}"[:MAX_RESULT])
+
+
 async def _check_stop():
     # A tool request has already ended the provider turn. Do not start work after a stop.
     import safe_stop

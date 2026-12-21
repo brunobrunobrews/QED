@@ -20,6 +20,7 @@ import settings
 from store import jobs as db
 from store import questions as question_queue
 from store import records as evidence
+from store import tracks as track_store
 import subprojects as sp
 
 # Re-export pure store primitives so callers have one cohesive scheduling & evidence surface
@@ -356,6 +357,7 @@ def scan(out, cfg) -> None:
         db.write(out, name, dict(revision=stamp, status=item["status"]))
     if db.read(out, "sitting").get("mode", "hybrid") == "hybrid" and not db.read(out, "closure"):
         jobs_list = db.current_jobs(out, cfg)
+        track_store.check_checkpoints(out, cfg=cfg, jobs=jobs_list)
         delta = question_queue.curation_delta(out, cfg, messages=messages, jobs=jobs_list)
         teacher_busy = any(j["target"] == "teacher" and j["state"] not in db.FINAL for j in jobs_list)
         if delta["needs_curation"] and not teacher_busy:

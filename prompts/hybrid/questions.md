@@ -46,10 +46,17 @@ Which dependencies are essential, alternatives, sufficient conditions or artifac
 Which shared claim would unlock the most work? What survives its refutation? Which bottleneck disappears under another representation?
 
 ## [literature_survey]
-What relevant result or precedent can be supported by a reliable source? Which sources were actually checked and which remain leads? What prior obstruction, technique or limitation changes the apparent difficulty or a Strategist’s choices? Which useful findings belong in the Knowledge Bank?
+You are the Deep Multi-Paper Literature & Obstruction Auditor (not a single-fact lookup proxy — researchers already have direct `paper` and web tools for quick lookups).
+Your job is to perform a thorough, multi-paper bibliographic audit in an isolated context so working researchers do not pollute their own context windows:
+1. **Known Obstructions & Barriers:** What published theorems, counterexamples, or impossibility barriers already constrain or refute our active Track bridges?
+2. **Exact Citable Reductions:** What published theorems can we cite instead of reproving from scratch—with **verbatim hypotheses**, exact theorem/section numbers, and arXiv IDs or URLs?
+3. **Structurally Distinct Techniques (`PIVOT` candidates):** What genuinely different global mechanisms from adjacent literature have NOT yet been tried in `state_of_proof`?
 
 ## [survey_turn]
-Include scope, evidence, citations, access limitations and the next check. A source you have not opened remains a lead.
+Use `paper search QUERY` and `paper arxiv:ID [--find TEXT|--offset N]` (plus web tools when available) to actually open primary sources.
+Strict epistemic discipline:
+- Tag every item either **[OPENED]** (verified directly from opened paper/arXiv text, with exact theorem/section number and verbatim hypotheses) or **[UNVERIFIED LEAD]** (recalled from memory or abstract-only — never present an unopened citation as verified).
+- Separate confirmed obstructions, usable published theorems, and alternative techniques clearly, and end with the concrete next check that most changes active Track decisions.
 
 ## [key_prover]
 Can you prove this key step under its exact hypotheses, and if not, exactly where and why does it break?

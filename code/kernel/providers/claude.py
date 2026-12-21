@@ -38,7 +38,7 @@ CLAUDE_MODEL = "claude-fable-5-2"
 
 # --tools can re-enable code execution even in restricted mode. Intersect
 # with a fixed list at launch, including for saved runs and role overrides.
-DEFAULT_CLAUDE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch"]
+DEFAULT_CLAUDE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch"]
 
 
 def claude_cli_flags(options: dict) -> list[str]:

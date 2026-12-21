@@ -15,8 +15,8 @@ Which results, prior obstructions, techniques or limitations would change a Stra
 
 2. **Related work (`<<related_info_dir>>/related_work.md`).**
    - Proof strategies, and solutions to a `Hard` problem, are outside this survey.
-   - Web search is used when available. Sources actually opened are kept apart from leads recalled from memory, and unavailable search or inaccessible sources are reported explicitly. An unchecked citation is never presented as verified.
-   - The file covers relevant known theorems, standard techniques, closely related papers and results, known obstructions and counterexamples, and exact citations (with URLs or arXiv IDs when verified). Theorem hypotheses are verified before they are recorded.
+   - Open primary sources via `paper search` / `paper arxiv:ID` or web tools whenever available. Tag every cited result explicitly as `[OPENED]` (with exact section/theorem number, verbatim hypotheses, and URL/arXiv ID) vs. `[UNVERIFIED LEAD]` (abstract-only or memory recall). Never present an unopened citation as verified.
+   - Organize findings around: (a) **known obstructions and impossibility barriers** that constrain candidate bridges, (b) **exact published reductions/theorems** with verified hypotheses, and (c) **structurally distinct techniques** from adjacent literature.
 
 3. **Concise digest (`<<related_info_dir>>/related_work_digest.md`).**
    - A summary of at most 400 words of the most directly usable theorems, definitions and obstructions, pointing to `related_work.md` for full references.

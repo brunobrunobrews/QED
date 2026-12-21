@@ -22,6 +22,45 @@ interface AdvisoryLink {
   why?: string;
 }
 
+interface TrackContract {
+  id: string;
+  title: string;
+  target: string;
+  bridge: string;
+  bridge_status: string;
+  bridge_refs?: string[];
+  bridge_note?: string;
+  kill_condition: string;
+  kill_reason?: string;
+  kill_refs?: string[];
+  superseded_by?: string;
+  phase: string;
+  used_cycle: number;
+  used_total: number;
+  budget: number;
+  stall_count: number;
+  max_stalls: number;
+  over_budget: boolean;
+  sampling_blocked: boolean;
+  block_reason?: string;
+  open_questions: number;
+}
+
+function trackPhaseClass(phase: string, overBudget: boolean): string {
+  if (phase === 'frozen') return 'bad';
+  if (phase === 'retired') return '';
+  if (overBudget) return 'warn';
+  if (phase === 'deepen') return 'ok';
+  return 'accent';
+}
+
+function bridgeStatusClass(status: string): string {
+  if (status === 'verified') return 'ok';
+  if (status === 'plausible') return 'accent';
+  if (status === 'refuted') return 'bad';
+  return 'warn';
+}
+
 /** Extract a concise plain-English headline from a mathematical claim statement so lemma IDs are never opaque. */
 function headlineOf(text: string): string {
   const cleaned = (text || '')
@@ -155,6 +194,9 @@ export function ResearchMap({ project }: { project: any }) {
   const links: AdvisoryLink[] = map?.links ?? [];
   const roster: any[] = map?.roster ?? [];
   const work: any[] = map?.work ?? [];
+  const tracks: TrackContract[] = Array.isArray(map?.tracks) ? map.tracks : [];
+  const activeTracks = useMemo(() => tracks.filter((t) => t.phase !== 'retired'), [tracks]);
+  const retiredTracks = useMemo(() => tracks.filter((t) => t.phase === 'retired'), [tracks]);
 
   // Count how many claims / advisory links rely on each claim (measures centrality / bottleneck weight)
   const dependentCount = useMemo(() => {
@@ -309,7 +351,7 @@ export function ResearchMap({ project }: { project: any }) {
 
   const changed = useMemo(() => {
     if (!frame || !compare || !map || !live) return [];
-    return ['claims', 'arguments', 'work', 'roster', 'links'].flatMap((k) => {
+    return ['tracks', 'claims', 'arguments', 'work', 'roster', 'links'].flatMap((k) => {
       const idx = (data: any) =>
         new Map(
           Object.values(data?.[k] ?? {}).map((x: any) => [
@@ -368,6 +410,12 @@ export function ResearchMap({ project }: { project: any }) {
                   </div>
 
                   <div className="rm-stats">
+                    {tracks.length > 0 && (
+                      <div className="rm-stat">
+                        <b style={{ color: 'var(--accent-text)' }}>{activeTracks.length}</b>
+                        <span>active tracks</span>
+                      </div>
+                    )}
                     <div className="rm-stat">
                       <b style={{ color: 'var(--ok)' }}>{counts.verified + simulated.size}</b>
                       <span>{simulated.size ? `verified (+${simulated.size} sim)` : 'verified'}</span>
@@ -564,6 +612,126 @@ export function ResearchMap({ project }: { project: any }) {
                   </motion.div>
                 )}
               </AnimatePresence>
+
+              {/* Section 0: Track Contracts & Bridge Status */}
+              {tracks.length > 0 && (
+                <div>
+                  <div className="rm-section-head">
+                    <div>
+                      <div className="rm-kicker">Anti-Fixation Contracts</div>
+                      <h3>Active Proof Tracks ({activeTracks.length})</h3>
+                    </div>
+                  </div>
+                  {activeTracks.length > 0 && (
+                    <div className="rm-cards">
+                      {activeTracks.map((t) => {
+                        const pct = t.budget > 0 ? Math.min(100, Math.round((t.used_cycle / t.budget) * 100)) : 0;
+                        return (
+                          <article
+                            key={t.id}
+                            className={`rm-card${t.phase === 'frozen' ? ' refuted' : t.over_budget ? ' rm-card-warn' : ''}`}
+                          >
+                            <div className="rm-card-top">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                <strong className="mono" style={{ color: 'var(--accent-text)', fontSize: '0.86rem' }}>
+                                  {t.id}
+                                </strong>
+                                <span className={`rm-pill ${trackPhaseClass(t.phase, t.over_budget)}`}>
+                                  {t.phase === 'frozen'
+                                    ? 'frozen'
+                                    : t.over_budget
+                                      ? `${t.phase} · checkpoint`
+                                      : t.phase}
+                                </span>
+                                <span className={`rm-pill ${bridgeStatusClass(t.bridge_status)}`}>
+                                  bridge: {t.bridge_status}
+                                </span>
+                                {t.stall_count > 0 && (
+                                  <span className="rm-pill warn">
+                                    stalls {t.stall_count}/{t.max_stalls}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                                {t.budget > 0 ? `${t.used_cycle}/${t.budget} cycle` : 'paused'} · {t.open_questions} Qs
+                              </span>
+                            </div>
+
+                            <div className="rm-card-title">{t.title}</div>
+
+                            {t.budget > 0 && (
+                              <div className="rm-track-bar" aria-label={`Cycle budget ${t.used_cycle} of ${t.budget}`}>
+                                <div
+                                  className={`rm-track-fill${t.over_budget ? ' warn' : ''}`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            )}
+
+                            <div className="rm-card-body">
+                              <p>
+                                <strong>Target:</strong> <MathText text={t.target} />
+                              </p>
+                              <p style={{ marginTop: '0.32rem' }}>
+                                <strong>Bridge ⇒ Theorem:</strong> <MathText text={t.bridge} />
+                              </p>
+                            </div>
+
+                            {t.bridge_note && (
+                              <div className="rm-why">
+                                <strong>Bridge note:</strong> <MathText text={t.bridge_note} />
+                              </div>
+                            )}
+
+                            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                              <strong>Kill condition:</strong> <MathText text={t.kill_condition} />
+                            </div>
+
+                            {(t.bridge_refs?.length ?? 0) > 0 && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: 'auto', paddingTop: '0.2rem' }}>
+                                {t.bridge_refs!.map((ref) => {
+                                  const claim = byId.get(ref);
+                                  return claim ? (
+                                    <button
+                                      key={ref}
+                                      type="button"
+                                      className="rm-chip"
+                                      style={{ height: '1.58rem', fontSize: '0.72rem' }}
+                                      onClick={() => setInspectedId(ref)}
+                                      title={headlineOf(claim.text)}
+                                    >
+                                      <span className={`rm-dot ${dotClass(claim.status)}`} />
+                                      <span className="mono">{ref}</span>
+                                    </button>
+                                  ) : (
+                                    <span key={ref} className="rm-pill">{ref}</span>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {retiredTracks.length > 0 && (
+                    <details className="rm-graveyard">
+                      <summary>Retired Tracks / Graveyard ({retiredTracks.length})</summary>
+                      <div className="rm-spine" style={{ marginTop: '0.45rem' }}>
+                        {retiredTracks.map((t) => (
+                          <div key={t.id} className="rm-why" style={{ marginBlock: '0.15rem' }}>
+                            <strong className="mono">{t.id}</strong> · <strong>{t.title}</strong> —{' '}
+                            {t.kill_reason || t.bridge_note || 'Retired'}
+                            {t.kill_refs?.length ? ` (${t.kill_refs.join(', ')})` : ''}
+                            {t.superseded_by ? ` → pivoted to ${t.superseded_by}` : ''}
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </div>
+              )}
 
               {/* Section 1: Open Bottlenecks & Proposed Claims */}
               {openBottlenecks.length > 0 && (

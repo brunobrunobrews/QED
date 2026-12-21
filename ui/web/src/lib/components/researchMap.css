@@ -195,6 +195,36 @@
 }
 .rm-card.sim { border-color: var(--ok-border); }
 .rm-card.refuted { border-color: var(--bad-border); }
+.rm-card.rm-card-warn { border-color: var(--warn-border); }
+
+.rm-track-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.rm-track-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-text);
+  transition: width 220ms ease-out;
+}
+.rm-track-fill.warn { background: var(--warn); }
+
+.rm-graveyard {
+  margin-top: 0.65rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.68rem;
+  background: var(--bg);
+  padding: 0.55rem 0.85rem;
+}
+.rm-graveyard summary {
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
 
 .rm-card-top {
   display: flex;

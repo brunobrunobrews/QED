@@ -46,7 +46,7 @@ WORKING = (
 NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SENDS = {
     "thread", "start", "propose", "volunteer", "ask", "invite", "post", "reply",
-    "ack", "note", "finding", "observe", "checkpoint", "python", "sql", "milestone",
+    "ack", "note", "finding", "observe", "checkpoint", "python", "sql", "paper", "milestone",
 }
 RECORDS = {"finding", "checkpoint", "observe", "start"}
 PROPOSAL = {

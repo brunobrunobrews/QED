@@ -18,7 +18,7 @@ class AgentSandboxTests(unittest.TestCase):
             self.assertLess(cmd.index("--"), cmd.index("prompt"))
 
     def test_claude_cannot_restore_code_tools(self):
-        for requested, allowed in [([], ""), (["Bash", "Read", "PowerShell", "WebFetch"], "Read")]:
+        for requested, allowed in [([], ""), (["Bash", "Read", "PowerShell", "WebFetch"], "Read,WebFetch")]:
             cmd = runner.claude_cli_flags(dict(isolate=False, tools=requested,
                                                permission_mode="bypassPermissions"))
             self.assertIn("--restricted", cmd)

@@ -25,13 +25,14 @@ import seminar
 import settings
 from store import jobs as db
 from store import questions as question_queue
+from store import tracks as track_store
 import subprojects as sp
 
 BLOCK = db.BLOCK
 FIELDS = re.compile(
-    r"^(question|open_question|statement|proof|context|focus|resume|why|success|stop_if|conditions|"
+    r"^(question|open_question|statement|proof|check|context|focus|resume|why|success|stop_if|conditions|"
     r"evidence|next|artifacts|obstruction|resume_when|claim|agenda|topic|sketch|facts|signal|"
-    r"established|test|failure|specialty):[ \t]*",
+    r"established|test|failure|specialty|title|target|bridge|kill|track):[ \t]*",
     re.M,
 )
 FLAGS = {
@@ -40,10 +41,11 @@ FLAGS = {
 }
 OPTIONS = {
     "confidence", "objective", "replaces", "panel", "n", "seat", "depends", "refs",
-    "await", "mode", "thread", "note", "with", "draft", "kind", "scope", "step",
+    "await", "mode", "thread", "note", "with", "draft", "kind", "scope", "step", "track",
+    "find", "offset",
 }
 READS = network.QUERIES | {
-    "questions", "mail", "context", "help", "who", "knowledge", "graph", "projects", "history", "board", "status",
+    "questions", "tracks", "mail", "context", "help", "who", "knowledge", "graph", "projects", "history", "board", "status",
 }
 PRIVATE = db.PRIVATE
 RECORD = {"finding", "note", "checkpoint", "observe"}
@@ -55,7 +57,7 @@ VERBS = (
     | RECORD
     | PUBLIC
     | db.CONTROL
-    | {"start", "propose", "volunteer", "park", "resume", "python", "sql", "pipeline", "prove", "milestone", "anomaly-stop"}
+    | {"start", "propose", "track", "paper", "volunteer", "park", "resume", "python", "sql", "pipeline", "prove", "milestone", "anomaly-stop"}
 )
 
 
@@ -80,7 +82,7 @@ def parse(text):
                 value = [value]
                 while words and not words[0].startswith("--"):
                     value.append(words.pop(0))
-            opts[name] = int(value) if name in ("n", "seat") else value
+            opts[name] = int(value) if name in ("n", "seat", "offset") else value
         else:
             raise ValueError("Unknown option or missing value: " + token)
     fields = {}
@@ -100,6 +102,8 @@ def extract(raw):
 def guide(verb):
     if verb == "disposition":
         return prompt_text.load("hybrid/network#dispositions")
+    if verb in ("track", "tracks"):
+        return prompt_text.load("hybrid/network#tracks")
     if verb == "listen":
         return prompt_text.load("hybrid/network#operations") + "\n" + prompt_text.load("hybrid/network#settled")
     if verb in network.ACTIONS | network.QUERIES:
@@ -118,6 +122,7 @@ def guide(verb):
         "interview": "thread",
         "pollination": "thread",
         "prove": "consult",
+        "paper": "consult",
         "start": "start",
         "milestone": "records",
         "propose": "records",
@@ -134,6 +139,8 @@ def lookup(out, cfg, actor, verb, args):
     if verb == "questions":
         from hybrid import initiative
         return initiative.catalogue(out, board.read_all(out))
+    if verb == "tracks":
+        return track_store.views(out, cfg=cfg)
     if verb == "who":
         return dict(
             methodologists=method_watch.seats(cfg),
@@ -464,7 +471,10 @@ def prompt(out, cfg, row):
         material["action_number"] = row["number"]
         open_q = question_queue.open_queue(out)
         if open_q:
-            material["open_queue"] = [{k: q[k] for k in ("id", "question", "depends", "priority") if q.get(k)} for q in open_q[:12]]
+            material["open_queue"] = [{k: q[k] for k in ("id", "track", "question", "depends", "priority") if q.get(k)} for q in open_q[:12]]
+        track_views = track_store.views(out, cfg=cfg)
+        if track_views:
+            material["tracks"] = track_views
         if data.get("question") == "Opening sitting":
             opened = db.read(out, "opening-released")
             if opened:
@@ -491,6 +501,9 @@ def prompt(out, cfg, row):
             reference.append(prompt_text.load("hybrid/watch#follow-up"))
         if row["watch"] == "teacher":
             material["previous_state"] = state_brief or db.read(out if knowledge.independent(out) else db.root(out), "account")
+            track_views = track_store.views(out, cfg=cfg)
+            if track_views:
+                material["tracks"] = track_views
     if role in ("strategist", "methodologist"):
         reference.append(prompt_text.load("hybrid/watch#anomaly"))
     if role == "methodologist" and not row.get("watch"):

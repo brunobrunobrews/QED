@@ -14,9 +14,26 @@ import knowledge
 import lemma_bank as bank
 from store import jobs as db
 from store import records as evidence
+from store import tracks as track_store
 
 STATUSES = frozenset({"open", "resolved", "superseded", "duplicate", "blocked", "reopened"})
 CLOSED = frozenset({"resolved", "superseded", "duplicate"})
+_TRACKS_START = "<!-- TRACK_CONTRACTS:START -->"
+_TRACKS_END = "<!-- TRACK_CONTRACTS:END -->"
+_TRACKS_BLOCK_RE = re.compile(re.escape(_TRACKS_START) + r".*?" + re.escape(_TRACKS_END) + r"\s*", re.S)
+
+
+def _strip_tracks_block(text: str) -> str:
+    return _TRACKS_BLOCK_RE.sub("", text or "").strip()
+
+
+def _compose_state(out, body: str) -> str:
+    clean_body = _strip_tracks_block(body)
+    header = track_store.render_markdown(out)
+    if not header:
+        return clean_body
+    block = f"{_TRACKS_START}\n{header}\n{_TRACKS_END}"
+    return f"{block}\n\n{clean_body}" if clean_body else block
 
 
 def norm(text: str | None) -> str:
@@ -30,24 +47,25 @@ def state_path(out) -> Path:
 
 
 def read_state(out) -> str:
-    """Read the living STATE.md brief, falling back to account.json on older runs."""
+    """Read the living STATE.md brief (with live Track Contracts injected), falling back to account.json."""
     base = out if knowledge.independent(out) else db.root(out)
+    body = ""
     p = db.folder(base) / "STATE.md"
     if p.is_file():
         try:
-            text = p.read_text("utf8").strip()
-            if text:
-                return text
+            body = p.read_text("utf8").strip()
         except OSError:
-            pass
-    acc = db.read(base, "account")
-    return str(acc.get("statement") or "").strip()
+            body = ""
+    if not body:
+        acc = db.read(base, "account")
+        body = str(acc.get("statement") or "").strip()
+    return _compose_state(out, body)
 
 
 def write_state(out, text: str, *, sources=(), author="teacher", decision_needed=False) -> dict:
-    """Persist STATE.md and mirror to account.json for UI and legacy lookup compatibility."""
+    """Persist STATE.md (with live Track Contracts header) and mirror to account.json for UI compatibility."""
     base = out if knowledge.independent(out) else db.root(out)
-    body = (text or "").strip()
+    body = _compose_state(out, text)
     now = time.time()
     p = state_path(base)
     p.write_text(body + ("\n" if body else ""), "utf8")
@@ -87,15 +105,20 @@ def add(
     conditions: str = "",
     evidence_text: str = "",
     priority: int = 0,
+    track: str = "",
 ) -> dict:
     """Add a structured open question to the unified queue (deduplicated by normalized question)."""
     qtext = norm(question)
     if not qtext:
         raise ValueError("A question needs non-empty question text.")
+    tid = track_store.clean_tid(track)
     key = db.key("question", qtext.casefold())
     with db.lock(out):
         existing = db.read(out, "questions/" + key)
         if existing:
+            if tid and not existing.get("track"):
+                existing = dict(existing, track=tid, updated=time.time())
+                db.write(out, "questions/" + key, existing)
             return existing
         rows = db.rows(out, "questions")
         qid = _next_qid(rows)
@@ -111,6 +134,7 @@ def add(
             evidence=norm(evidence_text),
             author=author,
             source=source or qid,
+            track=tid,
             status="open",
             ref="",
             reason="",
@@ -120,6 +144,30 @@ def add(
         )
         db.write(out, "questions/" + key, entry)
         return entry
+
+
+def assign_track(out, actor: str, role: str, target: str, track_id: str) -> dict:
+    """Link an existing Question Queue item to a Track (or clear it with 'none')."""
+    if role not in ("teacher", "strategist"):
+        raise ValueError("Only the Teacher or Orchestrator can assign questions to tracks.")
+    raw_tid = str(track_id or "").strip().lower()
+    if raw_tid in ("none", "clear", "unassigned"):
+        tid = ""
+    else:
+        tid = track_store.clean_tid(track_id)
+        if not tid or not track_store.get(out, tid):
+            raise ValueError(f"Unknown track {track_id}. Use tracks to inspect active track IDs.")
+    target_clean = str(target or "").strip()
+    rows = all_questions(out)
+    match = next(
+        (q for q in rows if target_clean in (q["id"], q["key"], q.get("source")) or target_clean.upper() == q["id"]),
+        None,
+    )
+    if not match:
+        raise ValueError(f"Unknown question {target}. Use questions to inspect open IDs.")
+    updated = dict(match, track=tid, track_assigned_by=actor, updated=time.time())
+    db.write(out, "questions/" + match["key"], updated)
+    return updated
 
 
 def all_questions(out) -> list[dict]:
@@ -309,6 +357,7 @@ def process_telemetry(out, cfg, jobs=None) -> dict:
     open_q = sum(1 for q in queue if q.get("status") in ("open", "reopened"))
     curated_q = sum(1 for q in queue if q.get("status") in CLOSED)
     failed_by_target = Counter(j.get("target") for j in failed)
+    track_metrics = track_store.telemetry(out, cfg=cfg, jobs=all_jobs, questions=queue)
     return dict(
         investigations_started=len(invs),
         investigations_done=len(done),
@@ -319,4 +368,5 @@ def process_telemetry(out, cfg, jobs=None) -> dict:
         bank=dict(verified=verified, proposed=proposed, refuted=refuted),
         questions=dict(open=open_q, curated_closed=curated_q, total=len(queue)),
         repeated_failures={k: v for k, v in failed_by_target.items() if v >= 2},
+        **({"tracks": track_metrics} if track_metrics else {}),
     )
