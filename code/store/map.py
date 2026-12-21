@@ -180,8 +180,44 @@ def graph(out) -> dict:
     return dict(claims=claims, arguments=edges, links=advisory, revision=db.key(claims, edges, advisory))
 
 
+def _live_throngs(out, all_jobs: list[dict]) -> list[dict]:
+    """Group currently active Explorers sharing a Thread or Track locus (chemotactic throngs)."""
+    by_locus: dict[str, dict] = {}
+    for j in all_jobs:
+        if j.get("kind") != "investigation" or j.get("state") in db.FINAL:
+            continue
+        data = j.get("data") or {}
+        thread = data.get("thread") or ""
+        track = data.get("track") or ""
+        q = " ".join(str(data.get("question") or "").split())
+        key = thread or (f"track:{track}" if track else f"q:{q[:80]}")
+        if not key:
+            continue
+        grp = by_locus.setdefault(
+            key,
+            dict(
+                locus=key,
+                thread=thread,
+                track=track,
+                question=q[:160],
+                occupants=[],
+            ),
+        )
+        addr = j.get("target") or ""
+        if addr and addr not in grp["occupants"]:
+            grp["occupants"].append(addr)
+    rows = []
+    for grp in by_locus.values():
+        k = len(grp["occupants"])
+        if k >= 1:
+            rows.append(dict(grp, size=k, crowding_divisor=1 + k * k))
+    rows.sort(key=lambda r: (-r["size"], r["locus"]))
+    return rows
+
+
 def topology(out, view=None) -> dict:
     review = evidence.assessment(out)
+    all_jobs = db.rows(out)
     circuits_raw = db.read(out, "circuit") or {}
     circuits = {
         seat: entry
@@ -194,6 +230,7 @@ def topology(out, view=None) -> dict:
         records=_network_records(out),
         tracks=track_store.views(out),
         immune=immune_store.danger_scan(out),
+        throngs=_live_throngs(out, all_jobs),
         field_homeostasis=question_queue.curation_delta(out, {}),
         state_markdown=question_queue.read_state(out),
         circuits=circuits,
@@ -207,11 +244,13 @@ def topology(out, view=None) -> dict:
                 id=j["id"],
                 state=j["state"],
                 target=j["target"],
+                track=(j.get("data") or {}).get("track") or "",
+                thread=(j.get("data") or {}).get("thread") or "",
                 question=j["data"].get("question"),
                 objective=j["data"].get("objective"),
                 scope=j["data"].get("scope"),
             )
-            for j in db.rows(out)
+            for j in all_jobs
             if j["kind"] in ("investigation", "project", "reading", "prove")
         ],
         in_progress=[],

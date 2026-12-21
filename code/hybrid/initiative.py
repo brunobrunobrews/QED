@@ -1,8 +1,10 @@
 """Hybrid opportunity sampling. Only the ordinary investigation consumes a provider call."""
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 import random
 import re
+import time
 
 from shared import board
 from shared import family_chair
@@ -216,15 +218,88 @@ def disposition(job,item):
     return "open"
 
 
-def available(pool,jobs,records):
-    """Reservations last through active work. Only explicit outcomes retire a revision."""
+# Membrane safety cap for emergent Quorum-Sensing Throngs (natural 1/(1+k^2) repulsion saturates well before this).
+MAX_THRONG_CELLS = 3
+THRONG_PHEROMONE_MIN = 1.8
+PHEROMONE_HALF_LIFE_S = 1800.0  # 30 minutes natural evaporation
+
+
+def _msg_ts(msg: dict) -> float:
+    raw = msg.get("ts")
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    if isinstance(raw, str) and raw:
+        try:
+            return datetime.strptime(raw, "%Y-%m-%d %H:%M:%S").timestamp()
+        except ValueError:
+            pass
+    return 0.0
+
+
+def _compute_pheromone(
+    item: dict,
+    *,
+    messages: list[dict] | None,
+    referrals: list[dict],
+    opsonizations: list[dict] | None,
+    now: float,
+) -> float:
+    """Continuous chemotaxis gradient: rises from lived activity & decays exponentially with time."""
+    score = 1.0
+    if referrals:
+        score += 1.2
+    if item.get("status") == "reopened" or item.get("author") == "human":
+        score += 0.9
+    if item.get("priority"):
+        score += min(1.5, 0.5 * float(item["priority"]))
+
+    # Lived Thread replies / chemokine mentions decay exponentially (natural evaporation)
+    thread_ref = item.get("thread") or item.get("source") or ""
+    thread_mid = int(thread_ref[1:]) if isinstance(thread_ref, str) and re.fullmatch(r"M\d+", thread_ref) else None
+    qid = item.get("qid") or ""
+    if messages:
+        for m in messages:
+            if m.get("type") == "event":
+                continue
+            linked = False
+            if thread_mid is not None and (m.get("reply_to") == thread_mid or m.get("id") == thread_mid and m.get("to")):
+                linked = True
+            elif qid and qid in (m.get("text") or ""):
+                linked = True
+            if linked:
+                ts = _msg_ts(m)
+                age = max(0.0, now - ts) if ts > 0 else 0.0
+                score += 0.85 * (0.5 ** (age / PHEROMONE_HALF_LIFE_S))
+
+    # Active opsonizations (OP#) on the item's track or cited Bank claims raise chemotactic scent
+    if opsonizations:
+        tid = item.get("track") or ""
+        refs = set(re.findall(r"\bL[1-9]\d*\b", item.get("question") or "")) | set(item.get("depends") or ())
+        if any(op.get("active", True) and (op.get("target") == tid or op.get("target") in refs) for op in opsonizations):
+            score += 1.8
+    return round(score, 3)
+
+
+def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None):
+    """Emergent Quorum-Sensing availability: pheromone/(1+k^2) replaces rigid 1-cell exclusion on hot loci."""
+    now_ts = time.time() if now is None else float(now)
     attempts=defaultdict(list)
     retired=set()
     reports=defaultdict(list)
     declined=defaultdict(set)
-    busy=set()
-    threads=set()
+    q_occupants=defaultdict(list)
+    t_occupants=defaultdict(list)
     taken=set()
+
+    def _add_occ(bucket, key, job):
+        if not key:
+            return
+        addr = job.get("target") or ""
+        if addr and any(o["address"] == addr for o in bucket[key]):
+            return
+        q_text = norm(job.get("data", {}).get("question") or "")
+        bucket[key].append(dict(address=addr, focus=q_text[:120]))
+
     for j in jobs:
         if j["kind"]!="investigation":
             continue
@@ -232,7 +307,9 @@ def available(pool,jobs,records):
         for item in d.get("sample",[]):
             status=disposition(j,item)
             if status=="busy":
-                busy.add(norm(item["question"]))
+                _add_occ(q_occupants, norm(item["question"]), j)
+                if item.get("thread"):
+                    _add_occ(t_occupants, item["thread"], j)
             elif status in ("resolved","rejected"):
                 retired.add(item["revision"])
             else:
@@ -246,13 +323,13 @@ def available(pool,jobs,records):
             if d.get("thread"):
                 taken.add(d["thread"])
         if j["state"] not in db.FINAL:
-            busy.add(norm(d.get("question") or ""))
+            _add_occ(q_occupants, norm(d.get("question") or ""), j)
             if d.get("thread"):
-                threads.add(d["thread"])
+                _add_occ(t_occupants, d["thread"], j)
     for x in pool:
         if x.get("status","open") not in ("open","reopened"):
             continue
-        if x["revision"] in retired or norm(x["question"]) in busy or x.get("thread") in threads:
+        if x["revision"] in retired:
             continue
         interests=[r for r in records if r.get("active",True) and
                    ((r["kind"]=="specialize" and match(x["question"],r["text"])) or
@@ -260,16 +337,35 @@ def available(pool,jobs,records):
                      and r["target"]!="*" and match(x["question"],r["target"])))]
         referrals=[r for r in records if r["kind"]=="refer" and r.get("question_key")==x["key"]
                    and r.get("edition_ref",x["revision"])==x["revision"]]
+        occ_by_addr = {}
+        for o in q_occupants.get(norm(x["question"]), ()):
+            occ_by_addr[o["address"]] = o
+        for tref in (x.get("thread") or "", x.get("source") or ""):
+            for o in t_occupants.get(tref, ()):
+                occ_by_addr[o["address"]] = o
+        occupants = list(occ_by_addr.values())
+        k = len(occupants)
+        pheromone = _compute_pheromone(x, messages=messages, referrals=referrals, opsonizations=opsonizations, now=now_ts)
+        # Routine cold questions stay solo (k=0); hot attractors allow bounded Quorum-Sensing throngs (k < MAX_THRONG_CELLS).
+        if k >= MAX_THRONG_CELLS or (k > 0 and pheromone < THRONG_PHEROMONE_MIN):
+            continue
+        quorum_weight = round(pheromone / (1.0 + k * k), 3)
         edition=db.key(x["revision"],sorted({i["revision"] for i in interests}),
                        sorted({r["address"] for r in referrals}))
         if (x["source"] in taken or norm(x["question"]) in taken or x.get("prior_attempt")) and not (
-                interests or referrals or x.get("reopened")):
+                interests or referrals or x.get("reopened") or (k > 0 and pheromone >= THRONG_PHEROMONE_MIN)):
             continue
         yield dict(x,edition=edition,attempts=attempts[edition],previous_reports=reports[x["revision"]],
-                       challenge_focus=[r["text"] for r in referrals if r["address"]=="adversarial"],
+                       challenge_focus=[r["text"] for r in referrals if r["address"] in ("immune","adversarial")],
                        declined=sorted(declined[x["revision"]]),interested=sorted({i["author"] for i in interests} |
                        ({x["author"]} if x.get("interested_in") else set())),
-                       shortlist=sorted({r["address"] for r in referrals}),recommendations=[r["text"] for r in referrals])
+                       shortlist=sorted({r["address"] for r in referrals}),recommendations=[r["text"] for r in referrals],
+                       pheromone=pheromone,quorum_weight=quorum_weight,
+                       **({"active_neighbors": occupants} if occupants else {}))
+
+
+def _item_weight(item: dict) -> float:
+    return max(0.05, float(item.get("track_weight", 1.0)) * float(item.get("quorum_weight", 1.0)))
 
 
 def sample(options,rng,size=4):
@@ -279,7 +375,7 @@ def sample(options,rng,size=4):
     chosen=[]
     while groups and len(chosen)<size:
         keys=list(groups)
-        weights=[max(0.05, max(float(item.get("track_weight", 1.0)) for item in groups[k])) for k in keys]
+        weights=[max(0.05, max(_item_weight(item) for item in groups[k])) for k in keys]
         ordered=[]
         pool_keys=list(keys)
         pool_weights=list(weights)
@@ -296,7 +392,7 @@ def sample(options,rng,size=4):
             pool_weights.pop(idx)
         for key in ordered:
             group=groups[key]
-            item_weights=[max(0.05, float(item.get("track_weight", 1.0))) for item in group]
+            item_weights=[_item_weight(item) for item in group]
             total=sum(item_weights)
             pick=rng.random()*total
             acc=0.0
@@ -428,8 +524,10 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
     track_store.check_checkpoints(out, cfg=cfg, jobs=jobs)
     advisories = track_store.sampling_advisories(out, cfg=cfg, jobs=jobs)
     retired_tracks = {tid for tid, info in advisories.items() if info["weight"] <= 0.0}
+    from store import immune as immune_store
+    opsonizations = immune_store.all_opsonizations(out)
     pool=[]
-    for q in available(catalogue(out,messages),jobs,network_events.records(out)):
+    for q in available(catalogue(out,messages),jobs,network_events.records(out),messages=messages,opsonizations=opsonizations):
         tid = q.get("track") or ""
         if tid and tid in retired_tracks:
             continue

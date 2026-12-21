@@ -265,3 +265,44 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         db.save(self.out,dict(j,state="done"))
         db.write(self.out,"closure",dict(state="closing"))
         self.assertIsNone(self.draw())
+
+    def test_quorum_sensing_throng_attractant_crowding_and_evaporation(self):
+        # 1. Cold routine question stays strictly solo when occupied (k=1, pheromone=1.0 < 1.8)
+        cold_job = db.enqueue(
+            self.out, "solo/1", "investigation", "harness",
+            dict(question="Is every bridgeless cubic graph planar?", thread=f"M{self.msg['id']}"),
+            target="researcher_j1",
+        )
+        cold_job.update(state="running")
+        db.save(self.out, cold_job)
+        pool = i.catalogue(self.out, board.read_all(self.out))
+        avail_cold = list(i.available(pool, db.rows(self.out), [], messages=board.read_all(self.out)))
+        self.assertEqual(avail_cold, [])
+
+        # 2. Hot locus (active replies + opsonization seam) naturally pulls a 2nd Explorer with active_neighbors & pheromone/(1+k^2)
+        board.post(self.out, "researcher_j1", "Found a 3-edge-cut obstruction on n=20", reply_to=self.msg["id"])
+        board.post(self.out, "key_prover", "Does cyclic 5-connectivity block that cut?", reply_to=self.msg["id"])
+        msgs = board.read_all(self.out)
+        pool2 = i.catalogue(self.out, msgs)
+        avail_hot = list(i.available(pool2, db.rows(self.out), [], messages=msgs))
+        self.assertEqual(len(avail_hot), 1)
+        item = avail_hot[0]
+        self.assertGreaterEqual(item["pheromone"], i.THRONG_PHEROMONE_MIN)
+        self.assertAlmostEqual(item["quorum_weight"], round(item["pheromone"] / 2.0, 3))
+        self.assertEqual([n["address"] for n in item["active_neighbors"]], ["researcher_j1"])
+
+        # 3. Natural evaporation: 6 hours later with no new replies, pheromone decays below threshold and locus cools back to solo
+        avail_cooled = list(i.available(pool2, db.rows(self.out), [], messages=msgs, now=i._msg_ts(msgs[-1]) + 21600))
+        self.assertEqual(avail_cooled, [])
+
+        # 4. Membrane ceiling: once MAX_THRONG_CELLS (3) are active, crowding saturates completely
+        for idx in (2, 3):
+            extra = db.enqueue(
+                self.out, f"solo/{idx}", "investigation", "harness",
+                dict(question="Is every bridgeless cubic graph planar?", thread=f"M{self.msg['id']}"),
+                target=f"researcher_j{idx}",
+            )
+            extra.update(state="running")
+            db.save(self.out, extra)
+        avail_full = list(i.available(pool2, db.rows(self.out), [], messages=msgs))
+        self.assertEqual(avail_full, [])

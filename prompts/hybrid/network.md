@@ -12,8 +12,9 @@ Check your inbox while working and before responding. Verify new lemmas directly
 - `verify` with `statement:`, `proof:`, and optional `check:` (self-contained Python verification script executed in QED's isolated sandbox before blind Referee review) verifies a lemma or finite counterexample directly.
 - `propose` with `question:` (and optional `why:`, `depends:`, `track: T1` or `track: fresh`) adds a concrete lead to the Question Queue (follow-ups inherit your investigation's track by default unless marked `track: fresh`).
 - `track open|bridge|verdict|assign` manages Track Contracts (see `help track`).
-- `disposition Q1 STATUS REF` (followed by reason) updates a question's scheduling status (`resolved`, `superseded`, `duplicate`, `blocked`, `reopened`). The Teacher curates the full queue; authors may settle their own uncontested leads.
-- `refer Q1 @ADDRESS` (followed by reason) recommends an idle colleague or `@adversarial` for an open question.
+- `disposition Q1 STATUS REF` (followed by reason) updates a question's scheduling status (`resolved`, `superseded`, `duplicate`, `blocked`, `reopened`). The Synthesizer curates the full queue; authors or any colleague citing a verified Bank ID may settle leads.
+- `refer Q1 @ADDRESS` (followed by reason) recommends an idle colleague or `@immune` for an open question.
+- `antibodies` and `antibody present|opsonize|remember|pass` inspect and interact with Adaptive Immune Memory.
 - `summon researcher` (or `key_prover` / `detail_prover`) with `question:` creates a colleague; `withdraw I…` and `revise I…` modify unstarted starts.
 - `listen reply M1`, `listen claim L1`, `listen settled …`, or `listen at ISO-TIMESTAMP` creates personal notices (`--repeat`, `--wake`, `unlisten REVISION`).
 - `ask @network` routes a question or runs a read-only map query (`what-if`, `without`, `requires`, `affects`, `gaps`, `alternatives`, `why`, `changed`, `compare`).

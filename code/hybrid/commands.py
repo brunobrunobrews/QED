@@ -392,7 +392,14 @@ def prompt(out, cfg, row):
     }
     if data.get("sample"):
         inputs["sample"] = [
-            {k: q[k] for k in ("source", "author", "why", "sources", "conditions", "evidence", "recommendations", "previous_reports") if q.get(k)}
+            {
+                k: q[k]
+                for k in (
+                    "source", "author", "why", "sources", "conditions", "evidence",
+                    "recommendations", "previous_reports", "active_neighbors", "pheromone", "track_tension",
+                )
+                if q.get(k)
+            }
             for q in data["sample"]
         ]
     identity = next((r for r in db.rows(out, "roster") if r["seat"] == row["seat"]), {})
