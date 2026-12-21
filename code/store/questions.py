@@ -126,6 +126,33 @@ def write_state(out, text: str, *, sources=(), author="synthesizer", decision_ne
     return record
 
 
+def acknowledge_review(out, reviewed_at: float, deltas) -> None:
+    """The Synthesizer saw these changes and kept STATE.md as it is. Later changes still count."""
+    base = _field_base(out)
+    with db.lock(base):
+        account = db.read(base, "account")
+        verified = set(account.get("verified_snapshot") or ())
+        refuted = set(account.get("refuted_snapshot") or ())
+        for delta in deltas:
+            verified |= set(delta.get("new_verified") or ())
+            verified -= set(delta.get("lost_verified") or ())
+            refuted |= set(delta.get("new_refuted") or ())
+        account.update(
+            verified_snapshot=sorted(verified),
+            refuted_snapshot=sorted(refuted),
+            reviewed=reviewed_at,
+            stale=bool(account.get("stale")) and float(account.get("stale_at") or 0) > reviewed_at,
+        )
+        db.write(base, "account", account)
+        field = dict(db.read(base, "field") or {})
+        field.update(
+            reads_since_synthesis=0,
+            readers=[],
+            stale_flags=[f for f in field.get("stale_flags") or [] if float(f.get("ts") or 0) > reviewed_at],
+        )
+        db.write(base, "field", field)
+
+
 def _next_qid(existing: list[dict]) -> str:
     nums = [int(q["id"][1:]) for q in existing if re.fullmatch(r"Q[1-9]\d*", str(q.get("id") or ""))]
     return f"Q{max(nums, default=0) + 1}"
@@ -345,7 +372,7 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
     base = _field_base(out)
     account = db.read(base, "account")
     field = db.read(base, "field") or {}
-    last_ts = float(account.get("created") or 0)
+    last_ts = max(float(account.get("created") or 0), float(account.get("reviewed") or 0))
     prev_verified = set(account.get("verified_snapshot") or ())
     prev_refuted = set(account.get("refuted_snapshot") or ())
     state_body = _strip_tracks_block(str(account.get("statement") or ""))

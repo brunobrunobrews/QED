@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 CODE = Path(__file__).resolve().parents[1]
 if str(CODE) not in sys.path:
@@ -202,14 +203,14 @@ class TrackContractTests(unittest.TestCase):
             wakes_rows = [w for w in db.rows(out, "wake") if w["event"].get("event") == "track_checkpoint"]
             self.assertEqual(len(wakes_rows), 1)
 
-            # initiative.offer excludes retired T2, keeps over-budget T1 annotated with tension, and includes fresh Q
+            # Retired T2 is never on offer. Over-budget T1 and the fresh Q still are, and a T1 draw carries its tension.
             jobs = db.current_jobs(out, cfg)
-            offered = initiative.offer(out, cfg, [], jobs, [], free=1)
-            self.assertIsNotNone(offered)
-            offered_qids = [item.get("qid") for item in offered["data"]["sample"]]
-            self.assertIn(q_fresh["id"], offered_qids)
-            self.assertIn(q_track["id"], offered_qids)
-            self.assertNotIn(q_retired["id"], offered_qids)
+            on_offer = {q.get("qid") for q in initiative.offer_pool(out, cfg, [], jobs)}
+            self.assertEqual(on_offer, {q_track["id"], q_fresh["id"]})
+            self.assertNotIn(q_retired["id"], on_offer)
+            with patch.object(initiative, "one_track", lambda pool, rng: [q for q in pool if q.get("track") == "T1"]):
+                offered = initiative.offer(out, cfg, [], jobs, [], free=1)
+            self.assertEqual([q["qid"] for q in offered["data"]["sample"]], [q_track["id"]])
             self.assertIn("T1 · probe checkpoint reached", offered["data"]["question"])
 
     def test_command_parsing_execution_and_auto_inheritance(self):

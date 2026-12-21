@@ -147,6 +147,7 @@ async def api_institution(request: Request) -> JSONResponse:
                         "human",
                         title=str(body.get("title") or ""),
                         target=str(body.get("target") or ""),
+                        leverage=str(body.get("leverage") or ""),
                         bridge=str(body.get("bridge") or ""),
                         kill_condition=str(body.get("kill") or ""),
                         cfg=cfg,

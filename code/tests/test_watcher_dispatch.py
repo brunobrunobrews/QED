@@ -43,6 +43,37 @@ class Watchers(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await actions.execute(self.out,self.cfg,row,*commands.parse("end-sitting --await human"),"x")
 
+    async def test_pass_acknowledges_what_the_synthesizer_saw(self):
+        from store import questions
+        def bank(*items):
+            folder=Path(self.out,"lemmas")
+            folder.mkdir(exist_ok=True)
+            (folder/"lemmas.json").write_text(json.dumps([dict(id=i,ts="",author="researcher",statement=i,status=s,
+                scope="general",kind="lemma",depends=[],source=dict(attempt=0,strategy="s"),note="") for i,s in items]))
+        def delta():
+            return questions.curation_delta(self.out,self.cfg)
+        def turns():
+            evidence.scan(self.out,self.cfg)
+            evidence.batch(self.out,flush=True)
+            return [j for j in db.rows(self.out) if j["target"]=="synthesizer" and j["state"]=="ready"]
+        questions.write_state(self.out,"Brief")
+        bank(("L1","refuted"))
+        row,=turns()
+        self.assertTrue(delta()["urgent"])
+        bank(("L1","refuted"),("L2","refuted"))     # arrives while the Synthesizer is reading
+        with patch("hybrid.loop.ask",new=AsyncMock(return_value="PASS")):
+            row.update(number=1,started=row["created"])
+            await engine.turn(self.out,self.cfg,None,row)
+        db.save(self.out,row)
+        self.assertEqual(delta()["new_refuted"],["L2"])
+        self.assertEqual(db.read(self.out,"account")["statement"],"Brief")
+        row,=turns()
+        evidence.publish(self.out,dict(row,watch="synthesizer",started=9e9),"PASS")
+        db.save(self.out,dict(row,state="done"))
+        self.assertFalse(delta()["urgent"])
+        bank(("L1","refuted"),("L2","refuted"),("L3","verified"))
+        self.assertEqual(turns(),[])
+
     def test_repair_is_idempotent_and_does_not_replay_old_actions(self):
         for i in range(1,6):
             row=self.enqueue("teacher",i)

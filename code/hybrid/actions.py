@@ -238,7 +238,7 @@ def _execute_track(out, cfg, row, d, source):
     actor = row["target"]
     role = row["role"]
     if not args:
-        raise ValueError("Use track open, track bridge, track verdict, or track assign.")
+        raise ValueError("Use track open, track bridge, track target, track verdict, or track assign.")
     sub = args[0].lower()
     if sub == "open":
         from shared import provider_sessions
@@ -250,6 +250,7 @@ def _execute_track(out, cfg, row, d, source):
             actor,
             title=d.get("title", ""),
             target=d.get("target", ""),
+            leverage=d.get("leverage", ""),
             bridge=d.get("bridge", ""),
             kill_condition=d.get("kill", ""),
             cfg=cfg,
@@ -262,7 +263,7 @@ def _execute_track(out, cfg, row, d, source):
         status = args[2] if len(args) >= 3 and args[2].lower() in track_store.BRIDGE_STATUSES else ""
         ref_start = 3 if status else 2
         refs = list(args[ref_start:]) + ([d["refs"]] if d.get("refs") else [])
-        return track_store.update_bridge(
+        res = track_store.update_bridge(
             out,
             actor,
             role,
@@ -272,6 +273,30 @@ def _execute_track(out, cfg, row, d, source):
             bridge_text=d.get("bridge", ""),
             reason=_leading_reason(d),
         )
+        if status.lower() == "refuted":
+            immune_store.record_refutation(out, res["id"], kind="track_bridge", summary=res.get("bridge_note") or "", actor=actor)
+        return res
+    if sub == "target":
+        if len(args) < 2:
+            raise ValueError("Use track target T1 refuted [REF...] with reason, or supply target:/leverage: to repair.")
+        tid = args[1]
+        is_refuted = len(args) >= 3 and args[2].lower() == "refuted"
+        ref_start = 3 if is_refuted else 2
+        refs = list(args[ref_start:]) + ([d["refs"]] if d.get("refs") else [])
+        res = track_store.update_target(
+            out,
+            actor,
+            role,
+            tid,
+            refuted=is_refuted,
+            target_text=d.get("target", ""),
+            leverage_text=d.get("leverage", ""),
+            refs=refs,
+            reason=_leading_reason(d),
+        )
+        if is_refuted:
+            immune_store.record_refutation(out, res["id"], kind="track_target", summary=res.get("target_note") or "", actor=actor)
+        return res
     if sub == "verdict":
         if len(args) < 3:
             raise ValueError("Use track verdict T1 <promote|refine|pivot|retire> [REF...] followed by reason.")
@@ -288,14 +313,16 @@ def _execute_track(out, cfg, row, d, source):
             cfg=cfg,
             new_title=d.get("title", ""),
             new_target=d.get("target", ""),
+            new_leverage=d.get("leverage", ""),
             new_bridge=d.get("bridge", ""),
             new_kill=d.get("kill", ""),
         )
     if sub == "assign":
         if len(args) != 3:
             raise ValueError("Use track assign Q5 T1 (or track assign Q5 none).")
-        return question_queue.assign_track(out, actor, role, args[1], args[2])
-    raise ValueError("Unknown track subcommand. Use open, bridge, verdict, or assign.")
+        from hybrid import initiative
+        return initiative.assign_track(out, actor, role, args[1], args[2])
+    raise ValueError("Unknown track subcommand. Use open, bridge, target, verdict, or assign.")
 
 
 def _execute_antibody(out, cfg, row, d, source):

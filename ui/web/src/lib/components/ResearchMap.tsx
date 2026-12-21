@@ -27,10 +27,12 @@ interface TrackContract {
   id: string;
   title: string;
   target: string;
+  leverage?: string;
   bridge: string;
   bridge_status: string;
   bridge_refs?: string[];
   bridge_note?: string;
+  freeze_reason?: string;
   kill_condition: string;
   kill_reason?: string;
   kill_refs?: string[];
@@ -170,7 +172,7 @@ export function ResearchMap({ project }: { project: any }) {
   const [busy, setBusy] = useState(false);
   const [showStateMd, setShowStateMd] = useState(false);
   const [showNewTrack, setShowNewTrack] = useState(false);
-  const [newTrack, setNewTrack] = useState({ title: '', target: '', bridge: '', kill: '' });
+  const [newTrack, setNewTrack] = useState({ title: '', target: '', leverage: '', bridge: '', kill: '' });
   const [wsPreview, setWsPreview] = useState<{ workspace: string; path: string; content: string; truncated?: boolean } | null>(null);
 
   const map = frame ? past : live;
@@ -438,7 +440,7 @@ export function ResearchMap({ project }: { project: any }) {
       setBusy(true);
       setError('');
       await institutionalAction(id, 'track-action', { sub: 'open', ...newTrack });
-      setNewTrack({ title: '', target: '', bridge: '', kill: '' });
+      setNewTrack({ title: '', target: '', leverage: '', bridge: '', kill: '' });
       setShowNewTrack(false);
       setLive(await institutionalAction(id, 'network', {}));
     } catch (e: any) {
@@ -903,6 +905,13 @@ export function ResearchMap({ project }: { project: any }) {
                       <input
                         className="rm-search"
                         required
+                        placeholder="Leverage (why A is strictly easier than the main theorem)"
+                        value={newTrack.leverage}
+                        onChange={(e) => setNewTrack((v) => ({ ...v, leverage: e.target.value }))}
+                      />
+                      <input
+                        className="rm-search"
+                        required
                         placeholder="Bridge (A ⇒ Main Theorem)"
                         value={newTrack.bridge}
                         onChange={(e) => setNewTrack((v) => ({ ...v, bridge: e.target.value }))}
@@ -937,7 +946,9 @@ export function ResearchMap({ project }: { project: any }) {
                                 </strong>
                                 <span className={`rm-pill ${trackPhaseClass(t.phase, t.over_budget)}`}>
                                   {t.phase === 'frozen'
-                                    ? 'bridge refuted'
+                                    ? t.freeze_reason === 'target_refuted'
+                                      ? 'target refuted'
+                                      : 'bridge refuted'
                                     : t.over_budget
                                       ? `${t.phase} · checkpoint`
                                       : t.phase}
@@ -945,6 +956,11 @@ export function ResearchMap({ project }: { project: any }) {
                                 <span className={`rm-pill ${bridgeStatusClass(t.bridge_status)}`}>
                                   bridge: {t.bridge_status}
                                 </span>
+                                {!t.leverage?.trim() && (
+                                  <span className="rm-pill warn" title="No leverage stated — check whether Target is just the main theorem in disguise">
+                                    leverage?
+                                  </span>
+                                )}
                                 {weight < 1 && weight > 0 && (
                                   <span className="rm-pill warn" title="Down-weighted in organic peer sampling; still open for bridge repair">
                                     weight {weight}×
@@ -1003,6 +1019,14 @@ export function ResearchMap({ project }: { project: any }) {
                                 <strong>Target:</strong> <MathText text={t.target} />
                               </p>
                               <p style={{ marginTop: '0.32rem' }}>
+                                <strong>Leverage (why easier than theorem):</strong>{' '}
+                                {t.leverage ? (
+                                  <MathText text={t.leverage} />
+                                ) : (
+                                  <em style={{ color: 'var(--warn)' }}>Unspecified — verify target isn&apos;t the theorem in disguise</em>
+                                )}
+                              </p>
+                              <p style={{ marginTop: '0.32rem' }}>
                                 <strong>Bridge ⇒ Theorem:</strong> <MathText text={t.bridge} />
                               </p>
                             </div>
@@ -1027,6 +1051,7 @@ export function ResearchMap({ project }: { project: any }) {
                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', flexWrap: 'wrap' }}>
                                       <span className={`rm-pill ${imm.danger >= imm.threshold ? 'warn' : ''}`}>
                                         Immune danger {imm.danger}/{imm.threshold}
+                                        {imm.attack_surface === 'target_mechanism' ? ' · target' : ''}
                                         {imm.anergic ? ' · anergic' : imm.stage > 0 ? ` · stage ${imm.stage}` : ' · privileged'}
                                       </span>
                                       {!frame && (

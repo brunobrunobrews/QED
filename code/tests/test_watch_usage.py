@@ -56,6 +56,36 @@ class WatchUsage(unittest.TestCase):
         self.assertEqual(result["calls"][-1]["input_tokens"],35)
         self.assertNotIn('"one"',json.dumps(result))
 
+    def test_context_size_is_the_last_call_not_the_thread_total(self):
+        from subprocess import CompletedProcess
+        from unittest.mock import patch
+        from shared import provider_sessions as sessions
+        dest = self.root/"sessions"/"2026"/"12"/"20"
+        dest.mkdir(parents=True)
+        def receipt(last):
+            info = dict(total_token_usage=dict(input_tokens=37_000_000,output_tokens=9),
+                        last_token_usage=dict(input_tokens=last,output_tokens=500))
+            return json.dumps(dict(type="event_msg",payload=dict(type="token_count",info=info)))
+        log = dest/"rollout-2026-12-20T05-55-18-abc-1.jsonl"
+        log.write_text("\n".join([receipt(9_000),receipt(60_000),'{"type":"other"}']))
+        def finish(thread, total):
+            events = [dict(type="thread.started",thread_id=thread),
+                      dict(type="item.completed",item=dict(type="agent_message",text="OK")),
+                      dict(type="turn.completed",usage=dict(input_tokens=total,cached_input_tokens=0,output_tokens=0))]
+            turn = sessions.Turn(self.root/"s.json",{},"f")
+            token = sessions.CURRENT.set(turn)
+            try:
+                for _ in range(2):
+                    model_runner.parse_codex_result(CompletedProcess([],0,"\n".join(map(json.dumps,events)),""),None,"turn","m")
+            finally:
+                sessions.CURRENT.reset(token)
+            return turn
+        with patch.dict("os.environ",{"CODEX_HOME":str(self.root)}):
+            turn = finish("abc-1",37_000_000)
+            self.assertEqual((turn.context_tokens,turn.cumulative_tokens),(60_500,37_000_000))
+            self.assertEqual(finish("missing",37_000_000).context_tokens,0)
+            self.assertEqual(codex_usage.occupancy("../*"),0)
+
     def test_reconcile_only_exact_history_in_this_project(self):
         dest = self.root/"sessions"/"2026"/"12"/"20"
         dest.mkdir(parents=True)

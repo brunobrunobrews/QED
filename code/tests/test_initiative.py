@@ -69,6 +69,84 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         await self.act("teacher","refer M2 @researcher_j1\nNew connection")
         self.assertEqual(self.draw()["target"],"researcher_j1")
 
+    def track(self):
+        from store import tracks
+        return tracks.open_track(self.out,"strategist",title="Faces",target="Separate faces",
+                                 bridge="Implies the theorem",kill_condition="A counterexample")["id"]
+
+    def note(self,name,question):
+        import json
+        path=self.out/"research"/f"note-{name}.json"
+        path.write_text(json.dumps(dict(question=question,actor="researcher",evidence="E",conditions="C",
+                                        why="W",status="provisional")))
+        return db.key(i.norm(question))
+
+    async def test_old_note_can_join_a_track(self):
+        tid=self.track()
+        key=self.note("old","Does the old reduction reach the theorem?")
+        self.note("other","Is the second reduction finite?")
+        lead=lambda: next(q for q in i.catalogue(self.out,board.read_all(self.out)) if q["key"]==key)
+        self.assertFalse(lead().get("qid"))
+        shown=i.recommendation_context(self.out,self.cfg,"synthesizer")["open_leads"]
+        self.assertIn(key,[q["key"] for q in shown])
+        await self.act("synthesizer",f"track assign {key} {tid}")
+        self.assertEqual((lead()["track"],lead()["source"]),(tid,"note-old"))
+        self.assertTrue(lead()["qid"])
+        shown=i.recommendation_context(self.out,self.cfg,"synthesizer")["open_leads"]
+        self.assertEqual(shown[0]["key"],key)     # assigned leads leave the end of the page to the rest
+        with self.assertRaises(ValueError):
+            await self.act("lemma_verifier",f"track assign {db.key(i.norm('Is the second reduction finite?'))} {tid}")
+
+    def test_unqueued_leads_yield_to_triaged_ones_only_when_tracks_exist(self):
+        self.note("old","Does the old reduction reach the theorem?")
+        def weights():
+            seen={}
+            def spy(pool,rng,size=4):
+                seen.update({q["source"]:q.get("track_weight",1.0) for q in pool})
+                return []
+            with patch.object(i,"sample",spy):
+                self.draw()
+            return seen
+        self.assertEqual(weights()["note-old"],1.0)
+        self.track()
+        after=weights()
+        self.assertEqual(after["note-old"],i.UNTRIAGED_WEIGHT)
+        self.assertEqual(after["M"+str(self.msg["id"])],1.0)
+
+    def test_a_track_share_ignores_how_many_questions_it_has(self):
+        import random
+        from collections import Counter
+        def lead(name,track,weight):
+            return dict(question=name,group=name,track=track,track_weight=weight)
+        pool=[lead(f"b{n}","T2",0.2) for n in range(60)]+[lead("a","T1",1.0),lead("c","",0.5)]
+        rng=random.Random(1)
+        got=Counter()
+        for _ in range(3400):
+            picked=i.one_track(pool,rng)
+            self.assertEqual(len({q["track"] for q in picked}),1)
+            got[picked[0]["track"]]+=1
+        for track,share in (("T1",1/1.7),("T2",0.2/1.7),("",0.5/1.7)):
+            self.assertAlmostEqual(got[track]/3400,share,delta=0.04)
+
+    def test_a_draw_belongs_to_one_track(self):
+        from store import questions
+        first,second=self.track(),self.track()
+        for n,name in enumerate(("Is A finite?","Is B planar?","Is C cubic?","Is D acyclic?")):
+            questions.add(self.out,"researcher_j9",name,track=(first,second)[n%2])
+        job=self.draw()
+        self.assertEqual({q.get("track") or "" for q in job["data"]["sample"]},{job["data"].get("track","")})
+
+    def test_hot_question_keeps_its_second_colleague(self):
+        for n in range(3):
+            board.post(self.out,"researcher_j9",f"Remark {n}",reply_to=self.msg["id"],parse_mentions=False)
+        first=self.draw()
+        db.save(self.out,dict(first,state="running",started=1))
+        second=self.draw()
+        self.assertNotEqual((second["id"],second["target"]),(first["id"],first["target"]))
+        self.assertTrue(second["data"]["sample"][0]["active_neighbors"])
+        self.assertTrue(i.revalidate(self.out,second,board.read_all(self.out)))
+        self.assertEqual(db.job(self.out,second["id"])["state"],"ready")
+
     async def test_disposition_review_and_reopen(self):
         job=self.draw()
         key=job["data"]["sample"][0]["key"]

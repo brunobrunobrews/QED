@@ -25,6 +25,7 @@ from shared import flow_events
 from hybrid import commands as cmd
 from hybrid import review as review_mod
 from shared import knowledge
+from shared import lemma_bank
 from shared import method_observations
 from shared import private_review
 from shared import prompt_text
@@ -218,7 +219,12 @@ async def live_check(out, cfg, row, params, verb, data, name):
     can_defer = verb == "verify" and not row.get("guided") and not data.get("draft")
     token = safe_stop.defer_mailbox_verify.set(can_defer)
     try:
-        return await check(out, cfg, row, params, verb, data)
+        known = {c["id"] for c in lemma_bank.load(str(out)) if c["status"] == "verified"} if can_defer else set()
+        result = await check(out, cfg, row, params, verb, data)
+        # The Bank names the referee as author. Only the turn knows who proved the claim.
+        if can_defer and result.get("verdict") == "VERIFIED" and result.get("bank_id") and result["bank_id"] not in known:
+            row.setdefault("banked", []).append(result["bank_id"])
+        return result
     except safe_stop.SafeStop:
         if not can_defer:
             raise

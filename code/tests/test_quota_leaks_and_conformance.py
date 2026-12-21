@@ -409,6 +409,158 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(t_assess["breakdown"]["stalled_turns"], 1)
         self.assertGreater(t_assess["danger"], 0.0)
 
+    def quiet_turns(self):
+        jobs = list(dispatch.ready(self.out, self.cfg, board.read_all(self.out), {}))
+        return [j for j in jobs if j["target"] == "strategist"]
+
+    async def test_exhausted_open_question_does_not_block_the_quiet_wake(self):
+        from hybrid import initiative
+        post = board.post(self.out, "researcher_j1", "Can two faces be separated?", context={"thread": "discussion"})
+        for sitting in dispatch.ready(self.out, self.cfg, board.read_all(self.out), {}):
+            db.save(self.out, dict(sitting, state="done", started=1.0, finished=2.0))
+        for n in range(2):
+            self.assertEqual(self.quiet_turns(), [])     # peers can still take it
+            messages = board.read_all(self.out)
+            draw = initiative.offer(self.out, self.cfg, messages, db.rows(self.out), [], 1)
+            self.assertEqual(draw["data"]["sample"][0]["source"], "M" + str(post["id"]))
+            db.save(self.out, dict(draw, state="done", started=10.0 + n, finished=11.0 + n))
+        self.assertIsNone(initiative.offer(self.out, self.cfg, board.read_all(self.out), db.rows(self.out), [], 1))
+        turn, = self.quiet_turns()
+        db.save(self.out, dict(turn, state="done", started=20.0, finished=21.0))
+        self.assertEqual(self.quiet_turns(), [])
+
+    def bridge(self):
+        from store import tracks as track_store
+        return track_store.open_track(self.out, "strategist", title="Cover", target="Coloring", bridge="Covers give colorings",
+                                      kill_condition="A frozen cover")["id"]
+
+    async def test_researcher_is_credited_for_lemmas_its_turn_verified(self):
+        from hybrid import mailbox
+        from store import immune as immune_store
+        tid = self.bridge()
+        def stalled():
+            return immune_store.danger_scan(self.out)["assessments"][0]["breakdown"]["stalled_turns"]
+        job = db.enqueue(self.out, "w/1", "investigation", "harness", dict(question="Q", track=tid), target="researcher_j1")
+        with patch("shared.private_review.check_claim", new=AsyncMock(return_value=("VERIFIED", "Checked"))):
+            packet = dict(args=[], body="", statement="One is odd.", proof="One is 2*0+1.")
+            first = await mailbox.live_check(self.out, self.cfg, dict(job, number=1), {}, "verify", packet, "a")
+            self.assertEqual(bank.get(self.out, first["bank_id"])["author"], "detailed_verifier")
+            row = dict(job, number=1)
+            await mailbox.live_check(self.out, self.cfg, row, {}, "verify", packet, "b")
+            self.assertNotIn("banked", row)              # already verified, so no progress
+            db.save(self.out, dict(row, state="done", started=time.time(), finished=time.time() + 1))
+            self.assertEqual(stalled(), 1)
+            await mailbox.live_check(self.out, self.cfg, row, {}, "verify", dict(packet, statement="Three is odd."), "c")
+            db.save(self.out, dict(row, state="done", started=time.time(), finished=time.time() + 1))
+            self.assertEqual(stalled(), 0)
+        # A check saved by Safe Stop finishes as its own job.
+        later = db.enqueue(self.out, "w/2", "investigation", "harness", dict(question="Q", track=tid), target="researcher_j2")
+        db.save(self.out, dict(later, state="done", started=later["created"], finished=time.time() + 1))
+        self.assertEqual(stalled(), 1)
+        check = db.enqueue(self.out, "mailbox-verify/x", "verify", "researcher_j2", dict(mailbox_key="x"))
+        db.save(self.out, dict(check, state="done", result=dict(bank_id=row["banked"][0], verdict="VERIFIED")))
+        self.assertEqual(stalled(), 0)
+
+    async def test_immune_does_not_wake_itself_by_upgrading_a_bridge(self):
+        from store import immune as immune_store, tracks as track_store
+        tid = self.bridge()
+        cfg = {**self.cfg, "network": {"immune_cooldown_s": 0}}
+        for n in range(4):
+            job = db.enqueue(self.out, f"w/{n}", "investigation", "harness", dict(question="Q", track=tid), target=f"researcher_j{n+1}")
+            db.save(self.out, dict(job, state="done", started=time.time(), finished=time.time() + 1))
+        def due():
+            return [c["target"] for c in immune_store.danger_scan(self.out, cfg)["wake_candidates"]]
+        target = immune_store.danger_scan(self.out, cfg)["wake_candidates"][0]
+        immune_store.mark_wake_issued(self.out, [(tid, target["revision"], 1)])
+        track_store.update_bridge(self.out, "immune", "immune", tid, status="plausible", refs="M1", reason="Survived the small cases")
+        dispatch.publish(self.out, dict(id="i", target="immune", watch="immune", data=dict(evidence=[dict(targets=[target])])), "PASS")
+        self.assertEqual(due(), [])
+        track_store.update_bridge(self.out, "researcher_j1", "researcher", tid, bridge_text="A changed bridge", reason="Repaired")
+        self.assertEqual(due(), [tid])                   # a colleague's change is examined
+
+    def test_a_track_stays_frozen_until_both_links_are_repaired(self):
+        from store import tracks as track_store
+        def bridge(**kw):
+            return track_store.update_bridge(self.out, "researcher_j1", "researcher", tid, **kw)
+        def target(**kw):
+            return track_store.update_target(self.out, "researcher_j1", "researcher", tid, **kw)
+        for first, second in ((bridge, target), (target, bridge)):
+            tid = self.bridge()
+            bridge(status="refuted", reason="The reduction fails")
+            target(refuted=True, reason="A small counterexample")
+            fix = {bridge: dict(bridge_text="A new reduction"), target: dict(target_text="A weaker target")}
+            half = first(**fix[first])
+            self.assertEqual((half["phase"], half["freeze_reason"]),
+                             ("frozen", "target_refuted" if first is bridge else "bridge_refuted"))
+            whole = second(**fix[second])
+            self.assertEqual((whole["phase"], whole["freeze_reason"]), ("probe", ""))
+
+    async def test_target_leverage_and_verified_bridge_immune_probing(self):
+        from hybrid import actions, commands as cmd
+        from store import immune as immune_store, tracks as track_store
+
+        cfg = {**self.cfg, "network": {"immune_cooldown_s": 0}}
+        orch_row = dict(id="o1", role="strategist", target="strategist", seat="strategist#1", line="m", data={})
+        imm_row = dict(id="i1", role="immune", target="immune", seat="immune#1", line="m", data={})
+
+        # 1. Open track with explicit leverage: field and mark its classical bridge VERIFIED
+        t1, _ = await actions.execute(
+            self.out, cfg, orch_row,
+            *cmd.parse(
+                "track open\n"
+                "title: Cyclic 5-connected matching cover\n"
+                "target: Every cyclically 5-connected planar cubic graph admits a matching-cover recombination\n"
+                "leverage: Cyclic 5-connectivity eliminates 3-edge-cut obstructions, leaving only bounded local overlaps\n"
+                "bridge: Birkhoff 1913 minimal counterexample reduction\n"
+                "kill: Counterexample cyclically 5-connected cubic graph without recombination"
+            ),
+            "t_open_lev",
+        )
+        self.assertIn("Cyclic 5-connectivity", t1["leverage"])
+        self.assertIn("Leverage (why easier than theorem):", track_store.render_markdown(self.out))
+        track_store.update_bridge(self.out, "researcher_j1", "researcher", t1["id"], status="verified", reason="Classical Birkhoff theorem")
+        track_store.verdict(self.out, "strategist", "strategist", t1["id"], "promote", reason="Bridge is classical", cfg=cfg)
+
+        # 2. Healthy verified-bridge track with 0 stalls and 0 APC -> 0 Danger (zero noise / zero quota leak!)
+        scan0 = immune_store.danger_scan(self.out, cfg)
+        a0 = next(a for a in scan0["assessments"] if a["target"] == t1["id"])
+        self.assertEqual(a0["attack_surface"], "target_mechanism")
+        self.assertEqual(a0["danger"], 0.0)
+        self.assertFalse(a0["wake_ready"])
+
+        # 3. Once the unproven target/leverage stalls -> @immune wakes specifically on target_mechanism!
+        stalled_job = db.enqueue(
+            self.out, "st/1", "investigation", "harness",
+            dict(question="Recombine matching covers", track=t1["id"]),
+            target="researcher_j1",
+        )
+        db.save(self.out, dict(stalled_job, state="done", started=time.time(), finished=time.time() + 1, result="No proof found."))
+        scan1 = immune_store.danger_scan(self.out, cfg)
+        a1 = next(a for a in scan1["assessments"] if a["target"] == t1["id"])
+        self.assertEqual(a1["attack_surface"], "target_mechanism")
+        self.assertGreaterEqual(a1["danger"], a1["threshold"])
+        self.assertTrue(a1["wake_ready"])
+
+        # 4. @immune refutes the target/mechanism via `track target T1 refuted` -> auto-freezes track + wakes Orchestrator!
+        ref_res, _ = await actions.execute(
+            self.out, cfg, imm_row,
+            *cmd.parse(f"track target {t1['id']} refuted\nCounterexample on 36-vertex cyclically 5-connected cubic graph"),
+            "t_ref_target",
+        )
+        self.assertEqual(ref_res["phase"], "frozen")
+        self.assertEqual(ref_res["freeze_reason"], "target_refuted")
+        self.assertTrue(any(w["event"].get("freeze_reason") == "target_refuted" for w in db.rows(self.out, "wake")))
+
+        # 5. Repairing target:/leverage: unfreezes back to probe and changes target_revision!
+        rep_res, _ = await actions.execute(
+            self.out, cfg, orch_row,
+            *cmd.parse(f"track target {t1['id']}\nleverage: Restrict to 3-matching covers avoiding Petersen minors\nwhy: Narrowed mechanism"),
+            "t_rep_target",
+        )
+        self.assertEqual(rep_res["phase"], "probe")
+        self.assertEqual(rep_res["freeze_reason"], "")
+        self.assertNotEqual(immune_store.target_revision("track", t1), immune_store.target_revision("track", rep_res))
+
 
 if __name__ == "__main__":
     unittest.main()

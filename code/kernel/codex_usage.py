@@ -6,6 +6,7 @@ names, rising token totals or nearby timestamps alone.
 import hashlib
 import json
 import os
+import re
 import threading
 from datetime import datetime
 from functools import lru_cache
@@ -20,6 +21,38 @@ def meter(thread, usage):
     if not isinstance(thread, str) or not thread or not all(type(x) is int and x >= 0 for x in values):
         return {}
     return dict(thread=hashlib.sha256(thread.encode()).hexdigest(), totals=values)
+
+
+def occupancy(thread):
+    """Tokens in the thread's context window at its latest model call. 0 when the rollout does not say.
+
+    Turn receipts add up every call of the thread, so they cannot measure this.
+    """
+    if not isinstance(thread, str) or not re.fullmatch(r"[A-Za-z0-9-]+", thread):
+        return 0
+    home = Path(os.environ.get("CODEX_HOME") or Path.home()/".codex")/"sessions"
+    try:
+        path = max(home.glob(f"*/*/*/rollout-*-{thread}.jsonl"), key=lambda p: p.stat().st_mtime, default=None)
+        if not path:
+            return 0
+        with path.open("rb") as f:
+            # shortcut: reads the last 1 MiB, enlarge it if a receipt is ever followed by more output than that
+            f.seek(max(0, path.stat().st_size - (1 << 20)))
+            lines = f.read().splitlines()
+    except OSError:
+        return 0
+    for raw in reversed(lines):
+        if b'"token_count"' not in raw:
+            continue
+        try:
+            payload = json.loads(raw)["payload"]
+            if payload["type"] != "token_count":
+                continue
+            last = payload["info"]["last_token_usage"]
+            return max(0, int(last["input_tokens"]) + int(last["output_tokens"]))
+        except (KeyError, ValueError, TypeError):
+            continue
+    return 0
 
 
 def incremental(calls, receipt):

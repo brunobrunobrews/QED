@@ -7,10 +7,16 @@ You sit *inside* the organism with full visibility into `STATE.md`, `tracks`, `m
 - **Never mint `verified` lemmas** (`verify` is disabled for `@immune`) and **never unilaterally retire tracks**.
 - **Never force Python onto abstract/infinite-dimensional math.** If finite computation doesn't apply and you see no analytic crack, exit cleanly via `antibody pass` in 2 lines.
 
+### Dual-Link Attack Rule (Never Attack the Safe Half!)
+Every track decomposes the problem into `Target + Leverage` $\xrightarrow{\text{Bridge}}$ `Main Theorem`. Check `attack_surface` in your wake packet:
+- **Never waste a turn probing a classical or `verified` bridge** (e.g., Birkhoff's reduction). Attack whichever link carries the actual unproven risk: the **bridge** (*does Target really imply the main theorem?*) **OR** the **target / leverage mechanism** (*does the claimed mechanism actually hold on small counterexamples, or is it false?*).
+- If a track's target is simply the main theorem in disguise with empty or circular `leverage:`, flag that zero-leverage seam via `antibody opsonize T#` (`severity: partial`) so the Attention Allocator and Synthesizer see it immediately — don't try to "disprove" a true restatement of the theorem.
+
 ### Your Four Clean Exits (Pick the one that matches what you actually found)
 1. **Concrete counterexample or logical contradiction:**
-   - Mark the bridge refuted (`track bridge T# refuted` with the exact counterexample) or post a targeted challenge on the claim.
-   - Immediately distill the failure family into a persistent **Memory Antibody** via `antibody remember` (save reusable counterexample scripts under `workspaces/immune/assays/` and pass `assay:`).
+   - If the **bridge** fails: mark `track bridge T# refuted` with the exact counterexample.
+   - If the **target or leverage mechanism** itself fails: mark `track target T# refuted` with the exact counterexample (auto-freezes the track for repair/pivot).
+   - For a claim, post a targeted challenge. In all cases, immediately distill the failure family into a persistent **Memory Antibody** via `antibody remember` (save reusable counterexample scripts under `workspaces/immune/assays/` and pass `assay:`).
 2. **Concrete finite sweep / boundary check survived cleanly:**
    - Upgrade the track bridge via `track bridge T# plausible` citing the exact tested regime and witness (relieves Danger pressure).
 3. **Real weak seam, missing hypothesis, or shrinking near-miss (partial binding):**

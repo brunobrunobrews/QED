@@ -6,7 +6,6 @@ Layer 0 (store): pure on-disk state and deterministic zero-token projections.
 """
 from __future__ import annotations
 
-from datetime import datetime
 import re
 import time
 
@@ -85,6 +84,8 @@ def target_revision(kind: str, obj: dict) -> str:
             "track",
             obj.get("id"),
             obj.get("phase"),
+            obj.get("target"),
+            obj.get("leverage"),
             obj.get("bridge"),
             obj.get("bridge_status"),
         )
@@ -436,6 +437,10 @@ def mark_auto_apoptosis(out, batch_targets: list[dict]) -> None:
             rev = str(item.get("revision") or "")
             if not key or not rev:
                 continue
+            track = track_store.get(out, key) if key.startswith("T") else {}
+            if track and (track.get("history") or [{}])[-1].get("actor") == "immune":
+                # Its own bridge update made this revision, so it has already examined it.
+                rev = target_revision("track", track)
             rec = dict(state["targets"].get(key) or {})
             if rec.get("revision") != rev:
                 rec = dict(revision=rev, stage=int(item.get("stage") or 1), anergic=True, apc_reopens=0, presentations=[])
@@ -490,7 +495,7 @@ def danger_scan(
     tracks: list[dict] | None = None,
     neo_antigens: set[str] | None = None,
 ) -> dict:
-    """Pure, zero-token Danger Theory projection across all untested tracks and unverified claims."""
+    """Pure, zero-token Danger Theory projection across unverified track bridges and unverified claims."""
     base = _base(out)
     limits = config_limits(cfg)
     state = _load_state(base)
@@ -514,7 +519,19 @@ def danger_scan(
 
     assessments: list[dict] = []
 
-    def _assess(kind: str, obj: dict, text_blob: str, phase_mult: float, turns_on: int, stalled: int, q_deps: int, child_claims: int):
+    def _assess(
+        kind: str,
+        obj: dict,
+        text_blob: str,
+        phase_mult: float,
+        turns_on: float,
+        stalled: int,
+        q_deps: int,
+        child_claims: int,
+        *,
+        attack_surface: str = "",
+        verified_bridge: bool = False,
+    ):
         key = obj["id"]
         rev = target_revision(kind, obj)
         rec = state["targets"].get(key) or {}
@@ -529,7 +546,16 @@ def danger_scan(
         kw_matches = _keyword_matches(text_blob, ab_list)
         has_memory_match = bool(presentations or kw_matches)
         threshold = limits["secondary_threshold"] if has_memory_match else limits["primary_threshold"]
-        danger = round(phase_mult * (1.0 * turns_on + 1.5 * q_deps + 2.0 * child_claims + 2.5 * stalled), 2)
+        if verified_bridge:
+            # Classical/verified bridge: never waste immune turns on routine healthy progress.
+            # Wake ONLY when the unproven target/leverage stalls or an APC explicitly presents an antibody.
+            if stalled <= 0 and not presentations:
+                danger = 0.0
+            else:
+                apc_boost = 1.5 if presentations else 0.0
+                danger = round(phase_mult * (1.0 * (turns_on + apc_boost) + 1.5 * q_deps + 2.5 * stalled), 2)
+        else:
+            danger = round(phase_mult * (1.0 * turns_on + 1.5 * q_deps + 2.0 * child_claims + 2.5 * stalled), 2)
         ops = [op for op in state["opsonizations"] if op.get("active", True) and op.get("target") == key]
 
         next_stage = 0
@@ -558,6 +584,7 @@ def danger_scan(
                 mature_requested=mature_req,
                 manual_probe=manual,
                 wake_ready=bool(next_stage > 0 and (manual or cooldown_rem <= 0.0)),
+                **({"attack_surface": attack_surface} if attack_surface else {}),
                 matched_antibodies=kw_matches,
                 presentations=presentations,
                 opsonizations=ops,
@@ -572,41 +599,25 @@ def danger_scan(
             )
         )
 
-    # Index verified Bank claims with their timestamps/authors so stall detection uses real Bank state (never prose substring matching).
-    verified_claims = [c for c in all_claims if c.get("status") == "verified"]
-
-    def _claim_ts(c: dict) -> float:
-        for k in ("verified_at", "updated", "created", "ts"):
-            val = c.get(k)
-            if isinstance(val, (int, float)) and val > 0:
-                return float(val)
-            if isinstance(val, str) and val:
-                try:
-                    return datetime.fromisoformat(val.replace("Z", "+00:00")).timestamp()
-                except ValueError:
-                    try:
-                        return datetime.strptime(val[:19], "%Y-%m-%d %H:%M:%S").timestamp()
-                    except ValueError:
-                        pass
-        return 0.0
+    verified_ids = {c.get("id") for c in all_claims if c.get("status") == "verified"}
+    saved_checks = [j for j in all_jobs if j.get("kind") == "verify" and isinstance(j.get("result"), dict)]
 
     def _produced_verified_claim(job: dict) -> bool:
-        target = job.get("target") or ""
-        t_start = float(job.get("started") or job.get("created") or 0.0)
-        t_end = float(job.get("finished") or job.get("served") or 0.0)
-        for c in verified_claims:
-            c_author = c.get("author") or ""
-            c_ts = _claim_ts(c)
-            if target and c_author == target and (not c_ts or (t_start - 5.0) <= c_ts <= (t_end + 30.0)):
-                return True
-            if c.get("source") and c.get("source") == job.get("id"):
-                return True
-        return False
+        """Bank state decides, never prose. A check saved by Safe Stop or a fence finishes as its own job."""
+        banked = set(job.get("banked") or ())
+        start = float(job.get("started") or job.get("created") or 0)
+        end = float(job.get("finished") or 0)
+        banked |= {
+            c["result"].get("bank_id") for c in saved_checks
+            if c.get("actor") == job.get("target") and c["result"].get("verdict") == "VERIFIED"
+            and start <= float(c.get("created") or 0) <= end
+        }
+        return bool(banked & verified_ids)
 
-    # 1. Eligible Track Bridges (untested OR plausible in probe/deepen — plausible is NOT verified!)
+    # 1. Eligible Active Tracks (untested/plausible bridges attack BOTH links; verified bridges still expose stalling/APC-matched target mechanisms!)
     for t in all_tracks:
         b_status = t.get("bridge_status", "untested")
-        if t.get("phase") not in ("probe", "deepen") or b_status not in ("untested", "plausible"):
+        if t.get("phase") not in ("probe", "deepen") or b_status == "refuted":
             continue
         tid = t["id"]
         since = float(t.get("cycle_start") or t.get("created") or 0.0)
@@ -626,11 +637,25 @@ def danger_scan(
         recorded_stalls = int(t.get("stall_count") or 0)
         effective_stalls = max(stalled, recorded_stalls)
         effective_turns = max(len(turns), len([j for j in worker_jobs if (j.get("data") or {}).get("track") == tid]))
-        deepen_base = (2.0 if b_status == "untested" else 1.5) if t.get("phase") == "deepen" else 0.0
-        bridge_mult = 1.0 if b_status == "untested" else 0.7
+        verified_bridge = b_status == "verified"
+        deepen_base = (
+            0.0 if verified_bridge else (2.0 if b_status == "untested" else 1.5)
+        ) if t.get("phase") == "deepen" else 0.0
+        bridge_mult = 0.6 if verified_bridge else (1.0 if b_status == "untested" else 0.7)
         phase_mult = (2.0 if t.get("phase") == "deepen" else 1.0) * bridge_mult
-        blob = f"{t.get('title', '')} {t.get('target', '')} {t.get('bridge', '')}"
-        _assess("track", t, blob, round(phase_mult, 2), effective_turns + deepen_base, effective_stalls, len(q_on), 0)
+        blob = f"{t.get('title', '')} {t.get('target', '')} {t.get('leverage', '')} {t.get('bridge', '')}"
+        _assess(
+            "track",
+            t,
+            blob,
+            round(phase_mult, 2),
+            effective_turns + deepen_base,
+            effective_stalls,
+            len(q_on),
+            0,
+            attack_surface="target_mechanism" if verified_bridge else "bridge_and_target",
+            verified_bridge=verified_bridge,
+        )
 
     # 2. Eligible Bank Claims (proposed/provisional, or verified neo-antigens only)
     for c in all_claims:

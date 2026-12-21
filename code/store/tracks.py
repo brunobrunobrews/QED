@@ -90,6 +90,7 @@ def _open_track_unlocked(
     *,
     title: str,
     target: str,
+    leverage: str = "",
     bridge: str,
     kill_condition: str,
     cfg=None,
@@ -100,10 +101,11 @@ def _open_track_unlocked(
     """Create and write a new track entry. Caller MUST hold db.lock(base)."""
     t_title = norm(title)
     t_target = norm(target)
+    t_leverage = norm(leverage)
     t_bridge = norm(bridge)
     t_kill = norm(kill_condition)
     if not (t_title and t_target and t_bridge and t_kill):
-        raise ValueError("track open requires title:, target:, bridge:, and kill:.")
+        raise ValueError("track open requires title:, target:, bridge:, and kill: (plus leverage: explaining why target is easier than the theorem).")
     defaults = budgets(cfg)
     now = time.time()
     tid = _next_tid(db.rows(base, "tracks"))
@@ -111,11 +113,13 @@ def _open_track_unlocked(
         id=tid,
         title=t_title,
         target=t_target,
+        leverage=t_leverage,
         bridge=t_bridge,
         bridge_status="untested",
         bridge_refs=[],
         bridge_note="",
         bridge_updated=0.0,
+        freeze_reason="",
         kill_condition=t_kill,
         phase="probe",
         probe_budget=int(probe_budget or defaults["probe"]),
@@ -141,6 +145,7 @@ def open_track(
     *,
     title: str,
     target: str,
+    leverage: str = "",
     bridge: str,
     kill_condition: str,
     cfg=None,
@@ -148,7 +153,7 @@ def open_track(
     deepen_budget: int | None = None,
     source: str = "",
 ) -> dict:
-    """Open a new research track in probe phase with an explicit Bridge and Kill Condition."""
+    """Open a new research track in probe phase with Target, Leverage, Bridge, and Kill Condition."""
     base = _base(out)
     with db.lock(base):
         return _open_track_unlocked(
@@ -156,6 +161,7 @@ def open_track(
             actor,
             title=title,
             target=target,
+            leverage=leverage,
             bridge=bridge,
             kill_condition=kill_condition,
             cfg=cfg,
@@ -213,8 +219,11 @@ def update_bridge(
             updated["bridge_note"] = note or "Bridge repaired."
             updated["bridge_updated"] = now if new_status in ("plausible", "verified") else 0.0
             updated["stall_count"] = 0
-            if updated["phase"] == "frozen" and updated["bridge_status"] != "refuted":
+            # A refuted target still needs its own repair.
+            if (updated["phase"] == "frozen" and updated["bridge_status"] != "refuted"
+                    and updated.get("freeze_reason") != "target_refuted"):
                 updated["phase"] = "probe"
+                updated["freeze_reason"] = ""
                 updated["cycle_start"] = now
             history.append(
                 dict(
@@ -236,6 +245,7 @@ def update_bridge(
                 updated["stall_count"] = 0
             if new_status == "refuted" and updated["phase"] != "frozen":
                 updated["phase"] = "frozen"
+                updated["freeze_reason"] = "bridge_refuted"
                 woke_freeze = True
             history.append(
                 dict(
@@ -269,6 +279,109 @@ def update_bridge(
     return updated
 
 
+def update_target(
+    out,
+    actor: str,
+    role: str,
+    tid: str,
+    *,
+    refuted: bool = False,
+    target_text: str = "",
+    leverage_text: str = "",
+    refs=(),
+    reason: str = "",
+) -> dict:
+    """Refute a track's target/mechanism (auto-freezing the track) or update/repair its target & leverage."""
+    from shared import provider_sessions
+
+    if role in provider_sessions.INDEPENDENT:
+        raise ValueError("Isolated reviewers cannot mutate track target state.")
+    key = clean_tid(tid)
+    if not key:
+        raise ValueError("Supply a valid track ID such as T1.")
+    base = _base(out)
+    now = time.time()
+    new_target = norm(target_text)
+    new_leverage = norm(leverage_text)
+    note = norm(reason)
+    parsed_refs = clean_refs(refs)
+    if not refuted and not new_target and not new_leverage:
+        raise ValueError("Use track target T1 refuted [REF...] with reason, or supply target:/leverage: to update.")
+    if refuted and not note:
+        raise ValueError("Provide a concise counterexample or obstruction reason when refuting a track target.")
+
+    woke_freeze = False
+    with db.lock(base):
+        track = db.read(base, "tracks/" + key)
+        if not track:
+            raise ValueError(f"Unknown track {tid}. Use tracks to list active tracks.")
+        if track.get("phase") == "retired":
+            raise ValueError(f"Track {key} is retired. Open a new track instead.")
+        updated = dict(track)
+        history = list(track.get("history") or [])
+        if refuted:
+            updated["phase"] = "frozen"
+            updated["freeze_reason"] = "target_refuted"
+            updated["target_note"] = note
+            updated["target_refs"] = parsed_refs
+            woke_freeze = True
+            history.append(
+                dict(
+                    ts=now,
+                    actor=actor,
+                    op="target_refuted",
+                    phase="frozen",
+                    refs=parsed_refs,
+                    note=note,
+                )
+            )
+        else:
+            if new_target:
+                updated["target"] = new_target
+            if new_leverage:
+                updated["leverage"] = new_leverage
+            if note:
+                updated["target_note"] = note
+            if parsed_refs:
+                updated["target_refs"] = parsed_refs
+            updated["stall_count"] = 0
+            if updated.get("freeze_reason") == "target_refuted" and updated.get("bridge_status") == "refuted":
+                updated["freeze_reason"] = "bridge_refuted"
+            elif updated["phase"] == "frozen" and updated.get("freeze_reason") == "target_refuted":
+                updated["phase"] = "probe"
+                updated["freeze_reason"] = ""
+                updated["cycle_start"] = now
+            history.append(
+                dict(
+                    ts=now,
+                    actor=actor,
+                    op="target_repair",
+                    phase=updated["phase"],
+                    refs=parsed_refs,
+                    note=note or "Target/leverage updated.",
+                )
+            )
+        updated["history"] = history[-30:]
+        updated["updated"] = now
+        db.write(base, "tracks/" + key, updated)
+
+    if woke_freeze:
+        db.wake(
+            base,
+            dict(
+                urgent=True,
+                event="track_frozen",
+                track=key,
+                title=updated["title"],
+                freeze_reason="target_refuted",
+                refs=parsed_refs,
+                reason=note,
+                change=f"Track {key} ({updated['title']}) auto-frozen: target/mechanism refuted ({note}). Repair target/leverage, pivot, or retire.",
+            ),
+        )
+    return updated
+
+
 def verdict(
     out,
     actor: str,
@@ -281,6 +394,7 @@ def verdict(
     cfg=None,
     new_title: str = "",
     new_target: str = "",
+    new_leverage: str = "",
     new_bridge: str = "",
     new_kill: str = "",
 ) -> dict:
@@ -405,6 +519,7 @@ def verdict(
                 actor,
                 title=new_title,
                 target=new_target,
+                leverage=new_leverage,
                 bridge=new_bridge,
                 kill_condition=new_kill,
                 cfg=cfg,
@@ -517,8 +632,13 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
             tension_note = "retired"
             sampling_weight = 0.0
         elif phase == "frozen":
-            tension = "bridge_refuted"
-            tension_note = "bridge refuted — open for bridge repair"
+            f_reason = t.get("freeze_reason") or ("bridge_refuted" if t.get("bridge_status") == "refuted" else "target_refuted")
+            tension = f_reason
+            tension_note = (
+                "target/mechanism refuted — open for repair, pivot, or retirement"
+                if f_reason == "target_refuted"
+                else "bridge refuted — open for bridge repair"
+            )
             sampling_weight = 0.2
         elif over_budget:
             tension = "checkpoint_due"
@@ -643,11 +763,16 @@ def render_markdown(out, cfg=None, jobs=None, questions=None) -> str:
         for v in active:
             flags = []
             if v["phase"] == "frozen":
-                flags.append("BRIDGE REFUTED — needs bridge repair or retirement")
+                if v.get("freeze_reason") == "target_refuted":
+                    flags.append("TARGET/MECHANISM REFUTED — needs target/leverage repair, pivot, or retirement")
+                else:
+                    flags.append("BRIDGE REFUTED — needs bridge repair or retirement")
             elif v["over_budget"]:
                 flags.append(f"CHECKPOINT {v['used_cycle']}/{v['budget']} (down-weighted)")
             if v.get("tension") == "untested_bridge_deepening":
                 flags.append(f"UNTESTED BRIDGE IN DEEPEN ({v['bridge_status']})")
+            if not norm(v.get("leverage")):
+                flags.append("LEVERAGE UNSPECIFIED")
             if v.get("stall_count"):
                 flags.append(f"stalls {v['stall_count']}/{v['max_stalls']}")
             badge = f" [{' · '.join(flags)}]" if flags else ""
@@ -658,6 +783,12 @@ def render_markdown(out, cfg=None, jobs=None, questions=None) -> str:
                 f"budget: `{budget_str}` · open Qs: {v['open_questions']}{badge}"
             )
             lines.append(f"  - Target: {v['target']}")
+            lev = norm(v.get("leverage"))
+            lines.append(
+                f"  - Leverage (why easier than theorem): {lev}"
+                if lev
+                else "  - Leverage (why easier than theorem): *(unspecified — audit whether target is just the theorem in disguise)*"
+            )
             lines.append(f"  - Bridge ⇒ Main Theorem: {v['bridge']}" + (f" — *{v['bridge_note']}*" if v.get("bridge_note") else ""))
             lines.append(f"  - Kill condition: {v['kill_condition']}")
     else:

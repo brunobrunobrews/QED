@@ -482,6 +482,7 @@ def scan(out, cfg) -> None:
                                 threshold=c["threshold"],
                                 stage=c["stage"],
                                 next_stage=c["next_stage"],
+                                attack_surface=c.get("attack_surface", ""),
                                 neo_antigen=c["target"] in neo_antigens,
                                 presentations=c["presentations"],
                                 matched_antibodies=c["matched_antibodies"],
@@ -826,13 +827,12 @@ def ready(out, cfg, messages, running):
             jobs_list = db.current_jobs(out, cfg)
     current = [r for r in jobs_list if r["state"] not in db.FINAL and r["state"] != "parked"]
     # Quiescent wake (Bug #6 fix + Quota Guard #1):
-    # When everything goes completely quiet (no active/ready jobs, no pending signals, no open queue work),
+    # When everything goes completely quiet (no active/ready jobs, no pending signals, no open lead that peers can still take),
     # wake the Orchestrator ONCE per new non-strategist completion signature so Hybrid can never deadlock silently
     # AND can never spin on idle if the Orchestrator chooses not to launch new work.
     if hybrid and state.get("serial") and not current and not running and matched and not db.read(out, "closure"):
         pending_sigs = any(not s.get("issued") for s in db.rows(out, "signals"))
-        open_qs = question_queue.open_queue(out, messages)
-        if not pending_sigs and not open_qs:
+        if not pending_sigs:
             non_orch_done = [
                 (j["id"], j.get("state"), j.get("finished") or j.get("served") or 0)
                 for j in jobs_list
@@ -843,7 +843,14 @@ def ready(out, cfg, messages, running):
                 default=0,
             )
             quiet_sig = db.key(len(non_orch_done), max((x[2] for x in non_orch_done), default=0), last_non_orch_msg)
-            if quiet_sig != state.get("last_quiet_sig") and (non_orch_done or last_non_orch_msg):
+            from hybrid import initiative
+
+            # The signature comes first: it is cheap, and the lead catalogue is not.
+            if (
+                quiet_sig != state.get("last_quiet_sig")
+                and (non_orch_done or last_non_orch_msg)
+                and initiative.exhausted(out, cfg, messages, jobs_list)
+            ):
                 if sitting(out, "All work quiet — review frontier and decide next step"):
                     db.write(out, "sitting", dict(db.read(out, "sitting"), last_quiet_sig=quiet_sig))
                     jobs_list = db.current_jobs(out, cfg)

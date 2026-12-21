@@ -14,6 +14,14 @@ class Levels(unittest.TestCase):
             self.assertTrue(projects.heartbeat(out,True)["watcher_effort"])
             self.assertFalse(projects.heartbeat(out,False)["watcher_effort"])
 
+    def test_every_watcher_has_settings_on_any_config(self):
+        from hybrid import wakes
+        for cfg in ({}, projects.load_config(projects.ORIGINAL_CONFIG_PATH)):
+            quick = projects.quick(cfg)
+            for role in wakes.ROLES:
+                self.assertIn(role+"_model_id", quick)
+                self.assertIn(role, quick["watcher_efforts"])
+
     def test_role_setting_is_live_and_preserves_model(self):
         cfg = projects.apply_quick({},teacher="gpt-6.3-astra",teacher_effort="high")
         before = projects.quick(cfg)

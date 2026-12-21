@@ -145,6 +145,26 @@ def catalogue(out,messages):
     return list(result.values())
 
 
+def assign_track(out,actor,role,target,track):
+    """Link any open lead to a track. A lead known only from a note or post joins the queue first."""
+    from store import questions as question_queue
+    from shared import provider_sessions
+    target=str(target or "").strip()
+    if role not in provider_sessions.INDEPENDENT and track_store.get(out,track):
+        found=[q for q in catalogue(out,board.read_all(out)) if target in (q["key"],q["source"])]
+        if len(found)>1:
+            raise ValueError("Several leads share that source. Use the key from questions.")
+        if found and not found[0].get("qid"):
+            q=found[0]
+            if q["status"] not in ("open","reopened"):
+                raise ValueError("That question is "+q["status"]+". Reopen it before assigning a track.")
+            target=question_queue.add(out,q["author"] or actor,q["question"],why=q.get("why") or "",
+                conditions=q.get("conditions") or "",evidence_text=q.get("evidence") or "",source=q["source"])["id"]
+        elif found:
+            target=found[0]["qid"]
+    return question_queue.assign_track(out,actor,role,target,track)
+
+
 def decide(out,row,d,source):
     from shared import lemma_bank
     from store import questions as question_queue
@@ -222,6 +242,8 @@ def disposition(job,item):
 MAX_THRONG_CELLS = 3
 THRONG_PHEROMONE_MIN = 1.8
 PHEROMONE_HALF_LIFE_S = 1800.0  # 30 minutes natural evaporation
+# Leads nobody has queued or linked to a track. Queued leads marked fresh keep full weight.
+UNTRIAGED_WEIGHT = 0.5
 
 
 def _msg_ts(msg: dict) -> float:
@@ -439,6 +461,9 @@ def recommendation_context(out,cfg,role=None):
     # Give Synthesizer full visibility over the open Question Queue (up to 40 leads) to deduplicate
     # and retire subsumed leads directly, instead of only seeing the newest 4.
     cap = 40 if role in ("synthesizer","teacher") else 8
+    if role in ("synthesizer","teacher") and track_store.all_tracks(out):
+        # Leads without a track fill the page first, so an old backlog gets assigned over a few turns.
+        leads.sort(key=lambda q: not q.get("track"))
     return dict(disposition_requests=pending[:10],
                 open_leads=[{k:q[k] for k in ("qid","track","source","key","question","depends","author") if q.get(k)}
                             for q in leads[-cap:]],
@@ -504,6 +529,55 @@ def reusable_researcher(out,cfg,jobs,choices,rng):
     return rng.choice(eligible)["address"] if eligible else ""
 
 
+def offer_pool(out,cfg,messages,jobs):
+    """Every open lead peers may be offered now, weighted by its track."""
+    from store import immune as immune_store
+    advisories = track_store.sampling_advisories(out, cfg=cfg, jobs=jobs)
+    retired_tracks = {tid for tid, info in advisories.items() if info["weight"] <= 0.0}
+    opsonizations = immune_store.all_opsonizations(out)
+    pool=[]
+    for q in available(catalogue(out,messages),jobs,network_events.records(out),messages=messages,opsonizations=opsonizations):
+        tid = q.get("track") or ""
+        if tid and tid in retired_tracks:
+            continue
+        info = advisories.get(tid) if tid else None
+        if info:
+            q = dict(q, track_weight=info["weight"], track_tension=info["note"] if info["tension"] else "")
+        elif advisories and not q.get("qid"):
+            q = dict(q, track_weight=UNTRIAGED_WEIGHT)
+        pool.append(q)
+    return pool
+
+
+def immune_leads(out,cfg,pool):
+    if not settings.research(cfg,out).get("immune", settings.research(cfg,out)["adversarial"]):
+        return []
+    return [q for q in pool if ({"immune","adversarial"} & set(q["shortlist"]))
+            and "immune" not in q["declined"] and "adversarial" not in q["declined"]]
+
+
+def fresh_leads(out,cfg,jobs,pool,rng=RNG):
+    """After two attempts keep the question visible to peers, without buying more blind calls."""
+    return [q for q in pool if len(q["attempts"])<2 or participant(out,cfg,jobs,[q],rng)]
+
+
+def exhausted(out,cfg,messages,jobs):
+    """No open lead can start work by itself. The questions may still be open."""
+    pool=offer_pool(out,cfg,messages,jobs)
+    return not immune_leads(out,cfg,pool) and not fresh_leads(out,cfg,jobs,pool)
+
+
+def one_track(pool,rng):
+    """Pick a track by its weight, so a long backlog does not crowd out the others. Untracked leads share one place."""
+    tracks=defaultdict(list)
+    for q in pool:
+        tracks[q.get("track") or ""].append(q)
+    if len(tracks)<2:
+        return pool
+    weights=[max(q.get("track_weight",1.0) for q in leads) for leads in tracks.values()]
+    return rng.choices(list(tracks.values()),weights)[0]
+
+
 def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
     """One draw per dispatch opportunity. No provider polling or background selector."""
     if (free<1 or settings.research_mode(cfg)!="hybrid" or db.read(out,"closure")
@@ -522,30 +596,15 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
     if eligible and free<=priority+len(eligible) and not rng.choice([True,False]):
         return
     track_store.check_checkpoints(out, cfg=cfg, jobs=jobs)
-    advisories = track_store.sampling_advisories(out, cfg=cfg, jobs=jobs)
-    retired_tracks = {tid for tid, info in advisories.items() if info["weight"] <= 0.0}
-    from store import immune as immune_store
-    opsonizations = immune_store.all_opsonizations(out)
-    pool=[]
-    for q in available(catalogue(out,messages),jobs,network_events.records(out),messages=messages,opsonizations=opsonizations):
-        tid = q.get("track") or ""
-        if tid and tid in retired_tracks:
-            continue
-        info = advisories.get(tid) if tid else None
-        if info:
-            q = dict(q, track_weight=info["weight"], track_tension=info["note"] if info["tension"] else "")
-        pool.append(q)
-    challenges=[q for q in pool if ({"immune","adversarial"} & set(q["shortlist"]))
-                and "immune" not in q["declined"] and "adversarial" not in q["declined"]]
-    if (challenges and settings.research(cfg,out).get("immune", settings.research(cfg,out)["adversarial"])
-            and not any(j["target"]=="immune" and j["state"] not in db.FINAL for j in jobs)):
+    pool=offer_pool(out,cfg,messages,jobs)
+    challenges=immune_leads(out,cfg,pool)
+    if challenges and not any(j["target"]=="immune" and j["state"] not in db.FINAL for j in jobs):
         q=rng.choice(challenges)
         return db.enqueue(out,"challenge/"+q["edition"],"investigation","harness",
             dict(sample=[q],question=q["question"],voluntary=True,challenge_lead=True,
                  **({"track": q["track"]} if q.get("track") else {})),
             target="immune",rank=4,gated=family_chair.human_review(out,cfg))
-    # After two attempts keep the question visible to peers, without buying more blind calls.
-    pool=[q for q in pool if len(q["attempts"])<2 or participant(out,cfg,jobs,[q],rng)]
+    pool=one_track(fresh_leads(out,cfg,jobs,pool,rng),rng)
     # Split the shortlist across simultaneous draws without handing out the same question twice.
     slots=max(1,free-priority-len(eligible))
     choices=sample(pool,rng,min(4,max(1,(len(pool)+slots-1)//slots)))
@@ -557,7 +616,9 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
     else:
         address=reusable_researcher(out,cfg,jobs,choices,rng)
     identity=db.key(Path(out).name,"open-questions",sorted(
-        (x["edition"],x["attempts"],x["declined"]) for x in choices))
+        # Joining a busy question is a new draw, not the one its current investigator holds.
+        (x["edition"],x["attempts"],x["declined"],sorted(n["address"] for n in x.get("active_neighbors",())))
+        for x in choices))
     target=address or "researcher_j"+str(int(identity[:14],16)+1)
     choice_tracks = {x.get("track") for x in choices if x.get("track")}
     data=dict(sample=choices,question=description(choices),
@@ -610,7 +671,9 @@ def revalidate(out,job,messages):
     """A question may have been closed, edited, blocked by a track gate, or taken up while awaiting approval."""
     jobs=[j for j in db.rows(out) if j["id"]!=job["id"]]
     blocked_tracks = track_store.sampling_blocked_tracks(out, jobs=jobs)
-    current={x["revision"] for x in available(catalogue(out,messages),jobs,network_events.records(out))
+    from store import immune as immune_store
+    current={x["revision"] for x in available(catalogue(out,messages),jobs,network_events.records(out),
+                                              messages=messages,opsonizations=immune_store.all_opsonizations(out))
              if not x.get("track") or x.get("track") not in blocked_tracks}
     original=job["data"]["sample"]
     remaining=[x for x in original if x["revision"] in current]

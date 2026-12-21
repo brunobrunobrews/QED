@@ -32,7 +32,7 @@ BLOCK = db.BLOCK
 FIELDS = re.compile(
     r"^(question|open_question|statement|proof|check|context|focus|resume|why|success|stop_if|conditions|"
     r"evidence|next|artifacts|obstruction|resume_when|claim|agenda|topic|sketch|facts|signal|"
-    r"established|test|failure|specialty|title|target|bridge|kill|track|"
+    r"established|test|failure|specialty|title|target|leverage|bridge|kill|track|"
     r"epitope|severity|witness|keywords|assay|attempted|reopen_if|source):[ \t]*",
     re.M,
 )

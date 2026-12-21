@@ -586,6 +586,8 @@ AGENTS = {
     "literature_survey": ("Literature Survey", "librarian"),
     "strategy_judge": ("Strategy Judge", "strategist"),
     "teacher": ("Teacher", "librarian"),
+    "synthesizer": ("Synthesizer", "librarian"),
+    "immune": ("Immune System", "architect"),
     "messenger": ("Messenger", "worker"),
     "methodologist": ("Methodologist", "architect"),
     "connector": ("Connector", "librarian"),

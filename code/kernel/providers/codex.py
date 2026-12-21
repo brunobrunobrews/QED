@@ -262,8 +262,9 @@ def parse_codex_result(result, tracker=None, call_name="", model="", elapsed=0.0
                            extra={"cache_read_tokens":cache_read, **({"codex_meter": receipt} if receipt else {})})
         active_turn = sessions.CURRENT.get()
         if active_turn and (input_tokens or cache_read or output_tokens):
-            ctx = input_tokens + cache_read
-            active_turn.record_usage(context_tokens=ctx, total_tokens=ctx + output_tokens)
+            total = input_tokens + cache_read + output_tokens
+            active_turn.record_usage(context_tokens=codex_usage.occupancy(thread),
+                                     total_tokens=max(0, total - active_turn.cumulative_tokens))
 
     # Tool failures can still produce a successful turn and a normal exit code.
     if (_PROVISIONING_ERROR in (result.stderr or "").lower()
