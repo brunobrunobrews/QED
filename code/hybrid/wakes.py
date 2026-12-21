@@ -432,7 +432,8 @@ def scan(out, cfg) -> None:
         track_store.check_checkpoints(out, cfg=cfg, jobs=jobs_list)
         # Coalesced progress-wave wake: wake the Attention Allocator once per N newly verified Bank lemmas
         # since its last sitting (default N=5; 0 disables) so medium/long runs stay steered without per-lemma spam.
-        wave_n = int((cfg.get("network") or {}).get("verified_wave_wake", 5))
+        hyb_net = {**((cfg or {}).get("network") or {}), **((cfg or {}).get("hybrid") or {})}
+        wave_n = int(hyb_net.get("verified_wave_wake", 5))
         if wave_n > 0:
             verified_ids = [c["id"] for c in claims if c.get("status") == "verified"]
             sit = db.read(out, "sitting")

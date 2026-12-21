@@ -127,10 +127,10 @@ def raw(config: dict | None, name: str) -> dict:
             return dict(own, tier="orchestrator")
         return dict(own)
     base = settings.value({}, "decomposition", "models", name, default=None)
-    if base is None and name == "synthesizer":
-        base = settings.value({}, "decomposition", "models", "teacher", default=None)
-    if base is None and name == "immune":
-        base = settings.value({}, "decomposition", "models", "adversarial_reviewer", default=None)
+    if base is None and name in ("synthesizer", "teacher", "cartographer", "connector", "extractor"):
+        base = settings.value({}, "decomposition", "models", "synthesizer", default=None) or settings.value({}, "decomposition", "models", "teacher", default=None)
+    if base is None and name in ("immune", "adversarial_reviewer"):
+        base = settings.value({}, "decomposition", "models", "immune", default=None) or settings.value({}, "decomposition", "models", "adversarial_reviewer", default=None)
     return dict(base) if isinstance(base, dict) else {"provider": "claude"}
 
 

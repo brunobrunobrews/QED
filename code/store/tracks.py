@@ -31,7 +31,7 @@ def _base(out):
 
 
 def budgets(cfg=None) -> dict[str, int]:
-    net = (cfg or {}).get("network") or {}
+    net = {**((cfg or {}).get("network") or {}), **((cfg or {}).get("hybrid") or {})}
     def _pos(key: str, default: int) -> int:
         val = net.get(key, default)
         return val if type(val) is int and val > 0 else default

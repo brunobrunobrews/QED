@@ -145,9 +145,9 @@ export function SettingsView({
 
   const rawProverMode = String(cfg.prover?.mode || 'tight').toLowerCase();
   const harnessMode = rawProverMode === 'loose' ? 'loose'
-    : cfg.decomposition?.research?.chair_led && cfg.decomposition?.strategist?.enabled !== false ? 'hybrid' : 'tight';
+    : (rawProverMode === 'hybrid' || (cfg.decomposition?.research?.chair_led && cfg.decomposition?.strategist?.enabled !== false)) ? 'hybrid' : 'tight';
   const setHarnessMode = (choice: 'tight' | 'hybrid' | 'loose') => mutateCfg((r) => {
-    r.prover.mode = choice === 'loose' ? 'loose' : 'tight';
+    r.prover.mode = choice;
     r.decomposition.research ||= {};
     r.decomposition.research.chair_led = choice === 'hybrid';
     if (choice === 'hybrid') r.decomposition.strategist.enabled = true;
@@ -472,11 +472,11 @@ export function SettingsView({
             <div>
               <div className="flbl">Harness mode</div>
               <div className="fhelp">
-                Tight follows the pipeline. Hybrid lets colleagues initiate parallel research, share findings and call Tight when useful. Loose gives one prover direct tools. All three require independent verification.
+                Hybrid runs the 5-Organ research colony (Explorers, Field Synthesizer, Attention Allocator, Blind Referees, Adaptive Immune System). Tight runs a step-by-step decomposition pipeline. Loose gives one prover direct tools.
               </div>
             </div>
             <div className="seg-track" ref={harnessPillRef}>
-              {(['tight', 'hybrid', 'loose'] as const).map(choice =>
+              {(['hybrid', 'tight', 'loose'] as const).map(choice =>
                 <button key={choice} type="button" disabled={mode === 'project' && !!project?.meta?.running}
                   className={harnessMode === choice ? 'on' : undefined} onClick={() => setHarnessMode(choice)}>
                   {choice[0].toUpperCase() + choice.slice(1)}
@@ -542,84 +542,94 @@ export function SettingsView({
           </div>
 
           {hitlCfg.mode === 'hitl' ? (
-            <div className="two-col" style={{ marginTop: '0.5rem' }}>
-              <div className="sw-row sub">
-                <span>Pause after strategy map</span>
-                <Switch
-                  checked={!!hitlCfg.pause_after_map}
-                  label="Pause after strategy map"
-                  onChange={(v) => mutateDecomp((d) => { d.hitl.pause_after_map = v; })}
-                />
+            harnessMode === 'hybrid' ? (
+              <div className="fhelp" style={{ marginTop: '0.45rem' }}>
+                In Hybrid HITL mode, new investigations, subprojects, and proof submissions pause cleanly in <strong>Inbox</strong> until approved.
               </div>
-              <div className="sw-row sub">
-                <span>Pause after proof plan</span>
-                <Switch
-                  checked={!!hitlCfg.pause_after_plan}
-                  label="Pause after plan"
-                  onChange={(v) => mutateDecomp((d) => { d.hitl.pause_after_plan = v; })}
-                />
+            ) : (
+              <div className="two-col" style={{ marginTop: '0.5rem' }}>
+                <div className="sw-row sub">
+                  <span>Pause after strategy map</span>
+                  <Switch
+                    checked={!!hitlCfg.pause_after_map}
+                    label="Pause after strategy map"
+                    onChange={(v) => mutateDecomp((d) => { d.hitl.pause_after_map = v; })}
+                  />
+                </div>
+                <div className="sw-row sub">
+                  <span>Pause after proof plan</span>
+                  <Switch
+                    checked={!!hitlCfg.pause_after_plan}
+                    label="Pause after plan"
+                    onChange={(v) => mutateDecomp((d) => { d.hitl.pause_after_plan = v; })}
+                  />
+                </div>
               </div>
-            </div>
+            )
           ) : null}
 
           <div className="two-col" style={{ marginTop: '0.75rem' }}>
-            <div className="sw-row sub">
-              <div>
-                <div>Split prover (architect + worker)</div>
-                <div className="fhelp">The Key Prover uses the Strategist category for key steps. The Detail Prover uses Worker for routine steps and assembly.</div>
-              </div>
-              <Switch
-                checked={(decomp.prover_mode || 'split') === 'split'}
-                label="Split prover mode"
-                onChange={(v) => mutateDecomp((d) => { d.prover_mode = v ? 'split' : 'single'; })}
-              />
-            </div>
-            <div className="sw-row sub">
-              <div>
-                <div>Targeted patches on revision</div>
-                <div className="fhelp">Rewrite only steps flagged by the regulator.</div>
-              </div>
-              <Switch
-                checked={decomp.patch_mode !== false}
-                label="Targeted patches"
-                onChange={(v) => mutateDecomp((d) => { d.patch_mode = v; })}
-              />
-            </div>
-            <div className="sw-row sub">
-              <div>
-                <div>Verification screening cascade</div>
-                <div className="fhelp">Run cheaper screen passes before full-effort confirmation.</div>
-              </div>
-              <Switch
-                checked={!!vcCfg.enabled}
-                label="Verification cascade"
-                onChange={(v) => mutateDecomp((d) => { d.verification_cascade.enabled = v; })}
-              />
-            </div>
-            <div className="sw-row sub">
-              <div>
-                <div>Strategy map before planning</div>
-                <div className="fhelp">Map diverse mathematical routes before proving.</div>
-              </div>
-              <Switch
-                checked={!!stratCfg.enabled}
-                label="Strategy map"
-                onChange={(v) => mutateDecomp((d) => { d.strategist.enabled = v; if (!v && d.research) d.research.chair_led = false; })}
-              />
-            </div>
+            {harnessMode !== 'hybrid' && (
+              <>
+                <div className="sw-row sub">
+                  <div>
+                    <div>Split prover (architect + worker)</div>
+                    <div className="fhelp">The Key Prover uses the Strategist category for key steps. The Detail Prover uses Worker for routine steps and assembly.</div>
+                  </div>
+                  <Switch
+                    checked={(decomp.prover_mode || 'split') === 'split'}
+                    label="Split prover mode"
+                    onChange={(v) => mutateDecomp((d) => { d.prover_mode = v ? 'split' : 'single'; })}
+                  />
+                </div>
+                <div className="sw-row sub">
+                  <div>
+                    <div>Targeted patches on revision</div>
+                    <div className="fhelp">Rewrite only steps flagged by the regulator.</div>
+                  </div>
+                  <Switch
+                    checked={decomp.patch_mode !== false}
+                    label="Targeted patches"
+                    onChange={(v) => mutateDecomp((d) => { d.patch_mode = v; })}
+                  />
+                </div>
+                <div className="sw-row sub">
+                  <div>
+                    <div>Verification screening cascade</div>
+                    <div className="fhelp">Run cheaper screen passes before full-effort confirmation.</div>
+                  </div>
+                  <Switch
+                    checked={!!vcCfg.enabled}
+                    label="Verification cascade"
+                    onChange={(v) => mutateDecomp((d) => { d.verification_cascade.enabled = v; })}
+                  />
+                </div>
+                <div className="sw-row sub">
+                  <div>
+                    <div>Strategy map before planning</div>
+                    <div className="fhelp">Map diverse mathematical routes before proving.</div>
+                  </div>
+                  <Switch
+                    checked={!!stratCfg.enabled}
+                    label="Strategy map"
+                    onChange={(v) => mutateDecomp((d) => { d.strategist.enabled = v; if (!v && d.research) d.research.chair_led = false; })}
+                  />
+                </div>
+              </>
+            )}
             <div className="sw-row sub">
               <div>
                 <div>Independent lemma verification</div>
-                <div className="fhelp">Agents can request a private check. Failed proofs can yield verified lemmas. Uses additional verifier calls.</div>
+                <div className="fhelp">Explorers verify individual lemmas directly through isolated Blind Referees.</div>
               </div>
               <Switch checked={lbCfg.independent_verify !== false} label="Independent lemma verification"
                 onChange={v => mutateDecomp(d => { d.lemma_bank.independent_verify = v; })} />
             </div>
-            {harnessMode !== 'loose' && stratCfg.enabled && (
+            {harnessMode === 'tight' && stratCfg.enabled && (
               <div className="sw-row sub">
                 <div>
                   <div>Cross-pollinate strategies</div>
-                  <div className="fhelp">Share other routes' results and gaps directly with planners after independent review.</div>
+                  <div className="fhelp">Share other routes&apos; results and gaps directly with planners after independent review.</div>
                 </div>
                 <Switch
                   checked={parCfg.cross_pollinate === true}
@@ -631,7 +641,7 @@ export function SettingsView({
             <div className="sw-row sub">
               <div>
                 <div>Knowledge Bank / Local lemmas</div>
-                <div className="fhelp">Share local lemma results across attempts. Family research stays searchable.</div>
+                <div className="fhelp">Share verified lemmas across tracks and subprojects.</div>
               </div>
               <Switch
                 checked={lbCfg.enabled !== false}
@@ -650,17 +660,19 @@ export function SettingsView({
                 onChange={(v) => mutateCfg((r) => { r.pipeline.proof_writeup.enabled = v; })}
               />
             </div>
-            <div className="sw-row sub">
-              <div>
-                <div>Deterministic pre-checks</div>
-                <div className="fhelp">Catch placeholders and missing steps in Python at zero token cost.</div>
+            {harnessMode !== 'hybrid' && (
+              <div className="sw-row sub">
+                <div>
+                  <div>Deterministic pre-checks</div>
+                  <div className="fhelp">Catch placeholders and missing steps in Python at zero token cost.</div>
+                </div>
+                <Switch
+                  checked={ecCfg.prechecks !== false}
+                  label="Pre-checks"
+                  onChange={(v) => mutateDecomp((d) => { d.economy.prechecks = v; })}
+                />
               </div>
-              <Switch
-                checked={ecCfg.prechecks !== false}
-                label="Pre-checks"
-                onChange={(v) => mutateDecomp((d) => { d.economy.prechecks = v; })}
-              />
-            </div>
+            )}
           </div>
 
           <div className="num-grid">
@@ -697,18 +709,20 @@ export function SettingsView({
               />
               <span className="fhelp">Rewrite or patch the proof text while keeping the exact same step plan.</span>
             </label></>}
-            <label className="field">
-              <span className="flbl">{skin.copy.panelSize}</span>
-              <input
-                type="number"
-                min={1}
-                max={5}
-                value={stratCfg.count ?? 3}
-                onChange={(e) => mutateDecomp((d) => { d.strategist.count = Math.max(1, Math.min(5, Number(e.currentTarget.value))); })}
-              />
-            </label>
-            {harnessMode!=='loose' && <label className="field">
-              <span className="flbl">{harnessMode==='hybrid'?'Parallel Tight strategies':'Parallel branches'}</span>
+            {harnessMode !== 'hybrid' && (
+              <label className="field">
+                <span className="flbl">{skin.copy.panelSize}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={stratCfg.count ?? 3}
+                  onChange={(e) => mutateDecomp((d) => { d.strategist.count = Math.max(1, Math.min(5, Number(e.currentTarget.value))); })}
+                />
+              </label>
+            )}
+            {harnessMode === 'tight' && <label className="field">
+              <span className="flbl">Parallel branches</span>
               <input
                 type="number"
                 min={1}
@@ -722,20 +736,29 @@ export function SettingsView({
                 type="number"
                 min={1}
                 max={32}
-                value={parCfg.max_concurrent_agents || 4}
-                onChange={(e) => mutateDecomp((d) => { d.parallel.max_concurrent_agents = Number(e.currentTarget.value); })}
+                value={cfg.hybrid?.max_concurrent_agents ?? parCfg.max_concurrent_agents ?? 4}
+                onChange={(e) => {
+                  const n = Math.max(1, Math.min(32, Number(e.currentTarget.value) || 1));
+                  mutateCfg((r) => {
+                    r.decomposition.parallel.max_concurrent_agents = n;
+                    r.hybrid ||= {};
+                    r.hybrid.max_concurrent_agents = n;
+                  });
+                }}
               />
             </label>
-            <label className="field">
-              <span className="flbl">Confirm passes</span>
-              <input
-                type="number"
-                min={1}
-                max={5}
-                value={vcCfg.confirm_passes || 1}
-                onChange={(e) => mutateDecomp((d) => { d.verification_cascade.confirm_passes = Number(e.currentTarget.value); })}
-              />
-            </label>
+            {harnessMode !== 'hybrid' && (
+              <label className="field">
+                <span className="flbl">Confirm passes</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={vcCfg.confirm_passes || 1}
+                  onChange={(e) => mutateDecomp((d) => { d.verification_cascade.confirm_passes = Number(e.currentTarget.value); })}
+                />
+              </label>
+            )}
           </div>
 
           <div className="act-row">

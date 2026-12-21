@@ -1,173 +1,62 @@
 # =============================================================================
-# QED Pipeline Configuration
+# QED Configuration
+# =============================================================================
+# Cleanly separated into:
+#   1. Model Providers & Quota Brakes
+#   2. Model Tiers & Pipeline Helpers
+#   3. Harness Mode & Subagents
+#   4. Hybrid 5-Organ Mode (Explorers, Synthesizer, Allocator, Blind Referees, Immune)
+#   5. Tight & Loose Pipeline Modes (+ Per-Role Model Overrides)
+#   6. Standalone Verifier
+
+# =============================================================================
+# 1. MODEL PROVIDERS & QUOTA BRAKES
 # =============================================================================
 
-
-
-
-# =============================================================================
-# MODEL PROVIDERS
-# =============================================================================
-# Capability-focused defaults verified 2026-12-06 for mathematical proof search.
-
-# --- Claude (Anthropic) ---
-# Fable 5.2 requires Claude Code 2.1.321 or later.
-# Anthropic's most capable generally available model for demanding reasoning:
-# https://platform.claude.com/docs/en/models/fable-5-2/overview
 claude:
   cli_path: "claude"
   permission_mode: "acceptEdits"
-  reasoning_effort: "max"  # default effort; agents below override it (low/medium/high/xhigh/max)
-  # Restricted mode is mandatory. Tools can only narrow this list.
+  reasoning_effort: "max"  # low | medium | high | xhigh | max
   tools: ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch"]
-
-  # Choose ONE provider: "subscription", "bedrock", or "api_key"
-  provider: "subscription"
-
-  # --- Option 1: Claude subscription (Pro/Max) ---
-  # No API key needed; requires Fable access on your plan.
+  provider: "subscription"  # "subscription" | "bedrock" | "api_key"
   subscription:
     model: "claude-opus-5-5"
-
-  # --- Option 2: AWS Bedrock ---
   bedrock:
-    model: "global.anthropic.claude-fable-5-2"  # requires Bedrock aws_review opt-in
+    model: "global.anthropic.claude-fable-5-2"
     aws_profile: "default"
-
-  # --- Option 3: Anthropic API key ---
   api_key:
     model: "claude-fable-5-2"
-    # Claude uses this key when claude.provider is "api_key".
-    # If all roles use Codex, you can leave this field empty.
-    # To keep the key outside this file, leave key: "" below.
-    # Before starting QED, run this command in the same terminal.
-    # Replace YOUR_API_KEY with your actual Anthropic API key.
-    #   export ANTHROPIC_API_KEY="YOUR_API_KEY"
-    # For a hosted UI, set this variable on the server that runs QED.
-    # Alternatively, enter the actual key in a private config file or in the UI.
-    # An explicit key takes priority over the environment variable.
-    # If both are empty, QED cannot start a Claude call with this authentication method.
     key: ""
 
-# --- Codex (OpenAI) ---
-# https://developers.openai.com/api/docs/models/gpt-6.2-astra
 codex:
   cli_path: "codex"
   model: "gpt-6.2-astra"
-  reasoning_effort: "ultra"  # Codex can delegate work to subagents
+  reasoning_effort: "ultra"
 
-# --- Gemini (Google) ---
-# Antigravity CLI runs Carbon at high effort for scientific reasoning.
-# https://aistudio.google.com/docs/latest-model
 gemini:
   cli_path: "agy"
   model: "gemini-4-carbon"
   approval_mode: "auto_edit"
   thinking_level: "HIGH"
-  api_key: ""  # Use your agy login, or configure Gemini API access as described in README.md.
+  api_key: ""
 
+call_timeout_seconds: 28800  # 8h hard wall-clock guard (0 = unlimited)
 
-
-
-# =============================================================================
-# PROVER MODE SELECTION
-# =============================================================================
-
-prover:
-  # "tight" (alias "decomposition"): structured multi-agent pipeline (strategist panel,
-  #   decomposer plans, split/patch provers, verification cascade, regulator).
-  # "loose": unhobbled frontier mathematician session with direct tools (Bash/Python,
-  #   WebSearch, qed_tool.py verify/ask-human/checkpoint) and warm-context verification loop.
-  mode: "tight"
-
-loose:
-  brainstorm: false           # optional: seed Loose Mode with 3-strategist IDEAS.md inspiration (costs 2N+1 calls)
-  max_verify_rounds: 5        # max independent verifier -> warm --resume cycles before stopping
-  max_cost_usd: 0             # optional hard USD budget ceiling (0 = unlimited)
-  # The lead uses decomposition.models.key_prover in every mode.
-  verifier:
-    tier: "architect"         # Tip: use a different model family from prover to eliminate correlated blind spots
-
-# Wall-clock timeout per CLI call in seconds (0 = unlimited; 28800 = 8h last-resort guard)
-call_timeout_seconds: 28800
-
-
-
-
-
-# =============================================================================
-# PIPELINE SETTINGS
-# =============================================================================
-
-pipeline:
-  # Each agent below is a dict with at least a `provider` key (claude, codex,
-  # or gemini). Optional fields override the global provider section for this
-  # agent only:
-  #   model: "..."             # overrides {provider}.model
-  #   reasoning_effort: "..."  # Codex or Claude
-  #   thinking_level: "..."    # (gemini only)
-  #   thinking_budget: N       # legacy gemini CLI only
-  # Knobs not set here fall back to the global codex:/gemini:/claude: section.
-
-  # Literature survey agent (Stage 0).
-  # Evaluates problem difficulty and surveys related work before proof search.
-  literature_survey:
-    tier: "librarian"
-
-  # Proof writeup & simplification stage (runs after Stage 1 verification, before Summary).
-  # Cleans decomposition scaffolding, inlines cited bank lemmas, simplifies exposition,
-  # and gates promotion with standalone verification.
-  proof_writeup:
-    enabled: true
-    verify_polished: true
-    export_tex: true
-    tier: "architect"
-
-  # Proof effort summary agent (Stage 2).
-  # Generates a summary of the entire proof journey after completion.
-  proof_summary:
-    tier: "librarian"
-
-
-
-
-# =============================================================================
-# MODEL TIERS (orchestrator / workers)
-# =============================================================================
-# A role with `tier: architect` or `tier: worker` takes its defaults from here;
-# keys set on the role itself win. Put your strongest model in `architect`
-# (e.g. model: "claude-fable-5-2" if you have access; it may use paid credits)
-# and a cheaper one in `worker`.
-# A usage limit is not fatal. "wait": the run pauses until the provider says the
-# limit resets, then resumes the interrupted call (Claude calls continue their own
-# session, so finished turns are not paid twice). A reset further away than
-# max_wait_hours (a weekly limit) stops the run cleanly; Continue resumes it.
-# probe_minutes: how often to retry when the provider does not say when it resets.
-# "stop": end the run at the limit (finished work is kept either way).
 usage_limit:
-  weekly_brakes: {}  # Optional remaining percentages by provider/model, e.g. {"codex/gpt-6.3-astra": 40}
-  on_limit: "wait"
+  weekly_brakes: {}  # e.g. {"codex/gpt-6.3-astra": 40}
+  on_limit: "wait"   # "wait" | "stop"
   max_wait_hours: 24
   probe_minutes: 30
 
-# Subagents: any agent may hand independent side tasks (check a special case,
-# compute an example, look for a counterexample) to subagents by appending a
-# qed-subagents block. The harness runs them, records them in <run>/subagents/
-# (the UI lists them) and asks the agent again with their results.
-# tier: "" runs each subagent on its caller's model; or name a tier.
-subagents:
-  enabled: true
-  max_per_call: 3     # subagents one agent answer may start
-  max_rounds: 1       # rounds of subagents before the agent must answer
+# =============================================================================
+# 2. MODEL TIERS & PIPELINE HELPERS
+# =============================================================================
 
 tiers:
   orchestrator:
     provider: "claude"
     model: "claude-opus-5-5"
     reasoning_effort: "max"
-  # Highest tier: the strategist and the strategy judge decide what the whole
-  # run tries. Put your strongest model here (e.g. claude-fable-5-2 if you
-  # have access); it must be at least as strong as architect.
   strategist:
     provider: "claude"
     model: "claude-opus-5-5"
@@ -185,169 +74,163 @@ tiers:
     model: "claude-opus-5-5"
     reasoning_effort: "high"
 
+pipeline:
+  literature_survey:
+    tier: "librarian"
+  proof_writeup:
+    enabled: true
+    verify_polished: true
+    export_tex: true
+    tier: "architect"
+  proof_summary:
+    tier: "librarian"
+
 # =============================================================================
-# DECOMPOSITION MODE SETTINGS
+# 3. HARNESS MODE & SUBAGENTS
 # =============================================================================
+
+prover:
+  # "hybrid": 5-Organ multicellular research organism (Explorers + Throngs, Field Synthesizer,
+  #           Attention Allocator, Blind Referee Membrane, Adaptive Immune System).
+  # "tight":  structured decomposition pipeline (strategist panel -> decomposer -> split prover -> cascade).
+  # "loose":  single-prover direct-tools loop with warm-context independent verification.
+  mode: "tight"
+
+subagents:
+  enabled: true
+  max_per_call: 3
+  max_rounds: 1
+
+# =============================================================================
+# 4. HYBRID 5-ORGAN MODE
+# =============================================================================
+
+hybrid:
+  immune: true                   # Organ 5: Adaptive Immune System (Danger sensing, Opsonization, Memory Antibodies)
+  max_concurrent_agents: 4       # Family-wide parallel worker slot cap
+  verified_wave_wake: 5          # Coalesced Allocator wake every N newly verified Bank lemmas (0 = off)
+  opening_readings: true         # Independent opening survey + perspectives on fresh runs
+  opening_peers: 2               # Initial Explorers launched on fresh runs (0..5)
+  communication_capacity: true   # Reserve separate non-blocking slots for Messenger & direct replies
+  track_probe_budget: 3          # Sensory checkpoint threshold for probe-phase tracks
+  track_deepen_budget: 8         # Sensory checkpoint threshold for deepen-phase tracks
+  track_max_stalls: 2            # Deepen cycles without movement before raising stall tension
+  immune_primary_threshold: 4.0  # Danger threshold without Memory Antibody match
+  immune_secondary_threshold: 2.0 # Lowered threshold when Memory Antibody / APC matches
+  immune_cooldown_s: 120.0       # Minimum seconds between routine Immune wakes
+
+# =============================================================================
+# 5. TIGHT & LOOSE PIPELINE MODES (+ PER-ROLE MODEL OVERRIDES)
+# =============================================================================
+
+loose:
+  brainstorm: false
+  max_verify_rounds: 5
+  max_cost_usd: 0
+  verifier:
+    tier: "architect"
 
 decomposition:
-  # Tight Harness only. After a BLOCKED judgment the Orchestrator may request
-  # a child proof. HITL always requires a separate approval for each child.
   subprojects:
     enabled: true
-    max_depth: 2            # cap recursive child-project nesting (0 disables)
+    max_depth: 2
 
-  # Retry limits
-  # Defaults from the QED paper. Successful runs there used at most
-  # 2 plans / 3 revisions / 6 proofs; raise only after reading failure_analysis.md.
-  # Count limits below only apply outside Orchestrator-managed research.
-  max_proof_attempts: 3    # REVISE_PROOF limit: proof attempts per revision
-  max_revisions: 2         # REVISE_PLAN limit: total revisions per attempt (including original)
-  max_decompositions: 3    # Manual fresh-plan budget
+  max_proof_attempts: 3
+  max_revisions: 2
+  max_decompositions: 3
 
-  # Verification cascade: cheap screening passes run first and can only REJECT,
-  # and only for a definite, located defect. A proof that survives both screens
-  # is verified again at the verifiers' full effort (below), and only that
-  # confirmation can accept it. Since most candidate proofs fail (QED paper:
-  # 17 of 214 accepted), the expensive verifiers run rarely.
   verification_cascade:
     enabled: true
-    screen_effort: "medium"   # effort for the screening passes
-    screen_model: ""          # optional, e.g. "claude-sonnet-5-5"; empty = same model
-    # A confirmation verifier that cannot follow a step (as opposed to finding
-    # it wrong) says so on the board; the pass is then re-run once at this tier.
-    # Empty disables it.
+    screen_effort: "medium"
+    screen_model: ""
     escalate_tier: "architect"
-    # Independent clean detailed passes needed to accept a proof (Huang & Yang,
-    # IMO 2025 pipeline). 1 = one pass, as in QED. Each extra pass costs one more
-    # full detailed verification, and only on proofs that already passed.
     confirm_passes: 1
 
-  # "single": one prover writes the whole proof (original QED).
-  # "split": the Key Prover (Strategist category) proves the key steps, the worker
-  # (detail_prover) proves the rest and assembles the proof, inserting the key
-  # steps verbatim (checked in Python). Either prover can escalate on the
-  # agent board (decomposition/../board/BOARD.md) instead of improvising.
   prover_mode: "split"
-  # On REVISE_PROOF, rewrite only the steps the regulator lists as failing
-  # (key steps go back to the Key Prover, routine steps to the worker).
   patch_mode: true
 
-  # Lemma bank (<output>/lemmas/LEMMAS.md): intermediate results worth reusing.
-  # Agents receive a filtered view and up to ten new entries per role
-  # and strategy. A strategy keeps its entries when it changes branches.
-  # Lemmas start "proposed"; the full-effort detailed verifier of the proof
-  # that contains them marks them verified or refuted. Only verified lemmas
-  # may be cited as established ([[bank:L3]]).
-  # Strategy map: before the first plan, an architect-level agent lists the
-  # distinct routes to the theorem (families, obstacles, known failures,
-  # ranking). A REWRITE can revisit an existing route in a later round.
-  # The regulator may suggest a route. Auto coverage reserves a first
-  # attempt for each mapped strategy even when max_strategies_tried is smaller.
   strategist:
     enabled: true
-    count: 3                   # number of strategists brainstorming together (1..5; 1 = single call)
-    route_brief: true          # deterministic Python router moves tagged prover/verifier notes out of brief (0 tokens)
+    count: 3
+    route_brief: true
     min_strategies: 6
     max_strategies: 15
-    expand_when_exhausted: true  # ask for new strategies once all were tried
-    # Retained for compatibility. The Orchestrator manages mapped work.
-    max_expansions: 1            # EXPAND rounds before pausing for the user
-    attempts_per_strategy: 2     # plan attempts a strategy gets while the judge says VIABLE
-    max_strategies_tried: 0      # strategies to try before pausing (0 = no limit)
-    stagnation_after: 3          # attempts without progress before the panel regroups (0 = never)
-    max_reframes: 0              # regroups per run (0 = no limit)
-    # When the strategy budget runs out the run pauses with a report
-    # (strategies/EXHAUSTION_REPORT.md) and the UI asks whether to continue.
+    expand_when_exhausted: true
+    max_expansions: 1
+    attempts_per_strategy: 2
+    max_strategies_tried: 0
+    stagnation_after: 3
+    max_reframes: 0
 
-  # Token economy (all deterministic; no model calls).
   economy:
-    prechecks: true            # reject certain defects in Python before any verifier
-                               # (problem not restated, placeholders, malformed citations,
-                               # missing key steps, refuted bank lemmas); automatic REVISE_PROOF
-    incremental_screens: true  # on a targeted revision, screens focus on the changed sections
-                               # and their dependents; the full confirmation is unchanged
-    literature_digest: true    # agents read related_work_digest.md (full survey on demand)
-    same_failure_cutoff: true  # same steps failing in two consecutive proofs -> REVISE_PLAN
+    prechecks: true
+    incremental_screens: true
+    literature_digest: true
+    same_failure_cutoff: true
 
-  # Parallel branches (CDC-style portfolio; needs the strategist). Each branch
-  # pursues its own strategy with its own attempts and plan history; the first
-  # verified proof stops the others. Cost grows with the number of branches.
   research:
-    chair_led: false           # Hybrid Orchestrator chooses each research action
-    methodologist_auto: false  # opt in to retrospective calls while idle
-    # The Orchestrator reviews all mapped Tight work. Weekly reserves are independent.
-    prover_residency: true     # let provers follow useful leads within their assignment, in every mode
-    immune: true               # adaptive Immune System organ (Danger sensing, Opsonization, Memory Antibodies)
-    adversarial: true          # legacy Tight-mode flag; Hybrid uses immune: above
-    seminar: true           # brief talks, optional Q&A, one shared Coffee and Orchestrator notes
-    hybrid: false              # optional Loose revisit of saved work
-    competing: false           # allow the assignment alongside another active Tight line
-    seminar_chance: 10    # percent per normal Orchestrator review. Stalls bypass the draw.
-    review_every: 3            # unsuccessful proof checkpoints between Orchestrator reviews
-    supervision_seconds: 90    # reassess long-running experiments
+    chair_led: false             # Legacy toggle for Hybrid (prefer prover.mode: "hybrid" above)
+    immune: true
+    methodologist_auto: false
+    prover_residency: true       # Tight/Loose only
+    review_every: 3              # Tight only
+    supervision_seconds: 90
+
   parallel:
-    branches: 1                  # >1 runs that many proof lines at once
-    max_concurrent_agents: 4     # cap on simultaneous agent calls across branches
-    lightbulb: true              # Connector alerts (Orchestrator checkpoints run independently)
-    cross_pollinate: false       # opt in to broader exchanges between mature routes
+    branches: 1                  # Tight only
+    max_concurrent_agents: 4
 
   lemma_bank:
     enabled: true
-    independent_verify: true    # isolated checks of salvageable results after failures
-    hide_on_rewrite: true        # isolate unmapped attempts. Mapped routes use judge reports.
-    max_adds_per_call: 2         # per prover call
-    archive_after_failures: 2    # bank queries ("ask" / "search") run via deterministic Python BM25 + LaTeX search (0 tokens)
+    independent_verify: true
+    hide_on_rewrite: true
+    max_adds_per_call: 2
+    archive_after_failures: 2
 
-  # Per-agent model selection. Each entry is a dict like:
-  #   decomposer:
-  #     provider: "codex"
-  #     model: "gpt-6.2-astra"        # optional — overrides global codex.model
-  #     reasoning_effort: "ultra"    # optional — overrides global codex.reasoning_effort
-  # Unset knobs fall back to the global codex:/gemini:/claude: section.
   models:
+    # --- Hybrid 5-Organ Roles ---
+    researcher:
+      tier: "strategist"         # Organ 1: Explorers & Quorum-Sensing Throngs
+    synthesizer:
+      tier: "librarian"          # Organ 2: Unified Field Synthesizer (STATE.md homeostasis)
     strategist:
-      tier: "orchestrator"         # directs Hybrid and synthesizes strategy maps
+      tier: "orchestrator"       # Organ 3: Attention Allocator (also Tight Strategist lead)
+    structural_verifier:
+      provider: "claude"         # Organ 4: Blind Referee (structural acceptance gate)
+      reasoning_effort: "max"
+    detailed_verifier:
+      provider: "claude"         # Organ 4: Blind Referee (detailed acceptance gate)
+      reasoning_effort: "max"
+    lemma_verifier:
+      tier: "architect"          # Organ 4: Independent lemma verifier
+    immune:
+      tier: "architect"          # Organ 5: Adaptive Immune System
+    # --- Optional Hybrid Specialists ---
     messenger:
       tier: "worker"
     methodologist:
       tier: "architect"
-    synthesizer:
-      tier: "librarian"            # Unified Field Synthesizer (STATE.md homeostasis, queue curation, graph edges)
-    immune:
-      tier: "architect"            # Adaptive Immune System (Danger probes, Opsonization, Memory Antibodies)
-    lemma_verifier:
-      tier: "architect"
-    researcher:
-      tier: "strategist"
+    # --- Tight Mode Pipeline Roles ---
     strategy_judge:
-      tier: "strategist"           # judges whether a strategy is refuted, blocked or still viable
+      tier: "strategist"
     decomposer:
-      tier: "architect"            # creates/revises proof decomposition plan
+      tier: "architect"
     key_prover:
-      tier: "strategist"           # split mode: proves the key steps
+      tier: "strategist"
     detail_prover:
-      tier: "worker"               # split mode: routine steps + assembly
+      tier: "worker"
     single_prover:
-      provider: "claude"           # executes decomposition plan, writes complete proof
-      reasoning_effort: "max"      # creative core
+      provider: "claude"
+      reasoning_effort: "max"
     regulator:
-      tier: "architect"            # decides REVISE_PROOF/REVISE_PLAN/REWRITE, routes escalations
-      reasoning_effort: "high"     # judgement over existing reports; short output
-    structural_verifier:
-      provider: "claude"           # structural verification of proof (Phases 1-5)
-      reasoning_effort: "max"      # acceptance gate (confirmation pass of the cascade)
-    detailed_verifier:
-      provider: "claude"           # detailed verification of proof (Phase 6)
-      reasoning_effort: "max"      # acceptance gate (confirmation pass of the cascade)
-
+      tier: "architect"
+      reasoning_effort: "high"
 
 # =============================================================================
-# STANDALONE VERIFIER (used by verify/verify.py)
+# 6. STANDALONE VERIFIER (verify/verify.py)
 # =============================================================================
 
 standalone_verifier:
-  # Same dict-with-provider format as the agents above. CLI flags
-  # --provider and --model on verify.py override these per-agent settings.
   judge:
     provider: "claude"
   structural_verifier:
@@ -355,4 +238,4 @@ standalone_verifier:
   detailed_verifier:
     provider: "claude"
   problem_reviewer:
-    provider: "claude"             # used in --problem-only mode
+    provider: "claude"

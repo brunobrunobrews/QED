@@ -164,22 +164,43 @@ RESEARCH_MODES = ("adversarial", "seminar")
 LIVE_RESEARCH = (*RESEARCH_MODES, "hybrid", "competing", "prover_residency")
 
 
+def hybrid_cfg(config: dict | None) -> dict:
+    """Clean top-level ``hybrid:`` section merged with config.yaml defaults and legacy ``network:`` fallback."""
+    base = value({}, "hybrid", default={}) or {}
+    own_net = (config or {}).get("network") or {}
+    own_hyb = (config or {}).get("hybrid") or {}
+    merged = dict(base) if isinstance(base, dict) else {}
+    if isinstance(own_net, dict):
+        merged.update({k: v for k, v in own_net.items() if v is not None})
+    if isinstance(own_hyb, dict):
+        merged.update({k: v for k, v in own_hyb.items() if v is not None})
+    return merged
+
+
 def research(config, root=None):
     """The Orchestrator governs mapped Tight work. Stored legacy budget flags are inert."""
     raw = ((config or {}).get("decomposition") or {}).get("research") or {}
+    hyb = hybrid_cfg(config)
     live_flags = (live(root).get("review") or {}) if root else {}
     # Preserve the opt-out and draw rate of projects saved under the former name.
     raw = {"seminar": raw.get("conference", True), "seminar_chance": raw.get("conference_chance", 10), **raw}
     if "seminar" not in live_flags and "conference" in live_flags:
         live_flags = {**live_flags, "seminar": live_flags["conference"]}
-    quota = harness_mode(config) == "tight" and strategist(config)["enabled"]
+    raw_mode = str(value(config, "prover", "mode", default="tight")).strip().lower()
+    is_hybrid_mode = raw_mode == "hybrid"
+    quota = (is_hybrid_mode or harness_mode(config) == "tight") and (is_hybrid_mode or strategist(config)["enabled"])
     hybrid = quota and live_flags.get("hybrid", raw.get("hybrid")) is True
     modes = {key: (quota or key == "adversarial") and live_flags.get(key, raw.get(key, True)) is True
              for key in RESEARCH_MODES}
+    own_research_immune = raw.get("immune") if "immune" in raw else None
+    own_hybrid_immune = ((config or {}).get("hybrid") or {}).get("immune")
+    immune_default = own_hybrid_immune if own_hybrid_immune is not None else (
+        own_research_immune if own_research_immune is not None else hyb.get("immune", modes["adversarial"])
+    )
     return dict(**modes, quota_only=quota, hybrid=hybrid,
-                immune=live_flags.get("immune", raw.get("immune", modes["adversarial"])) is True,
+                immune=live_flags.get("immune", immune_default) is True,
                 prover_residency=live_flags.get("prover_residency", raw.get("prover_residency", True)) is True,
-                chair_led=quota and raw.get("chair_led") is True,
+                chair_led=is_hybrid_mode or (quota and raw.get("chair_led") is True),
                 methodologist_auto=raw.get("methodologist_auto") is True,
                 methodologist_edits=False,  # Inert legacy setting
                 competing=hybrid and live_flags.get("competing", raw.get("competing")) is True,
@@ -190,9 +211,14 @@ def research(config, root=None):
 
 def parallel(config: dict | None) -> dict:
     s = section(config, "decomposition", "parallel")
+    own_hyb = ((config or {}).get("hybrid") or {})
+    own_par = (((config or {}).get("decomposition") or {}).get("parallel") or {})
+    max_agents = own_hyb.get("max_concurrent_agents")
+    if max_agents is None:
+        max_agents = own_par.get("max_concurrent_agents", s.get("max_concurrent_agents", 4))
     # The old numeric delay was a default, not consent to broadcast route findings.
     return {"branches": clamp("branches", s.get("branches", 1), 1),
-            "max_concurrent_agents": max(1, int(s.get("max_concurrent_agents", 4))),
+            "max_concurrent_agents": max(1, int(max_agents)),
             "lightbulb": bool(s.get("lightbulb", True)),
             "cross_pollinate": bool(s.get("cross_pollinate", False))}
 

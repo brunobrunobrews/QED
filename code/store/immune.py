@@ -47,7 +47,7 @@ def clean_antibody_id(value: str | None) -> str:
 
 
 def config_limits(cfg=None) -> dict[str, float]:
-    net = (cfg or {}).get("network") or {}
+    net = {**((cfg or {}).get("network") or {}), **((cfg or {}).get("hybrid") or {})}
 
     def _pos_float(key: str, default: float) -> float:
         val = net.get(key, default)

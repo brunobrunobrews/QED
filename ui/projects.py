@@ -755,13 +755,14 @@ def quick(cfg: dict) -> dict:
         out["watcher_efforts"][role] = rule
     out["branches"] = settings.parallel(cfg)["branches"]
     out.update(settings.research(cfg))
-    network = cfg.get("network") or {}
+    network = {**(cfg.get("network") or {}), **(cfg.get("hybrid") or {})}
     out["communication_capacity"]=network.get("communication_capacity",True)
     out["opening_peers"]=network.get("opening_peers",2 if network.get("opening","inherit")!=0 else 0)
-    out["method_watch"]=network.get("method_watch",True)
+    out["method_watch"]=network.get("method_watch",False)
     out["method_review_every"]=network.get("method_review_every",10)
     out["methodologists"]=network.get("methodologists",1)
     out["opening_readings"]=network.get("opening","inherit") != 0
+    out["verified_wave_wake"]=int(network.get("verified_wave_wake", 5))
     out["lightbulb"] = settings.parallel(cfg)["lightbulb"]
     out.update(settings.plans(None, cfg))
     out["loose_verify_rounds"] = settings.clamp(
@@ -847,7 +848,22 @@ def apply_quick(
         cfg.clear()
         cfg.update(updated)
     if "communication_capacity" in chips:
-        cfg.setdefault("network",{})["communication_capacity"]=bool(chips.pop("communication_capacity"))
+        val = bool(chips.pop("communication_capacity"))
+        cfg.setdefault("network",{})["communication_capacity"]=val
+        if "hybrid" in cfg:
+            cfg["hybrid"]["communication_capacity"]=val
+    if "verified_wave_wake" in chips:
+        wave = chips.pop("verified_wave_wake")
+        if type(wave) is not int or not 0 <= wave <= 50:
+            raise ValueError("Choose 0 to 50 for verified_wave_wake (0 disables).")
+        cfg.setdefault("hybrid", {})["verified_wave_wake"] = wave
+        cfg.setdefault("network", {})["verified_wave_wake"] = wave
+    if "immune" in chips:
+        imm = chips.pop("immune")
+        if not isinstance(imm, bool):
+            raise ValueError("Expected a switch for immune.")
+        cfg.setdefault("hybrid", {})["immune"] = imm
+        cfg.setdefault("decomposition", {}).setdefault("research", {})["immune"] = imm
     for key,minimum in (("opening_peers",0),("methodologists",1)):
         if key in chips:
             count=chips.pop(key)
@@ -935,7 +951,7 @@ def apply_quick(
             hc.setdefault("pause_after_plan", True)
     if harness_mode in ("tight", "hybrid", "loose"):
         chair_led = harness_mode == "hybrid"
-        cfg.setdefault("prover", {})["mode"] = "tight" if chair_led else harness_mode
+        cfg.setdefault("prover", {})["mode"] = harness_mode
         if chair_led:
             cfg.setdefault("decomposition", {}).setdefault("strategist", {})["enabled"] = True
     if strategist_count is not None:
