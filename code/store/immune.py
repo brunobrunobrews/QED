@@ -651,7 +651,8 @@ def danger_scan(
             round(phase_mult, 2),
             effective_turns + deepen_base,
             effective_stalls,
-            len(q_on),
+            # A backlog is not risk until research builds on the track.
+            min(len(q_on), effective_turns),
             0,
             attack_surface="target_mechanism" if verified_bridge else "bridge_and_target",
             verified_bridge=verified_bridge,

@@ -290,13 +290,16 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         scan0 = immune_store.danger_scan(self.out, cfg_imm)
         self.assertEqual(scan0["wake_candidates"], [])
 
-        # Accumulate load-bearing danger on T1 (3 open questions -> 4.5 >= 4.0)
+        # Accumulate load-bearing danger on T1 (4 running investigations, 3 open questions -> 8.5 >= 4.0)
+        for i in range(4):
+            job = db.enqueue(self.out, f"load/{i}", "investigation", "harness", dict(question=f"Case {i}", track=t1["id"]), target=f"researcher_j{i + 2}")
+            db.save(self.out, dict(job, state="running", started=time.time()))
         for i in range(3):
             question_queue.add(self.out, "researcher_j1", f"Does discharging hold for case {i}?", track=t1["id"])
         evidence.scan(self.out, cfg_imm)
         imm_sigs = [s for s in db.rows(self.out, "signals") if s["target"] == "immune"]
         self.assertEqual(len(imm_sigs), 1)
-        # Guard #2: Re-scanning after adding a 4th question (danger drift 4.5 -> 6.0) MUST NOT emit a second signal.
+        # Guard #2: Re-scanning after adding a 4th question (danger drift 8.5 -> 10.0) MUST NOT emit a second signal.
         question_queue.add(self.out, "researcher_j1", "Does discharging hold for case 4?", track=t1["id"])
         evidence.scan(self.out, cfg_imm)
         imm_sigs2 = [s for s in db.rows(self.out, "signals") if s["target"] == "immune"]
@@ -477,6 +480,18 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(due(), [])
         track_store.update_bridge(self.out, "researcher_j1", "researcher", tid, bridge_text="A changed bridge", reason="Repaired")
         self.assertEqual(due(), [tid])                   # a colleague's change is examined
+
+    def test_open_questions_add_danger_only_as_work_builds_on_the_track(self):
+        from store import immune as immune_store, questions as question_queue
+        tid = self.bridge()
+        for n in range(12):
+            question_queue.add(self.out, "researcher_j1", f"Is case {n} colorable?", track=tid)
+        def track():
+            return next(a for a in immune_store.danger_scan(self.out)["assessments"] if a["target"] == tid)
+        self.assertEqual((track()["danger"], track()["wake_ready"]), (0.0, False))
+        job = db.enqueue(self.out, "w/1", "investigation", "harness", dict(question="Q", track=tid), target="researcher_j2")
+        db.save(self.out, dict(job, state="running", started=time.time()))
+        self.assertEqual(track()["danger"], 2.5)         # one investigation, one question
 
     def test_a_track_stays_frozen_until_both_links_are_repaired(self):
         from store import tracks as track_store
