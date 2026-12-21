@@ -20,6 +20,24 @@ class OneLineMessages(unittest.TestCase):
         self.check("ask researcher_j2 For your work, check it.", ["researcher_j2"], "For your work, check it.")
         self.check("ask @a @b --wait Check this.\nAnd that.", ["@a", "@b"], "Check this.\nAnd that.", wait=True)
 
+    def test_start_accepts_the_question_in_place(self):
+        # Three of these in one turn nearly stopped a live run.
+        for text, question, extra in (
+            ("start investigation Is Euler's bound tight?", "Is Euler's bound tight?", {}),
+            ("start investigation: Is it so?\nIf not, why?", "Is it so?\nIf not, why?", {}),
+            ("start investigation --track T1 Is it so?", "Is it so?", {"track": "T1"}),
+            ("start investigation Is it so? --track T1", "Is it so?", {"track": "T1"}),
+            ("start investigation --with @a\nIs it so?\nwhy: It matters.", "Is it so?", {"with": ["@a"], "why": "It matters."}),
+            ("start investigation --track T1\nquestion: Is it so?", "Is it so?", {"track": "T1"}),
+        ):
+            verb, d = parse(text)
+            self.assertEqual((verb, d["args"], d.get("question")), ("start", ["investigation"], question), text)
+            for k, v in extra.items():
+                self.assertEqual(d.get(k), v, text)
+        verb, d = parse("start project --mode hybrid --independent --panel 2\nquestion: Q\ncontext: C\nsuccess: S")
+        self.assertEqual((d["args"], d["mode"], d["panel"], d["question"], d["context"]), (["project"], "hybrid", "2", "Q", "C"))
+        self.assertNotIn("question", parse("start investigation")[1])
+
     def test_documented_forms_are_unchanged(self):
         self.check("ask @a --wait\nIs it so?", ["@a"], "Is it so?", wait=True)
         self.check("ask a b\nIs it so?", ["a", "b"], "Is it so?")

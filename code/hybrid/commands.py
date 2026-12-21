@@ -50,6 +50,7 @@ READS = network.QUERIES | {
     "questions", "tracks", "antibodies", "mail", "context", "help", "who", "knowledge", "graph", "projects", "history", "board", "status",
 }
 PRIVATE = db.PRIVATE
+SUBMITTERS = {"strategist", "researcher", "key_prover", "detail_prover", "single_prover", "decomposer"}
 RECORD = {"finding", "note", "checkpoint", "observe"}
 PUBLIC = {"post", "ask", "invite", "reply", "escalate", "cannot-follow", "cancel", "wait", "thread"}
 VERBS = (
@@ -61,6 +62,21 @@ VERBS = (
     | db.CONTROL
     | {"start", "propose", "track", "antibody", "paper", "volunteer", "park", "resume", "python", "sql", "pipeline", "prove", "milestone", "anomaly-stop"}
 )
+
+
+def split_start(head, body):
+    """`start investigation Is it so?` on one line, or with plain text below: that text is the question."""
+    m = re.match(r"(start\s+(?:investigation|project))[:,]?(?=\s|$)((?:\s+--(?:%s)(?!\S)|\s+--(?:%s)\s+(?!--)\S+)*)\s*(.*)$"
+                 % ("|".join(FLAGS), "|".join(OPTIONS)), head)
+    if not m or any(f[1] == "question" for f in FIELDS.finditer(body)):
+        return head, body
+    text = m[3]
+    tail = re.search(r"((?:\s+--(?:%s)(?!\S)|\s+--(?:%s)\s+(?!--)\S+)+)\s*$" % ("|".join(FLAGS), "|".join(OPTIONS)), text)
+    if tail:
+        text = text[: tail.start()]
+    if text.startswith("--") or not (text or body.strip() and not FIELDS.match(body.strip())):
+        return head, body
+    return m[1] + m[2] + (tail[1] if tail else ""), "question: " + (text + "\n" + body).strip()
 
 
 def split_message(head, body):
@@ -78,7 +94,7 @@ def split_message(head, body):
 
 def parse(text):
     head, _, body = text.strip().partition("\n")
-    head, body = split_message(head, body)
+    head, body = split_start(*split_message(head, body))
     words = shlex.split(head, comments=False)
     if not words or words[0] not in VERBS:
         raise ValueError("Unknown command. Use help.")

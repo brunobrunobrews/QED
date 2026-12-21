@@ -71,11 +71,8 @@ class PromptTests(unittest.IsolatedAsyncioTestCase):
                            "momentum of their own", "independent checking", "what else has to wait"),
             "strategist_3": ("maximize what we learn", "never pursued our current approach"),
             "researcher": ("small experiment", "shared obstacle", "leave the question open"),
-            "teacher": ("raised and left unresolved", "through repetition", "parent reduction"),
-            "cartographer": ("earlier obstacle", "just renamed", "survives its refutation"),
-            "connector": ("technique transfer", "jointly remove"),
+            "synthesizer": ("duplicates or already settled", "dissent is missing", "echoes a previously recorded"),
             "methodologist": ("decreasing relevance", "How horizontal", "become dormant"),
-            "extractor": ("implicit mathematical question", "failed attempts"),
         }
         for role, phrases in cases.items():
             with self.subTest(role=role):

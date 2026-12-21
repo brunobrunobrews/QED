@@ -164,6 +164,19 @@ def validate_turn_output(raw_text: str, plain: str, blocks: list, row: dict) -> 
     return ""
 
 
+def retry_or_pause(out, cfg, row) -> None:
+    """A failed Orchestrator turn gets a fresh one. Pause the project only when several fail in a row."""
+    if row["role"] != "strategist":
+        return
+    limit = circuit_breaker_limit(cfg) or DEFAULT_CIRCUIT_BREAKER_FAILURES
+    turns = [r for r in db.rows(out) if r["kind"] == "turn" and r["target"] == "strategist" and r["id"] != row["id"]]
+    turns = sorted(turns, key=lambda r: r["created"])[-(limit - 1):] if limit > 1 else []
+    if settings.research_mode(cfg) != "hybrid" or len(turns) == limit - 1 and all(r["state"] == "failed" for r in turns):
+        row["pause"] = row["result"]
+    else:
+        db.wake(out, wakes.failed_turn(row))
+
+
 def record_circuit_outcome(out, cfg, row) -> dict:
     """Track consecutive failures per seat and trip a circuit breaker after N failures."""
     if row.get("role") == "strategist" or row.get("kind") not in ("turn", "investigation"):
@@ -321,8 +334,7 @@ async def turn(out, cfg, tracker, row):
     if follow and not row.get("pause"):
         if len(row.get("conversation", [])) >= 20:
             row.update(state="failed", result="Turn exceeded 20 follow-up rounds without completing.")
-            if row["role"] == "strategist":
-                row["pause"] = row["result"]
+            retry_or_pause(out, cfg, row)
             return
         row.update(state="ready", answers=responses)
         if any("error" in r for r in responses):
@@ -330,8 +342,7 @@ async def turn(out, cfg, tracker, row):
             limit = circuit_breaker_limit(cfg) or DEFAULT_CIRCUIT_BREAKER_FAILURES
             if row["errors"] >= limit:
                 row.update(state="failed", result="Repeated unreadable or empty turn. " + str(responses[-1]))
-                if row["role"] == "strategist":
-                    row["pause"] = row["result"]
+                retry_or_pause(out, cfg, row)
         return
     if data.get("sample") and plain and plain.split(maxsplit=1)[0].rstrip(".:") == "PASS":
         actions.page(out, row, dict(report=plain), source)
@@ -573,6 +584,20 @@ async def run_one(out, cfg, tracker, prompts, opts, pipeline, row):
             )
             if should_wake:
                 db.wake(out, dict(execution=row["id"], result=row.get("result")))
+            asked = row["data"].get("message")
+            if row["kind"] == "turn" and row["state"] == "failed" and asked and row["data"].get("message_from") == "strategist":
+                question = next((m for m in board.read_all(out) if m["id"] == asked), {})
+                if wakes.asked_by_orchestrator(out, question):
+                    db.wake(out, dict(unanswered="M" + str(asked), colleague=row["target"], reason=str(row.get("result"))[:600]))
+            if row["kind"] == "submit" and not row.get("verified") and row["actor"] not in ("strategist", "human"):
+                board.post(
+                    out,
+                    "orchestrator",
+                    "Your submitted proof was not accepted.\n" + str(row.get("result")),
+                    to=[row["actor"]],
+                    parse_mentions=False,
+                    context=dict(late=True, chair_dispatch="submission-result/" + row["id"]),
+                )
         row["served"] = time.time()
         db.save(out, row)
         record_circuit_outcome(out, cfg, row)
@@ -737,10 +762,10 @@ async def supervise(out, cfg, tracker, prompts, opts, pipeline, survey=None):
             if mode == "hybrid" and ordinary < limit and (scan_due or any(initiative.commission(j) for j in candidates)):
                 await asyncio.to_thread(initiative.schedule, out, cfg, messages, candidates, limit - ordinary, maintenance)
             for candidate in candidates:
-                if competing and maintenance and wakes.routine(candidate) and candidate["rank"] == 3:
-                    continue
                 driver = candidate["kind"] in ("tight", "loose")
                 channel = network_mail.lane(candidate)
+                if competing and maintenance and wakes.routine(candidate) and candidate["rank"] == 3 and not channel:
+                    continue
                 if channel and channel in lanes:
                     continue
                 if not driver and not channel and ordinary >= limit:

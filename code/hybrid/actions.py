@@ -406,9 +406,7 @@ async def execute(out,cfg,row,verb,d,source):
                                    source=source, track=tid)
         return dict(id=entry["id"], key=entry["key"], status=entry["status"], track=entry.get("track","")), False
     if verb == "submit":
-        from shared import provider_sessions
-
-        if row["role"] in ("immune", "synthesizer", "teacher", "methodologist") or row["role"] in provider_sessions.INDEPENDENT:
+        if row["role"] not in cmd.SUBMITTERS and not row["role"].startswith("strategist_"):
             raise ValueError("Only Explorers or the Attention Allocator can submit a complete proof.")
         if any(r["kind"] == "submit" and r["state"] not in db.FINAL and r["origin"] != source for r in db.rows(out)):
             raise ValueError("A proof submission is already in Blind Referee review. Wait for its verdict.")

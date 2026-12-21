@@ -68,13 +68,18 @@ def paused(out) -> dict | None:
 
 
 def lane(row: dict) -> str:
-    """Priority lane for messenger and direct human/forwarded reply turns."""
+    """Priority lane for messenger, direct human/forwarded reply turns, and synthesis of newly settled claims."""
     if row["kind"] == "messenger":
         return "messenger"
     if row["kind"] == "turn" and row["data"].get("message") and (
         row["data"].get("forwarded") or row["data"].get("message_from") == "human"
     ):
         return "reply"
+    if row["kind"] == "turn" and row["target"] == "synthesizer" and any(
+        d.get("new_verified") or d.get("urgent")
+        for d in (e.get("delta") or {} for e in row["data"].get("evidence") or [] if isinstance(e, dict))
+    ):
+        return "synthesis"
     return ""
 
 

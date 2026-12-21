@@ -163,6 +163,11 @@ def _extract_graph_edges(text: str) -> tuple[str, list[dict]]:
     return cleaned, edges
 
 
+URGENT_LINE = re.compile(
+    r"^[\s#*_>`-]*(?:\d+[.)][\s*_`]*)?(?:READY_TO_SUBMIT|DECISION_NEEDED)\b(?![ \t*_`:=-]*(?:no|not|none|false)\b)", re.M | re.I
+)
+
+
 def publish(out, row, text, *, recovered=False):
     role = row.get("watch")
     # Quota-leak guard #2: Auto-apoptosis on ANY @immune turn exit (even PASS or plain prose).
@@ -222,11 +227,12 @@ def publish(out, row, text, *, recovered=False):
         if edges:
             sp.write(knowledge.folder(out) / ("graph-" + row["id"] + ".json"), dict(edges=edges, sources=sources))
         # Quota-leak guard #6: Routine synthesis silently updates STATE.md & graph edges;
-        # explicit READY_TO_SUBMIT / DECISION_NEEDED / UPDATE on the first non-empty line wakes the Allocator.
+        # explicit READY_TO_SUBMIT / DECISION_NEEDED, or UPDATE on the first non-empty line, wakes the Allocator.
+        # READY_TO_SUBMIT and DECISION_NEEDED may also open a later line, under a heading or list marker.
         first_line = next((ln.strip().lstrip("#*_>- \t") for ln in prose.splitlines() if ln.strip()), "")
-        escalate = bool(re.match(r"^(?:READY_TO_SUBMIT|DECISION_NEEDED|UPDATE)\b", first_line))
+        record["urgent"] = bool(URGENT_LINE.search(prose))
+        escalate = record["urgent"] or bool(re.match(r"UPDATE\b", first_line))
         record["signal"] = escalate
-        record["urgent"] = bool(re.match(r"^(?:READY_TO_SUBMIT|DECISION_NEEDED)\b", first_line))
         record["statement"] = prose
         if not recovered or db.read(out, "account").get("created", 0) < record["created"]:
             saved_state = question_queue.write_state(
@@ -477,6 +483,7 @@ def scan(out, cfg) -> None:
             packet = dict(
                 delta=delta,
                 claims=new_claims,
+                questions=question_queue.wording(out, messages, delta["uncurated_questions"]),
                 unharvested_refutations=immune_store.danger_scan(
                     out, cfg, jobs=jobs_list, claims=claims, tracks=all_tracks
                 )["unharvested_refutations"][:6],
@@ -561,6 +568,8 @@ def initialize(out, cfg) -> None:
         if row["state"] == "running":
             row.update(state="ready")
             db.save(out, row)
+    if mode == "hybrid":
+        recover_failed_turn(out, db.current_jobs(out, cfg))
     repair(out, cfg)
 
 
@@ -618,6 +627,43 @@ def sitting(out, reason, **context) -> bool:
     return True
 
 
+def asked_by_orchestrator(out, message) -> bool:
+    """A question the Orchestrator put to a colleague. One sent with --wait resumes its own turn instead."""
+    ctx = message.get("context") or {}
+    if message.get("from") != "strategist" or not ctx.get("request"):
+        return False
+    if db.read(out, "cancelled/" + str(message["id"])):
+        return False
+    asker = db.job(out, ctx["execution"]) if ctx.get("execution") else {}
+    return asker.get("state") in (None, *db.FINAL) or message["id"] not in asker.get("wait", [])
+
+
+def wake_on_answer(out, message, asked) -> None:
+    """The first final answer from each colleague returns to the Orchestrator once."""
+    mark = "answer-wakes/" + db.key(asked["id"], message["from"])
+    if message["from"] in ("human", "strategist") or not asked_by_orchestrator(out, asked) or db.read(out, mark):
+        return
+    wake(out, dict(answers="M" + str(asked["id"]), message=message))
+    db.write(out, mark, dict(answer=message["id"]))
+
+
+def recover_failed_turn(out, rows) -> None:
+    """A stopped run may have ended on a failed Orchestrator turn. Give it a fresh one with the same events."""
+    turns = [r for r in rows if r["kind"] == "turn" and r["target"] == "strategist"]
+    last = max(turns, key=lambda r: r["created"], default={})
+    if last.get("state") == "failed" and not db.read(out, "closure"):
+        wake(out, failed_turn(last))
+
+
+def failed_turn(row) -> dict:
+    return dict(
+        failed_turn=row["id"],
+        error=str(row.get("result", ""))[:600],
+        question=row["data"].get("question"),
+        unfinished=row["data"].get("events", []),
+    )
+
+
 def route(out, cfg) -> list[dict]:
     state = db.read(out, "sitting")
     cursor = state["cursor"]
@@ -637,6 +683,9 @@ def route(out, cfg) -> list[dict]:
             continue
         if m.get("reply_to") and not ctx.get("progress"):
             advance(out, receipt(m["reply_to"], m["from"]), "answered", reply=i)
+            asked = next((x for x in messages if x["id"] == m["reply_to"]), None)
+            if asked and not guided:
+                wake_on_answer(out, m, asked)
         if m.get("reply_to") and m["from"] == "human" and any(
             x["id"] == m["reply_to"] and x["context"].get("decision") for x in messages
         ):

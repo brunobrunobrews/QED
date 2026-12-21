@@ -367,6 +367,13 @@ def open_queue(out, messages=None) -> list[dict]:
     return active
 
 
+def wording(out, messages=None, first=(), limit=12) -> list[dict]:
+    """Question texts for curation: the uncurated ones, then the rest of the queue. The ID alone settles nothing."""
+    rows = sorted(open_queue(out, messages), key=lambda q: q["id"] not in first)
+    return [dict(id=q["id"], question=str(q.get("question") or "")[:400], **({"track": q["track"]} if q.get("track") else {}))
+            for q in rows[:limit]]
+
+
 def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
     """Symbiotic homeostasis: couple Field Divergence (D) with active Consumption (C) of STATE.md."""
     base = _field_base(out)

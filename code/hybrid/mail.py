@@ -12,13 +12,7 @@ from hybrid import opening as network
 from shared import roles
 
 
-def lane(row):
-    if row["kind"]=="messenger":
-        return "messenger"
-    if row["kind"]=="turn" and row["data"].get("message") and (
-            row["data"].get("forwarded") or row["data"].get("message_from")=="human"):
-        return "reply"
-    return ""
+lane = db.lane
 
 
 async def respond(out,cfg,tracker,row):
