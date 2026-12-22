@@ -563,6 +563,13 @@ async def run_one(out, cfg, tracker, prompts, opts, pipeline, row):
             if row["kind"] in ("tight", "loose") or (row["kind"] == "turn" and row["target"] == "strategist"):
                 raise
             row.update(state="failed", result=str(exc))
+        except model_runner.OutOfRoomError as exc:
+            # Only this agent's turn fails. The project goes on.
+            if row["kind"] in ("tight", "loose"):
+                raise
+            row.update(state="failed", result="Ran out of room before answering, three times in a row. " + str(exc.args[0]))
+            if row["kind"] == "turn":
+                retry_or_pause(out, cfg, row)
     finally:
         if writer:
             writer.close()

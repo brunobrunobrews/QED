@@ -26,6 +26,8 @@ from kernel.runtime import (
     kill_process_tree,
     note_call,
     note_session,
+    ran_out_of_room,
+    resumable_entry,
     resumable_session,
     run_dir,
     set_session,
@@ -198,7 +200,7 @@ async def run_claude_agent(
             text = inline_inst_prefix + (turn.prompt(prompt) if turn else prompt)
         elif resuming:
             head = ["--resume", session]
-            text = _resume_text(prompt, False, session, None)
+            text = _resume_text(prompt, False, session, resumable_entry(resume_key))
         else:
             session = fixed_sid or str(uuid.uuid4())
             note_session(resume_key, session, call_name)
@@ -350,7 +352,7 @@ async def run_claude_agent(
                 stderr=result.stderr,
                 stdout=result.stdout,
             )
-            if attempt < MAX_RETRIES:
+            if attempt < MAX_RETRIES and not ran_out_of_room(last_error):
                 wait = RETRY_BACKOFF[attempt - 1]
                 if logger:
                     logger.log(f"[Claude] Retrying in {wait}s...")

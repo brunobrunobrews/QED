@@ -27,6 +27,7 @@ from kernel.runtime import (  # noqa: F401
     HEARTBEAT_FILE,
     USAGE_LIMIT_FILE,
     ModelRunnerError,
+    OutOfRoomError,
     UsageLimitError,
     _ACTIVE,
     _CallProcess,
@@ -57,8 +58,10 @@ from kernel.runtime import (  # noqa: F401
     kill_process_tree,
     limit_reset_time,
     note_call,
+    note_ran_out,
     note_session,
     prompt_marker,
+    ran_out_of_room,
     record_usage_limit,
     request_quota_retry,
     resumable_session,
@@ -628,7 +631,7 @@ async def _dispatch_agent(
     stop_token = safe_stop.current_call.set(hb)
     outcome = "error"
     waited = 0.0
-    timeout_retries = 0
+    timeout_retries = room_retries = 0
     try:
         while True:
             try:
@@ -670,6 +673,15 @@ async def _dispatch_agent(
                     timeout_retries += 1
                     if logger:
                         logger.log(f"[{provider}] {call_name} timed out; resuming/retrying (attempt {timeout_retries + 1})")
+                    continue
+                if not isinstance(exc, UsageLimitError) and ran_out_of_room(exc):
+                    note_ran_out(call_name)
+                    if room_retries >= 2:
+                        raise OutOfRoomError(provider, exc.error_type, str(exc.args[0]), exit_code=exc.exit_code,
+                                             stderr=exc.stderr, stdout=exc.stdout) from exc
+                    room_retries += 1
+                    if logger:
+                        logger.log(f"[{provider}] {call_name} ran out of room before answering; asking for a shorter answer (attempt {room_retries + 1})")
                     continue
                 limit = exc if isinstance(exc, UsageLimitError) else None
                 # Codex and Gemini report limits as ordinary CLI errors.

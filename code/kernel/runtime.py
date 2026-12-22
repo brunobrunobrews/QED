@@ -105,6 +105,17 @@ class UsageLimitError(ModelRunnerError):
     """The provider's usage limit or quota is spent; the run should stop, not retry."""
 
 
+class OutOfRoomError(ModelRunnerError):
+    """A response used its whole output allowance before its final answer, even after retries."""
+
+
+_OUT_OF_ROOM = re.compile(r"max_output_tokens|max_tokens|output token (?:maximum|limit)", re.I)
+
+
+def ran_out_of_room(exc: ModelRunnerError) -> bool:
+    return any(t and _OUT_OF_ROOM.search(str(t)) for t in (exc.args[0], (exc.stderr or "")[-2000:], (exc.stdout or "")[-2000:]))
+
+
 USAGE_LIMIT_FILE = "usage_limit.json"
 
 # ---------------------------------------------------------------------------
@@ -294,7 +305,27 @@ def _checkpoint_prompt(prompt):
     return prompt_text.load("shared/resume#checkpoint") + "\n\n" + prompt
 
 
+def note_ran_out(call_name: str) -> None:
+    """The call's next attempt, now or after a restart, is told why nothing was received."""
+    with _RESUME_LOCK:
+        data = _resume_load()
+        keys = [k for k in data if k.rpartition("|")[0] == call_name]
+        if keys:
+            data[max(keys, key=lambda k: data[k].get("at", ""))]["ran_out"] = True
+            _resume_save(data)
+
+
+def resumable_entry(key: str) -> dict:
+    with _RESUME_LOCK:
+        return dict(_resume_load().get(key) or {})
+
+
 def _resume_text(prompt, saving, resume, prev):
+    text = _resumed(prompt, saving, resume, prev)
+    return text + "\n\n" + prompt_text.load("shared/resume#room") if prev and prev.get("ran_out") else text
+
+
+def _resumed(prompt, saving, resume, prev):
     if saving:
         return prompt
     if resume:
