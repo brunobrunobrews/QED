@@ -72,3 +72,9 @@ steps faded, so the Grötzsch and Four Color runs drifted into particular exampl
 - A step's pull rises with investigations finished beside it and eases when someone works
   on it. The offer states the count as a fact. It gives no instruction and judges no one.
 - The Harness counts and weighs. Agents still choose what to take, and write the plan.
+- The Orchestrator's own assignments follow the same facts. They can name the missing step,
+  and their reports reach the next colleague on it.
+- Whether a report really addressed the step is a reading, so the Synthesizer decides it
+  in its ordinary turn. It wakes for nothing extra.
+- Immune treats a failed attempt at the step as healthy, and side lemmas as drift once
+  more than three arrive without one.

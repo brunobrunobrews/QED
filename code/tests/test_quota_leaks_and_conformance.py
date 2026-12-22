@@ -442,6 +442,20 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         return track_store.open_track(self.out, "strategist", title="Cover", target="Coloring", bridge="Covers give colorings",
                                       kill_condition="A frozen cover")["id"]
 
+    def test_attempts_at_the_step_are_healthy_and_a_run_of_side_lemmas_is_not(self):
+        from store import immune as immune_store
+        tid = self.bridge()
+        def work(n, **data):
+            job = db.enqueue(self.out, f"s/{n}", "investigation", "harness", dict(question=f"Q{n}", track=tid, **data), target=f"researcher_j{n}")
+            item = bank.add(self.out, "researcher_j1", f"Example {n}", 1, 1, n)
+            bank.independent_result(self.out, item, "VERIFIED", "Sound", "Proof", {})
+            db.save(self.out, dict(job, state="done", started=time.time(), finished=time.time() + n, banked=[] if data else [item["id"] if isinstance(item, dict) else item]))
+            return immune_store.danger_scan(self.out)["assessments"][0]["breakdown"]["stalled_turns"]
+        self.assertEqual(work(1, **{"missing-step": True}), 0)          # it failed, and that is fine
+        self.assertEqual([work(n) for n in (2, 3, 4)], [0, 0, 0])
+        self.assertEqual(work(5), 1)
+        self.assertEqual(work(6, **{"missing-step": True}), 0)
+
     async def test_researcher_is_credited_for_lemmas_its_turn_verified(self):
         from hybrid import mailbox
         from store import immune as immune_store

@@ -418,7 +418,7 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
 
     # Divergence (D): unabsorbed informational mass missing from the shared compressed field.
     # What moves a proof plan misleads every reader until it is absorbed. The rest can wait for company.
-    step_results = {lid for j in all_jobs if j.get("banked") and track_store.worked_on(j) for lid in j["banked"]}
+    step_results = {lid for j in all_jobs if j.get("banked") and track_store.step_tracks(j) for lid in j["banked"]}
     moving = 2.0 * len(track_shifts) + 3.0 * len(stale_flags)
     aside = 0.75 * len(done_since)
     for lid in new_verified:

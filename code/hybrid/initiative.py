@@ -1,5 +1,5 @@
 """Hybrid opportunity sampling. Only the ordinary investigation consumes a provider call."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -11,7 +11,7 @@ from shared import board
 from shared import family_chair
 from store import jobs as db
 from store import tracks as track_store
-from store.tracks import disposition, worked_on
+from store.tracks import STEP_HALF, disposition
 from hybrid import events as network_events
 from shared import prompt_text
 from shared import provider_sessions
@@ -242,7 +242,6 @@ PHEROMONE_HALF_LIFE_S = 1800.0  # 30 minutes natural evaporation
 THEOREM_SCENT_MIN = 0.1
 # A missing step pulls harder as work finishes beside it: up to this much, half of it after STEP_HALF investigations.
 STEP_PULL_MAX = 3.0
-STEP_HALF = 3
 # A lead attached to no track starts faint and evaporates. Attaching it restores it.
 UNATTACHED_WEIGHT = 0.25
 SCENT_FLOOR = 0.05
@@ -360,6 +359,8 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,veri
             _add_occ(q_occupants, norm(d.get("question") or ""), j)
             if d.get("thread"):
                 _add_occ(t_occupants, d["thread"], j)
+            if d.get("missing-step"):
+                _add_occ(t_occupants, "step/"+str(d.get("track")), j)
     for x in pool:
         if x.get("status","open") not in ("open","reopened"):
             continue
@@ -389,7 +390,7 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,veri
         if (x["source"] in taken or norm(x["question"]) in taken or x.get("prior_attempt")) and not (
                 interests or referrals or x.get("reopened") or (k > 0 and pheromone >= THRONG_PHEROMONE_MIN)):
             continue
-        yield dict(x,edition=edition,attempts=attempts[edition],previous_reports=reports[x["revision"]],
+        yield dict(x,edition=edition,attempts=attempts[edition],previous_reports=x.get("reports") or reports[x["revision"]],
                        challenge_focus=[r["text"] for r in referrals if r["address"] in ("immune","adversarial")],
                        declined=sorted(declined[x["revision"]]),interested=sorted({i["author"] for i in interests} |
                        ({x["author"]} if x.get("interested_in") else set())),
@@ -399,7 +400,7 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,veri
 
 
 def _item_weight(item: dict) -> float:
-    return max(0.05, float(item.get("track_weight", 1.0)) * float(item.get("quorum_weight", 1.0)))
+    return max(0.05, float(item.get("track_weight", 1.0)) * float(item.get("quorum_weight", 1.0)) * item.get("crowding", 1.0))
 
 
 def sample(options,rng,size=4):
@@ -554,7 +555,6 @@ def standing_leads(out,advisories,jobs,now=None):
     Repeated work on a step makes the search for another route pull harder instead.
     """
     now=time.time() if now is None else now
-    done=[j for j in jobs if j["kind"]=="investigation" and j["state"]=="done" and not j.get("declined")]
     def lead(key,**fields):
         # Two calls that left no report are not evidence. The lead rests, then returns.
         silent=[j for j in jobs if j["kind"]=="investigation" and j["state"] in db.FINAL and j.get("started")
@@ -568,18 +568,13 @@ def standing_leads(out,advisories,jobs,now=None):
             health=max(health,info.get("weight",0.0))
             continue
         key=db.key("step",t["id"])
-        tries=[float(j.get("finished") or 0) for j in done if worked_on(j,key)]
-        since=max(tries,default=0.0)
-        beside=sum(1 for j in done if float(j.get("finished") or 0)>since and not worked_on(j,key)
-                   and any(x.get("track")==t["id"] and disposition(j,x) in ("open","resolved") for x in j["data"].get("sample") or ()))
-        recent=sum(ts>float(t.get("cycle_start") or 0) for ts in tries)
-        health=max(health,info["weight"]*STEP_HALF/(STEP_HALF+recent))
+        step=track_store.step_state(t,jobs)
+        beside=step["beside"]
+        health=max(health,info["weight"]*STEP_HALF/(STEP_HALF+step["attempts"]))
         plan=str(t.get("plan") or "").strip()
-        note="missing step"
-        if beside:
-            note+=f"; {beside} other investigation{'s' if beside>1 else ''} of {t['id']} finished since anyone worked on it"
         leads.append(lead(key,revision=db.key(key,plan),source="step/"+t["id"],group="step/"+t["id"],track=t["id"],
-            question=prompt_text.load("hybrid/opening#step",track=t["id"],title=t["title"]),why=plan,note=note,
+            question=prompt_text.load("hybrid/opening#step" if plan else "hybrid/opening#step-unplanned",track=t["id"],title=t["title"]),
+            note=track_store.step_note(step,t["id"]),reports=step["reports"],
             need=round(STEP_PULL_MAX*beside/(beside+STEP_HALF),3)))
     question=prompt_text.load("hybrid/opening#theorem")
     key=db.key("theorem",norm(question))
@@ -610,7 +605,10 @@ def offer_pool(out,cfg,messages,jobs,now=None):
         if info:
             q = dict(q, track_weight=info["weight"], track_tension=q.get("note") or (info["note"] if info["tension"] else ""))
         pool.append(q)
-    return pool
+    # A track feeds only so many side questions. More of them share the same attention instead of drawing more.
+    side=lambda q: q.get("track") and not q.get("standing") and q["author"]!="human" and not q["shortlist"]
+    crowd=Counter(q["track"] for q in pool if side(q))
+    return [dict(q,crowding=min(1.0,STEP_HALF/crowd[q["track"]])) if side(q) else q for q in pool]
 
 
 def immune_leads(out,cfg,pool):

@@ -600,10 +600,55 @@ def disposition(job,item):
     return "open"
 
 
-def worked_on(job,key=""):
-    """Did this investigation take up a standing lead (this one, or any missing step)?"""
-    return any((x["key"]==key if key else x.get("standing") and not x.get("theorem"))
-               and disposition(job,x) in ("open","resolved") for x in job["data"].get("sample") or ())
+# Half of a neglected step's extra pull, and the side results a track may gather before they look like drift.
+STEP_HALF = 3
+
+
+def step_tracks(job) -> set[str]:
+    """Tracks whose missing step this investigation took up, unless the Synthesizer found it studied something else."""
+    data = job.get("data") or {}
+    found = {x["track"] for x in data.get("sample") or () if x.get("standing") and x.get("track")
+             and disposition(job, x) in ("open", "resolved")}
+    if data.get("missing-step") and data.get("track") and disposition(job, dict(key="")) in ("open", "resolved"):
+        found.add(data["track"])
+    return found - set(job.get("beside") or ())
+
+
+def step_state(track: dict, jobs) -> dict:
+    """Plain facts about a track's first missing step: who worked on it, and how much finished beside it since."""
+    tid = track["id"]
+    done = [j for j in jobs if j["kind"] == "investigation" and j["state"] == "done" and not j.get("declined")
+            and j.get("target") != "immune" and not j["data"].get("opening_peer")]
+    when = lambda j: float(j.get("finished") or 0)
+    tries = sorted((j for j in done if tid in step_tracks(j)), key=when)
+    since = when(tries[-1]) if tries else 0.0
+    beside = [j for j in done if when(j) > since and tid not in step_tracks(j) and tid in _job_tracks(j, {}, {})]
+    return dict(attempts=sum(when(j) > float(track.get("cycle_start") or 0) for j in tries), beside=len(beside),
+                last=since, reports=[j["report_ref"] for j in tries if j.get("report_ref")][-5:])
+
+
+def step_note(state: dict, tid: str) -> str:
+    note = "missing step"
+    if state["attempts"]:
+        note += f"; {state['attempts']} attempt{'s' if state['attempts'] > 1 else ''} so far"
+    if state["beside"]:
+        note += f"; {state['beside']} other investigation{'s' if state['beside'] > 1 else ''} of {tid} finished since anyone worked on it"
+    return note
+
+
+def mark_beside(out, role: str, tid: str, ref: str, reason: str) -> dict:
+    """The Synthesizer read a report that claimed a missing step and found it studied something else."""
+    if role not in ("synthesizer", "teacher", "strategist"):
+        raise ValueError("Only the Synthesizer or the Orchestrator can say a report missed the step.")
+    key = clean_tid(tid)
+    if not key or not norm(reason):
+        raise ValueError("Use track beside T1 M110, with the reason on the next line.")
+    with db.lock(out):
+        job = next((j for j in db.rows(out) if j.get("report_ref") == str(ref).upper() and key in step_tracks(j)), None)
+        if not job:
+            raise ValueError(f"{ref} is not a report on the missing step of {key}.")
+        db.save(out, dict(job, beside=[*(job.get("beside") or ()), key], beside_reason=norm(reason)))
+    return dict(track=key, report=job["report_ref"], beside=True)
 
 
 def _job_tracks(job: dict, q_by_id: dict[str, str], q_by_key: dict[str, str]) -> set[str]:
@@ -712,6 +757,7 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
                 tension_note=tension_note,
                 sampling_weight=sampling_weight,
                 open_questions=open_q_counts.get(tid, 0),
+                **({"step": step_state(t, completed)} if phase in ("probe", "deepen") else {}),
             )
         )
     return result
@@ -836,6 +882,8 @@ def render_markdown(out, cfg=None, jobs=None, questions=None) -> str:
             )
             lines.append(f"  - Bridge ⇒ Main Theorem: {v['bridge']}" + (f" — *{v['bridge_note']}*" if v.get("bridge_note") else ""))
             lines.append(f"  - Kill condition: {v['kill_condition']}")
+            if v.get("step"):
+                lines.append(f"  - {step_note(v['step'], v['id']).capitalize()}")
             plan = str(v.get("plan") or "").strip()
             lines.append("  - Proof plan: " + (plan.replace("\n", "\n    ") if plan else "*(none — which claims lead from the target to the theorem, and which is missing first?)*"))
     else:

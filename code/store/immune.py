@@ -652,12 +652,12 @@ def danger_scan(
             j for j in worker_jobs
             if (j.get("data") or {}).get("track") == tid and float(j.get("created") or 0) >= since
         ]
-        stalled = sum(
-            1 for j in turns
-            if j.get("state") == "done" and not j.get("declined")
-            and float(j.get("finished") or 0) > since
-            and not _produced_verified_claim(j)
-        )
+        # An honest attempt at the missing step is healthy, proved or not. A run of side results without one is drift.
+        done = [j for j in turns if j.get("state") == "done" and not j.get("declined") and float(j.get("finished") or 0) > since]
+        touched = max((float(j["finished"]) for j in done if tid in track_store.step_tracks(j)), default=since)
+        aside = [j for j in done if tid not in track_store.step_tracks(j)]
+        fruitful = sum(1 for j in aside if _produced_verified_claim(j) and float(j["finished"]) > touched)
+        stalled = sum(1 for j in aside if not _produced_verified_claim(j)) + max(0, fruitful - track_store.STEP_HALF)
         # Also factor cumulative track stalls & deepen baseline load:
         # Fresh probe tracks keep full Immune Privilege (0 baseline); promoted deepen tracks are already load-bearing.
         recorded_stalls = int(t.get("stall_count") or 0)

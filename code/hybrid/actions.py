@@ -238,7 +238,7 @@ def _execute_track(out, cfg, row, d, source):
     actor = row["target"]
     role = row["role"]
     if not args:
-        raise ValueError("Use track open, track plan, track bridge, track target, track verdict, or track assign.")
+        raise ValueError("Use track open, track plan, track beside, track bridge, track target, track verdict, or track assign.")
     sub = args[0].lower()
     if sub == "open":
         from shared import provider_sessions
@@ -261,6 +261,10 @@ def _execute_track(out, cfg, row, d, source):
         if len(args) != 2:
             raise ValueError("Use track plan T1 with the plan on the lines below.")
         return track_store.update_plan(out, actor, role, args[1], d.get("plan") or d.get("body", ""))
+    if sub == "beside":
+        if len(args) != 3:
+            raise ValueError("Use track beside T1 M110, with the reason on the next line.")
+        return track_store.mark_beside(out, role, args[1], args[2], _leading_reason(d))
     if sub == "bridge":
         if len(args) < 2:
             raise ValueError("Use track bridge T1 <untested|plausible|verified|refuted> [REF...] or supply bridge:.")
@@ -399,6 +403,10 @@ async def execute(out,cfg,row,verb,d,source):
         raise ValueError("Self-tolerance: @immune falsifies and opsonizes; only Blind Referees certify verified lemmas.")
     if verb=="track":
         return _execute_track(out, cfg, row, d, source), False
+    if verb=="continue":
+        if row.get("kind")!="investigation" or not body:
+            raise ValueError("Use continue during an investigation, with your next move on the line below.")
+        return dict(next=body), True
     if verb=="antibody":
         return _execute_antibody(out, cfg, row, d, source), False
     if verb=="propose":
@@ -624,6 +632,8 @@ async def execute(out,cfg,row,verb,d,source):
             if not tid or not track_store.get(out, tid):
                 raise ValueError(f"Unknown track {d['track']}. Use tracks to inspect active tracks.")
             d["track"] = tid
+        elif d.get("missing-step"):
+            raise ValueError("--missing-step needs --track.")
         recipients=targets(out,cfg,d.get("with",["researcher"]),broadcast=False)
         if len(recipients)!=1 or recipients[0] in ("human","strategist"):
             raise ValueError("Supply one available researcher. Use invite for the human.")

@@ -213,6 +213,63 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(wakes("M"+str(self.msg["id"])))
         self.assertTrue(wakes("step/"+tid))
 
+    async def assigned(self,tid,flags="--missing-step"):
+        await self.act("strategist",f"start investigation --track {tid} {flags}\nquestion: Does the step hold in general?")
+        return max((j for j in db.rows(self.out) if j["kind"]=="investigation" and not j["data"].get("sample")),key=lambda j:j["created"])
+
+    async def test_an_assignment_can_be_work_on_the_missing_step(self):
+        from store import tracks
+        self.quiet.stop()
+        tid=self.track()
+        self.assign(tid)
+        tracks.update_plan(self.out,"synthesizer","synthesizer",tid,"First missing step: every face separates.")
+        for _ in range(2):
+            self.finish(self.take("M"+str(self.msg["id"])))
+        state=lambda: tracks.views(self.out)[0]["step"]
+        self.assertEqual((state()["attempts"],state()["beside"]),(0,2))
+        job=await self.assigned(tid)
+        text=cmd.prompt(self.out,self.cfg,dict(job,number=1,role="researcher",seat="researcher#1"))
+        self.assertIn("every face separates",text)
+        self.assertIn("start where they stopped",text)
+        job.update(number=3,state="running",started=1)
+        with patch("hybrid.loop.ask",return_value="It stops at the outer face."):
+            await engine.turn(self.out,self.cfg,None,job)
+        self.assertTrue(job["report_ref"])
+        import time
+        db.save(self.out,dict(job,finished=time.time()+1))
+        self.assertEqual((state()["attempts"],state()["beside"],state()["reports"]),(1,0,[job["report_ref"]]))
+        self.assertEqual(self.pool()["step/"+tid]["previous_reports"],[job["report_ref"]])
+        # The Synthesizer reads the report and finds that it studied something else.
+        with self.assertRaises(ValueError):
+            await self.act("researcher",f"track beside {tid} {job['report_ref']}\nA gadget")
+        await self.act("synthesizer",f"track beside {tid} {job['report_ref']}\nIt studies one gadget.")
+        self.assertEqual((state()["attempts"],state()["beside"]),(0,3))
+
+    async def test_a_live_argument_can_continue(self):
+        self.quiet.stop()
+        job=self.take("theorem")
+        job.update(number=2,state="running",started=1)
+        before=len(board.read_all(self.out))
+        with patch("hybrid.loop.ask",return_value="A TAKE\nIt still moves.\n```qed\ncontinue\nTry the outer face.\n```"):
+            await engine.turn(self.out,self.cfg,None,job)
+        self.assertEqual((job["state"],len(board.read_all(self.out))),("ready",before))
+        self.assertIn("Try the outer face",cmd.prompt(self.out,self.cfg,job))
+        with patch("hybrid.loop.ask",return_value="A OPEN\nIt stops there."):
+            await engine.turn(self.out,self.cfg,None,job)
+        self.assertEqual(job["state"],"done")
+        self.assertTrue(job["report_ref"])
+
+    def test_more_side_questions_share_the_same_attention(self):
+        self.quiet.stop()
+        tid=self.track()
+        for n in range(11):
+            self.post(f"Is example number {n} the smallest?")
+        self.assign(tid)
+        pool=list(self.pool().values())
+        side=sum(i._item_weight(q) for q in pool if q.get("track") and not q.get("standing"))
+        self.assertAlmostEqual(side,i.STEP_HALF,delta=0.01)
+        self.assertEqual(i._item_weight(self.pool()["step/"+tid]),1.0)
+
     async def test_work_without_a_track_is_never_refused(self):
         await self.act("strategist","start investigation\nquestion: Is six next?")
         job=next(j for j in db.rows(self.out) if j["data"].get("question")=="Is six next?")

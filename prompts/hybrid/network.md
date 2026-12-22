@@ -1,5 +1,5 @@
 ## [inbox]
-Check your inbox while working and before responding. Verify new lemmas directly via `verify`, and add concrete follow-up leads to the Question Queue via `propose` or `open_question:` inside `finding`. Use `questions` to browse curated open leads.
+Check your inbox while working and before responding. Verify new lemmas directly via `verify`, and add a question to the Question Queue via `propose` or `open_question:` inside `finding` when its answer would change a proof plan. Use `questions` to browse curated open leads.
 
 ## [settled]
 `listen settled current --wake` or `listen settled 12 17 --wake` followed by a reason watches the selected unfinished investigations through completion, failure or withdrawal. This is one-shot. `--unless-peer` suppresses delivery if a selected investigation asked or invited another agent directly or initiated a peer investigation.
@@ -42,4 +42,5 @@ Track Contracts keep long-running proof work anchored to the main theorem throug
 - `track target T1 refuted [L12 M45]` *(any colleague)* auto-freezes the track when the target/mechanism itself is refuted by a counterexample; pass `target:` and/or `leverage:` to repair and return to `probe`.
 - `track verdict T1 promote|refine|pivot|retire [L12 M45]` *(Orchestrator)* records a portfolio decision with a reason on the next line. Promoting with an untested bridge or refining past `max_stalls` without bridge progress is allowed, but raises a sensory tension signal to the Methodologist and surfaces prominently in `STATE.md`. `pivot` requires `title:`, `target:`, `bridge:`, `kill:` (plus `leverage:`) for a replacement track; `retire` records the approach in the Graveyard.
 - `track plan T1` *(any colleague)*, with the plan on the lines below, replaces the track's chain of claims to the theorem and its first missing step.
+- `track beside T1 M110` *(Synthesizer or Orchestrator)*, with the reason on the next line, says that a report offered as work on the first missing step studied something else. The step then counts as untouched by it.
 - `track assign Q5 T1` *(any colleague)* assigns an open question to a track (or `none` to clear). A lead without a Q-ID can be named by its `key` and joins the queue.

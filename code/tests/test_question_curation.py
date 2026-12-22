@@ -89,13 +89,13 @@ class Curation(unittest.IsolatedAsyncioTestCase):
         tid = tracks.open_track(self.out, "researcher_j1", title="Finite cases for every n", target="Every n, not a small case",
                                 bridge="B", kill_condition="K")["id"]
         tracks.update_bridge(self.out, "researcher_j1", "researcher", tid, status="verified", reason="Classical")
-        for n in range(6):
+        for n in range(3):                       # a longer run would alarm Immune by itself
             job = db.enqueue(self.out, f"n{n}", "investigation", "harness", dict(question=f"n={n}?", track=tid), target="researcher_j2")
             db.save(self.out, dict(job, state="done", finished=job["created"] + 1, banked=["L1"]))
         def danger():
             return immune.danger_scan(self.out)["assessments"][0]
         self.assertEqual((danger()["next_stage"], danger()["matched_antibodies"]), (0, []))     # words alone never wake it
-        immune.present(self.out, "synthesizer", tid, "A1", why="Six cases, no general step")
+        immune.present(self.out, "synthesizer", tid, "A1", why="Only cases, no general step")
         self.assertEqual(danger()["next_stage"], 1)
         immune.mark_wake_issued(self.out, [(tid, danger()["revision"], 1)])
         immune.record_pass(self.out, "immune", tid, attempted="Looked", why="survived_probe", reopen_if="New bridge")

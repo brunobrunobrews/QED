@@ -385,7 +385,7 @@ async def turn(out, cfg, tracker, row):
                 research=row["role"] != "methodologist",
                 derived=row["role"] == "methodologist",
             )
-            if data.get("sample") and posted:
+            if row["kind"] == "investigation" and posted:
                 row["report_ref"] = "M" + str(posted["id"])
         actions.page(out, row, dict(report=plain), source)
     for ref in data.get("delivery", []):

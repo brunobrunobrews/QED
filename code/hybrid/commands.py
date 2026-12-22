@@ -39,7 +39,7 @@ FIELDS = re.compile(
 FLAGS = {
     "public", "unless-peer", "literal", "now", "repeat", "wake", "exploratory",
     "all-active-succeed", "decision", "wait", "independent", "progress", "wait-only", "all", "any",
-    "mature",
+    "mature", "missing-step",
 }
 OPTIONS = {
     "confidence", "objective", "replaces", "panel", "n", "seat", "depends", "refs",
@@ -60,7 +60,7 @@ VERBS = (
     | RECORD
     | PUBLIC
     | db.CONTROL
-    | {"start", "propose", "track", "antibody", "paper", "volunteer", "park", "resume", "python", "sql", "pipeline", "prove", "milestone", "anomaly-stop"}
+    | {"start", "continue", "propose", "track", "antibody", "paper", "volunteer", "park", "resume", "python", "sql", "pipeline", "prove", "milestone", "anomaly-stop"}
 )
 
 
@@ -141,7 +141,7 @@ _CITED = re.compile(r"(?:[\s,`\u2013-]|and\b|[LMQT]\d+\b|[0-9a-f]{24}\b)*", re.I
 
 def curation(plain, blocks):
     """The Synthesizer's queue decisions count wherever it writes them, several to a block or outside one."""
-    fenced = re.compile(r"^```\w*[ \t]*\n(track[ \t]+(?:plan|assign|bridge|target)\b.*?)\n```[ \t]*$", re.M | re.S)
+    fenced = re.compile(r"^```\w*[ \t]*\n(track[ \t]+(?:plan|assign|beside|bridge|target)\b.*?)\n```[ \t]*$", re.M | re.S)
     found = [m[1].strip() for m in fenced.finditer(plain)]
     plain = fenced.sub("", plain)
 
@@ -520,8 +520,15 @@ def prompt(out, cfg, row):
     ]
     if data.get("sample"):
         reference.append(prompt_text.load("hybrid/opening#initiative"))
-    if any(q.get("standing") and not q.get("theorem") for q in data.get("sample") or ()):
-        reference.append(prompt_text.load("hybrid/opening#missing-step"))
+    if row.get("kind") == "investigation":
+        steps = {q["track"] for q in data.get("sample") or () if q.get("standing") and q.get("track")}
+        steps |= {data["track"]} if data.get("missing-step") else set()
+        steps = [t for t in (track_store.get(out, tid) for tid in sorted(steps)) if t]
+        if steps:
+            jobs_now = db.rows(out)
+            inputs["missing_step"] = [dict(track=t["id"], target=t["target"], plan=t.get("plan") or "",
+                                           reports=track_store.step_state(t, jobs_now)["reports"]) for t in steps]
+            reference.append(prompt_text.load("hybrid/opening#missing-step"))
     if row.get("kind") == "investigation" and mode == "hybrid" and role != "immune" and not data.get("track") and not data.get("opening_peer") and not knowledge.independent(out):
         seeking = any(q.get("theorem") for q in data.get("sample") or ())
         reference.append(prompt_text.load("hybrid/opening#route" if seeking else "hybrid/opening#unattached"))
@@ -601,6 +608,12 @@ def prompt(out, cfg, row):
             if earlier:
                 last = max(earlier, key=lambda r: r["created"])["conversation"][-1]
                 material["refused_last_time"] = [e["error"] for e in last.get("effects", []) if e.get("error")]
+            absorbed = db.read(out, "account")
+            last_read = max(float(absorbed.get("created") or 0), float(absorbed.get("reviewed") or 0))
+            attempts = [dict(report=j["report_ref"], tracks=sorted(track_store.step_tracks(j)), text=str(j.get("result"))[:900])
+                        for j in db.rows(out) if j.get("report_ref") and float(j.get("finished") or 0) > last_read and track_store.step_tracks(j)]
+            if attempts:
+                material["step_attempts"] = attempts[-6:]
             material["previous_state"] = state_brief or db.read(out if knowledge.independent(out) else db.root(out), "account")
             track_views = track_store.views(out, cfg=cfg)
             if track_views:
