@@ -58,3 +58,17 @@ Introduce lightweight, structured **Track Contracts** (`code/store/tracks.py`, `
 - All mathematical decisions (what bridge to propose, whether evidence verifies or
   refutes a bridge, whether to promote/pivot/retire) remain strictly with agents,
   preserving ADR 0001 while giving the Harness a deterministic anti-fixation backstop.
+
+## Amendment, 21 December 2026: the missing step pulls
+
+The gate above lowered a track's sampling when it stalled or reached a checkpoint, and a
+question left the draw after two attempts. Easy follow-ups replaced themselves while hard
+steps faded, so the Grötzsch and Four Color runs drifted into particular examples.
+
+- Stalls and checkpoints no longer lower sampling. A refuted bridge still does.
+- Each live track's first missing step, and the search for a route to the theorem, are
+  standing leads. Nothing said about them removes them. Only a changed plan or a fallen
+  track does.
+- A step's pull rises with investigations finished beside it and eases when someone works
+  on it. The offer states the count as a fact. It gives no instruction and judges no one.
+- The Harness counts and weighs. Agents still choose what to take, and write the plan.

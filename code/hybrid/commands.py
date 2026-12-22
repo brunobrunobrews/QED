@@ -520,6 +520,8 @@ def prompt(out, cfg, row):
     ]
     if data.get("sample"):
         reference.append(prompt_text.load("hybrid/opening#initiative"))
+    if any(q.get("standing") and not q.get("theorem") for q in data.get("sample") or ()):
+        reference.append(prompt_text.load("hybrid/opening#missing-step"))
     if row.get("kind") == "investigation" and mode == "hybrid" and role != "immune" and not data.get("track") and not data.get("opening_peer") and not knowledge.independent(out):
         seeking = any(q.get("theorem") for q in data.get("sample") or ())
         reference.append(prompt_text.load("hybrid/opening#route" if seeking else "hybrid/opening#unattached"))

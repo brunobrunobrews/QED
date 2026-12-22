@@ -90,9 +90,11 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(db.rows(self.out, "wake"))
         self.assertFalse([s for s in db.rows(self.out, "signals") if s["target"] in ("teacher", "connector", "cartographer")])
 
-        # 1 verified claim alone does not immediately wake Synthesizer; 3 verified claims triggers demand-driven curation ONCE.
+        # 1 verified claim alone does not immediately wake Synthesizer; four with four questions trigger demand-driven curation ONCE.
         long_proof = "Step " * 2000
-        for idx in range(1, 4):
+        from store import questions as question_queue
+        for idx in range(1, 5):
+            question_queue.add(self.out, "researcher_j1", f"Does property P{idx} extend?")
             item = bank.add(self.out, "researcher_j1", f"Property P{idx} holds", 1, 1, idx)
             bank.independent_result(self.out, item, "VERIFIED", f"Sound {idx}", long_proof, {})
         evidence.scan(self.out, self.cfg)
@@ -111,7 +113,6 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         evidence.publish(self.out, dict(tjob, watch="synthesizer"), synth_reply)
         evidence.scan(self.out, self.cfg)
         self.assertFalse(db.rows(self.out, "wake"))
-        from store import questions as question_queue
         self.assertIn("Verified L1-L3", question_queue.read_state(self.out))
         self.assertNotIn('"edges"', question_queue.read_state(self.out))
 
@@ -379,7 +380,7 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         done_job = db.enqueue(self.out, "fin/1", "investigation", "harness", dict(question="Done?"), target="researcher_j1")
         done_job.update(state="done", finished=1000.0, result="Finished.")
         db.save(self.out, done_job)
-        self.enterContext(patch("hybrid.initiative.theorem_lead", lambda *a: dict(status="resolved")))     # colleagues have adapted
+        self.enterContext(patch("hybrid.initiative.standing_leads", lambda *a: []))     # they are resting
         ready1 = list(dispatch.ready(self.out, self.cfg, board.read_all(self.out), {}))
         self.assertEqual(len(ready1), 1)
         self.assertEqual(ready1[0]["target"], "strategist")
@@ -419,7 +420,7 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_exhausted_open_question_does_not_block_the_quiet_wake(self):
         from hybrid import initiative
-        self.enterContext(patch("hybrid.initiative.theorem_lead", lambda *a: dict(status="resolved")))     # colleagues have adapted
+        self.enterContext(patch("hybrid.initiative.standing_leads", lambda *a: []))     # they are resting
         post = board.post(self.out, "researcher_j1", "Can two faces be separated?", context={"thread": "discussion"})
         initiative.catalogue(self.out, board.read_all(self.out))
         initiative.assign_track(self.out, "synthesizer", "synthesizer", "M" + str(post["id"]), self.bridge())

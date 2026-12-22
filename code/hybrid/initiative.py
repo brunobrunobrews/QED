@@ -1,6 +1,7 @@
 """Hybrid opportunity sampling. Only the ordinary investigation consumes a provider call."""
 from collections import defaultdict
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 import random
 import re
@@ -10,6 +11,7 @@ from shared import board
 from shared import family_chair
 from store import jobs as db
 from store import tracks as track_store
+from store.tracks import disposition, worked_on
 from hybrid import events as network_events
 from shared import prompt_text
 from shared import provider_sessions
@@ -232,28 +234,15 @@ def record_choice(row,plain):
     return plain
 
 
-def disposition(job,item):
-    if job["state"]=="rejected":
-        return "rejected"
-    if job.get("declined"):
-        return "pass"
-    choices=job.get("choices",{})
-    choice=choices.get(item["key"])
-    if choices and not choice:
-        return "unused"
-    if job["state"] not in db.FINAL:
-        return "busy"
-    if job["state"]=="done" and choice=="resolved":
-        return "resolved"
-    return "open"
-
-
 # Membrane safety cap for emergent Quorum-Sensing Throngs (natural 1/(1+k^2) repulsion saturates well before this).
 MAX_THRONG_CELLS = 3
 THRONG_PHEROMONE_MIN = 1.8
 PHEROMONE_HALF_LIFE_S = 1800.0  # 30 minutes natural evaporation
 # The theorem always smells a little of a route nobody has found, and fully when no track is healthy.
 THEOREM_SCENT_MIN = 0.1
+# A missing step pulls harder as work finishes beside it: up to this much, half of it after STEP_HALF investigations.
+STEP_PULL_MAX = 3.0
+STEP_HALF = 3
 # A lead attached to no track starts faint and evaporates. Attaching it restores it.
 UNATTACHED_WEIGHT = 0.25
 SCENT_FLOOR = 0.05
@@ -269,6 +258,12 @@ def _msg_ts(msg: dict) -> float:
         except ValueError:
             pass
     return 0.0
+
+
+@lru_cache(maxsize=8192)
+def _cited(text: str) -> tuple:
+    """Bank entries a post names. Every question reads every post, so each is parsed once."""
+    return tuple(re.findall(r"\bL[1-9]\d*\b", text))
 
 
 def _compute_pheromone(
@@ -298,7 +293,7 @@ def _compute_pheromone(
             if m.get("type") == "event":
                 continue
             # Trouble attracts help. A message resting on a verified lemma reports an answer, unless that lemma falls.
-            if verified.intersection(re.findall(r"\bL[1-9]\d*\b", m.get("text") or "")):
+            if not verified.isdisjoint(_cited(m.get("text") or "")):
                 continue
             linked = False
             if thread_mid is not None and (m.get("reply_to") == thread_mid or m.get("id") == thread_mid and m.get("to")):
@@ -368,7 +363,7 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,veri
     for x in pool:
         if x.get("status","open") not in ("open","reopened"):
             continue
-        if x["revision"] in retired:
+        if x["revision"] in retired and not x.get("standing"):
             continue
         interests=[r for r in records if r.get("active",True) and
                    ((r["kind"]=="specialize" and match(x["question"],r["text"])) or
@@ -551,22 +546,45 @@ def verified_ids(out):
     return {c["id"] for c in lemma_bank.load(out) if c.get("status")=="verified"}
 
 
-def theorem_lead(out,advisories,verified):
-    """The theorem is a standing question. Its pull is whatever health its tracks lack.
+def standing_leads(out,advisories,jobs,now=None):
+    """What the theorem still lacks: the missing step of each live track, and a route when tracks fail.
 
-    Colleagues who tried and failed adapt to it, like any lead, until the evidence changes noticeably:
-    a track falls, a claim is refuted, or the verified lemmas double.
+    These are the terrain, not entries in the queue. No answer, attempt or refusal takes them away, only a proof,
+    a changed plan or a fallen track. A step pulls harder while work finishes beside it, and work on it eases that.
+    Repeated work on a step makes the search for another route pull harder instead.
     """
-    from shared import lemma_bank
+    now=time.time() if now is None else now
+    done=[j for j in jobs if j["kind"]=="investigation" and j["state"]=="done" and not j.get("declined")]
+    def lead(key,**fields):
+        # Two calls that left no report are not evidence. The lead rests, then returns.
+        silent=[j for j in jobs if j["kind"]=="investigation" and j["state"] in db.FINAL and j.get("started")
+                and not j.get("report_ref") and now-float(j.get("finished") or j["started"])<PHEROMONE_HALF_LIFE_S
+                and any(x["key"]==key and disposition(j,x)!="unused" for x in j["data"].get("sample") or ())]
+        return dict(key=key,author="harness",status="open",standing=True,resting=len(silent)>1,**fields)
+    leads,health=[],0.0
+    for t in track_store.all_tracks(out):
+        info=advisories.get(t["id"]) or {}
+        if info.get("phase") not in ("probe","deepen"):
+            health=max(health,info.get("weight",0.0))
+            continue
+        key=db.key("step",t["id"])
+        tries=[float(j.get("finished") or 0) for j in done if worked_on(j,key)]
+        since=max(tries,default=0.0)
+        beside=sum(1 for j in done if float(j.get("finished") or 0)>since and not worked_on(j,key)
+                   and any(x.get("track")==t["id"] and disposition(j,x) in ("open","resolved") for x in j["data"].get("sample") or ()))
+        recent=sum(ts>float(t.get("cycle_start") or 0) for ts in tries)
+        health=max(health,info["weight"]*STEP_HALF/(STEP_HALF+recent))
+        plan=str(t.get("plan") or "").strip()
+        note="missing step"
+        if beside:
+            note+=f"; {beside} other investigation{'s' if beside>1 else ''} of {t['id']} finished since anyone worked on it"
+        leads.append(lead(key,revision=db.key(key,plan),source="step/"+t["id"],group="step/"+t["id"],track=t["id"],
+            question=prompt_text.load("hybrid/opening#step",track=t["id"],title=t["title"]),why=plan,note=note,
+            need=round(STEP_PULL_MAX*beside/(beside+STEP_HALF),3)))
     question=prompt_text.load("hybrid/opening#theorem")
     key=db.key("theorem",norm(question))
-    health=max((info["weight"] for info in advisories.values()),default=0.0)
-    fallen=sorted((tid,info["phase"]) for tid,info in advisories.items() if info["phase"] in ("retired","frozen"))
-    refuted=sorted(c["id"] for c in lemma_bank.load(out) if c.get("status")=="refuted")
-    revision=db.key(key,fallen,refuted,len(verified).bit_length())
     need=max(THEOREM_SCENT_MIN,round(1.0-health,3))
-    return dict(key=key,revision=revision,source="theorem",question=question,author="harness",group="theorem",
-                status="open",theorem=True,need=need,track_weight=need)
+    return leads+[lead(key,revision=key,source="theorem",question=question,group="theorem",theorem=True,need=need,track_weight=need)]
 
 
 def offer_pool(out,cfg,messages,jobs,now=None):
@@ -578,7 +596,7 @@ def offer_pool(out,cfg,messages,jobs,now=None):
     opsonizations = immune_store.all_opsonizations(out)
     pool=[]
     verified = verified_ids(out)
-    leads = catalogue(out,messages)+[theorem_lead(out,advisories,verified)]
+    leads = catalogue(out,messages)+standing_leads(out,advisories,jobs,now)
     for q in available(leads,jobs,network_events.records(out),messages=messages,opsonizations=opsonizations,now=now,verified=verified):
         tid = q.get("track") or ""
         if tid in retired_tracks:
@@ -590,7 +608,7 @@ def offer_pool(out,cfg,messages,jobs,now=None):
             q = dict(q, track_weight=weight)
         info = advisories.get(tid) if tid else None
         if info:
-            q = dict(q, track_weight=info["weight"], track_tension=info["note"] if info["tension"] else "")
+            q = dict(q, track_weight=info["weight"], track_tension=q.get("note") or (info["note"] if info["tension"] else ""))
         pool.append(q)
     return pool
 
@@ -604,7 +622,8 @@ def immune_leads(out,cfg,pool):
 
 def fresh_leads(out,cfg,jobs,pool,rng=RNG):
     """After two attempts keep the question visible to peers, without buying more blind calls."""
-    return [q for q in pool if len(q["attempts"])<2 or participant(out,cfg,jobs,[q],rng)]
+    return [q for q in pool if (not q["resting"] if q.get("standing") else len(q["attempts"])<2)
+            or participant(out,cfg,jobs,[q],rng)]
 
 
 def exhausted(out,cfg,messages,jobs):
@@ -719,7 +738,7 @@ def revalidate(out,job,messages):
     blocked_tracks = track_store.sampling_blocked_tracks(out, jobs=jobs)
     from store import immune as immune_store
     verified=verified_ids(out)
-    leads=catalogue(out,messages)+[theorem_lead(out,track_store.sampling_advisories(out,jobs=jobs),verified)]
+    leads=catalogue(out,messages)+standing_leads(out,track_store.sampling_advisories(out,jobs=jobs),jobs)
     current={x["revision"] for x in available(leads,jobs,network_events.records(out),messages=messages,
                                               opsonizations=immune_store.all_opsonizations(out),verified=verified)
              if not x.get("track") or x.get("track") not in blocked_tracks}
@@ -744,8 +763,8 @@ def description(choices):
         tag = f" [{x['track']} · {x['track_tension']}]" if x.get("track") and x.get("track_tension") else (f" [{x['track']}]" if x.get("track") else "")
         qid = f"({x['qid']}) " if x.get("qid") else ""
         return "ABCD"[n] + " " + qid + x["source"] + tag + " · " + x["question"]
-    return ("What can you establish now about one or more of these open questions? "
-            "Investigate directly, report a concrete result or obstacle, or PASS.\n")+"\n".join(
+    return ("Which of these can you bring closer to a proof of the whole theorem? "
+            "Investigate directly and report what you proved, or exactly where the argument stops, or PASS.\n")+"\n".join(
         _line(n, x) for n, x in enumerate(choices))
 
 

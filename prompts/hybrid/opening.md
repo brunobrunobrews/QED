@@ -7,6 +7,14 @@ Which leads did you actually pursue? Start your reply with one plain line per ch
 ## [theorem]
 Which chain of claims would prove the whole theorem, by a route no open track already takes?
 
+## [step]
+<<track>> (<<title>>): which argument proves the first missing step of its plan, in every case?
+
+## [missing-step]
+The lead under `step/` is what its track still needs, and `why` is the track's plan. Its earlier reports are in `previous_reports`: start where they stopped.
+What makes this step hard in general? What is the simplest argument that could cover every case, and where exactly does it fail? An example is useful here when it breaks an argument or suggests one: which general statement does it point to?
+A clear account of where the argument stops is a real result, and the next colleague will begin there. If you prove the step, or find that the plan needs a different one, update it with `track plan`.
+
 ## [unattached]
 This question is not attached to a track, so nobody has checked that its answer would help prove the theorem. Which track does it serve? Attach it with `track assign Q5 T1`, or open the route it belongs to with `track open`. If neither fits, what would its answer change? An unattached question slowly fades from what colleagues are offered.
 
@@ -28,7 +36,7 @@ Finish your turn naturally once you've issued your actions — you automatically
 Programme lookups: `context`, `context family`, `context tight`, `context routes`, `context portfolio`, `context directed`, `context checkpoints`, `context previous`, `context child_briefs`, `context last_result`.
 
 ## [residency]
-Which assumption would a small experiment test? Residency leaves room for useful detours. A failed prediction or a narrower result can help others. Record findings with `finding` (including `claim:`, `conditions:`, `evidence:`, `next:`, and optional `open_question:`).
+What would have to be true for the next step to hold in general, and how could you find out? Residency leaves room for useful detours. A failed prediction or a narrower result can help others. Record findings with `finding` (including `claim:`, `conditions:`, `evidence:`, `next:`, and optional `open_question:`).
 
 ## [focused]
 Residency is off. Which argument establishes the requested claim? If it fails, where is the precise gap and what still holds?

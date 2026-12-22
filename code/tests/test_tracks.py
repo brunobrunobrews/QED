@@ -167,7 +167,7 @@ class TrackContractTests(unittest.TestCase):
             self.assertIn("Retired Tracks (Graveyard", md)
             self.assertIn("T1 · Local Kempe", md)
 
-    def test_budget_checkpoint_annotates_downweights_and_only_retired_is_excluded(self):
+    def test_budget_checkpoint_annotates_and_only_retired_is_excluded(self):
         with tempfile.TemporaryDirectory() as tmp:
             out, cfg = _setup_project(tmp)
             cfg["network"]["track_probe_budget"] = 2
@@ -191,7 +191,7 @@ class TrackContractTests(unittest.TestCase):
             self.assertEqual(views["T1"]["used_cycle"], 2)
             self.assertTrue(views["T1"]["over_budget"])
             self.assertFalse(views["T1"]["sampling_blocked"])
-            self.assertLess(views["T1"]["sampling_weight"], 0.5)
+            self.assertEqual(views["T1"]["sampling_weight"], 1.0)     # hard is no reason to look away
             self.assertEqual(views["T1"]["tension"], "checkpoint_due")
             self.assertTrue(views[t2["id"]]["sampling_blocked"])
 
@@ -206,9 +206,9 @@ class TrackContractTests(unittest.TestCase):
             # Retired T2 is never on offer. Over-budget T1 and the fresh Q still are, and a T1 draw carries its tension.
             jobs = db.current_jobs(out, cfg)
             on_offer = {q.get("qid") for q in initiative.offer_pool(out, cfg, [], jobs)}
-            self.assertEqual(on_offer, {q_track["id"], q_fresh["id"], None})     # None is the theorem itself
+            self.assertEqual(on_offer, {q_track["id"], q_fresh["id"], None})     # None is the missing step and the theorem
             self.assertNotIn(q_retired["id"], on_offer)
-            with patch.object(initiative, "one_track", lambda pool, rng: [q for q in pool if q.get("track") == "T1"]):
+            with patch.object(initiative, "one_track", lambda pool, rng: [q for q in pool if q.get("qid") and q.get("track") == "T1"]):
                 offered = initiative.offer(out, cfg, [], jobs, [], free=1)
             self.assertEqual([q["qid"] for q in offered["data"]["sample"]], [q_track["id"]])
             self.assertIn("T1 · probe checkpoint reached", offered["data"]["question"])

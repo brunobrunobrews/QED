@@ -26,7 +26,7 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         self.msg=self.post("Can we separate two faces?")
         self.rng=random.Random(9)
         # Most of these tests are about ordinary leads.
-        self.quiet=patch.object(i,"theorem_lead",lambda *a: dict(status="resolved"))
+        self.quiet=patch.object(i,"standing_leads",lambda *a: [])
         self.quiet.start()
         self.addCleanup(self.quiet.stop)
 
@@ -125,31 +125,93 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         m=board.post(self.out,"human","Is the face even?",type="question",parse_mentions=False)
         self.assertIn("M"+str(m["id"]),self.pool(time.time()+9*3600))
 
-    def test_the_theorem_calls_for_a_route_until_colleagues_adapt(self):
+    def finish(self,j,chosen=None,**fields):
+        """End a draw. `chosen` names the lead it took up; a real report is posted unless report_ref is empty."""
+        import time
+        keys={x["source"]:x["key"] for x in j["data"]["sample"]}
+        done=dict(j,state="done",started=time.time(),finished=time.time(),report_ref="M1",**fields)
+        if chosen:
+            done["choices"]={keys[chosen]:"open"}
+        db.save(self.out,done)
+
+    def take(self,source):
+        with patch.object(i,"one_track",lambda pool,rng: [q for q in pool if q["source"]==source]):
+            return i.offer(self.out,self.cfg,board.read_all(self.out),db.rows(self.out),[],1,self.rng)
+
+    def test_nobody_can_lose_interest_in_the_theorem(self):
         from store import tracks
         self.quiet.stop()
-        def search():
-            with patch.object(i,"one_track",lambda pool,rng: [q for q in pool if q.get("theorem")]):
-                return i.offer(self.out,self.cfg,board.read_all(self.out),db.rows(self.out),[],1,self.rng)
         self.assertEqual(self.pool()["theorem"]["track_weight"],1.0)
-        def quiet():
-            return i.exhausted(self.out,self.cfg,board.read_all(self.out),db.rows(self.out))
-        board.post(self.out,"researcher","close",reply_to=self.msg["id"],context={"verb":"thread"})
-        self.assertFalse(quiet())
-        first,second=search(),search()
-        self.assertNotEqual(first["target"],second["target"])
-        self.assertEqual(first["data"]["sample"][0]["source"],"theorem")
-        self.assertTrue(i.revalidate(self.out,first,board.read_all(self.out)))
-        for j in (first,second):
-            db.save(self.out,dict(j,state="done"))
-        self.assertIsNone(search())                                  # they adapt to unchanged evidence
-        self.assertTrue(quiet())                                     # and the project returns to the Orchestrator
+        for _ in range(4):                                           # attempts and answers never use it up
+            job=self.take("theorem")
+            self.assertTrue(i.revalidate(self.out,job,board.read_all(self.out)))
+            self.finish(job)
+            db.save(self.out,dict(db.job(self.out,job["id"]),choices={job["data"]["sample"][0]["key"]:"resolved"}))
         tid=self.track()
         self.assertEqual(self.pool()["theorem"]["track_weight"],i.THEOREM_SCENT_MIN)
-        self.assertIsNone(search())                                  # a new track alone buys no more searches
         tracks.update_bridge(self.out,"researcher_j1","researcher",tid,status="refuted",reason="A counterexample")
         self.assertGreater(self.pool()["theorem"]["track_weight"],0.5)
-        self.assertTrue(search())                                    # its fall does
+        self.assertNotIn("step/"+tid,self.pool())
+
+    def test_a_missing_step_pulls_harder_while_work_goes_on_beside_it(self):
+        self.quiet.stop()
+        tid=self.track()
+        self.assign(tid)
+        step,side="step/"+tid,"M"+str(self.msg["id"])
+        calm=self.pool()[step]["pheromone"]
+        for n in range(2):
+            self.finish(self.take(side))
+        self.assertGreater(self.pool()[step]["pheromone"],calm+1)
+        job=self.take(step)
+        self.assertIn("2 other investigations of T1 finished since",job["data"]["question"])
+        text=cmd.prompt(self.out,self.cfg,dict(job,number=1,role="researcher",seat="researcher#1"))
+        self.assertIn("start where they stopped",text)
+        self.finish(job)
+        after=self.pool()
+        self.assertEqual(after[step]["pheromone"],calm)              # an honest attempt eases it
+        self.assertGreater(after["theorem"]["track_weight"],i.THEOREM_SCENT_MIN)     # and makes another route likelier
+        self.assertEqual(after[step]["previous_reports"],["M1"])
+        for _ in range(3):
+            self.finish(self.take(step))                             # attempts do not use it up
+        self.assertIn(step,self.pool())
+
+    def test_a_standing_lead_rests_after_two_silent_calls(self):
+        import time
+        self.quiet.stop()
+        board.post(self.out,"researcher","close",reply_to=self.msg["id"],context={"verb":"thread"})
+        def quiet():
+            return i.exhausted(self.out,self.cfg,board.read_all(self.out),db.rows(self.out))
+        jobs=[]
+        for _ in range(2):
+            self.assertFalse(quiet())
+            jobs.append(self.take("theorem"))
+            db.save(self.out,dict(jobs[-1],state="done",declined=True,started=time.time(),finished=time.time()))
+        self.assertIsNone(self.take("theorem"))
+        self.assertTrue(quiet())                                     # the Orchestrator gets its turn
+        for j in jobs:
+            db.save(self.out,dict(db.job(self.out,j["id"]),started=1,finished=time.time()-i.PHEROMONE_HALF_LIFE_S-1))
+        self.assertTrue(self.take("theorem"))
+
+    def test_side_lemmas_wait_and_step_lemmas_wake(self):
+        import json
+        from store import questions
+        self.quiet.stop()
+        tid=self.track()
+        self.assign(tid)
+        questions.write_state(self.out,"Brief")
+        (self.out/"lemmas").mkdir(exist_ok=True)
+        (self.out/"lemmas"/"lemmas.json").write_text(json.dumps([dict(id="L1",ts="",author="a",statement="S",status="verified",
+            scope="general",kind="lemma",depends=[],source=dict(attempt=0,strategy="s"),note="")]))
+        for n in range(8):
+            questions.record_state_read(self.out,f"researcher_j{n}")
+        def wakes(source):
+            job=self.take(source)
+            self.finish(job,banked=["L1"])
+            needed=questions.curation_delta(self.out,self.cfg)["needs_curation"]
+            db.save(self.out,dict(db.job(self.out,job["id"]),state="withdrawn"))
+            return needed
+        self.assertFalse(wakes("M"+str(self.msg["id"])))
+        self.assertTrue(wakes("step/"+tid))
 
     async def test_work_without_a_track_is_never_refused(self):
         await self.act("strategist","start investigation\nquestion: Is six next?")

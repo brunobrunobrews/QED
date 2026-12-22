@@ -584,6 +584,28 @@ def verdict(
     return dict(updated, **({"advisory": advisory} if advisory else {}))
 
 
+def disposition(job,item):
+    if job["state"]=="rejected":
+        return "rejected"
+    if job.get("declined"):
+        return "pass"
+    choices=job.get("choices",{})
+    choice=choices.get(item["key"])
+    if choices and not choice:
+        return "unused"
+    if job["state"] not in db.FINAL:
+        return "busy"
+    if job["state"]=="done" and choice=="resolved":
+        return "resolved"
+    return "open"
+
+
+def worked_on(job,key=""):
+    """Did this investigation take up a standing lead (this one, or any missing step)?"""
+    return any((x["key"]==key if key else x.get("standing") and not x.get("theorem"))
+               and disposition(job,x) in ("open","resolved") for x in job["data"].get("sample") or ())
+
+
 def _job_tracks(job: dict, q_by_id: dict[str, str], q_by_key: dict[str, str]) -> set[str]:
     """Deterministically resolve which track ID(s) an investigation job worked on."""
     found: set[str] = set()
@@ -651,7 +673,8 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
         sampling_blocked = phase == "retired"
         tension = ""
         tension_note = ""
-        sampling_weight = 1.0
+        # A hard stretch is no reason to look away, so a checkpoint or a stall never lowers this.
+        sampling_weight = 0.6 if untested_deepen else 1.0
         if phase == "retired":
             tension = "retired"
             tension_note = "retired"
@@ -668,15 +691,12 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
         elif over_budget:
             tension = "checkpoint_due"
             tension_note = f"{phase} checkpoint reached ({used_cycle}/{budget}, bridge={t.get('bridge_status', 'untested')})"
-            sampling_weight = 0.25
         elif stalled:
             tension = "stalled"
             tension_note = f"stalled ({t.get('stall_count')}/{max_stalls} deepen cycles without bridge movement)"
-            sampling_weight = 0.35
         elif untested_deepen:
             tension = "untested_bridge_deepening"
             tension_note = f"deepening while bridge is {t.get('bridge_status', 'untested')}"
-            sampling_weight = 0.6
         result.append(
             dict(
                 t,
@@ -743,7 +763,7 @@ def check_checkpoints(out, cfg=None, jobs=None, questions=None) -> list[dict]:
                 change=(
                     f"Track {v['id']} ({v['title']}) reached its {v['phase']} sensory checkpoint "
                     f"({v['used_cycle']}/{v['budget']}, bridge={v.get('bridge_status')}, stalls={v.get('stall_count', 0)}). "
-                    "Peer sampling is down-weighted and annotated with this tension; consider reviewing bridge health "
+                    "Peers still see its missing step first. Consider reviewing bridge health "
                     "or issuing a track verdict (promote, refine, pivot, or retire)."
                 ),
             ),
@@ -793,7 +813,7 @@ def render_markdown(out, cfg=None, jobs=None, questions=None) -> str:
                 else:
                     flags.append("BRIDGE REFUTED — needs bridge repair or retirement")
             elif v["over_budget"]:
-                flags.append(f"CHECKPOINT {v['used_cycle']}/{v['budget']} (down-weighted)")
+                flags.append(f"CHECKPOINT {v['used_cycle']}/{v['budget']}")
             if v.get("tension") == "untested_bridge_deepening":
                 flags.append(f"UNTESTED BRIDGE IN DEEPEN ({v['bridge_status']})")
             if not norm(v.get("leverage")):

@@ -417,19 +417,23 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
     stale_flags = list(field.get("stale_flags") or [])
 
     # Divergence (D): unabsorbed informational mass missing from the shared compressed field.
-    divergence = 0.0
+    # What moves a proof plan misleads every reader until it is absorbed. The rest can wait for company.
+    step_results = {lid for j in all_jobs if j.get("banked") and track_store.worked_on(j) for lid in j["banked"]}
+    moving = 2.0 * len(track_shifts) + 3.0 * len(stale_flags)
+    aside = 0.75 * len(done_since)
     for lid in new_verified:
-        divergence += 2.0 if lid not in absorbed_ids else 1.0
-    divergence += 2.0 * len(track_shifts)
+        if lid in step_results:
+            moving += 2.0 if lid not in absorbed_ids else 1.0
+        else:
+            aside += 0.75 if lid not in absorbed_ids else 0.25
     for q in uncurated_questions:
-        divergence += 0.75 if q["id"] not in absorbed_ids else 0.25
-    divergence += 0.75 * len(done_since)
-    divergence += 3.0 * len(stale_flags)
+        aside += 0.75 if q["id"] not in absorbed_ids else 0.25
+    divergence = moving + aside
 
     # Consumption (C): how actively the organism is inhaling the current field.
     reads = int(field.get("reads_since_synthesis") or 0)
     consumption_factor = 1.0 + 0.5 * min(reads, 8)
-    pressure = round(divergence * consumption_factor, 2)
+    pressure = round(moving * consumption_factor + aside, 2)
 
     raw_thresh = ((cfg or {}).get("network") or {}).get("state_homeostasis_threshold", DEFAULT_HOMEOSTASIS_THRESHOLD)
     threshold = float(raw_thresh) if isinstance(raw_thresh, (int, float)) and raw_thresh > 0 else DEFAULT_HOMEOSTASIS_THRESHOLD

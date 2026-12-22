@@ -76,7 +76,7 @@ Is each deduction valid under the available hypotheses?
 Does the supplied argument establish this exact claim? Where is the first unsupported inference, and how does it affect the conclusion?
 
 ## [researcher]
-Which attainable observation could change our understanding of this question or what we investigate next?
+Which argument would bring the whole theorem closer, and where does it first become hard?
 Which assumption about difficulty deserves an early test? What evidence would change my mind?
 
 ## [reflection]
