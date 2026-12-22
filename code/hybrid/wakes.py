@@ -471,6 +471,7 @@ def scan(out, cfg) -> None:
                 delta["new_refuted"],
                 delta["lost_verified"],
                 delta["uncurated_questions"],
+                delta["unassigned_questions"],
                 delta["completed_since"],
                 delta["track_shifts"],
                 delta["stale_flags"],

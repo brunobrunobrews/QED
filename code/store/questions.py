@@ -181,7 +181,7 @@ def add(
         existing = db.read(out, "questions/" + key)
         if existing:
             if tid and not existing.get("track"):
-                existing = dict(existing, track=tid, updated=time.time())
+                existing = dict(existing, track=tid)
                 db.write(out, "questions/" + key, existing)
             return existing
         rows = db.rows(out, "questions")
@@ -231,7 +231,8 @@ def assign_track(out, actor: str, role: str, target: str, track_id: str) -> dict
     )
     if not match:
         raise ValueError(f"Unknown question {target}. Use questions to inspect open IDs.")
-    updated = dict(match, track=tid, track_assigned_by=actor, updated=time.time())
+    # The question itself is unchanged, so its referrals, attempts and declines still count.
+    updated = dict(match, track=tid, track_assigned_by=actor, track_assigned=time.time())
     db.write(out, "questions/" + match["key"], updated)
     return updated
 
@@ -414,6 +415,9 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
         if t.get("bridge_status") == "refuted" and float(t.get("bridge_updated") or t.get("updated") or 0) > last_ts
     ]
     stale_flags = list(field.get("stale_flags") or [])
+    # Nobody can work on a lead without a track, so a track with none of its own waits for this turn.
+    live = {t["id"] for t in tracks if t.get("phase") != "retired"}
+    unassigned = [q["id"] for q in queue if not q.get("track")] if live and not any(q.get("track") in live for q in queue) else []
 
     # Divergence (D): unabsorbed informational mass missing from the shared compressed field.
     divergence = 0.0
@@ -433,7 +437,7 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
     raw_thresh = ((cfg or {}).get("network") or {}).get("state_homeostasis_threshold", DEFAULT_HOMEOSTASIS_THRESHOLD)
     threshold = float(raw_thresh) if isinstance(raw_thresh, (int, float)) and raw_thresh > 0 else DEFAULT_HOMEOSTASIS_THRESHOLD
 
-    urgent = bool(new_refuted or lost_verified or account.get("stale") or refuted_bridges)
+    urgent = bool(new_refuted or lost_verified or account.get("stale") or refuted_bridges or unassigned)
     needs = urgent or (divergence > 0 and pressure >= threshold)
     return dict(
         urgent=urgent,
@@ -442,6 +446,7 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
         new_refuted=new_refuted,
         lost_verified=lost_verified,
         uncurated_questions=[q["id"] for q in uncurated_questions],
+        unassigned_questions=unassigned,
         completed_since=len(done_since),
         open_count=len(queue),
         track_shifts=track_shifts,

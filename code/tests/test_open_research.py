@@ -23,9 +23,11 @@ class Research(unittest.IsolatedAsyncioTestCase):
         self.cfg={"decomposition":{"research":{"chair_led":True},"strategist":{"count":3}}}
         (self.out/"problem.tex").write_text("The problem")
         dispatch.initialize(self.out,self.cfg)
+        from store import tracks
+        self.track=tracks.open_track(self.out,"strategist",title="Route",target="A",bridge="B",kill_condition="K")["id"]
 
     async def act(self,actor,text,source=None):
-        row=dict(id="root",data={},target=actor,role=board.base_handle(actor),seat=actor,line=actor)
+        row=dict(id="root",data=dict(track=self.track),target=actor,role=board.base_handle(actor),seat=actor,line=actor)
         return (await actions.execute(self.out,self.cfg,row,*cmd.parse(text),source or actor+text))[0]
 
     def ready(self):

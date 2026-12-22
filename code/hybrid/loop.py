@@ -273,6 +273,9 @@ async def turn(out, cfg, tracker, row):
         return
     if not blocks and not row.get("watch"):
         plain, blocks = commands.legacy(cached["text"], row["role"])
+    curator = row.get("watch") in ("synthesizer", "teacher")
+    if curator:
+        plain, blocks = commands.curation(plain, blocks)
     plain = initiative.record_choice(row, plain)
     responses = []
     follow = False
@@ -292,7 +295,8 @@ async def turn(out, cfg, tracker, row):
                 value, again = await actions.execute(out, cfg, row, verb, parsed, rid)
                 record = dict(result=value, follow=again, action=verb)
             except (ValueError, TypeError, IndexError) as e:
-                record = dict(error=str(e), follow=True)
+                # A second reply would replace the Synthesizer's brief. It hears of refusals next time.
+                record = dict(error=str(e), follow=not (curator and block.split(None, 1)[0] in ("disposition", "track", "antibody")))
             flow_events.command(out, row["target"], block, "failed" if "error" in record else "processed")
             record["continuation"] = {
                 k: row[k] for k in ("wait", "match", "pending", "pause", "end", "continuation", "yield") if k in row

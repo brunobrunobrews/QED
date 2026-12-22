@@ -233,12 +233,21 @@ def _resolve_track(out, row, d) -> str:
     return next(iter(sample_tracks)) if len(sample_tracks) == 1 else ""
 
 
+def _require_track(out, cfg, row, d) -> None:
+    """Research belongs to a route to the theorem. Only the search for a route starts without one."""
+    if settings.research_mode(cfg) != "hybrid" or knowledge.independent(out):
+        return
+    d["track"] = _resolve_track(out, row, d)
+    if not d["track"] or track_store.get(out, d["track"]).get("phase") == "retired":
+        raise ValueError("Which route to the theorem does this serve? Add --track T1 (see tracks), or `track open` one first.")
+
+
 def _execute_track(out, cfg, row, d, source):
     args = d["args"]
     actor = row["target"]
     role = row["role"]
     if not args:
-        raise ValueError("Use track open, track bridge, track target, track verdict, or track assign.")
+        raise ValueError("Use track open, track plan, track bridge, track target, track verdict, or track assign.")
     sub = args[0].lower()
     if sub == "open":
         from shared import provider_sessions
@@ -253,9 +262,14 @@ def _execute_track(out, cfg, row, d, source):
             leverage=d.get("leverage", ""),
             bridge=d.get("bridge", ""),
             kill_condition=d.get("kill", ""),
+            plan=d.get("plan", ""),
             cfg=cfg,
             source=source,
         )
+    if sub == "plan":
+        if len(args) != 2:
+            raise ValueError("Use track plan T1 with the plan on the lines below.")
+        return track_store.update_plan(out, actor, role, args[1], d.get("plan") or d.get("body", ""))
     if sub == "bridge":
         if len(args) < 2:
             raise ValueError("Use track bridge T1 <untested|plausible|verified|refuted> [REF...] or supply bridge:.")
@@ -322,7 +336,7 @@ def _execute_track(out, cfg, row, d, source):
             raise ValueError("Use track assign Q5 T1 (or track assign Q5 none).")
         from hybrid import initiative
         return initiative.assign_track(out, actor, role, args[1], args[2])
-    raise ValueError("Unknown track subcommand. Use open, bridge, target, verdict, or assign.")
+    raise ValueError("Unknown track subcommand. Use open, plan, bridge, target, verdict, or assign.")
 
 
 def _execute_antibody(out, cfg, row, d, source):
@@ -456,6 +470,7 @@ async def execute(out,cfg,row,verb,d,source):
                 db.save(out,dict(pending,state="withdrawn",result="Withdrawn before launch."))
         return pending["id"],False
     if verb=="summon":
+        _require_track(out,cfg,row,d)
         return network.summon(out,cfg,row,d,source),True
     if verb=="refer":
         from hybrid import initiative
@@ -556,6 +571,7 @@ async def execute(out,cfg,row,verb,d,source):
         lead=next((m for m in board.read_all(out) if m["id"]==message),None)
         if not lead or not d.get("why") or not d.get("question"):
             raise ValueError("Volunteer with --thread M…, question: and why: identifying the new evidence.")
+        _require_track(out,cfg,row,d)
         data=dict(d,lead=lead,voluntary=True)
         work=db.enqueue(out,source,"investigation",actor,data,parent=row,target=actor,rank=4,
                         gated=family_chair.human_review(out,cfg))
@@ -619,6 +635,7 @@ async def execute(out,cfg,row,verb,d,source):
             if not tid or not track_store.get(out, tid):
                 raise ValueError(f"Unknown track {d['track']}. Use tracks to inspect active tracks.")
             d["track"] = tid
+        _require_track(out,cfg,row,d)
         recipients=targets(out,cfg,d.get("with",["researcher"]),broadcast=False)
         if len(recipients)!=1 or recipients[0] in ("human","strategist"):
             raise ValueError("Supply one available researcher. Use invite for the human.")

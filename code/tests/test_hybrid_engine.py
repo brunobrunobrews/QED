@@ -427,7 +427,9 @@ class Institution(unittest.IsolatedAsyncioTestCase):
         row.update(number=1,state="done")
         dispatch.seat(self.out,row)
         db.save(self.out,row)
-        verb,d=commands.parse(f"volunteer --thread M{msg['id']}\nquestion: Can we extend?\nwhy: Parity")
+        from store import tracks
+        tid=tracks.open_track(self.out,"teacher",title="Parity",target="A",bridge="B",kill_condition="K")["id"]
+        verb,d=commands.parse(f"volunteer --thread M{msg['id']} --track {tid}\nquestion: Can we extend?\nwhy: Parity")
         result,_=await hybrid_actions.execute(self.out,self.cfg,row,verb,d,"lead")
         self.assertEqual(db.job(self.out,result["id"])["rank"],4)
         self.assertEqual(next(dispatch.ready(self.out,self.cfg,[],{}))["target"],"strategist")

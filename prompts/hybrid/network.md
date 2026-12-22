@@ -26,6 +26,10 @@ This inquiry has a separate evidence packet. Which conclusions follow from the s
 
 ## [dispositions]
 Which open questions have newly verified lemmas already settled, or which two questions ask the same mathematics in different words? Use `disposition Q1 superseded L84`, `disposition Q2 duplicate Q1`, `disposition Q3 resolved L12`, `disposition Q4 blocked L15`, or `disposition Q5 reopened M20` with a concise reason on the next line. Dispositions control queue scheduling only and never certify mathematics.
+```qed
+disposition Q2 duplicate Q1
+Both ask whether the same boundary coloring extends.
+```
 
 ## [compact]
 The review index supplies deterministic `telemetry` (including `tracks` budget/bridge/stall metrics) and recent work changes. Use `context review` for full incident packets, theorem and brief, or `board thread M123` for earlier reports. Focus strictly on process health, anti-fixation discipline, friction, and collaboration quality.
@@ -33,8 +37,9 @@ The review index supplies deterministic `telemetry` (including `tracks` budget/b
 ## [tracks]
 Track Contracts keep long-running proof work anchored to the main theorem through shared sensory visibility rather than hard locks:
 - `tracks` (read-only) lists active tracks (`phase`, `bridge_status`, `used_cycle/budget`, `stall_count`, `tension`) and retired approaches.
-- `track open` *(any colleague)* opens a new track in `probe` (`bridge_status=untested`) with `title:`, `target:`, `leverage:` *(why `target` is strictly easier than the main theorem)*, `bridge:`, `kill:`.
+- `track open` *(any colleague)* opens a new track in `probe` (`bridge_status=untested`) with `title:`, `target:`, `leverage:` *(why `target` is strictly easier than the main theorem)*, `bridge:`, `kill:`, and `plan:`.
 - `track bridge T1 plausible|verified|refuted|untested [L12 M45]` *(any colleague)* updates `bridge_status` with a concise reason on the next line. `refuted` marks the track `frozen` (down-weighted and annotated for bridge repair in peer sampling) and wakes the Orchestrator. Anyone may also pass `bridge:` to propose a repaired reduction and return the track to `probe`.
 - `track target T1 refuted [L12 M45]` *(any colleague)* auto-freezes the track when the target/mechanism itself is refuted by a counterexample; pass `target:` and/or `leverage:` to repair and return to `probe`.
 - `track verdict T1 promote|refine|pivot|retire [L12 M45]` *(Orchestrator)* records a portfolio decision with a reason on the next line. Promoting with an untested bridge or refining past `max_stalls` without bridge progress is allowed, but raises a sensory tension signal to the Methodologist and surfaces prominently in `STATE.md`. `pivot` requires `title:`, `target:`, `bridge:`, `kill:` (plus `leverage:`) for a replacement track; `retire` records the approach in the Graveyard.
+- `track plan T1` *(any colleague)*, with the plan on the lines below, replaces the track's chain of claims to the theorem and its first missing step.
 - `track assign Q5 T1` *(any colleague)* assigns an open question to a track (or `none` to clear). A lead without a Q-ID can be named by its `key` and joins the queue.

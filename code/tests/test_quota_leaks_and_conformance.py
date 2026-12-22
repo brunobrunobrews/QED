@@ -379,6 +379,7 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         done_job = db.enqueue(self.out, "fin/1", "investigation", "harness", dict(question="Done?"), target="researcher_j1")
         done_job.update(state="done", finished=1000.0, result="Finished.")
         db.save(self.out, done_job)
+        self.enterContext(patch("hybrid.initiative.MAX_ROUTE_SEARCHES", 0))     # nobody found a route
         ready1 = list(dispatch.ready(self.out, self.cfg, board.read_all(self.out), {}))
         self.assertEqual(len(ready1), 1)
         self.assertEqual(ready1[0]["target"], "strategist")
@@ -419,6 +420,8 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
     async def test_exhausted_open_question_does_not_block_the_quiet_wake(self):
         from hybrid import initiative
         post = board.post(self.out, "researcher_j1", "Can two faces be separated?", context={"thread": "discussion"})
+        initiative.catalogue(self.out, board.read_all(self.out))
+        initiative.assign_track(self.out, "synthesizer", "synthesizer", "M" + str(post["id"]), self.bridge())
         for sitting in dispatch.ready(self.out, self.cfg, board.read_all(self.out), {}):
             db.save(self.out, dict(sitting, state="done", started=1.0, finished=2.0))
         for n in range(2):

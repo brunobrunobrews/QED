@@ -11,6 +11,7 @@ from shared import family_chair
 from store import jobs as db
 from store import tracks as track_store
 from hybrid import events as network_events
+from shared import prompt_text
 from shared import provider_sessions
 from shared import settings
 from shared import subprojects as sp
@@ -64,7 +65,11 @@ def catalogue(out,messages):
     """Project-local, read-only migration view. Source records remain authoritative."""
     result={}
     def add(ref,question,author,group,revision=None,**fields):
-        if not isinstance(question,str) or not question.strip():
+        if not isinstance(question,str):
+            return
+        # A finding's follow-up is both queued and posted. The posted line repeats its field name.
+        question=re.sub(r"^\s*(?:open_question|question|next):\s*","",question)
+        if not question.strip():
             return
         key=db.key(norm(question))
         result.setdefault(key,dict(key=key,revision=db.key(key,revision),source=ref,
@@ -202,17 +207,22 @@ def match(text, interest):
 
 
 def record_choice(row,plain):
-    """Read only explicit, local Q numbers. Never infer success from prose."""
+    """Read only explicit lead letters or Q-IDs. Never infer success from prose."""
     items=row["data"].get("sample")
     if not items or not plain:
         return plain
     lines=plain.strip().splitlines()
     decisions={}
+    names={x["qid"]:x["key"] for x in items if x.get("qid")}
+    if "\nA " in (row["data"].get("question") or ""):
+        names.update({"ABCD"[n]:x["key"] for n,x in enumerate(items[:4])})
+    else:  # Leads drawn before letters were numbered Q1 to Q4.
+        names={f"Q{n}":x["key"] for n,x in enumerate(items,1)}
     while lines:
-        match=re.fullmatch(r"Q([1-4])\s+(TAKE|OPEN|RESOLVED)",lines[0].strip(),re.I)
-        if not match or int(match[1])>len(items):
+        match=re.fullmatch(r"(?:Lead\s+)?([A-D]|Q\d+)\s+(TAKE|OPEN|RESOLVED)",lines[0].strip(),re.I)
+        if not match or match[1].upper() not in names:
             break
-        key=items[int(match[1])-1]["key"]
+        key=names[match[1].upper()]
         if not row.get("choices") or key in row["choices"]:
             decisions[key]=match[2].lower()
         lines.pop(0)
@@ -242,8 +252,6 @@ def disposition(job,item):
 MAX_THRONG_CELLS = 3
 THRONG_PHEROMONE_MIN = 1.8
 PHEROMONE_HALF_LIFE_S = 1800.0  # 30 minutes natural evaporation
-# Leads nobody has queued or linked to a track. Queued leads marked fresh keep full weight.
-UNTRIAGED_WEIGHT = 0.5
 
 
 def _msg_ts(msg: dict) -> float:
@@ -538,13 +546,12 @@ def offer_pool(out,cfg,messages,jobs):
     pool=[]
     for q in available(catalogue(out,messages),jobs,network_events.records(out),messages=messages,opsonizations=opsonizations):
         tid = q.get("track") or ""
-        if tid and tid in retired_tracks:
+        # A lead waits until someone ties it to a route to the theorem.
+        if not tid or tid in retired_tracks:
             continue
         info = advisories.get(tid) if tid else None
         if info:
             q = dict(q, track_weight=info["weight"], track_tension=info["note"] if info["tension"] else "")
-        elif advisories and not q.get("qid"):
-            q = dict(q, track_weight=UNTRIAGED_WEIGHT)
         pool.append(q)
     return pool
 
@@ -563,12 +570,14 @@ def fresh_leads(out,cfg,jobs,pool,rng=RNG):
 
 def exhausted(out,cfg,messages,jobs):
     """No open lead can start work by itself. The questions may still be open."""
+    if not track_store.live(out) and route_searches(out)<MAX_ROUTE_SEARCHES:
+        return False
     pool=offer_pool(out,cfg,messages,jobs)
     return not immune_leads(out,cfg,pool) and not fresh_leads(out,cfg,jobs,pool)
 
 
 def one_track(pool,rng):
-    """Pick a track by its weight, so a long backlog does not crowd out the others. Untracked leads share one place."""
+    """Pick a track by its weight, so a long backlog does not crowd out the others."""
     tracks=defaultdict(list)
     for q in pool:
         tracks[q.get("track") or ""].append(q)
@@ -576,6 +585,28 @@ def one_track(pool,rng):
         return pool
     weights=[max(q.get("track_weight",1.0) for q in leads) for leads in tracks.values()]
     return rng.choices(list(tracks.values()),weights)[0]
+
+
+# With no route to the theorem, this many colleagues look for one at a time, and this many in all.
+ROUTE_SEEKERS = 3
+MAX_ROUTE_SEARCHES = 6
+
+
+def route_searches(out):
+    return sum(bool(j["data"].get("route")) for j in db.rows(out))
+
+
+def seek_route(out,cfg,jobs,rng):
+    """Work without a track has no bridge for anyone to check, so a route comes before any other lead."""
+    tried=[j for j in jobs if j["data"].get("route")]
+    if sum(j["state"] not in db.FINAL for j in tried)>=ROUTE_SEEKERS:
+        return
+    identity=db.key(Path(out).name,"route",len(tried))
+    return db.enqueue(out,"route/"+identity,"investigation","harness",
+        dict(route=True,identity=identity,question=prompt_text.load("hybrid/opening#route"),
+             why="No track leads to the theorem yet",voluntary=True),
+        target=reusable_researcher(out,cfg,jobs,[],rng) or "researcher_j"+str(int(identity[:14],16)+1),
+        rank=4,gated=family_chair.human_review(out,cfg))
 
 
 def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
@@ -596,6 +627,9 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
     if eligible and free<=priority+len(eligible) and not rng.choice([True,False]):
         return
     track_store.check_checkpoints(out, cfg=cfg, jobs=jobs)
+    if not track_store.live(out):
+        # After enough failed searches the quiet project goes back to the Orchestrator.
+        return seek_route(out,cfg,jobs,rng) if route_searches(out)<MAX_ROUTE_SEARCHES else None
     pool=offer_pool(out,cfg,messages,jobs)
     challenges=immune_leads(out,cfg,pool)
     if challenges and not any(j["target"]=="immune" and j["state"] not in db.FINAL for j in jobs):
@@ -694,8 +728,10 @@ def revalidate(out,job,messages):
 def description(choices):
     def _line(n, x):
         tag = f" [{x['track']} · {x['track_tension']}]" if x.get("track") and x.get("track_tension") else (f" [{x['track']}]" if x.get("track") else "")
-        return f"Q{n} " + x["source"] + tag + " · " + x["question"]
+        qid = f"({x['qid']}) " if x.get("qid") else ""
+        return "ABCD"[n] + " " + qid + x["source"] + tag + " · " + x["question"]
     return ("What can you establish now about one or more of these open questions? "
             "Investigate directly, report a concrete result or obstacle, or PASS.\n")+"\n".join(
-        _line(n, x) for n, x in enumerate(choices, 1))
+        _line(n, x) for n, x in enumerate(choices))
+
 

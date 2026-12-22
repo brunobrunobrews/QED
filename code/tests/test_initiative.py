@@ -36,7 +36,14 @@ class Pool(unittest.IsolatedAsyncioTestCase):
             row["specialty"]=specialty
         db.write(self.out,"roster/"+db.key(addr),row)
 
+    def assign(self,tid):
+        for q in i.catalogue(self.out,board.read_all(self.out)):
+            if q["status"] in ("open","reopened") and not q.get("track"):
+                i.assign_track(self.out,"synthesizer","synthesizer",q["key"],tid)
+
     def draw(self,candidates=(),free=1):
+        from store import tracks
+        self.assign((tracks.live(self.out) or [dict(id=self.track())])[0]["id"])
         return i.offer(self.out,self.cfg,board.read_all(self.out),db.rows(self.out),list(candidates),free,self.rng)
 
     async def act(self,role,text):
@@ -97,21 +104,38 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.act("lemma_verifier",f"track assign {db.key(i.norm('Is the second reduction finite?'))} {tid}")
 
-    def test_unqueued_leads_yield_to_triaged_ones_only_when_tracks_exist(self):
-        self.note("old","Does the old reduction reach the theorem?")
-        def weights():
-            seen={}
-            def spy(pool,rng,size=4):
-                seen.update({q["source"]:q.get("track_weight",1.0) for q in pool})
-                return []
-            with patch.object(i,"sample",spy):
-                self.draw()
-            return seen
-        self.assertEqual(weights()["note-old"],1.0)
-        self.track()
-        after=weights()
-        self.assertEqual(after["note-old"],i.UNTRIAGED_WEIGHT)
-        self.assertEqual(after["M"+str(self.msg["id"])],1.0)
+    def test_a_lead_waits_until_it_serves_a_track(self):
+        from store import questions
+        def offered():
+            jobs=db.rows(self.out)
+            return {q["question"] for q in i.offer_pool(self.out,self.cfg,board.read_all(self.out),jobs)}
+        self.assertEqual(offered(),set())
+        tid=self.track()
+        self.assertTrue(questions.curation_delta(self.out,self.cfg)["urgent"])     # the Synthesizer is asked to place it
+        self.assign(tid)
+        self.assertEqual(offered(),{"Can we separate two faces?"})
+        self.assertFalse(questions.curation_delta(self.out,self.cfg)["urgent"])
+
+    async def test_no_route_means_only_the_search_for_one(self):
+        def offer():
+            return i.offer(self.out,self.cfg,board.read_all(self.out),db.rows(self.out),[],1,self.rng)
+        seekers=[offer() for _ in range(i.ROUTE_SEEKERS)]
+        self.assertTrue(all(j["data"]["route"] and "sample" not in j["data"] for j in seekers))
+        self.assertEqual(len({j["target"] for j in seekers}),i.ROUTE_SEEKERS)
+        self.assertIsNone(offer())
+        for command in ("start investigation\nquestion: Is six next?","summon researcher\nquestion: Is six next?",
+                        f"volunteer --thread M{self.msg['id']}\nquestion: Is six next?\nwhy: New"):
+            with self.assertRaisesRegex(ValueError,"Which route"):
+                await self.act("strategist",command)
+        while not i.exhausted(self.out,self.cfg,board.read_all(self.out),db.rows(self.out)):
+            for j in db.rows(self.out):
+                if j["data"].get("route"):
+                    db.save(self.out,dict(j,state="done"))
+            offer()
+        self.assertEqual(i.route_searches(self.out),i.MAX_ROUTE_SEARCHES)
+        self.assertIsNone(offer())     # the quiet project returns to the Orchestrator
+        tid=self.track()
+        self.assertTrue(await self.act("strategist",f"start investigation --track {tid}\nquestion: Is six next?"))
 
     def test_a_track_share_ignores_how_many_questions_it_has(self):
         import random
@@ -230,7 +254,7 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         job=self.draw()
         job.update(number=3,state="running",started=3)
         first,second,third=job["data"]["sample"]
-        with patch("hybrid.loop.ask",return_value="Q1 OPEN\nQ2 RESOLVED\nHere is my partial result."):
+        with patch("hybrid.loop.ask",return_value="A OPEN\nB RESOLVED\nHere is my partial result."):
             await engine.turn(self.out,self.cfg,None,job)
         db.save(self.out,job)
         dispatch.initialize(self.out,self.cfg)
@@ -249,7 +273,7 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         self.post("Is another approach possible?")
         job=self.draw()
         job.update(state="running",started=2)
-        i.record_choice(job,"Q1 TAKE\nI need a check.")
+        i.record_choice(job,"A TAKE\nI need a check.")
         db.save(self.out,job)
         other=self.draw()
         self.assertEqual(other["data"]["sample"][0]["key"],job["data"]["sample"][1]["key"])
@@ -259,7 +283,7 @@ class Pool(unittest.IsolatedAsyncioTestCase):
 
     def test_rejection_and_unmarked_text(self):
         job=self.draw()
-        i.record_choice(job,"An example says Q1 RESOLVED")
+        i.record_choice(job,"An example says A RESOLVED")
         self.assertNotIn("choices",job)
         db.save(self.out,dict(job,state="rejected"))
         self.assertIsNone(self.draw())
@@ -292,6 +316,7 @@ class Pool(unittest.IsolatedAsyncioTestCase):
     def test_shared_capacity_and_nonoverlap(self):
         for n in range(8):
             self.post(f"Can graph {n} be reduced?",f"researcher_j{n+1}")
+        self.assign(self.track())
         queue=[]
         i.schedule(self.out,self.cfg,board.read_all(self.out),queue,3,0)
         self.assertEqual(len(queue),3)

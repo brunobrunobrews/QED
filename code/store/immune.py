@@ -635,7 +635,9 @@ def danger_scan(
         # Also factor cumulative track stalls & deepen baseline load:
         # Fresh probe tracks keep full Immune Privilege (0 baseline); promoted deepen tracks are already load-bearing.
         recorded_stalls = int(t.get("stall_count") or 0)
-        effective_stalls = max(stalled, recorded_stalls)
+        # Verified side results are not progress when a whole budget is spent and the target still stands.
+        budget = track_store.budgets(cfg)["deepen" if t.get("phase") == "deepen" else "probe"]
+        effective_stalls = max(stalled, recorded_stalls, sum(1 for j in turns if j.get("state") == "done") // budget)
         effective_turns = max(len(turns), len([j for j in worker_jobs if (j.get("data") or {}).get("track") == tid]))
         verified_bridge = b_status == "verified"
         deepen_base = (

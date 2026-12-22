@@ -77,6 +77,11 @@ def all_tracks(out) -> list[dict]:
     return rows
 
 
+def live(out) -> list[dict]:
+    """Routes to the theorem that nobody has retired."""
+    return [t for t in all_tracks(out) if t.get("phase") != "retired"]
+
+
 def get(out, tid: str) -> dict:
     key = clean_tid(tid)
     if not key:
@@ -93,6 +98,7 @@ def _open_track_unlocked(
     leverage: str = "",
     bridge: str,
     kill_condition: str,
+    plan: str = "",
     cfg=None,
     probe_budget: int | None = None,
     deepen_budget: int | None = None,
@@ -121,6 +127,7 @@ def _open_track_unlocked(
         bridge_updated=0.0,
         freeze_reason="",
         kill_condition=t_kill,
+        plan=str(plan or "").strip(),
         phase="probe",
         probe_budget=int(probe_budget or defaults["probe"]),
         deepen_budget=int(deepen_budget or defaults["deepen"]),
@@ -148,6 +155,7 @@ def open_track(
     leverage: str = "",
     bridge: str,
     kill_condition: str,
+    plan: str = "",
     cfg=None,
     probe_budget: int | None = None,
     deepen_budget: int | None = None,
@@ -164,11 +172,33 @@ def open_track(
             leverage=leverage,
             bridge=bridge,
             kill_condition=kill_condition,
+            plan=plan,
             cfg=cfg,
             probe_budget=probe_budget,
             deepen_budget=deepen_budget,
             source=source,
         )
+
+
+def update_plan(out, actor: str, role: str, tid: str, plan: str) -> dict:
+    """Replace a track's proof plan: its chain of claims to the theorem and the first one missing."""
+    from shared import provider_sessions
+
+    if role in provider_sessions.INDEPENDENT:
+        raise ValueError("Isolated reviewers cannot change a track's plan.")
+    base = _base(out)
+    with db.lock(base):
+        track = get(out, tid)
+        if not track or track.get("phase") == "retired":
+            raise ValueError(f"No open track {tid}. Use tracks to list them.")
+        if not str(plan or "").strip():
+            raise ValueError("Write the plan under the command: the chain of claims to the theorem, and the first one missing.")
+        now = time.time()
+        track.update(plan=str(plan).strip(), plan_by=actor, plan_at=now)
+        if role not in ("synthesizer", "teacher"):  # The Synthesizer need not reread its own edit.
+            track["updated"] = now
+        db.write(base, "tracks/" + track["id"], track)
+    return track
 
 
 def update_bridge(
@@ -791,6 +821,8 @@ def render_markdown(out, cfg=None, jobs=None, questions=None) -> str:
             )
             lines.append(f"  - Bridge ⇒ Main Theorem: {v['bridge']}" + (f" — *{v['bridge_note']}*" if v.get("bridge_note") else ""))
             lines.append(f"  - Kill condition: {v['kill_condition']}")
+            plan = str(v.get("plan") or "").strip()
+            lines.append("  - Proof plan: " + (plan.replace("\n", "\n    ") if plan else "*(none — which claims lead from the target to the theorem, and which is missing first?)*"))
     else:
         lines.append("- None active. Orchestrator should open a track via `track open` with a concrete bridge.")
     if retired:

@@ -32,7 +32,7 @@ BLOCK = db.BLOCK
 FIELDS = re.compile(
     r"^(question|open_question|statement|proof|check|context|focus|resume|why|success|stop_if|conditions|"
     r"evidence|next|artifacts|obstruction|resume_when|claim|agenda|topic|sketch|facts|signal|"
-    r"established|test|failure|specialty|title|target|leverage|bridge|kill|track|"
+    r"established|test|failure|specialty|title|target|leverage|bridge|kill|plan|track|"
     r"epitope|severity|witness|keywords|assay|attempted|reopen_if|source):[ \t]*",
     re.M,
 )
@@ -129,6 +129,35 @@ def parse(text):
 
 def extract(raw):
     return db.extract_blocks(raw)
+
+
+_DISPOSITION = re.compile(
+    r"^[ \t]*(?:[-*][ \t]+)?`?disposition[ \t]+(\S+)[ \t]+(open|resolved|superseded|duplicate|blocked|reopened)\b([^\n]*)"
+    r"((?:\n(?![ \t]*(?:\n|```|(?:[-*][ \t]+)?`?disposition\b))[^\n]+)*)",
+    re.M | re.I,
+)
+_CITED = re.compile(r"(?:[\s,`\u2013-]|and\b|[LMQT]\d+\b|[0-9a-f]{24}\b)*", re.I)
+
+
+def curation(plain, blocks):
+    """The Synthesizer's queue decisions count wherever it writes them, several to a block or outside one."""
+    fenced = re.compile(r"^```\w*[ \t]*\n(track[ \t]+(?:plan|assign|bridge|target)\b.*?)\n```[ \t]*$", re.M | re.S)
+    found = [m[1].strip() for m in fenced.finditer(plain)]
+    plain = fenced.sub("", plain)
+
+    def take(m):
+        cited = _CITED.match(m[3])
+        refs = re.findall(r"[LMQT]\d+|[0-9a-f]{24}", cited[0], re.I)
+        reason = (m[3][cited.end():].strip(" `:.\u2014-") + "\n" + m[4].strip()).strip()
+        found.append(" ".join(["disposition", m[1], m[2].lower(), *refs]) + "\n" + reason)
+        return ""
+
+    kept = [b for b in blocks if not _DISPOSITION.match(b)]
+    for b in blocks:
+        if _DISPOSITION.match(b):
+            _DISPOSITION.sub(take, b)
+    plain = _DISPOSITION.sub(take, plain)
+    return re.sub(r"^```\w*[ \t]*\n\s*^```[ \t]*$", "", plain, flags=re.M).strip(), kept + found
 
 
 def guide(verb):
@@ -563,6 +592,10 @@ def prompt(out, cfg, row):
             ]
             reference.append(prompt_text.load("hybrid/watch#follow-up"))
         if watch_kind in ("synthesizer", "teacher"):
+            earlier = [r for r in db.rows(out) if r.get("watch") == watch_kind and r["id"] != row["id"] and r.get("conversation")]
+            if earlier:
+                last = max(earlier, key=lambda r: r["created"])["conversation"][-1]
+                material["refused_last_time"] = [e["error"] for e in last.get("effects", []) if e.get("error")]
             material["previous_state"] = state_brief or db.read(out if knowledge.independent(out) else db.root(out), "account")
             track_views = track_store.views(out, cfg=cfg)
             if track_views:
