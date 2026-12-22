@@ -253,6 +253,7 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         with patch("hybrid.loop.ask",return_value="A TAKE\nIt still moves.\n```qed\ncontinue\nTry the outer face.\n```"):
             await engine.turn(self.out,self.cfg,None,job)
         self.assertEqual((job["state"],len(board.read_all(self.out))),("ready",before))
+        self.assertEqual([e.get("error") for e in job["conversation"][-1]["effects"]],[None])
         self.assertIn("Try the outer face",cmd.prompt(self.out,self.cfg,job))
         with patch("hybrid.loop.ask",return_value="A OPEN\nIt stops there."):
             await engine.turn(self.out,self.cfg,None,job)
