@@ -203,11 +203,10 @@ class TrackContractTests(unittest.TestCase):
             wakes_rows = [w for w in db.rows(out, "wake") if w["event"].get("event") == "track_checkpoint"]
             self.assertEqual(len(wakes_rows), 1)
 
-            # Retired T2 is never on offer. The fresh Q waits for a track. Over-budget T1 still is, and its draw carries its tension.
+            # Retired T2 is never on offer. Over-budget T1 and the fresh Q still are, and a T1 draw carries its tension.
             jobs = db.current_jobs(out, cfg)
             on_offer = {q.get("qid") for q in initiative.offer_pool(out, cfg, [], jobs)}
-            self.assertEqual(on_offer, {q_track["id"]})
-            self.assertNotIn(q_fresh["id"], on_offer)
+            self.assertEqual(on_offer, {q_track["id"], q_fresh["id"], None})     # None is the theorem itself
             self.assertNotIn(q_retired["id"], on_offer)
             with patch.object(initiative, "one_track", lambda pool, rng: [q for q in pool if q.get("track") == "T1"]):
                 offered = initiative.offer(out, cfg, [], jobs, [], free=1)

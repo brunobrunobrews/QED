@@ -238,6 +238,32 @@ def remember(
     return entry
 
 
+# Failure families every project is born knowing. They carry no keywords, so only a colleague's
+# judgement (`antibody present`) binds one to a track. Matching words alone never wakes @immune.
+INHERITED = (
+    ("Finite cases stand in for a claim about every n",
+     "Verified cases n=3, 4 and 5 leave the claim about every n as open as before. The missing part is the general step they point to."),
+    ("The target restates the theorem in other words",
+     "The bridge is easy because the target carries the whole difficulty. The missing part is a mechanism that makes the target easier."),
+    ("Work on a track keeps returning to what is already settled",
+     "Each new result repeats a verified lemma under other wording. The missing part is the first unproved step of the plan."),
+)
+
+
+def inherit(out) -> None:
+    """Give a project its inherited antibodies once, after any it already has."""
+    base = _base(out)
+    with db.lock(base):
+        existing = all_antibodies(base)
+        if any(a.get("author") == "inherited" for a in existing):
+            return
+        last = max((int(a["id"][1:]) for a in existing if _ANTIBODY_RE.fullmatch(str(a.get("id") or ""))), default=0)
+        now = time.time()
+        for n, (epitope, witness) in enumerate(INHERITED, last + 1):
+            db.write(base, f"antibodies/A{n}", dict(id=f"A{n}", epitope=epitope, keywords=[], source_ref="", witness=witness,
+                                                    assay_path="", author="inherited", hits=0, created=now, updated=now))
+
+
 def opsonize(
     out,
     actor: str,
@@ -635,9 +661,7 @@ def danger_scan(
         # Also factor cumulative track stalls & deepen baseline load:
         # Fresh probe tracks keep full Immune Privilege (0 baseline); promoted deepen tracks are already load-bearing.
         recorded_stalls = int(t.get("stall_count") or 0)
-        # Verified side results are not progress when a whole budget is spent and the target still stands.
-        budget = track_store.budgets(cfg)["deepen" if t.get("phase") == "deepen" else "probe"]
-        effective_stalls = max(stalled, recorded_stalls, sum(1 for j in turns if j.get("state") == "done") // budget)
+        effective_stalls = max(stalled, recorded_stalls)
         effective_turns = max(len(turns), len([j for j in worker_jobs if (j.get("data") or {}).get("track") == tid]))
         verified_bridge = b_status == "verified"
         deepen_base = (

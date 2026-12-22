@@ -4,8 +4,14 @@ Having seen the available first readings, which route could reach the whole theo
 ## [initiative]
 Which leads did you actually pursue? Start your reply with one plain line per chosen lead, for example `A OPEN` then `C RESOLVED` on its own line. Use the lead letters above. Everywhere else, name a question by its Q-ID. Omitted leads go back to colleagues. During a multi-turn investigation, `A TAKE` alongside your first request holds A while releasing the others. Select all needed leads together. If a lead lists `active_neighbors`, another colleague is already exploring that hot locus — join from a complementary angle and share progress in the Thread, or skip it if it's already covered. At the end, OPEN includes partial work or abandoning a direction. Leave what you learned, verify any new lemmas directly via `verify`, and add concrete follow-up questions with `propose` or `open_question:`. RESOLVED retires this question from automatic offers only. If none merits work, `PASS` with a short reason records your assessment without launching more work.
 
+## [theorem]
+Which chain of claims would prove the whole theorem, by a route no open track already takes?
+
+## [unattached]
+This question is not attached to a track, so nobody has checked that its answer would help prove the theorem. Which track does it serve? Attach it with `track assign Q5 T1`, or open the route it belongs to with `track open`. If neither fits, what would its answer change? An unattached question slowly fades from what colleagues are offered.
+
 ## [route]
-Which chain of claims would prove the whole theorem? Read `state_of_proof` and `tracks` first, including what was retired. Nobody has an open track, so no result so far has a checked path to the theorem.
+Which chain of claims would prove the whole theorem? Read `state_of_proof` and `tracks` first, including what was retired.
 What do the verified lemmas already give? What is the first step that is still missing, and is it really easier than the theorem? Does your chain cover every case, not only small ones? Test the bridge before anything inside it.
 Open the best route you find with `track open`, with the chain and its first missing step in `plan:`, assign it the open questions it needs with `track assign`, and add its first missing step with `propose`. If a colleague has just opened the same route, improve its bridge or open a different one. If you find no route, say exactly what blocks each one you tried.
 

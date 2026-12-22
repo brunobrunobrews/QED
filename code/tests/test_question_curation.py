@@ -80,18 +80,27 @@ class Curation(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Missing: Q2.", state)
         self.assertIn("Discharging chain", state)
 
-    async def test_counting_cases_counts_as_a_stall(self):
+    def test_presenting_an_inherited_antibody_wakes_immune_once(self):
         from store import immune, tracks
-        tid = tracks.open_track(self.out, "researcher_j1", title="Cases", target="Every n", bridge="B", kill_condition="K")["id"]
+        born = immune.all_antibodies(self.out)
+        self.assertEqual([a["id"] for a in born], ["A1", "A2", "A3"])
+        wakes.initialize(self.out, self.cfg)
+        self.assertEqual(len(immune.all_antibodies(self.out)), 3)     # Continue adds no copies
+        tid = tracks.open_track(self.out, "researcher_j1", title="Finite cases for every n", target="Every n, not a small case",
+                                bridge="B", kill_condition="K")["id"]
         tracks.update_bridge(self.out, "researcher_j1", "researcher", tid, status="verified", reason="Classical")
-        def danger():
-            return immune.danger_scan(self.out)["assessments"][0]
         for n in range(6):
-            if n < 3:
-                self.assertEqual(danger()["next_stage"], 0)     # an ordinary first budget
             job = db.enqueue(self.out, f"n{n}", "investigation", "harness", dict(question=f"n={n}?", track=tid), target="researcher_j2")
             db.save(self.out, dict(job, state="done", finished=job["created"] + 1, banked=["L1"]))
+        def danger():
+            return immune.danger_scan(self.out)["assessments"][0]
+        self.assertEqual((danger()["next_stage"], danger()["matched_antibodies"]), (0, []))     # words alone never wake it
+        immune.present(self.out, "synthesizer", tid, "A1", why="Six cases, no general step")
         self.assertEqual(danger()["next_stage"], 1)
+        immune.mark_wake_issued(self.out, [(tid, danger()["revision"], 1)])
+        immune.record_pass(self.out, "immune", tid, attempted="Looked", why="survived_probe", reopen_if="New bridge")
+        self.assertTrue(immune.present(self.out, "strategist", tid, "A1", why="Again")["already_presented"])
+        self.assertEqual(danger()["next_stage"], 0)
 
 
 if __name__ == "__main__":

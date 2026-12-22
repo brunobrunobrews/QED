@@ -77,11 +77,6 @@ def all_tracks(out) -> list[dict]:
     return rows
 
 
-def live(out) -> list[dict]:
-    """Routes to the theorem that nobody has retired."""
-    return [t for t in all_tracks(out) if t.get("phase") != "retired"]
-
-
 def get(out, tid: str) -> dict:
     key = clean_tid(tid)
     if not key:

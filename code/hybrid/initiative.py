@@ -81,13 +81,13 @@ def catalogue(out,messages):
         qstatus = qrec.get("status", "open")
         add(qrec.get("source") or qrec["id"], qrec["question"], qrec.get("author") or "researcher",
             qrec.get("author") or "researcher", qrec.get("updated") or qrec.get("created"),
-            qid=qrec["id"], track=qrec.get("track") or "", why=qrec.get("why"), conditions=qrec.get("conditions"),
+            qid=qrec["id"], born=qrec.get("created"), track=qrec.get("track") or "", why=qrec.get("why"), conditions=qrec.get("conditions"),
             evidence=qrec.get("evidence"), depends=qrec.get("depends") or [],
             queue_status=qstatus, queue_ref=qrec.get("ref") or "", queue_reason=qrec.get("reason") or "",
             priority=qrec.get("priority") or 0,
             prior_attempt=previous.get(db.key(norm(qrec["question"]))))
     for ref,q,edition,m in public_questions(messages):
-        add(ref,q,m["from"],m["from"],edition,thread=ref,reopened=bool(edition),
+        add(ref,q,m["from"],m["from"],edition,born=_msg_ts(m),thread=ref,reopened=bool(edition),
             prior_attempt=previous.get(db.key(norm(q))))
     root=Path(out,"research")
     for f in sorted(root.glob("note-*.json")):
@@ -103,7 +103,7 @@ def catalogue(out,messages):
             continue
         sources=x.get("sources") or []
         ref=sources[0] if sources else f.stem
-        add(f.stem,q,x.get("address") or x.get("actor"),ref,db.key(x.get("revision"),x.get("evidence")),sources=sources,
+        add(f.stem,q,x.get("address") or x.get("actor"),ref,db.key(x.get("revision"),x.get("evidence")),sources=sources,born=f.stat().st_mtime,
             prior_attempt=previous.get(db.key(norm(q))) if isinstance(q,str) else None,
             conditions=x.get("conditions"),evidence=x.get("evidence"),why=x.get("why"),interested_in=x.get("interested"))
     # Shared dependencies from the Cartographer are sampling hints, never proof obligations.
@@ -252,6 +252,11 @@ def disposition(job,item):
 MAX_THRONG_CELLS = 3
 THRONG_PHEROMONE_MIN = 1.8
 PHEROMONE_HALF_LIFE_S = 1800.0  # 30 minutes natural evaporation
+# The theorem always smells a little of a route nobody has found, and fully when no track is healthy.
+THEOREM_SCENT_MIN = 0.1
+# A lead attached to no track starts faint and evaporates. Attaching it restores it.
+UNATTACHED_WEIGHT = 0.25
+SCENT_FLOOR = 0.05
 
 
 def _msg_ts(msg: dict) -> float:
@@ -273,9 +278,10 @@ def _compute_pheromone(
     referrals: list[dict],
     opsonizations: list[dict] | None,
     now: float,
+    verified: frozenset | set = frozenset(),
 ) -> float:
     """Continuous chemotaxis gradient: rises from lived activity & decays exponentially with time."""
-    score = 1.0
+    score = 1.0 + float(item.get("need") or 0)
     if referrals:
         score += 1.2
     if item.get("status") == "reopened" or item.get("author") == "human":
@@ -290,6 +296,9 @@ def _compute_pheromone(
     if messages:
         for m in messages:
             if m.get("type") == "event":
+                continue
+            # Trouble attracts help. A message resting on a verified lemma reports an answer, unless that lemma falls.
+            if verified.intersection(re.findall(r"\bL[1-9]\d*\b", m.get("text") or "")):
                 continue
             linked = False
             if thread_mid is not None and (m.get("reply_to") == thread_mid or m.get("id") == thread_mid and m.get("to")):
@@ -310,7 +319,7 @@ def _compute_pheromone(
     return round(score, 3)
 
 
-def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None):
+def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,verified=frozenset()):
     """Emergent Quorum-Sensing availability: pheromone/(1+k^2) replaces rigid 1-cell exclusion on hot loci."""
     now_ts = time.time() if now is None else float(now)
     attempts=defaultdict(list)
@@ -375,7 +384,7 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None):
                 occ_by_addr[o["address"]] = o
         occupants = list(occ_by_addr.values())
         k = len(occupants)
-        pheromone = _compute_pheromone(x, messages=messages, referrals=referrals, opsonizations=opsonizations, now=now_ts)
+        pheromone = _compute_pheromone(x, messages=messages, referrals=referrals, opsonizations=opsonizations, now=now_ts, verified=verified)
         # Routine cold questions stay solo (k=0); hot attractors allow bounded Quorum-Sensing throngs (k < MAX_THRONG_CELLS).
         if k >= MAX_THRONG_CELLS or (k > 0 and pheromone < THRONG_PHEROMONE_MIN):
             continue
@@ -537,18 +546,48 @@ def reusable_researcher(out,cfg,jobs,choices,rng):
     return rng.choice(eligible)["address"] if eligible else ""
 
 
-def offer_pool(out,cfg,messages,jobs):
+def verified_ids(out):
+    from shared import lemma_bank
+    return {c["id"] for c in lemma_bank.load(out) if c.get("status")=="verified"}
+
+
+def theorem_lead(out,advisories,verified):
+    """The theorem is a standing question. Its pull is whatever health its tracks lack.
+
+    Colleagues who tried and failed adapt to it, like any lead, until the evidence changes noticeably:
+    a track falls, a claim is refuted, or the verified lemmas double.
+    """
+    from shared import lemma_bank
+    question=prompt_text.load("hybrid/opening#theorem")
+    key=db.key("theorem",norm(question))
+    health=max((info["weight"] for info in advisories.values()),default=0.0)
+    fallen=sorted((tid,info["phase"]) for tid,info in advisories.items() if info["phase"] in ("retired","frozen"))
+    refuted=sorted(c["id"] for c in lemma_bank.load(out) if c.get("status")=="refuted")
+    revision=db.key(key,fallen,refuted,len(verified).bit_length())
+    need=max(THEOREM_SCENT_MIN,round(1.0-health,3))
+    return dict(key=key,revision=revision,source="theorem",question=question,author="harness",group="theorem",
+                status="open",theorem=True,need=need,track_weight=need)
+
+
+def offer_pool(out,cfg,messages,jobs,now=None):
     """Every open lead peers may be offered now, weighted by its track."""
+    now=time.time() if now is None else now
     from store import immune as immune_store
     advisories = track_store.sampling_advisories(out, cfg=cfg, jobs=jobs)
     retired_tracks = {tid for tid, info in advisories.items() if info["weight"] <= 0.0}
     opsonizations = immune_store.all_opsonizations(out)
     pool=[]
-    for q in available(catalogue(out,messages),jobs,network_events.records(out),messages=messages,opsonizations=opsonizations):
+    verified = verified_ids(out)
+    leads = catalogue(out,messages)+[theorem_lead(out,advisories,verified)]
+    for q in available(leads,jobs,network_events.records(out),messages=messages,opsonizations=opsonizations,now=now,verified=verified):
         tid = q.get("track") or ""
-        # A lead waits until someone ties it to a route to the theorem.
-        if not tid or tid in retired_tracks:
+        if tid in retired_tracks:
             continue
+        if not tid and not q.get("theorem") and q["author"]!="human" and not q["shortlist"]:
+            weight = UNATTACHED_WEIGHT * 0.5 ** (max(0.0, now-(q.get("born") or now))/PHEROMONE_HALF_LIFE_S)
+            if weight < SCENT_FLOOR:
+                continue
+            q = dict(q, track_weight=weight)
         info = advisories.get(tid) if tid else None
         if info:
             q = dict(q, track_weight=info["weight"], track_tension=info["note"] if info["tension"] else "")
@@ -570,8 +609,6 @@ def fresh_leads(out,cfg,jobs,pool,rng=RNG):
 
 def exhausted(out,cfg,messages,jobs):
     """No open lead can start work by itself. The questions may still be open."""
-    if not track_store.live(out) and route_searches(out)<MAX_ROUTE_SEARCHES:
-        return False
     pool=offer_pool(out,cfg,messages,jobs)
     return not immune_leads(out,cfg,pool) and not fresh_leads(out,cfg,jobs,pool)
 
@@ -580,33 +617,11 @@ def one_track(pool,rng):
     """Pick a track by its weight, so a long backlog does not crowd out the others."""
     tracks=defaultdict(list)
     for q in pool:
-        tracks[q.get("track") or ""].append(q)
+        tracks["theorem" if q.get("theorem") else q.get("track") or ""].append(q)
     if len(tracks)<2:
         return pool
     weights=[max(q.get("track_weight",1.0) for q in leads) for leads in tracks.values()]
     return rng.choices(list(tracks.values()),weights)[0]
-
-
-# With no route to the theorem, this many colleagues look for one at a time, and this many in all.
-ROUTE_SEEKERS = 3
-MAX_ROUTE_SEARCHES = 6
-
-
-def route_searches(out):
-    return sum(bool(j["data"].get("route")) for j in db.rows(out))
-
-
-def seek_route(out,cfg,jobs,rng):
-    """Work without a track has no bridge for anyone to check, so a route comes before any other lead."""
-    tried=[j for j in jobs if j["data"].get("route")]
-    if sum(j["state"] not in db.FINAL for j in tried)>=ROUTE_SEEKERS:
-        return
-    identity=db.key(Path(out).name,"route",len(tried))
-    return db.enqueue(out,"route/"+identity,"investigation","harness",
-        dict(route=True,identity=identity,question=prompt_text.load("hybrid/opening#route"),
-             why="No track leads to the theorem yet",voluntary=True),
-        target=reusable_researcher(out,cfg,jobs,[],rng) or "researcher_j"+str(int(identity[:14],16)+1),
-        rank=4,gated=family_chair.human_review(out,cfg))
 
 
 def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
@@ -627,9 +642,6 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
     if eligible and free<=priority+len(eligible) and not rng.choice([True,False]):
         return
     track_store.check_checkpoints(out, cfg=cfg, jobs=jobs)
-    if not track_store.live(out):
-        # After enough failed searches the quiet project goes back to the Orchestrator.
-        return seek_route(out,cfg,jobs,rng) if route_searches(out)<MAX_ROUTE_SEARCHES else None
     pool=offer_pool(out,cfg,messages,jobs)
     challenges=immune_leads(out,cfg,pool)
     if challenges and not any(j["target"]=="immune" and j["state"] not in db.FINAL for j in jobs):
@@ -706,8 +718,10 @@ def revalidate(out,job,messages):
     jobs=[j for j in db.rows(out) if j["id"]!=job["id"]]
     blocked_tracks = track_store.sampling_blocked_tracks(out, jobs=jobs)
     from store import immune as immune_store
-    current={x["revision"] for x in available(catalogue(out,messages),jobs,network_events.records(out),
-                                              messages=messages,opsonizations=immune_store.all_opsonizations(out))
+    verified=verified_ids(out)
+    leads=catalogue(out,messages)+[theorem_lead(out,track_store.sampling_advisories(out,jobs=jobs),verified)]
+    current={x["revision"] for x in available(leads,jobs,network_events.records(out),messages=messages,
+                                              opsonizations=immune_store.all_opsonizations(out),verified=verified)
              if not x.get("track") or x.get("track") not in blocked_tracks}
     original=job["data"]["sample"]
     remaining=[x for x in original if x["revision"] in current]

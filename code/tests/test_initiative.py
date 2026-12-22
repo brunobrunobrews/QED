@@ -25,6 +25,10 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         db.save(self.out,dict(turn,state="done",started=1,number=1))
         self.msg=self.post("Can we separate two faces?")
         self.rng=random.Random(9)
+        # Most of these tests are about ordinary leads.
+        self.quiet=patch.object(i,"theorem_lead",lambda *a: dict(status="resolved"))
+        self.quiet.start()
+        self.addCleanup(self.quiet.stop)
 
     def post(self,q,author="researcher"):
         return board.post(self.out,author,q,context={"thread":"discussion"})
@@ -43,7 +47,7 @@ class Pool(unittest.IsolatedAsyncioTestCase):
 
     def draw(self,candidates=(),free=1):
         from store import tracks
-        self.assign((tracks.live(self.out) or [dict(id=self.track())])[0]["id"])
+        self.assign((tracks.all_tracks(self.out) or [dict(id=self.track())])[0]["id"])
         return i.offer(self.out,self.cfg,board.read_all(self.out),db.rows(self.out),list(candidates),free,self.rng)
 
     async def act(self,role,text):
@@ -104,38 +108,73 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.act("lemma_verifier",f"track assign {db.key(i.norm('Is the second reduction finite?'))} {tid}")
 
-    def test_a_lead_waits_until_it_serves_a_track(self):
-        from store import questions
-        def offered():
-            jobs=db.rows(self.out)
-            return {q["question"] for q in i.offer_pool(self.out,self.cfg,board.read_all(self.out),jobs)}
-        self.assertEqual(offered(),set())
-        tid=self.track()
-        self.assertTrue(questions.curation_delta(self.out,self.cfg)["urgent"])     # the Synthesizer is asked to place it
-        self.assign(tid)
-        self.assertEqual(offered(),{"Can we separate two faces?"})
-        self.assertFalse(questions.curation_delta(self.out,self.cfg)["urgent"])
+    def pool(self,now=None):
+        return {q["source"]:q for q in i.offer_pool(self.out,self.cfg,board.read_all(self.out),db.rows(self.out),now)}
 
-    async def test_no_route_means_only_the_search_for_one(self):
-        def offer():
-            return i.offer(self.out,self.cfg,board.read_all(self.out),db.rows(self.out),[],1,self.rng)
-        seekers=[offer() for _ in range(i.ROUTE_SEEKERS)]
-        self.assertTrue(all(j["data"]["route"] and "sample" not in j["data"] for j in seekers))
-        self.assertEqual(len({j["target"] for j in seekers}),i.ROUTE_SEEKERS)
-        self.assertIsNone(offer())
-        for command in ("start investigation\nquestion: Is six next?","summon researcher\nquestion: Is six next?",
-                        f"volunteer --thread M{self.msg['id']}\nquestion: Is six next?\nwhy: New"):
-            with self.assertRaisesRegex(ValueError,"Which route"):
-                await self.act("strategist",command)
-        while not i.exhausted(self.out,self.cfg,board.read_all(self.out),db.rows(self.out)):
-            for j in db.rows(self.out):
-                if j["data"].get("route"):
-                    db.save(self.out,dict(j,state="done"))
-            offer()
-        self.assertEqual(i.route_searches(self.out),i.MAX_ROUTE_SEARCHES)
-        self.assertIsNone(offer())     # the quiet project returns to the Orchestrator
+    def test_an_unattached_lead_fades_and_a_track_restores_it(self):
+        import time
+        lead,now="M"+str(self.msg["id"]),time.time()
+        self.assertEqual(round(self.pool()[lead]["track_weight"],2),i.UNATTACHED_WEIGHT)
+        self.assertLess(self.pool(now+1800)[lead]["track_weight"],self.pool()[lead]["track_weight"])
+        self.assertNotIn(lead,self.pool(now+3*3600))
+        self.assign(self.track())
+        self.assertEqual(self.pool(now+3*3600)[lead]["track_weight"],1.0)
+
+    def test_a_human_question_never_fades(self):
+        import time
+        m=board.post(self.out,"human","Is the face even?",type="question",parse_mentions=False)
+        self.assertIn("M"+str(m["id"]),self.pool(time.time()+9*3600))
+
+    def test_the_theorem_calls_for_a_route_until_colleagues_adapt(self):
+        from store import tracks
+        self.quiet.stop()
+        def search():
+            with patch.object(i,"one_track",lambda pool,rng: [q for q in pool if q.get("theorem")]):
+                return i.offer(self.out,self.cfg,board.read_all(self.out),db.rows(self.out),[],1,self.rng)
+        self.assertEqual(self.pool()["theorem"]["track_weight"],1.0)
+        def quiet():
+            return i.exhausted(self.out,self.cfg,board.read_all(self.out),db.rows(self.out))
+        board.post(self.out,"researcher","close",reply_to=self.msg["id"],context={"verb":"thread"})
+        self.assertFalse(quiet())
+        first,second=search(),search()
+        self.assertNotEqual(first["target"],second["target"])
+        self.assertEqual(first["data"]["sample"][0]["source"],"theorem")
+        self.assertTrue(i.revalidate(self.out,first,board.read_all(self.out)))
+        for j in (first,second):
+            db.save(self.out,dict(j,state="done"))
+        self.assertIsNone(search())                                  # they adapt to unchanged evidence
+        self.assertTrue(quiet())                                     # and the project returns to the Orchestrator
         tid=self.track()
-        self.assertTrue(await self.act("strategist",f"start investigation --track {tid}\nquestion: Is six next?"))
+        self.assertEqual(self.pool()["theorem"]["track_weight"],i.THEOREM_SCENT_MIN)
+        self.assertIsNone(search())                                  # a new track alone buys no more searches
+        tracks.update_bridge(self.out,"researcher_j1","researcher",tid,status="refuted",reason="A counterexample")
+        self.assertGreater(self.pool()["theorem"]["track_weight"],0.5)
+        self.assertTrue(search())                                    # its fall does
+
+    async def test_work_without_a_track_is_never_refused(self):
+        await self.act("strategist","start investigation\nquestion: Is six next?")
+        job=next(j for j in db.rows(self.out) if j["data"].get("question")=="Is six next?")
+        from hybrid import commands
+        text=commands.prompt(self.out,self.cfg,dict(job,number=1,role="researcher",seat="researcher#1"))
+        self.assertIn("not attached to a track",text)
+
+    def test_an_answer_does_not_attract_more_work(self):
+        import json,time
+        question=dict(question="Q",qid="Q1",source="M1")
+        def scent(text,verified):
+            m=dict(id=9,text=text,ts=time.time(),type="post")
+            return i._compute_pheromone(question,messages=[m],referrals=[],opsonizations=[],now=time.time(),verified=verified)
+        self.assertGreater(scent("Q1 is stuck on faces",{"L1"}),1.5)
+        self.assertEqual(scent("L1 settles Q1",{"L1"}),1.0)
+        self.assertGreater(scent("L1 settles Q1",set()),1.5)         # L1 lost its verification
+        (self.out/"lemmas").mkdir(exist_ok=True)
+        (self.out/"lemmas"/"lemmas.json").write_text(json.dumps([dict(id="L1",ts="",author="a",statement="S",status="verified",
+            scope="general",kind="lemma",depends=[],source=dict(attempt=0,strategy="s"),note="")]))
+        lead="M"+str(self.msg["id"])
+        board.post(self.out,"researcher_j9","L1 answers this",reply_to=self.msg["id"],parse_mentions=False)
+        self.assertEqual(self.pool()[lead]["pheromone"],1.0)
+        board.post(self.out,"researcher_j9","The outer face breaks it",reply_to=self.msg["id"],parse_mentions=False)
+        self.assertGreater(self.pool()[lead]["pheromone"],1.5)
 
     def test_a_track_share_ignores_how_many_questions_it_has(self):
         import random

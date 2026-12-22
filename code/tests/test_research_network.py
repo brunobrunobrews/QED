@@ -28,9 +28,7 @@ class Network(unittest.IsolatedAsyncioTestCase):
         (self.out/"problem.tex").write_text("Goal",encoding="utf8")
         self.cfg={"decomposition":{"research":{"chair_led":True},"strategist":{"count":3}}}
         dispatch.initialize(self.out,self.cfg)
-        from store import tracks
-        self.track=tracks.open_track(self.out,"strategist",title="Route",target="A",bridge="B",kill_condition="K")["id"]
-        self.row=dict(data=dict(track=self.track),target="key_prover",id="unit",line="unit",role="key_prover",seat="key_prover#1")
+        self.row=dict(target="key_prover",id="unit",line="unit",role="key_prover",seat="key_prover#1")
         self.runner=agent_runner.Scripted({})
         self.enterContext(agent_runner.use(self.runner))
 

@@ -333,16 +333,16 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
             *cmd.parse("antibody remember\nepitope: Adjacent 3-faces break discharging sum\nkeywords: discharging, 3-face\nsource: T0\nwitness: G12 gives 11.4 < 12"),
             "ab1",
         )
-        self.assertEqual(ab["id"], "A1")
+        self.assertEqual(ab["id"], "A4")     # A1 to A3 are inherited
         p1, _ = await actions.execute(
             self.out, cfg_imm, orch_row,
-            *cmd.parse(f"antibody present {t1['id']} A1\nwhy: Same dual-graph obstruction"),
+            *cmd.parse(f"antibody present {t1['id']} A4\nwhy: Same dual-graph obstruction"),
             "ap1",
         )
         self.assertTrue(p1["reopened_anergy"])
         p2, _ = await actions.execute(
             self.out, cfg_imm, orch_row,
-            *cmd.parse(f"antibody present {t1['id']} A1\nwhy: Repeated"),
+            *cmd.parse(f"antibody present {t1['id']} A4\nwhy: Repeated"),
             "ap2",
         )
         self.assertTrue(p2["already_presented"])
@@ -379,7 +379,7 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         done_job = db.enqueue(self.out, "fin/1", "investigation", "harness", dict(question="Done?"), target="researcher_j1")
         done_job.update(state="done", finished=1000.0, result="Finished.")
         db.save(self.out, done_job)
-        self.enterContext(patch("hybrid.initiative.MAX_ROUTE_SEARCHES", 0))     # nobody found a route
+        self.enterContext(patch("hybrid.initiative.theorem_lead", lambda *a: dict(status="resolved")))     # colleagues have adapted
         ready1 = list(dispatch.ready(self.out, self.cfg, board.read_all(self.out), {}))
         self.assertEqual(len(ready1), 1)
         self.assertEqual(ready1[0]["target"], "strategist")
@@ -419,6 +419,7 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_exhausted_open_question_does_not_block_the_quiet_wake(self):
         from hybrid import initiative
+        self.enterContext(patch("hybrid.initiative.theorem_lead", lambda *a: dict(status="resolved")))     # colleagues have adapted
         post = board.post(self.out, "researcher_j1", "Can two faces be separated?", context={"thread": "discussion"})
         initiative.catalogue(self.out, board.read_all(self.out))
         initiative.assign_track(self.out, "synthesizer", "synthesizer", "M" + str(post["id"]), self.bridge())

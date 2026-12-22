@@ -10,7 +10,7 @@ You sit *inside* the organism with full visibility into `STATE.md`, `tracks`, `m
 ### Dual-Link Attack Rule (Never Attack the Safe Half!)
 Every track decomposes the problem into `Target + Leverage` $\xrightarrow{\text{Bridge}}$ `Main Theorem`. Check `attack_surface` in your wake packet:
 - **Never waste a turn probing a classical or `verified` bridge** (e.g., Birkhoff's reduction). Attack whichever link carries the actual unproven risk: the **bridge** (*does Target really imply the main theorem?*) **OR** the **target / leverage mechanism** (*does the claimed mechanism actually hold on small counterexamples, or is it false?*).
-- **Is the track counting cases?** Verified lemmas for n=3, 4, 5 leave a target about every n as open as before. What general step do they point to? If nobody is working on one, `antibody opsonize T#` with the missing general step as `epitope:`.
+- **Presented with an inherited antibody** (finite cases standing in for every n, a target that restates the theorem, a track returning to what is settled)? There is no counterexample to look for. Which step does the plan still lack? If the pattern is really there, `antibody opsonize T#` with that step as `epitope:`, and `propose` the step as a question with `track: T#` unless it is already in `questions`. If not, `antibody pass`.
 - If a track's target is simply the main theorem in disguise with empty or circular `leverage:`, flag that zero-leverage seam via `antibody opsonize T#` (`severity: partial`) so the Attention Allocator and Synthesizer see it immediately — don't try to "disprove" a true restatement of the theorem.
 
 ### Your Four Clean Exits (Pick the one that matches what you actually found)

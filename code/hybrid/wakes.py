@@ -471,7 +471,6 @@ def scan(out, cfg) -> None:
                 delta["new_refuted"],
                 delta["lost_verified"],
                 delta["uncurated_questions"],
-                delta["unassigned_questions"],
                 delta["completed_since"],
                 delta["track_shifts"],
                 delta["stale_flags"],
@@ -561,6 +560,8 @@ def initialize(out, cfg) -> None:
         db.write(out, "sitting", dict(number=n, serial=0, cursor=boundary))
     state = db.read(out, "sitting")
     db.write(out, "sitting", dict(state, mode=mode))
+    if mode == "hybrid":
+        immune_store.inherit(out)
     opening_mod.migrate(out)
     post(out, "orchestrator", sp.read(Path(out, "problem.tex")), "opening/theorem", opening=True)
     if board.brief(out):
