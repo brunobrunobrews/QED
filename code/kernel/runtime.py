@@ -82,6 +82,14 @@ class ModelRunnerError(Exception):
             parts.append(f"stderr={stderr_preview!r}")
         return " | ".join(parts)
 
+    @property
+    def policy_refusal(self) -> bool:
+        """Some CLIs wrap a refusal in a generic turn_failed error."""
+        message = str(self.args[0]).lower() if self.args else ""
+        return (self.error_type in {"invalid_prompt", "content_policy_violation", "policy_violation"}
+                or any(tag in message for tag in ("usage policy", "content policy", "invalid_prompt",
+                                                  "prompt was flagged", "content_policy_violation")))
+
     def full_details(self) -> str:
         """Return full error details for logging to file."""
         lines = [

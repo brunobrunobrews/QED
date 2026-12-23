@@ -336,6 +336,7 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,veri
     q_occupants=defaultdict(list)
     t_occupants=defaultdict(list)
     taken=set()
+    refused=set()
 
     def _add_occ(bucket, key, job):
         if not key:
@@ -351,6 +352,9 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,veri
             continue
         d=j["data"]
         for item in d.get("sample",[]):
+            if j.get("revision_request"):
+                refused.add(item["revision"])
+                continue
             status=disposition(j,item)
             if status=="busy":
                 _add_occ(q_occupants, norm(item["question"]), j)
@@ -383,7 +387,7 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,veri
                 for j in jobs if j["kind"] == "investigation" and j["state"] not in ("withdrawn","cancelled","failed")
                 for prior in j["data"].get("sample", [])):
             continue
-        if x["revision"] in retired and not x.get("standing"):
+        if x["revision"] in refused or (x["revision"] in retired and not x.get("standing")):
             continue
         interests=[r for r in records if r.get("active",True) and
                    (r["kind"]=="listen" and r["trigger"] in ("finding","opportunity")
@@ -541,7 +545,7 @@ def visits(jobs,address,q,since=0.0):
     """One researcher's finished work on a lead, newest first. Leads only shown to them do not count."""
     def took(j):
         return (any(x["key"]==q["key"] and disposition(j,x) in ("open","resolved","pass") for x in j["data"].get("sample") or ())
-                or bool(q.get("standing") and q.get("track") in track_store.step_tracks(j)))
+                or bool(q.get("standing") and not q.get("mutate") and q.get("track") in track_store.step_tracks(j)))
     return sorted((j for j in jobs if j["kind"]=="investigation" and j.get("target")==address and j["state"]=="done"
                    and (j.get("finished") or 0)>since and (j.get("declined") or j.get("report_ref")) and took(j)),
                   key=lambda j:j["finished"],reverse=True)

@@ -88,7 +88,8 @@ def main():
     if not (folder / "open").is_file():
         raise SystemExit("This turn has ended.")
     name = uuid.uuid4().hex
-    body = "" if sys.argv[2] in cmd.READS | {"ack"} or sys.stdin.isatty() else sys.stdin.read()
+    read_only = sys.argv[2] in cmd.READS | {"ack"} and sys.argv[2:4] != ["petri", "add"]
+    body = "" if read_only or sys.stdin.isatty() else sys.stdin.read()
     path = folder / "requests" / (name + ".tmp")
     path.write_text(shlex.join(sys.argv[2:]) + "\n" + body, "utf8")
     path.replace(path.with_suffix(".qed"))
@@ -232,7 +233,7 @@ async def live_check(out, cfg, row, params, verb, data, name):
         source = "mailbox-verify/" + db.key(
             row["id"], params.get("call_name"), len(row.get("conversation", [])), name, data
         )
-        job = db.enqueue(out, source, verb, row["target"], dict(data, mailbox_key=name), rank=1)
+        job = db.enqueue(out, source, verb, row["target"], dict(data, mailbox_key=name, track=(row.get("data") or {}).get("track")), rank=1)
         return dict(
             state=job["state"],
             execution=job["id"],
@@ -399,7 +400,7 @@ async def call(out, cfg, row, params, runner, since=None, *, ask_fn=None):
                 board.post(
                     out,
                     "orchestrator",
-                    f"Answer to your request {key}:\n{asked[key]}\n"
+                    f"Answer to your request {key}:\n" + ("" if job.cancelled() or job.exception() else asked[key] + "\n")
                     + json.dumps(outcome(job), ensure_ascii=False, default=str),
                     to=[row["target"]],
                     parse_mentions=False,
@@ -443,6 +444,11 @@ def outcome(job):
     if job.cancelled():
         return dict(error="Cancelled.")
     if job.exception():
+        if isinstance(job.exception(), _model_runner().UsageLimitError):
+            raise job.exception()
+        if isinstance(job.exception(), _model_runner().ModelRunnerError) and job.exception().policy_refusal:
+            return dict(error="Provider declined this request. Review your original task for compliance. "
+                              "Write a new self-contained request only if appropriate. No verdict was issued.")
         if isinstance(job.exception(), safe_stop.SafeStop):
             return dict(error="Review deferred at the checkpoint. No verdict was issued.")
         return dict(error=str(job.exception()))

@@ -68,14 +68,14 @@ def add(
     if not t or not src_code:
         raise ValueError("petri add requires title: and code: (or assay: pointing to a Python file).")
     if len(src_code) > MAX_CODE_CHARS:
-        src_code = src_code[:MAX_CODE_CHARS]
-    code_hash = db.key("petri-code", re.sub(r"\s+", " ", src_code))
+        raise ValueError(f"Specimen exceeds {MAX_CODE_CHARS} characters.")
+    code_hash = db.key("petri-code", src_code)
     base = _base(out)
     now = time.time()
     with db.lock(base):
         existing = all_specimens(base)
         for item in existing:
-            if item.get("code_hash") == code_hash:
+            if item.get("code") == src_code:
                 return item
         nums = [int(s["id"][1:]) for s in existing if clean_id(s.get("id"))]
         pid = f"P{(max(nums) if nums else 0) + 1}"
@@ -107,8 +107,8 @@ def load_assay_file(out, assay_path: str) -> str:
     if not cand.is_relative_to(root) or not cand.is_file():
         return ""
     try:
-        return cand.read_text("utf8").strip()[:MAX_CODE_CHARS]
-    except OSError:
+        return cand.read_text("utf8").strip()
+    except (OSError, UnicodeError):
         return ""
 
 
@@ -125,34 +125,28 @@ def screen(out, candidate_code: str, runner) -> dict:
         return dict(ok=True, tested=0)
 
     tested = 0
+    inconclusive = []
     base = _base(out)
     for spec in specimens:
+        src = spec["code"]
+        build = "specimen()" if re.search(r"^def\s+specimen\s*\(", src, re.M) else "SPECIMEN"
+        # Capture the fixture before loading the candidate. Titles never enter executable code.
+        harness = f"{src}\n\n_qed_fixture = {build}\n\n{code}\n\n{fn_name}(_qed_fixture)"
+        res = runner(harness, predicate=True)
+        if not res.get("ok") or type(res.get("value")) is not bool:
+            inconclusive.append(dict(specimen=spec["id"], detail=(res.get("error") or "No boolean result.")[:300]))
+            continue
         tested += 1
-        harness = (
-            spec["code"]
-            + "\n\n"
-            + code
-            + "\n\n"
-            + "_qed_spec = specimen() if 'specimen' in globals() and callable(specimen) else SPECIMEN\n"
-            + f"_qed_res = {fn_name}(_qed_spec)\n"
-            + "if _qed_res is False:\n"
-            + f"    raise AssertionError('Dissolved by Petri specimen {spec['id']}: {spec['title']}')\n"
-        )
-        res = runner(harness)
-        if not res.get("ok"):
+        if res["value"] is False:
             with db.lock(base):
                 cur = db.read(base, "petri/" + spec["id"])
                 if cur:
                     db.write(base, "petri/" + spec["id"], dict(cur, hits=int(cur.get("hits") or 0) + 1, updated=time.time()))
-            return dict(
-                ok=False,
-                tested=tested,
-                specimen=spec["id"],
-                title=spec["title"],
-                source=spec.get("source", ""),
-                detail=str(res.get("error") or res.get("output") or "Failed Petri Dish specimen check.")[:600],
-            )
-    return dict(ok=True, tested=tested)
+            return dict(ok=False, outcome="counterexample", tested=tested, inconclusive=inconclusive,
+                        specimen=spec["id"], title=spec["title"], source=spec.get("source", ""),
+                        detail=f"{fn_name} returned False.")
+    return dict(ok=True, outcome="inconclusive" if inconclusive else "passed",
+                tested=tested, inconclusive=inconclusive)
 
 
 def digest(out, limit: int = 8) -> list[dict]:

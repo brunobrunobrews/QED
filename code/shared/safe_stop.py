@@ -262,31 +262,45 @@ async def delay(seconds):
         await asyncio.sleep(min(1, remaining))
 
 
+def _wrap_family(path, root, run, *, brake=False):
+    """Validate this launch and use the UI's family locks before signalling active calls."""
+    import sys
+    if requested(path, run) and (not brake or stop_state(path, run).get("brake")):
+        return
+    if (root / ".ui_pid").exists():
+        ui = str(Path(__file__).resolve().parents[2] / "ui")
+        if ui not in sys.path:
+            sys.path.append(ui)
+        import run_control
+        leader = str(root)
+        beat = run_control.projects.heartbeat(leader)
+        if run_control.projects.heartbeat(str(path)).get("switch_run") != run or not beat.get("switch_run"):
+            raise ValueError("Launch changed. Recheck before requesting a stop.")
+        run_control.stop_tree(leader, {"run": beat["switch_run"]}, "safe_now", brake=brake)
+    if not requested(path, run) or (brake and not stop_state(path, run).get("brake")):
+        request_tree(str(path), {str(path): dict(switch_run=run)}, wrap_up=True, brake=brake)
+
+
+def quota_brake(out):
+    """Ask siblings to save before the dispatcher waits for their calls to finish."""
+    from shared import model_runner, knowledge
+    path = Path(out).resolve()
+    run = model_runner.run_id()
+    if run and Path(model_runner.run_dir()).resolve() == path:
+        _wrap_family(path, next(knowledge.family(path)), run, brake=True)
+
+
 def anomaly(out,actor,reason,source):
     """Use the same family locks, launch checks and wrap-up protocol as Safe Stop Now."""
     from shared import board
     from shared import model_runner
     from shared import knowledge
-    import sys
     path=Path(out).resolve()
     run=model_runner.run_id()
     if not run or Path(model_runner.run_dir()).resolve()!=path:
         raise ValueError("No matching active launch.")
     root=next(knowledge.family(path))
-    if not requested(path,run):
-        if (root/".ui_pid").exists():
-            # Pipeline entry points normally have only code/ on their module path.
-            ui=str(Path(__file__).resolve().parents[2]/"ui")
-            if ui not in sys.path:
-                sys.path.append(ui)
-            import run_control
-            leader=str(root)
-            beat=run_control.projects.heartbeat(leader)
-            if run_control.projects.heartbeat(str(path)).get("switch_run")!=run or not beat.get("switch_run"):
-                raise ValueError("Launch changed. Recheck before requesting a stop.")
-            run_control.stop_tree(leader,{"run":beat["switch_run"]},"safe_now")
-        if not requested(path,run):
-            request_tree(str(path),{str(path):dict(switch_run=run)},wrap_up=True)
+    _wrap_family(path, root, run)
     for dest in dict.fromkeys((path,root)):
         board.post(dest,actor,f"Anomaly · Safe Stop requested by @{board.public_handle(actor)} in {path.name}\n{reason}",
                    to=["human"],type="event",parse_mentions=False,

@@ -66,7 +66,9 @@ class Watchers(unittest.IsolatedAsyncioTestCase):
             await engine.turn(self.out,self.cfg,None,row)
         db.save(self.out,row)
         self.assertEqual(delta()["new_refuted"],["L2"])
-        self.assertEqual(db.read(self.out,"account")["statement"],"Brief")
+        statement = db.read(self.out,"account")["statement"]
+        self.assertEqual(questions._strip_tracks_block(statement),"Brief")
+        self.assertIn("Refuted · L1",statement)
         row,=turns()
         evidence.publish(self.out,dict(row,watch="synthesizer",started=9e9),"PASS")
         db.save(self.out,dict(row,state="done"))

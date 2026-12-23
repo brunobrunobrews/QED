@@ -29,6 +29,40 @@ def _sources(out, messages=None):
     """Only the local public Board and knowledge visible under the current family boundary."""
     here = Path(out).resolve()
     result = {}
+    # Use recorded execution provenance only. A researcher can work on several tracks.
+    jobs = db.rows(out)
+    questions = db.rows(out, "questions")
+    ids = {q["id"]: q["track"] for q in questions if q.get("track")}
+    keys = {q["key"]: q["track"] for q in questions if q.get("track") and q.get("key")}
+    by_job = {j["id"]: track_store.job_tracks(j, ids, keys) for j in jobs}
+    # Old runs predate explicit job tags. An opening action's ID or a Track: header
+    # is usable evidence. A bare mention in prose or an author's usual role is not.
+    opened = {}
+    for track in track_store.all_tracks(out):
+        execution = str(track.get("source") or "").split("/")[0]
+        if execution:
+            opened.setdefault(execution, set()).add(track["id"])
+    for job in jobs:
+        if not by_job[job["id"]]:
+            tid = track_store.infer_track(out, job["data"].get("question"))
+            by_job[job["id"]] = {tid} if tid else opened.get(job["id"], set())
+    origins = {}
+    for job in jobs:
+        tracks = by_job[job["id"]] or by_job.get(job.get("parent"), set())
+        refs = [*job.get("banked", []), job.get("report_ref")]
+        if job["kind"] == "verify" and isinstance(job.get("result"), dict):
+            refs.append(job["result"].get("bank_id"))
+        for ref in filter(None, refs):
+            origins.setdefault(ref, set()).update(tracks)
+
+    def track_origin(ref, ctx):
+        tid = track_store.clean_tid(ctx.get("track"))
+        if tid:
+            return tid
+        execution = ctx.get("execution") or str(ctx.get("chair_dispatch") or "").split("/")[0]
+        tracks = origins.get(ref) or by_job.get(execution) or set()
+        return next(iter(tracks)) if len(tracks) == 1 else ""
+
     for root in knowledge.visible(out):
         prefix = "" if root == here else root.name + "/"
         claims = {c["id"]:c for c in lemma_bank.load(root) if c["status"] != "archived"}
@@ -52,12 +86,14 @@ def _sources(out, messages=None):
                     if ctx.get("record") in ("checkpoint","finding") and ctx.get("chair_dispatch"):
                         public_posts[ctx["chair_dispatch"]] = m
                     else:
-                        add("M"+str(m["id"]),m,m["text"],m["ts"],m["from"],mid=m["id"])
+                        ref = "M"+str(m["id"])
+                        add(ref,m,m["text"],m["ts"],m["from"],mid=m["id"], track=track_origin(ref,ctx))
         for key, c in claims.items():
             if c["status"] in ("verified","refuted"):
                 archived = db.read(root, "versions/" + db.key(key, pins[key]))
                 add(key, pins[key], c["status"] + " · " + c["statement"],
-                    archived.get("created") or c.get("ts"), c.get("author"))
+                    archived.get("created") or c.get("ts"), c.get("author"),
+                    track=track_origin(key,c.get("source") or {}) if root == here else "")
         for file in sorted((root/"research").glob("*.json")):
             if file.is_symlink() or not file.name.startswith(("checkpoint-", "note-")):
                 continue
@@ -69,10 +105,10 @@ def _sources(out, messages=None):
             if not text:
                 continue
             # A public notebook post and its searchable note describe one event.
-            origin = note.get("call") or note.get("source")
-            if isinstance(origin,str) and origin in withheld:
+            note_origin = note.get("call") or note.get("source")
+            if isinstance(note_origin,str) and note_origin in withheld:
                 continue
-            post = public_posts.get(origin) if isinstance(origin,str) else None
+            post = public_posts.get(note_origin) if isinstance(note_origin,str) else None
             mid = post and post["id"]
             if post and not file.stem.startswith("checkpoint-"):
                 ref = "M"+str(mid)
@@ -82,7 +118,7 @@ def _sources(out, messages=None):
             add(ref, stable, text, note.get("ts") or file.stat().st_mtime,
                 note.get("address") or note.get("actor"), condition=note.get("resume_when"),
                 mid=mid, literal=post["text"] if post else text, cursor=note.get("cursor",mid),
-                track=note.get("route") if root == here else "")
+                track=(note.get("route") or track_origin(ref,post["context"] if post else note)) if root == here else "")
     return result
 
 
@@ -96,7 +132,7 @@ def _track_interest(track: dict) -> dict | None:
         return None
     tid = track["id"]
     step_ts = track_store.step_at(track)
-    rev = db.key("track-interest", tid, plan, target, step_ts)
+    rev = db.key("track-interest", tid, plan, target, step_ts, track.get("bridge"), track.get("kill_condition"))
     condition = f"Advance {tid} ({track.get('title', '')}) past its current missing step: {(plan or target)[:320]}"
     text = "\n".join(
         part for part in (
@@ -187,6 +223,8 @@ def resolve(out, subscriptions, item):
     sources = _sources(out)
     src = sources.get(item["source"])
     for sub in interests(out, subscriptions, sources):
+        if sub.get("track_interest") and src and sub.get("track") == src.get("track"):
+            continue
         if src and pair_id(sub, src) == item["id"]:
             return sub,src
     return None
@@ -218,7 +256,8 @@ def current(out, messages, subscriptions, *, reconcile=False):
             sub = _track_interest(t) if t else None
         else:
             sub = sources.get(item["interest"]) if item["implicit"] else by_id.get(item["interest"])
-        if sub and src and sub["revision"] == item["subscription"] and src["revision"] == item["revision"]:
+        same_track = sub and src and sub.get("track_interest") and sub.get("track") == src.get("track")
+        if sub and src and not same_track and sub["revision"] == item["subscription"] and src["revision"] == item["revision"]:
             yield item
         elif reconcile:
             # No quoted text survives loss of access. The receipt keeps the audit history.

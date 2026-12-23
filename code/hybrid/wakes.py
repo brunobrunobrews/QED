@@ -168,18 +168,31 @@ URGENT_LINE = re.compile(
 )
 
 
-_EMPTY_HEADING_RE = re.compile(r"(?m)^#{1,6}[ \t]+[^\n]+\n+(?=(?:#{1,6}[ \t]+|\Z))")
-
-
 def _strip_empty_headings(prose: str) -> str:
-    """Drop empty markdown sections left behind when fenced qed blocks are stripped from STATE.md."""
-    cleaned = str(prose or "")
-    for _ in range(4):
-        nxt = _EMPTY_HEADING_RE.sub("", cleaned)
-        if nxt == cleaned:
-            break
-        cleaned = nxt
-    return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    """A heading owns its children, even if it has no prose of its own."""
+    lines = str(prose or "").splitlines()
+    pending, kept = [], []
+    fence = ""
+    for line in lines:
+        marker = re.match(r"^ {0,3}(\x60{3,}|~{3,})", line)
+        if marker:
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not line[marker.end():].strip():
+                fence = ""
+        heading = not fence and re.match(r"^(#{1,6})[ \t]+", line)
+        if heading:
+            depth = len(heading[1])
+            while pending and pending[-1][0] >= depth:
+                pending.pop()
+            pending.append((depth, line))
+        elif line.strip():
+            kept.extend(title for _, title in pending)
+            pending.clear()
+            kept.append(line)
+        elif not pending:
+            kept.append(line)
+    return "\n".join(kept).strip()
 
 
 def publish(out, row, text, *, recovered=False):
@@ -253,7 +266,8 @@ def publish(out, row, text, *, recovered=False):
         record["statement"] = prose
         if not recovered or db.read(out, "account").get("created", 0) < record["created"]:
             saved_state = question_queue.write_state(
-                out, prose, sources=sources, author=row["target"], decision_needed=escalate
+                out, prose, sources=sources, author=row["target"], decision_needed=escalate,
+                seen_verdicts=row.get("seen_verdicts")
             )
             record["created"] = saved_state["created"]
         sp.write(knowledge.folder(out) / ("teacher-" + row["id"] + ".json"), record)
@@ -407,12 +421,14 @@ def scan(out, cfg) -> None:
     claims = bank.load(out)
     dependents = {d for c in claims for d in (c.get("depends") or ())}
     neo_antigens: set[str] = set()
+    bank_changed = False
     for item in claims:
         name = "tracked/" + db.key(item["id"])
         stamp = archive(out, item)
         previous = db.read(out, name)
         if previous.get("revision") == stamp:
             continue
+        bank_changed = True
         if item["status"] == "refuted":
             ind = item.get("independent") or {}
             immune_store.record_refutation(
@@ -451,6 +467,8 @@ def scan(out, cfg) -> None:
             if load_bearing:
                 db.wake(out, dict(urgent=True, changed_claim=item["id"], status=item["status"]))
         db.write(out, name, dict(revision=stamp, status=item["status"]))
+    if bank_changed:
+        question_queue.refresh_verdicts(out, claims)
     if db.read(out, "sitting").get("mode", "hybrid") == "hybrid" and not db.read(out, "closure"):
         jobs_list = db.current_jobs(out, cfg)
         all_tracks = track_store.all_tracks(out)
@@ -617,6 +635,7 @@ def initialize(out, cfg) -> None:
     if mode == "hybrid":
         recover_failed_turn(out, db.current_jobs(out, cfg))
     repair(out, cfg)
+    question_queue.refresh_verdicts(out, bank.load(out))
 
 
 def seat(out, row) -> None:
@@ -698,7 +717,7 @@ def recover_failed_turn(out, rows) -> None:
     """A stopped run may have ended on a failed Orchestrator turn. Give it a fresh one with the same events."""
     turns = [r for r in rows if r["kind"] == "turn" and r["target"] == "strategist"]
     last = max(turns, key=lambda r: r["created"], default={})
-    if last.get("state") == "failed" and not db.read(out, "closure"):
+    if last.get("state") == "failed" and not last.get("revision_request") and not db.read(out, "closure"):
         wake(out, failed_turn(last))
 
 
@@ -931,6 +950,12 @@ def awaitable(out, name, messages) -> bool:
     return False
 
 
+def overdue_review(row):
+    """Use the existing five-minute aging window even when another watcher is busy."""
+    return (routine(row) and row["data"].get("watch") == "methodologist"
+            and time.time() - max(row["created"], row.get("served", 0)) >= 300)
+
+
 def ready(out, cfg, messages, running):
     jobs_list = db.current_jobs(out, cfg)
     state = db.read(out, "sitting")
@@ -950,7 +975,8 @@ def ready(out, cfg, messages, running):
     if hybrid and not state["serial"]:
         if not opening_mod.release_opening(out, cfg, jobs_list):
             occupied = {r["target"] for r in jobs_list if r["id"] in running}
-            for r in jobs_list:
+            # Equal creation timestamps are common on Windows. Keep panel seats in opening order.
+            for r in sorted(jobs_list, key=lambda j: (j["created"], j["data"].get("seat", 0) if j["kind"] == "reading" else 0)):
                 if (
                     r["state"] == "ready"
                     and r["target"] not in occupied
@@ -1048,6 +1074,9 @@ def ready(out, cfg, messages, running):
         r["dispatch_rank"] = rank
         background = routine(r)
         age = time.time() - max(r["created"], r.get("served", 0))
+        if overdue_review(r):
+            r["dispatch_rank"] = 1
+            return 1, False, False, -1, r["created"]
         if background and rank and age < 300:
             r["dispatch_rank"] = 3
             return 3, True, True, 0, r["created"]

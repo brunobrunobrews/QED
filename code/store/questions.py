@@ -23,17 +23,46 @@ _TRACKS_END = "<!-- TRACK_CONTRACTS:END -->"
 _TRACKS_BLOCK_RE = re.compile(re.escape(_TRACKS_START) + r".*?" + re.escape(_TRACKS_END) + r"\s*", re.S)
 
 
+_BANK_BLOCK_RE = re.compile(r"<!-- BANK_STATUS:START -->.*?<!-- BANK_STATUS:END -->\s*", re.S)
+
+
 def _strip_tracks_block(text: str) -> str:
-    return _TRACKS_BLOCK_RE.sub("", text or "").strip()
+    return _TRACKS_BLOCK_RE.sub("", _BANK_BLOCK_RE.sub("", text or "")).strip()
 
 
-def _compose_state(out, body: str) -> str:
+def _compose_state(out, body: str, claims=None) -> str:
     clean_body = _strip_tracks_block(body)
     header = track_store.render_markdown(out)
-    if not header:
-        return clean_body
-    block = f"{_TRACKS_START}\n{header}\n{_TRACKS_END}"
-    return f"{block}\n\n{clean_body}" if clean_body else block
+    parts = [f"{_TRACKS_START}\n{header}\n{_TRACKS_END}"] if header else []
+    if claims is None:
+        claims = bank.load(out)
+    if claims:
+        groups = {}
+        for item in claims:
+            groups.setdefault(item["status"], []).append(item["id"])
+        summary = "\n".join(f"- {status.capitalize()} · {', '.join(ids)}" for status, ids in sorted(groups.items()))
+        parts.append("<!-- BANK_STATUS:START -->\n## Current Bank verdicts\n"
+                     "These verdicts supersede status claims in the research notes.\n"
+                     + summary + "\n<!-- BANK_STATUS:END -->")
+    return "\n\n".join(filter(None, [*parts, clean_body]))
+
+
+def refresh_verdicts(out, claims):
+    """Refresh the saved brief without marking any evidence as read by the Synthesizer."""
+    base = _field_base(out)
+    if Path(base).resolve() != Path(out).resolve():
+        return  # The family brief uses the parent's local Bank IDs.
+    path = db.folder(base) / "STATE.md"
+    if not path.is_file():
+        return
+    with db.lock(base):
+        prior = path.read_text("utf8").strip()
+        revised = _compose_state(base, prior, claims)
+        if revised != prior:
+            path.write_text(revised + "\n", "utf8")
+            account = db.read(base, "account")
+            if account:
+                db.write(base, "account", dict(account, statement=revised))
 
 
 def norm(text: str | None) -> str:
@@ -59,7 +88,7 @@ def read_state(out) -> str:
     if not body:
         acc = db.read(base, "account")
         body = str(acc.get("statement") or "").strip()
-    return _compose_state(out, body)
+    return _compose_state(base, body)
 
 
 DEFAULT_HOMEOSTASIS_THRESHOLD = 6.0
@@ -98,16 +127,17 @@ def flag_state_stale(out, actor: str, reason: str = "") -> dict:
     return field
 
 
-def write_state(out, text: str, *, sources=(), author="synthesizer", decision_needed=False) -> dict:
+def write_state(out, text: str, *, sources=(), author="synthesizer", decision_needed=False, seen_verdicts=None) -> dict:
     """Persist STATE.md (with live Track Contracts header), mirror to account.json, and reset field homeostasis."""
     base = _field_base(out)
-    body = _compose_state(out, text)
+    claims = bank.load(base)
+    body = _compose_state(base, text, claims)
     now = time.time()
     p = state_path(base)
     p.write_text(body + ("\n" if body else ""), "utf8")
-    claims = bank.load(str(out))
-    verified_ids = sorted(c["id"] for c in claims if c.get("status") == "verified")
-    refuted_ids = sorted(c["id"] for c in claims if c.get("status") == "refuted")
+    snapshot = seen_verdicts if seen_verdicts is not None else {c["id"]: c["status"] for c in claims}
+    verified_ids = sorted(k for k, status in snapshot.items() if status == "verified")
+    refuted_ids = sorted(k for k, status in snapshot.items() if status == "refuted")
     record = dict(
         statement=body,
         sources=list(sources),

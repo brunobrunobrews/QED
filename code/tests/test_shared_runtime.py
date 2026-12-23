@@ -23,7 +23,7 @@ class SharedRuntime(unittest.IsolatedAsyncioTestCase):
         self.cfg = {"prover":{"mode":"tight"}, "decomposition":{
             "parallel":{"max_concurrent_agents":1, "branches":4},
             "strategist":{"enabled":True}, "hitl":{"mode":"hitl"}}}
-        self.runner = agent_runner.Scripted({"turn_teacher_closeout":"Verified 2."})
+        self.runner = agent_runner.Scripted({"turn_synthesizer_closeout":"Verified 2."})
         self.enterContext(agent_runner.use(self.runner))
         self.enterContext(patch("shared.safe_stop.crash_stop"))
 
@@ -44,7 +44,7 @@ class SharedRuntime(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.runner.names(), [])
         self.assertFalse(db.read(self.out, "closure"))
 
-    async def test_loose_receipt_and_teacher_close_once(self):
+    async def test_loose_receipt_and_synthesizer_close_once(self):
         self.cfg["prover"]["mode"] = "loose"
         async def prove():
             self.proof.write_text("Prime")
@@ -53,7 +53,7 @@ class SharedRuntime(unittest.IsolatedAsyncioTestCase):
         for _ in range(2):
             self.assertEqual(await self.run_lead(lead), "Prime")
         lead.assert_awaited_once()
-        self.assertEqual(self.runner.names(), ["turn_teacher_closeout"])
+        self.assertEqual(self.runner.names(), ["turn_synthesizer_closeout"])
         self.assertEqual(db.read(self.out,"closure")["state"], "complete")
 
     async def test_switch_parks_interrupted_driver(self):

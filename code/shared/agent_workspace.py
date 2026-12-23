@@ -51,7 +51,7 @@ def help_text(out, db, read_only, topic, cfg=None):
     return "Unknown topic. Topics: tools, " + ", ".join(sorted([*HELP, "addresses"]))
 
 
-def _python(code):
+def _python(code, *, predicate=False):
     # No host eval/exec, mounts, host callbacks or subprocess shell permissions.
     from pydantic_monty import Monty
 
@@ -68,6 +68,8 @@ def _python(code):
         with pool.checkout(limits={"max_memory": 32 * 1024 * 1024, "max_feed_duration_secs": 5,
                                    "max_recursion_depth": 200, "max_total_sleep_secs": 0}) as session:
             value = session.feed_run(code, print_callback=capture)
+            if predicate:
+                return value if type(value) is bool else None
             if value is not None and size < MAX_RESULT:
                 capture("stdout", str(value))
     return "".join(chunks) + ("\n[truncated]" if size > MAX_RESULT else "") or "(no output)"
@@ -121,7 +123,7 @@ def compute(out, kind, code, read_only=False):
         return f"{type(exc).__name__}: {exc}"[:MAX_RESULT]
 
 
-def run_check(code: str) -> dict:
+def run_check(code: str, *, predicate=False) -> dict:
     """Execute a self-contained Python verification check in the isolated Monty sandbox.
 
     Returns ``{"ok": True, "output": ..., "error": ""}`` on zero-exception completion,
@@ -133,6 +135,11 @@ def run_check(code: str) -> dict:
     if len(src) > 32000:
         return dict(ok=False, output="", error="Check script too large (32000 characters maximum).")
     try:
+        if predicate:
+            # A printed string, runtime exception or truthy object is never a counterexample.
+            value = _python(src, predicate=True)
+            return dict(ok=value is not None, value=value,
+                        error="" if value is not None else "Predicate returned no boolean.")
         output = _python(src)
         return dict(ok=True, output=output[:MAX_RESULT], error="")
     except ImportError:

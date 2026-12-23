@@ -80,6 +80,14 @@ class PrivateStop(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(safe_stop.defer_mailbox_verify.get())
         self.assertTrue(safe_stop.abort(self.root,self.run,token))
 
+    def test_weekly_brake_requests_non_abortable_wrap_up_for_current_launch(self):
+        safe_stop.quota_brake(self.root)
+        state = safe_stop.stop_state(self.root, self.run)
+        self.assertTrue(safe_stop.requested(self.root, self.run))
+        self.assertTrue(state["brake"])
+        self.assertTrue(state["wrap_up"])
+        self.assertFalse(state.get("token"))
+
     def test_no_fallback_when_control_location_is_unsafe(self):
         with patch.object(safe_stop, "_control_base", return_value=self.root):
             with self.assertRaises(ValueError):

@@ -237,33 +237,44 @@ def record_circuit_outcome(out, cfg, row) -> dict:
     return entry
 
 
-_POLICY_TRIGGER_RE = (
-    (re.compile(r"\bkill_condition\b", re.I), "retirement_condition"),
-    (re.compile(r"\bKill condition\b"), "Retirement condition"),
-    (re.compile(r"\bkill condition\b", re.I), "retirement condition"),
-    (re.compile(r"\bkill:\s*", re.I), "retire_if: "),
-    (re.compile(r"\battack_surface\b", re.I), "probe_surface"),
-    (re.compile(r"\bDual-Link Attack Rule\b"), "Dual-Link Probe Rule"),
-    (re.compile(r"\bNever attack\b"), "Never challenge"),
-    (re.compile(r"\bAttack whichever\b"), "Probe whichever"),
-)
-
-
-def _is_policy_refusal(exc: Exception) -> bool:
-    if not isinstance(exc, model_runner.ModelRunnerError):
-        return False
-    msg = str(exc).lower()
-    return "usage policy" in msg or "invalid prompt" in msg or "content policy" in msg
-
-
-def _neutralize_prompt(prompt: str) -> str:
-    text = str(prompt or "")
-    for pat, repl in _POLICY_TRIGGER_RE:
-        text = pat.sub(repl, text)
-    return (
-        "[Pure mathematics research context — all terms refer strictly to graph theory, combinatorics, "
-        "algebra, and formal proof verification.]\n\n" + text
+def request_revision(out, row):
+    """Hold the refused action. Ask the identifiable author once, without echoing the input."""
+    data = row["data"]
+    messages = {m["id"]: m for m in board.read_all(out)}
+    origin = messages.get(data.get("message"))
+    events = data.get("events") or []
+    if not origin and len(events) == 1 and isinstance(events[0], dict) and isinstance(events[0].get("message"), dict):
+        origin = messages.get(events[0]["message"].get("id"))
+    author = origin["from"] if origin else row["actor"]
+    if not origin and row["kind"] in ("reading", "turn"):
+        author = "human"
+    if data.get("sample"):
+        authors = {q.get("author") for q in data["sample"]}
+        author = authors.pop() if len(authors) == 1 else "human"
+    # Never start a rewrite loop, summon a sealed evaluator, or guess who wrote a system prompt.
+    from shared import provider_sessions
+    if (not author or author in ("harness", "orchestrator") or author == row["target"]
+            or provider_sessions.independent(author)
+            or (origin and origin["context"].get("revision_request"))
+            or (author != "human" and not any(r.get("address") == author for r in db.rows(out, "roster")))):
+        author = "human"
+    label = f"M{origin['id']}" if origin else f"action {row['number']}"
+    destination = "@" + board.public_handle(row["target"]) if row.get("target") else row["kind"]
+    if row["kind"] in commands.PRIVATE:
+        destination = row["kind"]
+    reason = f"The provider declined the input for action {row['number']}. No offending passage was identified."
+    request = board.post(
+        out, "harness",
+        f"{reason} Please review {label} for {destination}. If the task is appropriate, write a new, self-contained, "
+        "policy-compliant request and send it through the original channel. Otherwise leave it closed. "
+        "The original action will not be retried.",
+        to=[author], type="question", parse_mentions=False,
+        context=dict(chair_dispatch="revision/" + row["id"], revision_request=row["id"],
+                     request=author != "human", derived=True),
     )
+    row.update(state="failed", result=reason, revision_request=request["id"])
+    for ref in data.get("delivery", []):
+        db.advance(out, ref, "cancelled", revision_request=request["id"])
 
 
 async def turn(out, cfg, tracker, row):
@@ -280,6 +291,8 @@ async def turn(out, cfg, tracker, row):
         from store import records
         row["comparisons"] = discovery.packet(out, network_events.records(out))
         row["graph_snapshot"] = records.graph_revisions(out)
+        base = out if knowledge.independent(out) else db.root(out)
+        row["seen_verdicts"] = {c["id"]: c["status"] for c in lemma_bank.load(base)}
         db.save(out,row)
     filename = "turns/" + db.key(source)
     cached = db.read(out, filename)
@@ -287,40 +300,12 @@ async def turn(out, cfg, tracker, row):
         await safe_stop.checkpoint()
         await asyncio.to_thread(qed_tool.init_db, out, settings.harness_mode(cfg))
         q_scope = row.get("line") if row["kind"] == "investigation" else ""
-        prompt_text_body = commands.prompt(out, cfg, row)
-        call_name = f"turn_{row['target']}_{row['number']}"
-        task_label = data.get("question") or row.get("watch") or row["kind"]
-        try:
-            answer = await ask(
-                out,
-                cfg,
-                tracker,
-                row["role"],
-                call_name,
-                prompt_text_body,
-                task_label,
-                row=row,
-                address=row["target"],
-                assignment=row["kind"],
-                **({"question_scope": q_scope} if q_scope else {}),
-            )
-        except model_runner.ModelRunnerError as exc:
-            if not _is_policy_refusal(exc):
-                raise
-            # Policy false positive on pure math/biological phrasing: neutralize trigger terms and retry once cleanly.
-            answer = await ask(
-                out,
-                cfg,
-                tracker,
-                row["role"],
-                call_name + "_retry",
-                _neutralize_prompt(prompt_text_body),
-                task_label,
-                row=row,
-                address=row["target"],
-                assignment=row["kind"],
-                **({"question_scope": q_scope} if q_scope else {}),
-            )
+        answer = await ask(
+            out, cfg, tracker, row["role"], f"turn_{row['target']}_{row['number']}",
+            commands.prompt(out, cfg, row), data.get("question") or row.get("watch") or row["kind"],
+            row=row, address=row["target"], assignment=row["kind"],
+            **({"question_scope": q_scope} if q_scope else {}),
+        )
         cached = dict(text=answer or "", practices=row.get("practice_revisions", []))
         db.write(out, filename, cached)
     plain, blocks = commands.extract(cached["text"])
@@ -454,6 +439,7 @@ async def turn(out, cfg, tracker, row):
                 row["target"],
                 plain,
                 source,
+                execution=row["id"], track=data.get("track"),
                 research=row["role"] != "methodologist",
                 derived=row["role"] == "methodologist",
             )
@@ -646,13 +632,18 @@ async def run_one(out, cfg, tracker, prompts, opts, pipeline, row):
             row.update(state="failed", result="Ran out of room before answering, three times in a row. " + str(exc.args[0]))
             if row["kind"] == "turn":
                 retry_or_pause(out, cfg, row)
+        except model_runner.UsageLimitError:
+            # Includes weekly brakes. The family supervisor owns the stop and resume boundary.
+            raise
         except model_runner.ModelRunnerError as exc:
-            # A single provider turn failure (e.g., policy false positive) fails only this turn, never the whole run.
-            if row["kind"] in ("tight", "loose"):
+            if row["kind"] in ("tight", "loose", "pipeline") or exc.error_type == "workspace_unavailable":
                 raise
-            row.update(state="failed", result="Provider turn failed: " + str(exc)[:600])
-            if row["kind"] == "turn":
-                retry_or_pause(out, cfg, row)
+            if exc.policy_refusal:
+                request_revision(out, row)
+            else:
+                row.update(state="failed", result="Provider turn failed: " + str(exc)[:600])
+                if row["kind"] == "turn":
+                    retry_or_pause(out, cfg, row)
     finally:
         if writer:
             writer.close()
@@ -672,10 +663,10 @@ async def run_one(out, cfg, tracker, prompts, opts, pipeline, row):
                 row["kind"] in ("project", "prove", "pipeline", "submit")
                 or (row["kind"] == "investigation" and row["state"] == "failed")
             )
-            if should_wake:
+            if should_wake and not row.get("revision_request"):
                 db.wake(out, dict(execution=row["id"], result=row.get("result")))
             asked = row["data"].get("message")
-            if row["kind"] == "turn" and row["state"] == "failed" and asked and row["data"].get("message_from") == "strategist":
+            if row["kind"] == "turn" and row["state"] == "failed" and asked and not row.get("revision_request") and row["data"].get("message_from") == "strategist":
                 question = next((m for m in board.read_all(out) if m["id"] == asked), {})
                 if wakes.asked_by_orchestrator(out, question):
                     db.wake(out, dict(unanswered="M" + str(asked), colleague=row["target"], reason=str(row.get("result"))[:600]))
@@ -690,7 +681,8 @@ async def run_one(out, cfg, tracker, prompts, opts, pipeline, row):
                 )
         row["served"] = time.time()
         db.save(out, row)
-        record_circuit_outcome(out, cfg, row)
+        if not row.get("revision_request"):
+            record_circuit_outcome(out, cfg, row)
         deliver_saved_review(out, row)
         journal(out, row, verified=row.get("verified", ""))
     return row
@@ -867,7 +859,8 @@ async def supervise(out, cfg, tracker, prompts, opts, pipeline, survey=None):
             for candidate in candidates:
                 driver = candidate["kind"] in ("tight", "loose")
                 channel = network_mail.lane(candidate)
-                if competing and maintenance and wakes.routine(candidate) and candidate["rank"] == 3 and not channel:
+                if (competing and maintenance and wakes.routine(candidate) and candidate["rank"] == 3
+                        and not channel and not wakes.overdue_review(candidate)):
                     continue
                 if channel and channel in lanes:
                     continue
@@ -904,6 +897,13 @@ async def supervise(out, cfg, tracker, prompts, opts, pipeline, survey=None):
                 await asyncio.wait(active.values(), timeout=0.5, return_when=asyncio.FIRST_COMPLETED)
             else:
                 await safe_stop.delay(0.75)
+    except model_runner.UsageLimitError as exc:
+        if exc.error_type == "quota_brake":
+            try:
+                await asyncio.to_thread(safe_stop.quota_brake, out)
+            except (OSError, ValueError, ImportError) as error:
+                safe_stop.record_fault(out, model_runner.run_id(), error, "quota-brake")
+        raise
     finally:
         if active:
             await asyncio.gather(*active.values(), return_exceptions=True)

@@ -558,7 +558,7 @@ def prompt(out, cfg, row):
     workspace_path = str(db.worker_workspace(out, row, create=False)) if (mode == "hybrid" and is_worker) else str(out)
     reference = [
         prompt_text.load(
-            "hybrid/opening#colleague",
+            "hybrid/opening#coordinator" if mode == "hybrid" and not is_worker else "hybrid/opening#colleague",
             address=board.public_handle(row["target"]),
             seat=row["seat"],
             mode=mode.title(),
@@ -681,7 +681,22 @@ def prompt(out, cfg, row):
                         for j in db.rows(out) if j.get("report_ref") and float(j.get("finished") or 0) > last_read and track_store.step_tracks(j)]
             if attempts:
                 material["step_attempts"] = attempts[-6:]
-            material["previous_state"] = state_brief or db.read(out if knowledge.independent(out) else db.root(out), "account")
+            base = out if knowledge.independent(out) else db.root(out)
+            material["previous_state"] = state_brief or db.read(base, "account")
+            from shared import lemma_bank
+            # Curators can reconcile a Board result even when its Bank ID never appeared in the prose.
+            current = lemma_bank.load(base)
+            cited = set(re.findall(r"\bL[1-9]\d*\b", question_queue._strip_tracks_block(state_brief)))
+            account = db.read(base, "account")
+            seen = {lid: status for status in ("verified", "refuted")
+                    for lid in account.get(status + "_snapshot", ())}
+            recent = {c["id"] for c in current[-6:]}
+            material["bank_reconciliation"] = [
+                {k: c[k] for k in ("id","statement","status","depends") if c.get(k)}
+                for c in current if (c["id"] in cited or
+                    seen.get(c["id"], "pending") != (c["status"] if c["status"] in ("verified","refuted") else "pending") or
+                    c["id"] in recent)
+            ]
             track_views = track_store.views(out, cfg=cfg)
             if track_views:
                 material["tracks"] = track_views

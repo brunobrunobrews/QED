@@ -666,6 +666,9 @@ async def _dispatch_agent(
                 raise
             except ModelRunnerError as exc:
                 await safe_stop.checkpoint()
+                if exc.policy_refusal and not isinstance(exc, UsageLimitError):
+                    outcome = "provider refusal"
+                    raise
                 if exc.error_type == "workspace_unavailable":
                     outcome = "workspace unavailable"
                     raise

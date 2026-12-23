@@ -191,7 +191,7 @@ def conversation(out,cfg,row,verb,d,source):
         type="question" if request else "answer" if verb=="reply" else "escalation" if verb in ("escalate","cannot-follow") else "info",
         refs=d.get("refs","").split(","),context=dict(chair_dispatch=source,request=request and not decision,decision=bool(decision),
         progress=bool(d.get("progress")),derived=row.get("watch"),verb=verb,
-        line=row["line"],execution=row["id"],
+        line=row["line"],execution=row["id"],track=(row.get("data") or {}).get("track"),
         **({"thread":args[1]} if verb=="thread" and args[0]=="open" else {})))
     if verb=="reply":
         acknowledge(out,row,reply)
@@ -449,6 +449,8 @@ async def execute(out,cfg,row,verb,d,source):
     if verb=="antibody":
         return _execute_antibody(out, cfg, row, d, source), False
     if verb=="petri" and args[:1]==["add"]:
+        if row.get("role") == "methodologist":
+            raise ValueError("The Methodologist can inspect specimens but cannot deposit them.")
         from shared import provider_sessions
         if row["role"] in provider_sessions.INDEPENDENT:
             raise ValueError("Isolated referees cannot add Petri Dish specimens.")
@@ -700,6 +702,8 @@ async def execute(out,cfg,row,verb,d,source):
         if len(recipients)!=1 or recipients[0] in ("human","strategist"):
             raise ValueError("Supply one available researcher. Use invite for the human.")
         address=recipients[0]
+    if verb=="verify" and (row.get("data") or {}).get("track"):
+        d.setdefault("track",row["data"]["track"])
     if verb in cmd.PRIVATE or verb=="prove":
         row["continuation"]=d.pop("resume","")
     result=db.enqueue(out,source,verb,actor,d,parent=row if verb in cmd.PRIVATE and not curator else None,target=address,

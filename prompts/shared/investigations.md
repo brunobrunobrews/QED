@@ -136,6 +136,7 @@ repeated and a finished task is not reopened. All original limits and permission
 
 ## [mailbox]
 
+## Live notice
 With workspace tools, check the optional notice between substantial steps, before long
 computations and just before returning early. Its absence is normal. On PowerShell use
 `$note = '<<file>>'; if (Test-Path -LiteralPath $note -PathType Leaf) { Get-Content -LiteralPath $note -Raw }`

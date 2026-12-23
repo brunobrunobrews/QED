@@ -710,7 +710,8 @@
     <a href="#hybrid-immune">1.5 Innate &amp; Adaptive Immunity</a>
     <a href="#hybrid-homeostasis">1.6 Homeostasis &amp; Fatigue</a>
     <a href="#hybrid-commands">1.7 Biochemical Grammar</a>
-    <a href="#hybrid-chair">1.8 Appendix Flow Map</a>
+    <a href="#hybrid-discovery">1.8 Gene Transfer &amp; Regeneration</a>
+    <a href="#hybrid-chair">1.9 Appendix Flow Map</a>
   </div>
 
   <div class="group" data-index="tight">
@@ -735,6 +736,7 @@
   </div>
 
   <div class="sub">Appendix · Shared Habitat</div>
+  <a href="#glossary">A.0 Plain-English Glossary</a>
   <a href="#overview">A.1 System Habitat</a>
   <a href="#stages">A.2 Modes &amp; Writeup</a>
   <a href="#subprojects">A.3 Symbiotic Subprojects</a>
@@ -1119,6 +1121,12 @@
   <div class="cap"><strong>Figure 1.2 · Chemotactic Landscape &amp; Push–Pull Receptor Habituation.</strong> Drag the sliders above to test the live formulas from <code>code/hybrid/initiative.py</code> (<code>STEP_HALF = 3</code>, <code>STEP_PULL_MAX = 3.0</code>). Both pulls are the final draw weight, shown for a project with one healthy track and no messages. A plan that names a different missing step (<code>track plan T1 --new-step</code>) resets <code>attempts</code> and <code>beside</code> to 0 and restores 100% sensitivity; adding results to a plan does not. Side questions do not habituate; they share the attention of three however many there are; meanwhile, messages citing already-verified lemmas stop pumping pheromone (<i>trouble attracts help; settled answers don't</i>).</div>
 </div>
 
+<div class="callout amber">
+  <span class="kicker">The Pólya Organ · Epigenetic Hypothesis Mutation</span>
+  <b>Escaping Bare-Induction Walls (<code>mutate/T#</code>)</b>
+  <p>In hard mathematics (such as Grötzsch's theorem or the Four Color Theorem), trying to prove a theorem directly by bare induction often hits a brick wall — a phenomenon known as <i>Pólya's Inventor's Paradox</i>, where a <b>stronger</b> theorem is actually easier to prove because its induction hypothesis carries more information. When a track accumulates 3 or more attempts on the same unchanged step (habituation &le; 50%), the terrain automatically emits a standing <code>mutate/T#</code> lead. Instead of grinding another local patch, an Explorer is invited to invent a strictly stronger inductive statement (for example, precoloring a boundary cycle, introducing a potential function, or allowing <i>k</i> controlled exceptions), test it against the Living Petri Dish in Python, and open it via <code>track open --exploratory</code>. Advancing the track with <code>track plan T# --new-step</code> clears the mutation lead automatically.</p>
+</div>
+
 <h2 id="hybrid-throngs"><span class="sec-num">1.4</span>Quorum-Sensing Throngs (Self-Limiting Flocking)</h2>
 <p>Rigid single-cell locks prevent collaboration on genuine breakthroughs, while unconstrained parallel broadcasts cause stampedes. Hybrid mode replaces 1-cell exclusion with <b>Quorum-Sensing Throngs</b>: cold questions stay solo (<code>k = 0</code>), while hot chemokine loci (Thread replies, fresh reports on a missing step, opsonizations or a neglected missing step lifting pheromone to &ge; 1.8) naturally attract up to 2–3 complementary cells before quadratic crowding repulsion <code>pheromone / (1 + k²)</code> saturates.</p>
 
@@ -1253,6 +1261,12 @@
   <div class="cap"><strong>Figure 1.4 · Innate + Adaptive Immune Architecture.</strong> Since the last plan, bridge or target change, a stall is each side investigation without a verified lemma, each failed step attempt after the first, and each fruitful investigation after the third. Quota-leak guards are built into the physiology: Stage-2 maturation is capped at 1 per revision, APC anergy reopening is capped at 1 per revision, refutation harvesting piggybacks on existing wakes at zero extra turns, and <code>@immune</code> never mints duplicate queue questions on inherited patterns — pure opsonization already spikes chemotactic pull on <code>step/T#</code>.</div>
 </div>
 
+<div class="callout crimson">
+  <span class="kicker">Living Counterexample Petri Dish · Zero-Token Screening</span>
+  <b>Dissolving False Conjectures Before Spending a Referee Call (<code>research/hybrid/petri/</code>)</b>
+  <p>Agents love testing finite graphs and small combinatorial cases — and frequently rediscover the same counterexamples. Whenever a <code>verify</code> check is <code>REFUTED</code> with a Python script, or <code>@immune</code> saves an assay via <code>antibody remember</code> (or any colleague runs <code>petri add</code>), QED automatically cultures that executable witness as a living specimen (<code>P1</code>, <code>P2</code>, …) in <code>research/hybrid/petri/</code>. Before calling the Blind Referee on any new <code>verify</code> claim whose <code>check:</code> defines <code>test_claim(specimen)</code>, the cell membrane screens it against every executable specimen in the Petri Dish inside the isolated <code>Monty</code> sandbox without a model call. Only an explicit <code>False</code> increments the hit count and returns the claim to its author. Errors and incompatible specimens are inconclusive.</p>
+</div>
+
 <h2 id="hybrid-homeostasis"><span class="sec-num">1.6</span>Homeostatic Metabolism (<i>D × C</i>) &amp; Soft Metabolic Fatigue</h2>
 <p>Two closed-loop physiological regulators keep token expenditure proportional to actual mathematical movement: <b>Symbiotic Field Homeostasis</b> governs when Organ 2 digests <code>STATE.md</code>, and <b>Site Fidelity</b> brings an Explorer back to the lead it left open until it tires of it or has nothing new to try.</p>
 
@@ -1328,11 +1342,11 @@
 <table>
   <thead><tr><th>Signaling Class</th><th>Commands</th><th>Biological Effect</th></tr></thead>
   <tbody>
-    <tr><td><b>Interoception (Lookups)</b></td><td><code>questions</code> <code>tracks</code> <code>antibodies</code> <code>paper</code> <code>knowledge</code> <code>who</code> <code>mail</code> <code>board</code> <code>history</code> <code>status</code></td><td>Zero-colleague local reads (plus SSRF-safe cached arXiv/LaTeX/PDF fetches via <code>paper search|arxiv:ID|URL</code>).</td></tr>
+    <tr><td><b>Interoception (Lookups)</b></td><td><code>questions</code> <code>tracks</code> <code>antibodies</code> <code>petri</code> <code>paper</code> <code>knowledge</code> <code>who</code> <code>mail</code> <code>board</code> <code>history</code> <code>status</code></td><td>Zero-colleague local reads (including living Petri Dish counterexamples and SSRF-safe cached arXiv/LaTeX/PDF fetches via <code>paper search|arxiv:ID|URL</code>).</td></tr>
     <tr><td><b>Track Contracts &amp; Plans</b></td><td><code>track open</code> <code>track plan</code> <code>track bridge</code> <code>track target</code> <code>track verdict</code> <code>track assign</code></td><td>Any colleague can open tracks, revise a proof <code>plan:</code> (<code>--new-step</code> resets habituation &amp; immune drift), or repair a bridge/target; Organ 3 issues <code>promote|refine|pivot|retire</code>.</td></tr>
-    <tr><td><b>Immunology &amp; APC</b></td><td><code>antibody present</code> <code>antibody opsonize</code> <code>antibody remember</code> <code>antibody pass</code></td><td>Organ 2/3 present inherited or memory antibodies (<code>A#</code>); <code>@immune</code> opsonizes weak seams (<code>OP#</code>, +1.8 scent), distills counterexample assays, or exits cleanly via conditional anergy.</td></tr>
-    <tr><td><b>Verification &amp; Submit</b></td><td><code>verify</code> (with optional <code>check:</code> Python witness), <code>submit</code></td><td>Explorers verify lemmas directly through the Blind Referee (running <code>check:</code> in the <code>Monty</code> sandbox first) and can call <code>submit</code> directly when the main theorem is settled. <code>verify L5 --against L9</code> sends two verified lemmas that contradict each other back to blind Referees, each read beside the other. One that no longer holds loses its verified status, and so does whatever rests on it.</td></tr>
-    <tr><td><b>Throngs &amp; Synapses</b></td><td><code>propose</code> <code>disposition</code> <code>thread open discussion</code> <code>invite</code> <code>ask</code> <code>reply</code></td><td>Enqueue leads, curate duplicates/settled questions, open voluntary Quorum-Sensing Threads, or message peers directly.</td></tr>
+    <tr><td><b>Immunology &amp; Petri Dish</b></td><td><code>antibody present</code> <code>antibody opsonize</code> <code>antibody remember</code> <code>antibody pass</code> <code>petri add</code></td><td>Organ 2/3 present inherited or memory antibodies (<code>A#</code>); <code>@immune</code> opsonizes weak seams (<code>OP#</code>, +1.8 scent), cultures counterexample assays into <code>petri/</code>, or exits cleanly via conditional anergy.</td></tr>
+    <tr><td><b>Verification &amp; Submit</b></td><td><code>verify</code> (with optional <code>check:</code> Python witness), <code>submit</code></td><td>Explorers verify lemmas directly through the Blind Referee (screening <code>check:</code> against the Petri Dish and running it in the <code>Monty</code> sandbox first) and can call <code>submit</code> directly when the main theorem is settled. <code>verify L5 --against L9</code> sends two contradicting verified lemmas back to blind Referees; direct <code>ask</code> to sealed Referees is refused.</td></tr>
+    <tr><td><b>Throngs &amp; Synapses</b></td><td><code>propose</code> <code>disposition</code> <code>thread open discussion</code> <code>invite</code> <code>ask</code> <code>reply</code> <code>continue</code></td><td>Enqueue leads, curate duplicates/settled questions, open voluntary Quorum-Sensing Threads, message peers directly (with automatic track attribution so <code>ask</code> never blinds habituation or <code>@immune</code>), or continue a live argument up to 4 silent rounds.</td></tr>
     <tr><td><b>Deep Surveys &amp; Children</b></td><td><code>literature</code> <code>start investigation --track T1 [--missing-step]</code> <code>start project</code> <code>pipeline</code> <code>prove</code> <code>pause</code></td><td>Summon isolated <code>literature</code> for multi-paper obstruction audits, spawn bounded child projects (<code>max_depth: 2</code>), or invoke Tight/Loose passes.</td></tr>
   </tbody>
 </table>
@@ -1345,15 +1359,15 @@
     <p>Explorers can submit complete proofs directly via <code>submit</code>. When newly verified lemmas settle the main theorem, Organ 2 starts its report with <code>READY_TO_SUBMIT</code> (or <code>DECISION_NEEDED</code>) to wake Organ 3 immediately; routine breakthroughs also coalesce into a single Allocator wake every 5 newly verified Bank claims (<code>verified_wave_wake</code>).</p>
   </div>
   <div class="callout teal">
-    <span class="kicker">Crash-Safe Recovery</span>
-    <b>Sittings, Receipts &amp; Pause Semantics</b>
-    <p>Every turn, delivery receipt, wake event, and circuit breaker persists under <code>research/hybrid/</code>. The Harness never replaces a Hybrid pause (<a href="adr/0002-no-pause-ladder.md">ADR 0002</a>); when everything falls quiet with no open leads, Organ 3 wakes once to redirect or pause with an interim report.</p>
+    <span class="kicker">Synaptic Summation &amp; Resilient Membrane</span>
+    <b>Crash-Safe Recovery, Coalesced Replies &amp; Policy Retry</b>
+    <p>Every turn, delivery receipt, wake event, and circuit breaker persists under <code>research/hybrid/</code>. When Organ 3 sends multiple sibling <code>ask</code> messages in one sitting, their answers coalesce via <b>synaptic summation</b> into a single wake instead of ping-ponging per reply. A provider refusal closes the action. The author receives a Board request to review the task and write a compliant replacement if appropriate. Ambiguous or generated requests go to the human. There is no automatic rewrite or retry. A quota brake still stops the family. The Harness never replaces a Hybrid pause (<a href="adr/0002-no-pause-ladder.md">ADR 0002</a>).</p>
   </div>
 </div>
 
-<h2 id="hybrid-discovery"><span class="sec-num">1.8</span>Differentiation and regeneration</h2>
-<p>A researcher may discover a method, a colleague may reuse it, and a third person may find the exception. The evidence for a specialty is this sequence of choices. Counting assignments alone can mistake repeated scheduling for expertise.</p>
-<p>Independent searches start with facts and known failures. Researchers can read the current plan at any point and compare it before publication. Repairs start with that plan. Both kinds of work can leave a checkpoint with a concrete <code>resume_when</code> condition.</p>
+<h2 id="hybrid-discovery"><span class="sec-num">1.8</span>Horizontal Gene Transfer, Differentiation &amp; Regeneration</h2>
+<p>In plain terms: two rival proof approaches often get stuck on mirror-image halves of the same problem without realizing it. <b>Track-Native Horizontal Gene Transfer</b> (<code>code/hybrid/discovery.py</code>) automatically feeds every live track's current missing step — alongside saved checkpoints with a <code>resume_when</code> condition and explicit semantic listeners — into the Synthesizer's <code>comparisons</code> shortlist.</p>
+<p>On an ordinary synthesis reading (up to 24 interleaved pairs, zero extra model calls), the Synthesizer checks whether a new finding or verified lemma from one track unlocks where another track is stuck, even under completely different terminology. If so, <code>connect PAIR</code> creates a voluntary cross-track recruitment offer in the foraging pool so an Explorer can combine both ideas. Whenever a source or track step changes (<code>--new-step</code>), stale offers automatically invalidate and warn affected readers.</p>
 <figure style="margin:1.4em 0">
   <a href="discovery-map.svg"><img src="discovery-map.svg" width="1200" height="1040" style="width:100%;height:auto" alt="A checkpoint and later evidence enter synthesis. A supported connection may notify, wake or recruit. Research feeds back into memory."></a>
   <figcaption>A return condition allows a voluntary offer. The original investigator can be absent. <a href="research-network.md#how-a-dormant-idea-comes-back">See listener commands and a worked example</a>.</figcaption>
@@ -1693,9 +1707,10 @@
 <!-- SHARED REFERENCE APPENDIX                                                 -->
 <!-- ========================================================================= -->
 <div class="reference">
-  <div class="eyebrow">Appendix · Shared Habitat &amp; Genome (All Three Modes)</div>
-  <p>Everything below applies across Hybrid, Tight, and Loose unless a mode is named explicitly. Switching modes preserves the Brief, notebooks, Knowledge Bank, and family links while keeping unfinished work from other modes safely parked.</p>
+  <div class="eyebrow">Appendix · Shared Habitat, Glossary &amp; Genome (All Three Modes)</div>
+  <p>Everything below applies across Hybrid, Tight, and Loose unless a mode is named explicitly. New to QED? Start with the <b>Plain-English Field Glossary</b> directly below so every biological metaphor and system term is crystal clear.</p>
   <div class="jumplinks">
+    <a href="#glossary">Plain-English Glossary</a>
     <a href="#overview">System Habitat</a>
     <a href="#stages">Modes &amp; Writeup</a>
     <a href="#memory">Knowledge Bank</a>
@@ -1704,6 +1719,32 @@
     <a href="#disk">Genome on Disk</a>
     <a href="#modules">Module Taxonomy</a>
   </div>
+</div>
+
+<h2 id="glossary"><span class="sec-num">A.0</span>Plain-English Field Glossary</h2>
+<p>If you are reading this textbook for the first time, here is what every key QED term and biological analogy actually means in ordinary software and mathematics terms.</p>
+<div class="table-scroll">
+<table>
+  <thead><tr><th>Term</th><th>Plain-English Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><b>Knowledge Bank (<code>L1</code>, <code>L2</code>…)</b></td><td>The project's official ledger of mathematical claims. Only a <b>Blind Referee</b> can mark an entry <code>verified</code> or <code>refuted</code>; Board chatter and notes never count as proved.</td></tr>
+    <tr><td><b>Board (<code>M1</code>, <code>M2</code>…)</b></td><td>The shared Slack-style message log where agents post reports, open discussion threads, and message each other.</td></tr>
+    <tr><td><b>Blind Referee (Organ 4)</b></td><td>A fresh, isolated verifier call with <b>zero memory</b> of who wrote the proof or how excited the team is. It grades only the self-contained statement, proof, and verified dependencies.</td></tr>
+    <tr><td><b>Monty Sandbox</b></td><td>A restricted Python execution sandbox with no disk/network access used to run optional <code>check:</code> witness scripts before a Blind Referee spends tokens grading a claim.</td></tr>
+    <tr><td><b>Track Contract (<code>T1</code>, <code>T2</code>…)</b></td><td>A structured high-level proof approach declaring five fields: <b>Target</b> (the intermediate theorem to prove), <b>Leverage</b> (why the target is strictly easier than the main theorem), <b>Bridge</b> (how the target implies the main theorem), <b>Plan</b> (the chain of steps and the first missing step), and <b>Kill condition</b> (what counterexample would retire the approach).</td></tr>
+    <tr><td><b>Retired Graveyard</b></td><td>The visible list of dead-end tracks (and why they died) injected into <code>STATE.md</code> so fresh agents do not waste time rediscovering known dead ends.</td></tr>
+    <tr><td><b>Chemotaxis &amp; Pheromone</b></td><td>Instead of a rigid manager assigning every task, open leads carry a continuous priority score ("scent") that rises with active trouble or side-work and evaporates naturally over 30 minutes. Idle Explorers sample from the pool weighted by scent.</td></tr>
+    <tr><td><b>Receptor Habituation</b></td><td>Physical tiredness on a stuck step: each failed attempt on the same unchanged step weakens its pull (<code>3 / (3 + attempts)</code>) while strengthening the pull to look for a new route. Moving to a genuinely new step (<code>--new-step</code>) resets tiredness to 0.</td></tr>
+    <tr><td><b>Pólya Mutation Reflex (<code>mutate/T#</code>)</b></td><td>Named after George Pólya's <i>Inventor's Paradox</i> (a stronger theorem is often easier to prove by induction). After 3+ failed attempts on the same step, the organism invites an Explorer to propose a strictly stronger inductive statement instead of grinding local patches.</td></tr>
+    <tr><td><b>Quorum-Sensing Throng</b></td><td>Automatic small-group flocking (up to 3 cells) on a genuinely hot problem or opsonized seam, bounded by <code>pheromone / (1 + k²)</code> so cold leads stay solo and hot leads never cause a stampede.</td></tr>
+    <tr><td><b>Adaptive Immune System (<code>@immune</code>)</b></td><td>An always-on falsification organ that challenges untested bridges and weak assumptions using Python/Monty, tags weak seams (<b>Opsonization <code>OP#</code></b>, raising scent by +1.8), distills reusable counterexample families (<b>Memory Antibodies <code>A#</code></b>), and goes dormant (<b>Conditional Anergy</b>) once a target survives probing.</td></tr>
+    <tr><td><b>APC (Antigen Presentation)</b></td><td>When the Synthesizer or Allocator spots that a new track resembles an old failure family (<code>A#</code>) — or one of 3 built-in <b>Innate</b> failure patterns — it binds them via <code>antibody present</code> so <code>@immune</code> wakes early.</td></tr>
+    <tr><td><b>Living Petri Dish (<code>P1</code>, <code>P2</code>…)</b></td><td>A shared folder of executable Python counterexamples harvested automatically from refuted claims and immune assays. New conjectures with a <code>test_claim(specimen)</code> check are screened against every specimen without model calls.</td></tr>
+    <tr><td><b><i>D × C</i> Homeostasis</b></td><td>The demand-driven wake rule for the Synthesizer: it wakes to refresh <code>STATE.md</code> only when unabsorbed mathematical change (<b>Divergence <i>D</i></b>) times how many live cells have read stale state (<b>Consumption <i>C</i></b>) crosses threshold — sleeping at 0 tokens when quiet.</td></tr>
+    <tr><td><b>Synaptic Summation</b></td><td>When the Allocator sends several sibling <code>ask</code> messages in one sitting, their answers wait briefly to coalesce into one Allocator turn instead of waking it on every individual reply.</td></tr>
+    <tr><td><b>Auto vs. HITL</b></td><td><b>Auto</b> runs unattended within quota brakes; <b>HITL</b> (Human-in-the-Loop) pauses gated actions (like spawning child projects) in the Attention Inbox for human approval.</td></tr>
+  </tbody>
+</table>
 </div>
 
 <h2 id="overview"><span class="sec-num">A.1</span>System Habitat: Interface, Folder &amp; Pipeline</h2>
@@ -1855,6 +1896,8 @@
 │   ├── tracks/                 <span class="c">#   Living Track Contracts (T1… plan, bridge, target, leverage)</span>
 │   ├── questions/              <span class="c">#   Unified Question Queue + dispositions</span>
 │   ├── antibodies/ · immune.json <span class="c"># Innate + Acquired Memory Antibodies (A#) &amp; opsonizations (OP#)</span>
+│   ├── petri/                  <span class="c">#   Living Counterexample Petri Dish specimens (P1, P2…)</span>
+│   ├── connections/ · comparison-receipts/ <span class="c"># Track-native Gene Transfer &amp; discovery links</span>
 │   ├── workspaces/&lt;seat&gt;/      <span class="c">#   per-worker scratch dirs + immune/assays/</span>
 │   ├── papers/                 <span class="c">#   SSRF-safe cached arXiv / LaTeX / PDF articles</span>
 │   ├── jobs/ · turns/ · effects/ <span class="c"># crash-safe journal, saved replies &amp; idempotent receipts</span>
@@ -1873,9 +1916,9 @@
 <table>
   <thead><tr><th>Package</th><th>Core Modules &amp; Responsibility</th></tr></thead>
   <tbody>
-    <tr><td><code>code/store/</code></td><td><code>records.py</code>, <code>jobs.py</code>, <code>questions.py</code> (Queue &amp; <i>D × C</i> diminishing-saturation homeostasis), <code>tracks.py</code> (Track Contracts, <code>frontier_moved_at</code>, Graveyard), <code>immune.py</code> (Innate + Memory Antibodies, Danger scan, Opsonization, Anergy), <code>map.py</code>.</td></tr>
+    <tr><td><code>code/store/</code></td><td><code>records.py</code>, <code>jobs.py</code>, <code>questions.py</code> (Queue &amp; <i>D × C</i> diminishing-saturation homeostasis), <code>tracks.py</code> (Track Contracts, <code>infer_track</code>, <code>frontier_moved_at</code>, Graveyard), <code>immune.py</code> (Innate + Memory Antibodies, Danger scan, Opsonization, Anergy), <code>petri.py</code> (Living Counterexample Petri Dish &amp; 0-token screening), <code>map.py</code>.</td></tr>
     <tr><td><code>code/kernel/</code></td><td><code>runtime.py</code>, <code>invoke.py</code> (Organ capability profiles), <code>brakes.py</code> (quota wait/stop), <code>providers/{claude,codex,gemini}.py</code>.</td></tr>
-    <tr><td><code>code/hybrid/</code></td><td><code>loop.py</code>, <code>opening.py</code>, <code>commands.py</code>, <code>actions.py</code> (direct <code>submit</code>), <code>initiative.py</code> (standing terrain, receptor habituation, site fidelity, Quorum-Sensing Throngs), <code>wakes.py</code>, <code>events.py</code>, <code>mail.py</code>, <code>mailbox.py</code>, <code>review.py</code> (Blind Referee + <code>Monty</code>), <code>paper_reader.py</code>, <code>method_watch.py</code>.</td></tr>
+    <tr><td><code>code/hybrid/</code></td><td><code>loop.py</code> (author review of provider refusals), <code>opening.py</code>, <code>commands.py</code>, <code>actions.py</code> (direct <code>submit</code>, <code>petri add</code>, sealed referee guard), <code>initiative.py</code> (standing terrain, receptor habituation, Pólya mutation reflex, site fidelity, Quorum-Sensing Throngs), <code>discovery.py</code> (track-native Gene Transfer &amp; revision-pinned comparisons), <code>wakes.py</code> (synaptic summation &amp; clean <code>STATE.md</code> publishing), <code>events.py</code>, <code>mail.py</code>, <code>mailbox.py</code>, <code>review.py</code> (Blind Referee + Petri screening + <code>Monty</code>), <code>paper_reader.py</code>, <code>method_watch.py</code>.</td></tr>
     <tr><td><code>code/modes/{tight,loose}/</code></td><td>Isolated Tight decomposition pipeline (<code>prover.py</code>, <code>strategies.py</code>, <code>branches.py</code>, <code>prechecks.py</code>) and Loose single-cell prover (<code>prover.py</code>, <code>research.py</code>).</td></tr>
     <tr><td><code>ui/ &amp; ui/web/</code></td><td>Starlette + Watchdog REST/WS server and React 19 SPA featuring <code>OrganismCanvas.tsx</code> (FairyRing 3D isometric visualizer), <code>ResearchMap.tsx</code>, Slack-style Board, Proof Diff, and mode-scoped Settings.</td></tr>
   </tbody>

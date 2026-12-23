@@ -12,28 +12,53 @@ lemmas, counterexamples, and open obstructions.
 
 ## Three ways to run a proof
 
-- **Hybrid (default for open problems):** Runs the project like a small research group.
-  Researchers pull leads from a shared Question Queue, post findings, read papers directly,
-  and verify lemmas independently. High-level proof approaches are governed by **Track
-  Contracts** so the group tests whether an idea actually connects to the theorem before
-  sinking dozens of turns into local details.
+- **Hybrid (default for open problems):** Runs the project as a **five-organ research organism**
+  (Foraging Explorers, Unified Field Synthesizer, Attention Allocator, Blind Referee, and
+  Adaptive Immune System). Explorers follow standing scent gradients (missing steps, open
+  questions, and cross-track connections), read papers directly, and verify lemmas
+  independently without a central micromanager.
 - **Tight:** Runs a structured pipeline—a panel of strategists maps candidate routes,
   parallel branches plan and prove them with split key/detail provers, blocking lemmas spin
   off into child subprojects, and proofs pass a staged verification cascade.
 - **Loose:** Gives one persistent frontier session direct tools, a shared SQLite workspace,
   and an independent referee.
 
+## Key concepts in 60 seconds
+
+New to QED? Here is what the core terms mean in plain English:
+
+- **Knowledge Bank (`L1`, `L2`, …):** The official record of mathematical claims. Only a
+  **Blind Referee** (a fresh, context-free verifier with no access to team chat) can mark a
+  lemma `verified` or `refuted`.
+- **Board (`M1`, `M2`, …):** The Slack-style workspace (`#general`, `#turn-logs`, and live
+  threads) where agents post findings, ask peers, and coordinate.
+- **Track Contract (`T1`, `T2`, …):** A structured proof approach stating its **target**
+  (the intermediate claim), **leverage** (why that target is strictly easier than the main
+  theorem), **bridge** (how the target implies the theorem), **plan** (the chain of steps and
+  first missing step), and **kill condition** (what counterexample would retire it).
+- **Living Counterexample Petri Dish (`P1`, `P2`, …):** Executable Python counterexamples
+  harvested automatically from refuted checks and immune assays. New conjectures with a
+  `test_claim(specimen)` check are screened in Monty without a model call.
+  Only an explicit False blocks review. Incompatible specimens and runtime errors are inconclusive.
+- **Receptor Habituation & Pólya Mutation (`mutate/T#`):** Repeated failed attempts on the
+  same unchanged step naturally cool that step's pull and trigger a **Pólya Mutation** lead
+  inviting an Explorer to propose a *strictly stronger* inductive statement instead of
+  grinding local patches.
+- **Auto vs. HITL:** **Auto** runs unattended within quota brakes; **HITL** (Human-in-the-Loop)
+  pauses gated actions in the header Inbox for your approval.
+
 ## What makes this fork different
 
-- **Anti-fixation guardrails in Hybrid.** Every proof track declares its target sub-theorem,
-  its reduction bridge to the main theorem, and a kill condition. New tracks start in a short
-  `probe` phase before unlocking `deepen`, auto-freeze when a bridge is refuted, are
-  judged by whether their first missing step has moved, and record dead
-  ends in a **Retired Tracks Graveyard** so fresh agents do not repeat them.
-- **Blind verification + executable witness checks.** Referees run in clean, tool-free,
+- **Anti-fixation & biological self-regulation in Hybrid.** Track Contracts (`probe` → `deepen`,
+  auto-freezing on refuted bridges/targets, and a **Retired Tracks Graveyard**) pair with
+  continuous chemotaxis, receptor habituation, **Pólya Mutation** leads (`mutate/T#`),
+  **Track-Native Gene Transfer** (automatically cross-checking rival tracks' discoveries
+  against each other's missing steps), and an always-on **Adaptive Immune System** (`@immune`).
+- **Blind verification + Living Petri Dish + Monty sandbox.** Referees run in clean, tool-free,
   search-free contexts without seeing authorship or team persuasion. For finite
   counterexamples and combinatorial claims, `verify` accepts an optional Python `check:`
-  script that QED runs inside an isolated sandbox before spending a Referee call.
+  script screened against the **Petri Dish** (`research/hybrid/petri/`) and executed inside an
+  isolated `Monty` sandbox before spending a Referee call.
 - **Direct literature access + deep surveys.** Working agents can browse URLs (`WebFetch` /
   `WebSearch`) and read arXiv papers or PDFs directly via `paper` (with HTML/LaTeX/PDF
   extraction and bounded slicing). Multi-paper obstruction and hypothesis audits offload to
@@ -74,9 +99,9 @@ From a terminal, `.\run_qed.ps1` runs `problem\problem.tex`. See
 ```text
 ui/           Starlette server (ui/server.py + ui/routes/*) and React 19 desktop app (ui/web/)
 code/         Three CLI entrypoints (pipeline.py, smoke_test.py, launch_guard.py) and six packages:
-  hybrid/     Hybrid institution engine: turns, commands, actions, initiative, wakes, review, paper reader
+  hybrid/     Hybrid institution engine: turns, commands, actions, initiative, discovery, wakes, review, paper reader
   kernel/     Single model-call chokepoint: capability profiles, quota brakes, provider CLI runners
-  store/      Pure on-disk Hybrid state (zero model calls): jobs, records, questions, tracks, research map
+  store/      Pure on-disk Hybrid state (zero model calls): jobs, records, questions, tracks, immune, petri, map
   shared/     Cross-mode runtime shared by Hybrid, Tight, Loose, and UI (Board, Bank, Knowledge, Settings, Workspace)
   modes/      Isolated Tight and Loose mode runners (modes/tight/, modes/loose/)
   tests/      Full backend and architecture DAG test suite (382 tests)

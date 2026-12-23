@@ -124,19 +124,18 @@ and anti-fixation gates ([ADR 0005](docs/adr/0005-track-contracts-and-anti-fixat
   (independent talks + shared Coffee), launch **sealed independent child projects**
   (`start project --independent`), and test **conditional implications** (`argument`,
   `what-if`, `without`).
-- **Roles & watchers:**
-  - **Orchestrator (`strategist`, tool-free):** coordinates priorities, opens/pivots/retires
-    tracks, commissions investigations or child projects, and submits complete proofs.
-  - **Teacher (`teacher`, tool-free):** maintains the living `STATE.md` brief, curates the
-    Question Queue (`disposition`), audits Track bridges (`track bridge`), and wakes only
-    when deterministic `curation_delta()` detects material Bank or queue changes.
+- **Five differentiated organs (zero legacy middlemen):**
+  - **Organ 1 · Foraging Explorers (`researcher`):** own isolated scratch workspaces, read papers directly (`paper`), verify lemmas directly via `verify` (with optional `Monty` `check:` scripts), and submit complete proofs directly via `submit`.
+  - **Organ 2 · Unified Field Synthesizer (`synthesizer`, tool-free):** maintains `STATE.md` under demand-driven $D \times C$ homeostasis, curates the Question Queue, updates track plans (`--new-step`), runs **Track-Native Horizontal Gene Transfer** (`discovery.py` + `connect`), and presents failure patterns to `@immune`.
+  - **Organ 3 · Attention Allocator (`strategist`, tool-free):** steers portfolio-level track verdicts (`promote`, `refine`, `pivot`, `retire`), coalesces sibling `ask` replies via synaptic summation, and sleeps at 0 tokens between real wake events.
+  - **Organ 4 · Blind Referee (`detailed_verifier` / `structural_verifier`):** sealed outside the membrane with zero shared history; the sole authority that mints `verified` Bank lemmas (and re-examines contradicting verified lemmas via `verify L5 --against L9`).
+  - **Organ 5 · Adaptive Immune System (`@immune`):** intrinsic non-toggleable falsification organ combining 3 germline Innate antibodies with Acquired Memory Antibodies (`A#`), opsonization (`OP#`), conditional anergy, and the **Living Counterexample Petri Dish** (`research/hybrid/petri/` — zero-token screening of `test_claim(specimen)` checks before Referee calls).
   - **Methodologist (`methodologist`, tool-free):** audits process health from zero-token
     `process_telemetry` on periodic (`network.method_review_every`, default 10) or incident
-    triggers, and shares `anomaly-stop` authority with the Orchestrator.
-  - **Connector, Cartographer & Evidence Extractor:** surface cross-track links, record
-    advisory dependency edges for the Research Map, and preserve structured findings.
-  - **Researchers & Deep `literature_survey`:** do the mathematics, run experiments, read
-    papers directly, verify lemmas, and add follow-up leads.
+    triggers, and shares `anomaly-stop` authority with the Attention Allocator.
+  - **Deep `literature_survey`:** context-isolated multi-paper obstruction and verbatim-hypothesis
+    audits on demand (`literature`), keeping working Explorers' contexts lean.
+- **Habituation & Pólya Mutation Reflex:** Repeated failed attempts on an unchanged track step cool its pull (`3 / (3 + attempts)`); once `attempts >= 3`, a standing `mutate/T#` lead invites an Explorer to propose a strictly stronger inductive statement (`track open --exploratory`) instead of grinding local patches. Track attribution is inferred automatically on `ask` turns and `Track: T#` prose headers. Provider refusals close the affected action. QED asks the author to review and revise the request, with human review for ambiguous or generated inputs.
 
 ### Question Queue, Track Contracts & direct literature tools
 
@@ -144,17 +143,16 @@ and anti-fixation gates ([ADR 0005](docs/adr/0005-track-contracts-and-anti-fixat
   `Q2`, …) are proposed directly via `propose` or `finding` (`open_question:`) and synced
   from public Board questions. Settled questions pin the Bank revisions that answered them
   and automatically reopen if a cited lemma is refuted or revised.
-- **Track Contracts & anti-fixation gates (`code/store/tracks.py`, `ADR 0005`):** To keep
+- **Track Contracts & sensory tension (`code/store/tracks.py`, `ADR 0005`):** To keep
   long runs from disappearing into local lemma accumulation, active proof strategies declare
-  a contract (`T1`, `T2`, …) with `target`, `bridge` (`A ⇒ Main Theorem`), `bridge_status`
-  (`untested | plausible | verified | refuted`), and `kill_condition`.
-  - New tracks start in **`probe`** (default cap: 3 investigations) to test bridge
-    feasibility and small counterexamples before Orchestrator promotes them to **`deepen`**
-    (requires Teacher `bridge_status` `plausible` or `verified`, default cycle cap: 8).
-  - A `refuted` bridge auto-freezes the track (`frozen`) and wakes the Orchestrator.
-    Hitting a cycle budget pauses background peer sampling (`initiative.offer`) on that track
-    and wakes the Orchestrator once per cycle, while untagged exploratory leads stay open
-    and Orchestrator can still explicitly dispatch bridge-repair investigations.
+  a contract (`T1`, `T2`, …) with `target`, `leverage` (why the target is strictly easier
+  than the main theorem), `bridge` (`A ⇒ Main Theorem`), `bridge_status`
+  (`untested | plausible | verified | refuted`), `plan`, and `kill_condition`.
+  - New tracks start in **`probe`** (or `track open --exploratory` when the bridge is still
+    uncertain) and never impose hard investigation caps — instead, untested-bridge deepening
+    and repeated stalls raise sensory tension signals in `STATE.md` and to `@immune`.
+  - A `refuted` bridge or target auto-freezes the track (`frozen`, down-weighted for repair)
+    and wakes the Attention Allocator; `pivot` retires dead ends into the **Graveyard**.
   - Renewing `deepen` via `refine` without new bridge progress increments `stall_count`
     (max `2`, blocking infinite rubber-stamped renewals and forcing `pivot` or `retire`).
   - Retired tracks remain visible in a **Graveyard** at the top of `STATE.md` and in the

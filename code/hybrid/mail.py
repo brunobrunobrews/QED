@@ -140,8 +140,10 @@ async def classify_track(out, cfg, tracker, row) -> str:
                 )
             cached = dict(reply=reply if isinstance(reply, str) else "")
             db.write(out, cache_key, cached)
-        except model_runner.UsageLimitError:
-            raise
+        except model_runner.ModelRunnerError as exc:
+            if isinstance(exc, model_runner.UsageLimitError) or exc.policy_refusal:
+                raise
+            cached = dict(reply="")
         except Exception:
             data["track_classified"] = True
             row["data"] = data

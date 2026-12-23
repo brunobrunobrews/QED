@@ -12,7 +12,9 @@ import time
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from kernel.runtime import ModelRunnerError
+from kernel.runtime import ModelRunnerError, UsageLimitError
+from shared import agent_workspace
+from store import questions
 from hybrid import actions, commands as cmd, discovery, events as network_events, initiative, loop, mail, review, wakes
 from shared import agent_runner, board, lemma_bank as bank
 from store import immune as immune_store, jobs as db, petri as petri_store, tracks as track_store
@@ -147,32 +149,79 @@ class OrganismUpgradesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(strat_sittings), 1)
         self.assertEqual(len(strat_sittings[0]["data"]["events"]), 2)
 
-    async def test_policy_refusal_neutralizes_and_retries_without_crashing(self):
-        row = db.enqueue(self.out, "inv/p1", "investigation", "harness", dict(question="Check kill_condition"), target="researcher_j1")
-        row.update(number=1, role="researcher", seat="researcher#1", state="running", started=time.time())
-        calls = []
+    async def test_policy_refusal_routes_once_to_actual_author(self):
+        original = board.post(self.out,"researcher_j1","Private question",to=["researcher_j2"],type="question")
+        job = db.enqueue(self.out, "inv/p1", "turn", "researcher_j1",
+                         dict(message=original["id"], message_from="researcher_j1", question=original["text"]),
+                         target="researcher_j2")
+        job.update(number=1, role="researcher", seat="researcher#2", state="running", started=time.time())
+        err = ModelRunnerError("codex", "turn_failed", "Invalid prompt: flagged for usage policy.")
+        with patch("hybrid.loop.ask", new=AsyncMock(side_effect=err)) as ask:
+            await loop.run_one(self.out, self.cfg, None, "", {}, None, job)
+        ask.assert_awaited_once()
+        self.assertEqual(job["state"],"failed")
+        loop.request_revision(self.out, job)
+        messages = board.read_all(self.out)
+        self.assertEqual(len(messages),2)
+        self.assertEqual(messages[-1]["to"],["researcher_j1"])
+        self.assertNotIn("Private question",messages[-1]["text"])
+        wakes.route(self.out,self.cfg)
+        response = next(j for j in db.rows(self.out) if j["target"] == "researcher_j1")
+        response.update(number=2)
+        loop.request_revision(self.out,response)
+        self.assertEqual(board.read_all(self.out)[-1]["to"],["human"])
 
-        async def fake_ask(out, cfg, tracker, role, call_name, prompt, task, **kw):
-            calls.append((call_name, prompt))
-            if len(calls) == 1:
-                raise ModelRunnerError("codex", "turn_failed", "Invalid prompt: your prompt was flagged as potentially violating our usage policy.")
-            return "Recovered cleanly."
+    async def test_generated_prompt_refusal_does_not_replay_on_continue(self):
+        j = db.enqueue(self.out,"sitting/1","turn","orchestrator",dict(question="Programme update"),target="strategist")
+        j.update(number=3,role="strategist",seat="strategist#1",state="running")
+        with patch("hybrid.loop.perform",new=AsyncMock(side_effect=ModelRunnerError("codex","invalid_prompt","Declined"))):
+            await loop.run_one(self.out,self.cfg,None,"",{},None,j)
+        self.assertEqual(board.read_all(self.out)[-1]["to"],["human"])
+        wakes.recover_failed_turn(self.out,db.rows(self.out))
+        self.assertEqual(db.rows(self.out,"wake"),[])
 
-        with patch("hybrid.loop.ask", side_effect=fake_ask):
-            await loop.turn(self.out, self.cfg, None, row)
-        self.assertEqual(len(calls), 2)
-        self.assertIn("Pure mathematics research context", calls[1][1])
-        self.assertNotIn("kill_condition", calls[1][1])
-        self.assertEqual(row["state"], "done")
+    async def test_quota_brake_reaches_supervisor(self):
+        j=db.enqueue(self.out,"brake","investigation","harness",{},target="researcher_j1")
+        j.update(number=1,role="researcher",state="running")
+        with patch("hybrid.loop.perform",new=AsyncMock(side_effect=UsageLimitError("codex","quota_brake","Brake"))):
+            with self.assertRaises(UsageLimitError):
+                await loop.run_one(self.out,self.cfg,None,"",{},None,j)
+        self.assertNotIn(j["state"],db.FINAL)
 
-        # Even if both tries fail with ModelRunnerError, run_one fails only that turn instead of crashing the pipeline.
-        row2 = db.enqueue(self.out, "inv/p2", "investigation", "harness", dict(question="Still flagged"), target="researcher_j2")
-        row2.update(number=2, role="researcher", seat="researcher#2", state="running", started=time.time())
-        always_fail = AsyncMock(side_effect=ModelRunnerError("codex", "turn_failed", "Invalid prompt: usage policy"))
-        with patch("hybrid.loop.ask", always_fail):
-            await loop.run_one(self.out, self.cfg, None, "", {}, None, row2)
-        self.assertEqual(row2["state"], "failed")
-        self.assertIn("Provider turn failed", str(row2["result"]))
+    async def test_automatic_evidence_is_public_and_provisional(self):
+        entry = bank.add(self.out,"researcher_j1","Every square is even.",0,0,0)
+        bank.independent_result(self.out,entry,"VERIFIED","Correct.","Count four.",{})
+        board.post(self.out,"researcher_j1","Proof using L1.",context=dict(research=True))
+        board.post(self.out,"researcher_j1","Private note",to=["researcher_j2"],context=dict(research=True))
+        data=dict(statement="Example", proof="Use M1.")
+        with patch("shared.private_review.check_claim",new=AsyncMock(return_value=("VERIFIED","Yes"))) as check:
+            result = await review.verify_claim(self.out,self.cfg,None,data)
+            self.assertEqual(check.await_args.args[-1],{"L1":entry["statement"]})
+            self.assertIn("Proof using L1.",check.await_args.args[-2])
+            self.assertNotIn("researcher_j1",check.await_args.args[-2])
+            self.assertEqual(bank.get(self.out,result["bank_id"])["depends"],["L1"])
+            with self.assertRaisesRegex(ValueError,"not public"):
+                await review.verify_claim(self.out,self.cfg,None,dict(data,proof="Use M2."))
+            check.assert_awaited_once()
+
+    def test_current_bank_overlay_does_not_consume_changes(self):
+        entry = bank.add(self.out,"researcher_j1","Every square is even.",0,0,0)
+        questions.write_state(self.out,"L1 was pending at the last reading.")
+        bank.independent_result(self.out,entry,"VERIFIED","Correct.","Count four.",{})
+        questions.refresh_verdicts(self.out,bank.load(self.out))
+        for text in (questions.read_state(self.out),questions.state_path(self.out).read_text("utf8")):
+            self.assertIn("Verified · L1",text)
+            self.assertNotIn("Proposed · L1",text)
+            self.assertEqual(text.count("BANK_STATUS:START"),1)
+        self.assertEqual(questions.curation_delta(self.out,self.cfg)["new_verified"],["L1"])
+
+    def test_overdue_methodologist_precedes_ordinary_work(self):
+        j=db.enqueue(self.out,"watch/efficiency","turn","orchestrator",dict(watch="methodologist"),target="methodologist")
+        db.save(self.out,dict(j,created=time.time()-301))
+        db.enqueue(self.out,"new","investigation","strategist",{},target="researcher_j1")
+        candidate=next(wakes.ready(self.out,self.cfg,[],{}))
+        self.assertEqual(candidate["id"],j["id"])
+        self.assertTrue(wakes.overdue_review(candidate))
 
     def test_strip_empty_headings_cleans_state_md(self):
         raw = "### STATE.md — Proof state\n\nT1 holds.\n\n### Track plans\n\n\n### Queue assignments\n\n### Material connection\n\n**Status:** Open."
@@ -181,6 +230,9 @@ class OrganismUpgradesTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("### Queue assignments", cleaned)
         self.assertIn("### Material connection", cleaned)
         self.assertIn("**Status:** Open.", cleaned)
+        nested = "# UPDATE\n\n## Track One\n### Evidence\nL1\n\n## Track Two\n### Evidence\nL2"
+        for title in ("# UPDATE","## Track One","## Track Two"):
+            self.assertIn(title,wakes._strip_empty_headings(nested))
 
     def test_track_native_gene_transfer_in_discovery(self):
         t1 = track_store.open_track(
@@ -198,7 +250,16 @@ class OrganismUpgradesTests(unittest.IsolatedAsyncioTestCase):
         # Verified lemma from T2 enters Bank without any manual checkpoint/resume_when.
         item = bank.add(self.out, "researcher_j2", "Crossing 4-cuts partition terminals into pairs.", 1, 1, 1)
         bank.independent_result(self.out, item, "VERIFIED", "Sound.", "Submodularity proof.", {})
+        job = db.enqueue(self.out,"t2-proof","investigation","harness",dict(track=t2["id"]),target="researcher_j2")
+        db.save(self.out,dict(job,state="done",banked=[item["id"]]))
+        board.post(self.out,"researcher_j2","Report",context=dict(research=True,execution=job["id"]))
+        old = db.enqueue(self.out,"old-report","investigation","strategist",dict(question="Track: T1\nQuestion: Why?"),target="researcher_j1")
+        db.save(self.out,dict(old,state="done",report_ref="M2"))
+        board.post(self.out,"researcher_j1","Pre-upgrade report",context=dict(research=True))
         pairs = discovery.packet(self.out, network_events.records(self.out))
+        self.assertFalse(any(p["interest"]=="track/T1" and p["source"]=="M2" for p in pairs))
+        self.assertFalse(any(p["interest"]=="track/T2" and p["source"] in ("M1","L1") for p in pairs))
+        self.assertTrue(any(p["interest"]=="track/T1" and p["source"]=="M1" for p in pairs))
         t1_pairs = [p for p in pairs if p["interest"] == "track/" + t1["id"] and p["source"] == item["id"]]
         self.assertEqual(len(t1_pairs), 1)
         # Connect it via Synthesizer and confirm offer appears, then invalidates when T1 moves to a new step!
@@ -229,16 +290,7 @@ class OrganismUpgradesTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(spec["executable"])
 
         # Candidate verify check claiming every specimen is extendable is dissolved in 0 LLM tokens!
-        def fake_runner(code: str):
-            ns = {}
-            try:
-                exec(code, ns)
-                return dict(ok=True, output="ok", error="")
-            except Exception as exc:
-                return dict(ok=False, output="", error=str(exc))
-
-        with patch("shared.agent_workspace.run_check", side_effect=fake_runner), \
-             patch("shared.private_review.check_claim", new=AsyncMock()) as referee_mock:
+        with patch("shared.private_review.check_claim", new=AsyncMock()) as referee_mock:
             res = await review.verify_claim(
                 self.out, self.cfg, None,
                 dict(
@@ -253,8 +305,7 @@ class OrganismUpgradesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(petri_store.get_specimen(self.out, "P1")["hits"], 1)
 
         # A REFUTED verify with an executable check auto-harvests P2 into the Petri Dish!
-        with patch("shared.agent_workspace.run_check", side_effect=fake_runner), \
-             patch("shared.private_review.check_claim", new=AsyncMock(return_value=("REFUTED", "Counterexample graph."))):
+        with patch("shared.private_review.check_claim", new=AsyncMock(return_value=("REFUTED", "Counterexample graph."))):
             res2 = await review.verify_claim(
                 self.out, self.cfg, None,
                 dict(
@@ -265,6 +316,14 @@ class OrganismUpgradesTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(res2["verdict"], "REFUTED")
         self.assertEqual(len(petri_store.all_specimens(self.out)), 2)
+
+    def test_real_monty_pass_incompatible_and_failure(self):
+        petri_store.add(self.out,"immune",title="Euler's test",code="SPECIMEN = 2")
+        for body,outcome in [("x==2","passed"), ("x['missing']","inconclusive"),
+                             ("None","inconclusive"),("x==3","counterexample")]:
+            result=petri_store.screen(self.out,f"def test_claim(x):\n    return {body}",agent_workspace.run_check)
+            self.assertEqual(result["outcome"],outcome)
+        self.assertEqual(petri_store.get_specimen(self.out,"P1")["hits"],1)
 
     def test_polya_mutation_reflex_fires_on_tired_track_and_clears_on_new_step(self):
         t1 = track_store.open_track(
@@ -290,6 +349,7 @@ class OrganismUpgradesTests(unittest.IsolatedAsyncioTestCase):
         mut = next((l for l in leads3 if l["source"] == "mutate/" + t1["id"]), None)
         self.assertIsNotNone(mut)
         self.assertTrue(mut["mutate"])
+        self.assertEqual(initiative.visits(jobs,"researcher_j1",mut),[])
         self.assertGreater(mut["need"], 0.5)
         self.assertIn("strictly stronger inductive statement", mut["question"])
         # Moving to a new step clears the mutation reflex cleanly.

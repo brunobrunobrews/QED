@@ -177,6 +177,16 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
             await self.call("hybrid_key_prover_j2_2",prompt("d"))
             self.assertFalse(self.calls[-1][0])
 
+    async def test_updated_live_notice_does_not_resend_the_command_reference(self):
+        from shared import prompt_text
+        with agent_runner.activity(handle="strategist",address="strategist"):
+            for i in (1, 2):
+                notice = prompt_text.load("shared/investigations#mailbox",file=f".qed-message-{i:032d}.md")
+                await self.call(f"turn_strategist_{i}",f"# The question\nTurn {i}\n\n# Reference\nStable command catalogue\n\n" + notice)
+            self.assertIn("Stable command catalogue",self.calls[-2][2])
+            self.assertNotIn("Stable command catalogue",self.calls[-1][2])
+            self.assertIn(f".qed-message-{2:032d}.md",self.calls[-1][2])
+
     async def test_legacy_loose_and_manual_rewind(self):
         for provider in ("codex","gemini","claude"):
             root=self.root/provider
