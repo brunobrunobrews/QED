@@ -40,7 +40,7 @@ gemini:
   thinking_level: "HIGH"
   api_key: ""
 
-call_timeout_seconds: 28800  # 8h hard wall-clock guard (0 = unlimited)
+call_timeout_seconds: 28800  # 8h hard wall-clock guard (0 = unlimited). QED lifts the CLIs' own 5-minute silence limits, so this is the only one.
 
 usage_limit:
   weekly_brakes: {}  # e.g. {"codex/gpt-6.3-astra": 40}

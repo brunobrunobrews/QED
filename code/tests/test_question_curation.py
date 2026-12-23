@@ -156,9 +156,9 @@ class Curation(unittest.IsolatedAsyncioTestCase):
     def test_presenting_an_inherited_antibody_wakes_immune_once(self):
         from store import immune, tracks
         born = immune.all_antibodies(self.out)
-        self.assertEqual([a["id"] for a in born], ["A1", "A2", "A3"])
+        self.assertEqual([a["id"] for a in born], ["A1", "A2", "A3", "A4"])
         wakes.initialize(self.out, self.cfg)
-        self.assertEqual(len(immune.all_antibodies(self.out)), 3)     # Continue adds no copies
+        self.assertEqual(len(immune.all_antibodies(self.out)), 4)     # Continue adds no copies
         tid = tracks.open_track(self.out, "researcher_j1", title="Finite cases for every n", target="Every n, not a small case",
                                 bridge="B", kill_condition="K")["id"]
         tracks.update_bridge(self.out, "researcher_j1", "researcher", tid, status="verified", reason="Classical")
@@ -174,6 +174,150 @@ class Curation(unittest.IsolatedAsyncioTestCase):
         immune.record_pass(self.out, "immune", tid, attempted="Looked", why="survived_probe", reopen_if="New bridge")
         self.assertTrue(immune.present(self.out, "strategist", tid, "A1", why="Again")["already_presented"])
         self.assertEqual(danger()["next_stage"], 0)
+
+    async def test_a_refused_invitation_keeps_the_brief(self):
+        row = self.turn_row("a")
+        reply = "T1 needs a separation argument.\n\n```qed\nthread open discussion --with @researcher_j1\n```"
+        with patch("hybrid.loop.ask", new=AsyncMock(return_value=reply)) as ask:
+            await loop.turn(self.out, self.cfg, None, row)
+        db.save(self.out, row)
+        self.assertEqual((ask.await_count, row["state"]), (1, "done"))
+        self.assertIn("separation argument", db.read(self.out, "account")["statement"])
+        again = commands.prompt(self.out, self.cfg, self.turn_row("b"))
+        self.assertIn("thread open discussion --with @researcher_j1: Write the message on the lines below the command.", again)
+
+    def researcher(self, key, **data):
+        job = db.enqueue(self.out, key, "investigation", "harness", dict(question="Q?", **data), target="researcher_j1")
+        return dict(job, number=1, role="researcher", seat="researcher#1", state="running", started=1)
+
+    async def test_a_finished_report_never_waits_for_a_filing_mistake(self):
+        row = self.researcher("r1")
+        reply = "The step holds for every face.\n\n```qed\ntrack bridge T9 plausible\n```"
+        with patch("hybrid.loop.ask", new=AsyncMock(return_value=reply)):
+            await loop.turn(self.out, self.cfg, None, row)
+        db.save(self.out, row)
+        self.assertEqual(row["state"], "done")
+        self.assertIn("The step holds", [m for m in board.read_all(self.out) if "M" + str(m["id"]) == row["report_ref"]][0]["text"])
+        self.assertIn("track bridge T9 plausible: ", commands.prompt(self.out, self.cfg, self.researcher("r2")))
+
+    async def test_a_failing_check_is_answered_now_and_cannot_lose_the_report(self):
+        row = self.researcher("r1")
+        reply = "The step holds for every face.\n\n```qed\nask @nobody\nWhy?\n```"
+        states = []
+        with patch("hybrid.loop.ask", new=AsyncMock(return_value=reply)):
+            for _ in range(8):
+                await loop.turn(self.out, self.cfg, None, row)
+                states.append(row["state"])
+                if row["state"] != "ready":
+                    break
+        self.assertEqual((states[0], states[-1]), ("ready", "done"))
+        self.assertTrue(row["report_ref"])
+
+    def test_a_question_can_be_filed_in_either_order(self):
+        from store import tracks
+        tid = tracks.open_track(self.out, "researcher_j1", title="T", target="G", bridge="B", kill_condition="K")["id"]
+        import asyncio
+        from hybrid import actions
+        row = dict(self.turn_row("a"), role="researcher", target="researcher_j1", watch="")
+        asyncio.run(actions.execute(self.out, self.cfg, row, *commands.parse(f"track assign {tid} Q3"), "x"))
+        self.assertEqual({q["id"]: q.get("track") for q in questions.all_questions(self.out)}["Q3"], tid)
+
+    def test_assigned_attempts_tire_a_step_and_wake_a_dormant_immune(self):
+        import time
+        from store import immune, tracks
+        tid = tracks.open_track(self.out, "researcher_j1", title="T", target="G", bridge="B", kill_condition="K")["id"]
+        tracks.update_plan(self.out, "synthesizer", "synthesizer", tid, "Missing: fund every vertex.")
+        cfg = {**self.cfg, "network": {"immune_cooldown_s": 0}}
+        clock = [time.time() + 1]
+        def assigned(n):
+            clock[0] += 1
+            m = board.post(self.out, f"researcher_j{n}", f"The budget, restated ({n}).", type="answer")
+            job = db.enqueue(self.out, f"a{n}", "turn", "strategist", dict(question="Fund it", track=tid), target=f"researcher_j{n}")
+            db.save(self.out, dict(job, state="done", created=clock[0], finished=clock[0], report_ref="M" + str(m["id"]), result=m["text"]))
+        def seen():
+            return next(a for a in immune.danger_scan(self.out, cfg)["assessments"] if a["target"] == tid)
+        def probed():
+            clock[0] += 1
+            with patch("store.immune.time.time", return_value=clock[0]):
+                immune.record_pass(self.out, "immune", tid, attempted="Looked", why="survived_probe", reopen_if="New step")
+        for n in range(1, 4):
+            assigned(n)
+        self.assertEqual(tracks.views(self.out)[0]["step"]["attempts"], 3)
+        self.assertIn("mutate/" + tid, [q["source"] for q in initiative.offer_pool(self.out, cfg, board.read_all(self.out), db.rows(self.out))])
+        probed()
+        self.assertEqual((seen()["danger"], seen()["wake_ready"]), (0.0, False))     # a probe answers for earlier work
+        assigned(4), assigned(5)
+        self.assertEqual((seen()["danger"], seen()["wake_ready"]), (2.0, False))
+        assigned(6)
+        first = seen()
+        self.assertTrue(first["wake_ready"])                                        # three more, and the step has not moved
+        self.assertEqual(len(first["circling"]["work"]), 3)
+        row = db.enqueue(self.out, "imm", "turn", "harness", dict(watch="immune", evidence=[dict(targets=[first])]), target="immune")
+        text = commands.prompt(self.out, cfg, dict(row, number=1, role="immune", seat="immune#1", watch="immune"))
+        self.assertIn("The budget, restated (6).", text)
+        self.assertIn("Only saying it again", text)
+        probed()
+        self.assertFalse(seen()["wake_ready"])                                      # looked at once, not over and over
+        for n in range(7, 10):
+            assigned(n)
+        self.assertNotEqual(seen()["generation"], first["generation"])              # a second round is a new wake
+
+    def test_an_older_project_receives_only_the_inherited_antibody_it_lacks(self):
+        from store import immune
+        (immune._base(self.out) / "research/hybrid/antibodies/A2.json").unlink()
+        immune.inherit(self.out)
+        born = immune.all_antibodies(self.out)
+        self.assertEqual(sorted(a["epitope"] for a in born), sorted(e for e, _ in immune.INHERITED))
+        self.assertEqual(len({a["id"] for a in born}), 4)
+
+    def test_no_prompt_hints_at_the_proof_under_test(self):
+        from shared import prompt_text
+        root = Path(prompt_text.__file__).resolve().parents[2] / "prompts" / "hybrid"
+        for path in root.glob("*.md"):
+            self.assertNotIn("precolor", path.read_text(encoding="utf-8-sig").lower(), path.name)
+
+    def immune_visit(self, key="imm"):
+        from store import immune, tracks
+        tid = tracks.open_track(self.out, "researcher_j1", title="T", target="G", bridge="G gives the theorem", kill_condition="K")["id"]
+        row = db.enqueue(self.out, key, "turn", "harness", dict(watch="immune", evidence=[dict(targets=[dict(target=tid, revision="r", stage=0, next_stage=1)])]), target="immune")
+        return tid, dict(row, number=1, role="immune", seat="immune#1", watch="immune", state="running", started=row["created"])
+
+    async def test_a_visit_that_judges_nothing_is_asked_once_and_keeps_its_report(self):
+        from store import tracks
+        tid, row = self.immune_visit()
+        text = commands.prompt(self.out, self.cfg, row)
+        self.assertNotIn("No closing command is needed", text)
+        self.assertEqual(text.count("Your Four Clean Exits"), 1)
+        with patch("hybrid.loop.ask", new=AsyncMock(side_effect=["A new lemma about cycles.", f"```qed\ntrack bridge {tid} plausible\nG at once gives the theorem.\n```"])) as ask:
+            await loop.turn(self.out, self.cfg, None, row)
+            self.assertEqual(row["state"], "ready")
+            self.assertIn(tid + ": its bridge is still untested", row["answers"][-1]["awaiting"])
+            await loop.turn(self.out, self.cfg, None, row)
+        self.assertEqual((ask.await_count, row["state"]), (2, "done"))
+        self.assertEqual(tracks.get(self.out, tid)["bridge_status"], "plausible")
+        self.assertIn("A new lemma about cycles.", db.read(self.out, "insights/" + row["id"])["statement"])
+
+    async def test_immune_is_reminded_once_and_not_at_all_after_a_verdict(self):
+        tid, row = self.immune_visit()
+        with patch("hybrid.loop.ask", new=AsyncMock(return_value="Nothing to add.")) as ask:
+            await loop.turn(self.out, self.cfg, None, row)
+            await loop.turn(self.out, self.cfg, None, row)
+        self.assertEqual((ask.await_count, row["state"]), (2, "done"))
+        tid, row = self.immune_visit("imm2")
+        seam = f"The bridge misses a case.\n\n```qed\nantibody opsonize {tid}\nepitope: The bridge assumes connectivity\nseverity: partial\nwitness: Two disjoint copies\n```"
+        with patch("hybrid.loop.ask", new=AsyncMock(return_value=seam)) as ask:
+            await loop.turn(self.out, self.cfg, None, row)
+        self.assertEqual((ask.await_count, row["state"]), (1, "done"))
+
+    def test_the_synthesizer_sees_which_bridges_nobody_judged(self):
+        from store import tracks
+        tid, _ = self.immune_visit()
+        tracks.open_track(self.out, "researcher_j2", title="Probe", target="X", bridge="", plan="P", kill_condition="K", exploratory=True)
+        self.assertEqual([t["track"] for t in tracks.untested_bridges(self.out)], [tid])
+        self.assertIn("bridge: `none yet`", tracks.render_markdown(self.out))
+        self.assertIn("G gives the theorem", commands.prompt(self.out, self.cfg, self.turn_row("a")).split("untested_bridges".replace("_", " ").capitalize())[1][:300])
+        tracks.update_bridge(self.out, "synthesizer", "synthesizer", tid, status="plausible", reason="Direct")
+        self.assertEqual(tracks.untested_bridges(self.out), [])
 
 
 if __name__ == "__main__":

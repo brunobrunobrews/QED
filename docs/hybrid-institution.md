@@ -757,7 +757,7 @@ Section 7 distinguishes a yield from a park and a project pause.
 | `track open` | Orchestrator opens a Track Contract (`T1`…) with `title:`, `target:`, `bridge:` (`A ⇒ Main Theorem`), and `kill:` condition in `probe` phase (`code/store/tracks.py`, [ADR 0005](adr/0005-track-contracts-and-anti-fixation.md)). |
 | `track bridge T1 <untested\|plausible\|verified\|refuted> [REF…]` | Record or update the bridge verdict connecting the track's target to the main theorem; required before deepening. |
 | `track verdict T1 <promote\|refine\|pivot\|retire> [REF…]` | Orchestrator checkpoint decision: promote `probe → deepen`, refine scope, pivot to a replacement track, or retire to the Retired Graveyard with a concrete obstruction. |
-| `track assign T1 Q…` | Bind a question or work item to an active Track Contract. |
+| `track assign Q… T1` (either order) | Bind a question or work item to an active Track Contract. |
 | `summon [preset]` / `refer` | Create a fresh colleague with its own notebook and clean context, or refer an existing colleague to an open question. |
 | `listen` / `unlisten` | Register or cancel a passive personal listener (`code/hybrid/events.py`); `--repeat --wake` caps and auto-deactivates at `MAX_REPEAT_WAKES`. |
 | `revise` / `withdraw` / `anomaly-stop` | Revise or withdraw a record, or trigger a safe anomaly stop. |

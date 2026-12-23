@@ -373,6 +373,8 @@ For example, while STEP8 owns the only 4CT slot, the parent waits. After an unpr
 
 **Windows checkpoint recovery.** If another program holds `strategies/status.json` open, QED retries the rename. If the file stays busy, QED publishes the complete update to `strategies/status.json.ready` in the same folder. The Harness reads that checkpoint first, including after a restart. The next write or heartbeat moves it back when Windows allows the rename. Keep the whole project folder when copying a run. A `.tmp` file can be incomplete and is never used for recovery.
 
+**Long thoughts.** Codex and Claude Code treat five silent minutes as a lost connection and throw the thought away. QED turns those limits off for its own calls, so `call_timeout_seconds` (8 hours by default, 0 for none) is the only one left. For Claude, a limit already set in your environment still wins. Codex conversations saved before this change start afresh from the saved work.
+
 **Crash recovery.** A branch crash requests Safe Stop so surviving work can checkpoint. A running Harness server watches for crashes and unexpected process exits and stops the attached project tree. Check the Board and Activity before continuing. A process that already exited can only resume from its last saved work.
 
 ### Weekly quota brakes

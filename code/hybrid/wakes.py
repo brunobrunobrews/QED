@@ -574,6 +574,7 @@ def scan(out, cfg) -> None:
                             matched_antibodies=c["matched_antibodies"],
                             opsonizations=c["opsonizations"],
                             breakdown=c["breakdown"],
+                            **(dict(circling=c["circling"]) if c.get("circling") else {}),
                         )
                         for c in candidates
                     ],

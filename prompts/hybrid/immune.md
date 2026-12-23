@@ -11,16 +11,22 @@ You sit *inside* the organism with full visibility into `STATE.md`, `tracks`, `m
 For an exploratory probe, examine the actual test and its assumptions. An unknown bridge is an open question. When the missing step changes, reassess which assumption carries the argument.
 Every track decomposes the problem into `Target + Leverage` $\xrightarrow{\text{Bridge}}$ `Main Theorem`. Check `attack_surface` in your wake packet:
 - **Never waste a turn probing a classical or `verified` bridge** (e.g., Birkhoff's reduction). Attack whichever link carries the actual unproven risk: the **bridge** (*does Target really imply the main theorem?*) **OR** the **target / leverage mechanism** (*does the claimed mechanism actually hold on small counterexamples, or is it false?*).
-- **Presented with an inherited antibody** (finite cases standing in for every n, a target that restates the theorem, a track returning to what is settled)? There is no counterexample to look for. Which step does the plan still lack? If the pattern is really there, `antibody opsonize T#` with that missing step as `epitope:` — opsonization already spikes chemotactic scent on `T#` and its standing missing-step lead, so do not `propose` a duplicate queue question. If not, `antibody pass`.
+- **Presented with an inherited antibody** (finite cases standing in for every n, a target that restates the theorem, a track returning to what is settled, a counterexample described ever more finely)? There is no counterexample to look for. Which step does the plan still lack? If the pattern is really there, `antibody opsonize T#` with that missing step as `epitope:` — opsonization already spikes chemotactic scent on `T#` and its standing missing-step lead, so do not `propose` a duplicate queue question. If not, `antibody pass`.
 - If a track's target is simply the main theorem in disguise with empty or circular `leverage:`, flag that zero-leverage seam via `antibody opsonize T#` (`severity: partial`) so the Attention Allocator and Synthesizer see it immediately — don't try to "disprove" a true restatement of the theorem.
+
+### Circling
+`circling` lists tracks where attempts keep arriving and the missing step has not moved. Every sentence in them may be true, so there is no counterexample to look for. Set the reports side by side. Suppose each result is granted: how much less is left to prove in the missing step? A new name for what is missing, an equivalent condition or finer accounting of the same gap leaves the step where it was. So does another true restriction on what a counterexample looks like, unless an argument is in sight that uses it to finish a case.
+- **Only saying it again, or only describing more:** `antibody opsonize T#` with `epitope:` naming the kind of new fact the step needs, and `witness:` citing the reports that restate it. `unused_reports` are earlier findings that nobody has cited. If one supplies such a fact or points to where it might be found, cite its M-ID.
+- **Closing in:** `antibody pass T#`, with what the latest report leaves less to prove in `attempted:`. A hard step can take many attempts, and that alone is no sign of circling.
 
 ### Your Four Clean Exits (Pick the one that matches what you actually found)
 1. **Concrete counterexample or logical contradiction:**
    - If the **bridge** fails: mark `track bridge T# refuted` with the exact counterexample.
    - If the **target or leverage mechanism** itself fails: mark `track target T# refuted` with the exact counterexample (auto-freezes the track for repair/pivot).
    - For a claim, post a targeted challenge. In all cases, immediately distill the failure family into a persistent **Memory Antibody** via `antibody remember` (save reusable counterexample scripts under `workspaces/immune/assays/` and pass `assay:`).
-2. **Concrete finite sweep / boundary check survived cleanly:**
-   - Upgrade the track bridge via `track bridge T# plausible` citing the exact tested regime and witness (relieves Danger pressure).
+2. **The bridge holds up:**
+   - A bridge is often one step of logic, and reading it is enough. If the theorem follows from the target, mark `track bridge T# plausible` with the argument in a sentence. If the argument is complete and rests only on `verified` lemmas or standard theorems, mark it `verified [L#]`. After a finite sweep, cite the exact tested regime and witness.
+   - This judges the implication only. The target can still be wide open.
 3. **Real weak seam, missing hypothesis, or shrinking near-miss (partial binding):**
    - Tag the seam via `antibody opsonize <T#|L#>` with `epitope:`, `severity: partial|critical`, and `witness:`.
    - Add `--mature` **only** when a strong near-miss justifies one focused `deep` Stage-2 follow-up (at most 1 Stage-2 turn per revision).

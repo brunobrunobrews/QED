@@ -337,7 +337,7 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
             *cmd.parse("antibody remember\nepitope: Adjacent 3-faces break discharging sum\nkeywords: discharging, 3-face\nsource: T0\nwitness: G12 gives 11.4 < 12"),
             "ab1",
         )
-        self.assertEqual(ab["id"], "A4")     # A1 to A3 are inherited
+        self.assertEqual(ab["id"], "A5")     # A1 to A4 are inherited
         p1, _ = await actions.execute(
             self.out, cfg_imm, orch_row,
             *cmd.parse(f"antibody present {t1['id']} A4\nwhy: Same dual-graph obstruction"),

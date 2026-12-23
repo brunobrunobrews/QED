@@ -1008,7 +1008,7 @@
 
 <h2 id="hybrid-chemotaxis"><span class="sec-num">1.3</span>Chemotaxis, Standing Terrain &amp; Receptor Habituation</h2>
 <p>Rather than treating the theorem and track frontiers as disposable queue tickets that expire after two attempts, Hybrid mode models them as <b>permanent terrain gradients</b> in <code>code/hybrid/initiative.py</code>. Each offer first picks a track by weight, then up to four of its leads by continuous pheromone, crowding, and receptor habituation, so a long backlog cannot drown the other tracks.</p>
-<p>A step lead carries its track's plan and the last five reports on it, so whoever works on it next starts where the last report stopped. Usually that is the same Explorer. A track without a plan asks for one first. Two calls that leave no report let a standing lead rest for 30 minutes. The Allocator can still assign a step directly with <code>--missing-step</code>, which counts as an attempt like any other.</p>
+<p>A step lead carries its track's plan and the last five reports on it, so whoever works on it next starts where the last report stopped. Usually that is the same Explorer. A track without a plan asks for one first. Two calls that leave no report let a standing lead rest for 30 minutes. The Allocator can still assign a step directly with <code>--missing-step</code> or ask a colleague about the track. Both count as attempts like any other.</p>
 
 <div class="plate">
   <div class="plate-head">
@@ -1195,11 +1195,12 @@
     <!-- Branch A: Innate Immunity (Top Left) -->
     <rect x="24" y="28" width="290" height="148" rx="12" fill="#fffdf7" stroke="#a86c12" stroke-width="1.8"/>
     <text class="zt" x="40" y="50" style="fill:#a86c12">BRANCH A · INNATE IMMUNITY</text>
-    <text class="lbl serif" x="40" y="72">3 Germline Patterns (INHERITED)</text>
+    <text class="lbl serif" x="40" y="72">4 Germline Patterns (INHERITED)</text>
     <text class="sm" x="40" y="92">• Finite cases standing in for every n</text>
     <text class="sm" x="40" y="109">• Target restates the theorem (0 leverage)</text>
     <text class="sm" x="40" y="126">• Track looping on settled work</text>
-    <text class="mono" x="40" y="156" style="fill:#a86c12">Zero keywords · APC-bound only</text>
+    <text class="sm" x="40" y="143">• Describing a counterexample ever more finely</text>
+    <text class="mono" x="40" y="165" style="fill:#a86c12">Zero keywords · APC-bound only</text>
 
     <!-- Branch B: Danger Sensing DAMPs (Bottom Left) -->
     <rect x="24" y="196" width="290" height="164" rx="12" fill="#fffdf7" stroke="#b23244" stroke-width="1.8"/>
@@ -1208,7 +1209,7 @@
     <text class="sm" x="40" y="260">• Measures turns since frontier_moved_at</text>
     <text class="sm" x="40" y="277">• 1st failed step attempt = healthy (0)</text>
     <text class="sm" x="40" y="294">• &gt;3 lemmas on a static plan = drift</text>
-    <text class="sm" x="40" y="311">• Attacks bridge AND target/leverage</text>
+    <text class="sm" x="40" y="311">• 3 more attempts, same step = circling</text>
     <text class="mono" x="40" y="340" style="fill:#b23244">Immune privilege for fresh probes</text>
 
     <!-- Arrows into Central @immune Macrophage -->
@@ -1254,11 +1255,11 @@
     <!-- Exit 3: Conditional Anergy -->
     <rect x="642" y="266" width="310" height="94" rx="12" fill="#fffdf7" stroke="#186f73" stroke-width="2"/>
     <text class="zt" x="658" y="288" style="fill:#186f73">EXIT 3 · APOPTOSIS &amp; ANERGY</text>
-    <text class="lbl serif" x="658" y="309">Clean Exit (PASS Receipt)</text>
-    <text class="sm" x="658" y="328">Sleeps until revision mutates or APC reopens</text>
-    <text class="mono" x="658" y="346" style="fill:#186f73">antibody pass T# (attempted / reopen_if)</text>
+    <text class="lbl serif" x="658" y="309">Bridge Holds, or PASS Receipt</text>
+    <text class="sm" x="658" y="328">Sleeps until mutation, APC or circling</text>
+    <text class="mono" x="658" y="346" style="fill:#186f73">track bridge T# plausible · antibody pass T#</text>
   </svg>
-  <div class="cap"><strong>Figure 1.4 · Innate + Adaptive Immune Architecture.</strong> Since the last plan, bridge or target change, a stall is each side investigation without a verified lemma, each failed step attempt after the first, and each fruitful investigation after the third. Quota-leak guards are built into the physiology: Stage-2 maturation is capped at 1 per revision, APC anergy reopening is capped at 1 per revision, refutation harvesting piggybacks on existing wakes at zero extra turns, and <code>@immune</code> never mints duplicate queue questions on inherited patterns — pure opsonization already spikes chemotactic pull on <code>step/T#</code>.</div>
+  <div class="cap"><strong>Figure 1.4 · Innate + Adaptive Immune Architecture.</strong> Since the last plan, bridge or target change, a stall is each side investigation without a verified lemma, each failed step attempt after the first, and each fruitful investigation after the third. A question the Orchestrator asks about a track counts as an attempt too. After a probe the score counts only newer work, and three more attempts on an unmoved step end dormancy, so Immune can judge whether the track is circling. A visit is answered by a verdict on its target. If it leaves none, or leaves the bridge untested, it is asked once more and its report is kept. The Synthesizer is shown any bridge nobody has judged. Quota-leak guards are built into the physiology: Stage-2 maturation is capped at 1 per revision, APC anergy reopening is capped at 1 per revision, refutation harvesting piggybacks on existing wakes at zero extra turns, and <code>@immune</code> never mints duplicate queue questions on inherited patterns — pure opsonization already spikes chemotactic pull on <code>step/T#</code>.</div>
 </div>
 
 <div class="callout crimson">
@@ -1737,7 +1738,7 @@
     <tr><td><b>Receptor Habituation</b></td><td>Physical tiredness on a stuck step: each failed attempt on the same unchanged step weakens its pull (<code>3 / (3 + attempts)</code>) while strengthening the pull to look for a new route. Moving to a genuinely new step (<code>--new-step</code>) resets tiredness to 0.</td></tr>
     <tr><td><b>Pólya Mutation Reflex (<code>mutate/T#</code>)</b></td><td>Named after George Pólya's <i>Inventor's Paradox</i> (a stronger theorem is often easier to prove by induction). After 3+ failed attempts on the same step, the organism invites an Explorer to propose a strictly stronger inductive statement instead of grinding local patches.</td></tr>
     <tr><td><b>Quorum-Sensing Throng</b></td><td>Automatic small-group flocking (up to 3 cells) on a genuinely hot problem or opsonized seam, bounded by <code>pheromone / (1 + k²)</code> so cold leads stay solo and hot leads never cause a stampede.</td></tr>
-    <tr><td><b>Adaptive Immune System (<code>@immune</code>)</b></td><td>An always-on falsification organ that challenges untested bridges and weak assumptions using Python/Monty, tags weak seams (<b>Opsonization <code>OP#</code></b>, raising scent by +1.8), distills reusable counterexample families (<b>Memory Antibodies <code>A#</code></b>), and goes dormant (<b>Conditional Anergy</b>) once a target survives probing.</td></tr>
+    <tr><td><b>Adaptive Immune System (<code>@immune</code>)</b></td><td>An always-on falsification organ that challenges untested bridges and weak assumptions using Python/Monty, tags weak seams (<b>Opsonization <code>OP#</code></b>, raising scent by +1.8), distills reusable counterexample families (<b>Memory Antibodies <code>A#</code></b>), and goes dormant (<b>Conditional Anergy</b>) once a target survives probing. It looks again when attempts keep arriving and the missing step has not moved.</td></tr>
     <tr><td><b>APC (Antigen Presentation)</b></td><td>When the Synthesizer or Allocator spots that a new track resembles an old failure family (<code>A#</code>) — or one of 3 built-in <b>Innate</b> failure patterns — it binds them via <code>antibody present</code> so <code>@immune</code> wakes early.</td></tr>
     <tr><td><b>Living Petri Dish (<code>P1</code>, <code>P2</code>…)</b></td><td>A shared folder of executable Python counterexamples harvested automatically from refuted claims and immune assays. New conjectures with a <code>test_claim(specimen)</code> check are screened against every specimen without model calls.</td></tr>
     <tr><td><b><i>D × C</i> Homeostasis</b></td><td>The demand-driven wake rule for the Synthesizer: it wakes to refresh <code>STATE.md</code> only when unabsorbed mathematical change (<b>Divergence <i>D</i></b>) times how many live cells have read stale state (<b>Consumption <i>C</i></b>) crosses threshold — sleeping at 0 tokens when quiet.</td></tr>
@@ -2070,7 +2071,7 @@
     },
     5: {
       title: 'Organ 5 · Adaptive Immune System (@immune Macrophage)',
-      body: 'Intrinsic, non-toggleable organ with its own Python/Monty scratch workspace (no web search). Combines 3 germline Innate antibodies with Acquired Memory Antibodies (A#). Respects Self-Tolerance, attacks both bridges and target/leverage mechanisms, opsonizes weak seams (OP#, +1.8 scent), and exits cleanly via conditional anergy.',
+      body: 'Intrinsic, non-toggleable organ with its own Python/Monty scratch workspace (no web search). Combines 4 germline Innate antibodies with Acquired Memory Antibodies (A#). Respects Self-Tolerance, attacks both bridges and target/leverage mechanisms, opsonizes weak seams (OP#, +1.8 scent), and exits cleanly via conditional anergy.',
       pill: 'Intrinsic Organ · Innate + Memory A#'
     }
   };

@@ -546,7 +546,7 @@ def visits(jobs,address,q,since=0.0):
     def took(j):
         return (any(x["key"]==q["key"] and disposition(j,x) in ("open","resolved","pass") for x in j["data"].get("sample") or ())
                 or bool(q.get("standing") and not q.get("mutate") and q.get("track") in track_store.step_tracks(j)))
-    return sorted((j for j in jobs if j["kind"]=="investigation" and j.get("target")==address and j["state"]=="done"
+    return sorted((j for j in jobs if j["kind"] in ("investigation","turn") and j.get("target")==address and j["state"]=="done"
                    and (j.get("finished") or 0)>since and (j.get("declined") or j.get("report_ref")) and took(j)),
                   key=lambda j:j["finished"],reverse=True)
 

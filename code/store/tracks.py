@@ -642,12 +642,22 @@ def frontier_moved_at(track: dict) -> float:
     )
 
 
+def untested_bridges(out) -> list[dict]:
+    """Working tracks that state a bridge nobody has judged. A track without one has nothing to judge yet."""
+    return [dict(track=t["id"], target=t["target"], bridge=t["bridge"]) for t in all_tracks(out)
+            if t.get("phase") in ("probe", "deepen") and norm(t.get("bridge")) and t.get("bridge_status", "untested") == "untested"]
+
+
 def step_tracks(job) -> set[str]:
-    """Tracks whose standing missing step (or --missing-step lead) this investigation took up."""
+    """Tracks whose missing step this job took up: a standing lead, --missing-step, or a question from the Orchestrator.
+
+    An attempt tires a step whoever assigned it. Otherwise assigned work could circle a step unnoticed.
+    """
     data = job.get("data") or {}
     found = {x["track"] for x in data.get("sample") or () if x.get("standing") and x.get("track") and not x.get("mutate")
              and disposition(job, x) in ("open", "resolved")}
-    if data.get("missing-step") and data.get("track") and disposition(job, dict(key="")) in ("open", "resolved"):
+    assigned = data.get("missing-step") or job.get("kind") == "turn" and job.get("actor") == "strategist"
+    if assigned and data.get("track") and disposition(job, dict(key="")) in ("open", "resolved"):
         found.add(data["track"])
     return found
 
@@ -871,7 +881,7 @@ def render_markdown(out, cfg=None, jobs=None, questions=None) -> str:
             badge = f" [{' · '.join(flags)}]" if flags else ""
             refs = f" ({', '.join(v['bridge_refs'])})" if v.get("bridge_refs") else ""
             lines.append(
-                f"- **{v['id']} · {v['title']}** — phase: `{v['phase']}` · bridge: `{v['bridge_status']}`{refs} · "
+                f"- **{v['id']} · {v['title']}** — phase: `{v['phase']}` · bridge: `{v['bridge_status'] if norm(v.get('bridge')) else 'none yet'}`{refs} · "
                 f"open Qs: {v['open_questions']}{badge}"
             )
             lines.append(f"  - Target: {v['target']}")

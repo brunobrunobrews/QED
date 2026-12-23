@@ -134,6 +134,7 @@ def lost(message):
         r"(?:no|unknown|invalid|missing|expired|cannot find|could not find|failed to (?:load|resume)) "
         r"(?:saved |matching |a )?(?:conversation|thread|session|rollout)\b|"
         r"(?:conversation|thread|session|rollout)\b[^\n]{0,120}(?:not found|does not exist|expired|unavailable)|"
+        r"cannot change this thread's model provider|"
         r"context_length_exceeded|context window (?:is )?full|exceeds the context window",
         message, re.I))
 

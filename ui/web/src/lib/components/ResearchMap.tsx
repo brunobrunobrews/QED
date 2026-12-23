@@ -964,7 +964,7 @@ export function ResearchMap({ project }: { project: any }) {
                                     : t.phase}
                                 </span>
                                 <span className={`rm-pill ${bridgeStatusClass(t.bridge_status)}`}>
-                                  bridge: {t.bridge_status}
+                                  bridge: {t.bridge?.trim() ? t.bridge_status : 'none yet'}
                                 </span>
                                 {!t.leverage?.trim() && (
                                   <span className="rm-pill warn" title="No leverage stated — check whether Target is just the main theorem in disguise">

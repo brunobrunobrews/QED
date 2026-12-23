@@ -124,7 +124,8 @@ class OrganismUpgradesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view["used_total"], 1)
         scan = immune_store.danger_scan(self.out)
         self.assertGreaterEqual(scan["assessments"][0]["breakdown"]["turns_on"], 1)
-        self.assertGreaterEqual(scan["assessments"][0]["breakdown"]["stalled_turns"], 1)
+        # What the Orchestrator asked is an attempt at the step, and a first attempt is healthy.
+        self.assertEqual((view["step"]["attempts"], scan["assessments"][0]["breakdown"]["stalled_turns"]), (1, 0))
 
     async def test_synaptic_summation_coalesces_sibling_ask_answers(self):
         # Strategist sends 2 sibling asks in the same sitting execution Iaaa...

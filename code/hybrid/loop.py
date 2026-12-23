@@ -41,6 +41,7 @@ from shared import research_projects as projects
 from shared import roles
 from shared import safe_stop
 from shared import settings
+from store import immune
 from store import jobs as db
 from shared import strategist_panel
 from shared import subprojects as sp
@@ -162,6 +163,19 @@ def validate_turn_output(raw_text: str, plain: str, blocks: list, row: dict) -> 
     if _RAW_ERROR_PREFIX.match(text) and len(text.splitlines()) <= 6:
         return "Raw error string returned instead of a research reply: " + text[:180]
     return ""
+
+
+# Commands that only file something. Their refusal is told next time, so it never holds back a finished report.
+FILING = commands.RECORD | {"track", "disposition", "antibody", "connect", "thread", "invite", "post", "listen", "unlisten"}
+
+
+def refusal_needs_reply(row, curator, plain, block) -> bool:
+    """Whether a refused command needs an answer now, before the turn's report can be published."""
+    verb = block.split(None, 1)[0]
+    if curator:
+        # A second reply would replace the Synthesizer's brief.
+        return not plain.strip() and verb not in ("disposition", "track", "antibody", "verify", "connect")
+    return row["role"] == "strategist" or bool(row.get("watch")) or not plain.strip() or verb not in FILING
 
 
 def retry_or_pause(out, cfg, row) -> None:
@@ -343,8 +357,7 @@ async def turn(out, cfg, tracker, row):
                 value, again = await actions.execute(out, cfg, row, verb, parsed, rid)
                 record = dict(result=value, follow=again, action=verb)
             except (ValueError, TypeError, IndexError) as e:
-                # A second reply would replace the Synthesizer's brief. It hears of refusals next time.
-                record = dict(error=str(e), follow=not (curator and block.split(None, 1)[0] in ("disposition", "track", "antibody", "verify", "connect")))
+                record = dict(error=str(e), command=block.splitlines()[0][:200], follow=refusal_needs_reply(row, curator, plain, block))
             flow_events.command(out, row["target"], block, "failed" if "error" in record else "processed")
             record["continuation"] = {
                 k: row[k] for k in ("wait", "match", "connections", "pending", "pause", "end", "continuation", "yield") if k in row
@@ -365,6 +378,7 @@ async def turn(out, cfg, tracker, row):
     if row.get("pending") or row.get("wait"):
         row["state"] = "waiting"
         return
+    invalid_reason = ""
     if not row.get("pause"):
         invalid_reason = validate_turn_output(cached["text"], plain, blocks, row)
         if invalid_reason:
@@ -384,6 +398,16 @@ async def turn(out, cfg, tracker, row):
         if progress_only and sent and all(m["context"].get("progress") for m in sent):
             responses.append(dict(awaiting="A final answer, clarification or decline is still due."))
             follow = True
+    if row.get("watch") == "immune":
+        if row.get("held_report"):
+            # The visit's report stands. What it added after being reminded follows it.
+            plain = "\n\n".join(x for x in (row["held_report"], plain) if x.strip() and x.strip() != "PASS")
+            row["result"] = plain or "PASS"
+        elif not follow and not row.get("pause") and (left := immune.unjudged(out, row)):
+            row["held_report"] = plain or "PASS"
+            responses.append(dict(awaiting="Your report is kept. This visit has not yet judged " + "; ".join(left)
+                                  + ". Record what you found with the exit that fits. Do not repeat the report."))
+            follow = True
     if any(r.get("active") and r["execution"] == row["id"] for r in db.rows(out, "human_waits")):
         follow = True
     if row.get("yield") == "park":
@@ -398,10 +422,14 @@ async def turn(out, cfg, tracker, row):
         if any("error" in r for r in responses):
             row["errors"] = row.get("errors", 0) + 1
             limit = circuit_breaker_limit(cfg) or DEFAULT_CIRCUIT_BREAKER_FAILURES
-            if row["errors"] >= limit:
+            if row["errors"] >= limit and plain and not invalid_reason and row["role"] != "strategist":
+                follow = False  # The report stands without the command that kept failing.
+            elif row["errors"] >= limit:
                 row.update(state="failed", result="Repeated unreadable or empty turn. " + str(responses[-1]))
                 retry_or_pause(out, cfg, row)
-        return
+        if follow:
+            return
+        row.pop("answers", None)
     if data.get("sample") and plain and plain.split(maxsplit=1)[0].rstrip(".:") == "PASS":
         actions.page(out, row, dict(report=plain), source)
         row.update(state="done", declined=True)
@@ -423,7 +451,7 @@ async def turn(out, cfg, tracker, row):
                 if m["from"] == row["target"] and m.get("reply_to") == i and not m["context"].get("progress")
             ]
             if not replies:
-                board.post(
+                replies = [board.post(
                     out,
                     row["target"],
                     plain,
@@ -432,7 +460,9 @@ async def turn(out, cfg, tracker, row):
                     reply_to=i,
                     parse_mentions=False,
                     context=dict(chair_dispatch=source),
-                )
+                )]
+            if data.get("track") and replies[-1]:
+                row["report_ref"] = "M" + str(replies[-1]["id"])
         else:
             posted = db.post(
                 out,

@@ -960,7 +960,7 @@ export function OrganismCanvas({
                 {selectedTrack.leverage || <em style={{ color: 'var(--warn)' }}>Unspecified — verify target isn&apos;t the theorem in disguise</em>}
               </div>
               <div>
-                <strong>Bridge ({selectedTrack.bridge_status}):</strong> {selectedTrack.bridge}
+                <strong>Bridge ({selectedTrack.bridge?.trim() ? selectedTrack.bridge_status : 'none yet'}):</strong> {selectedTrack.bridge}
               </div>
               {selectedAssess && (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', flexWrap: 'wrap', marginTop: '0.12rem' }}>

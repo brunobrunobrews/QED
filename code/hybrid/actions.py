@@ -157,8 +157,10 @@ def conversation(out,cfg,row,verb,d,source):
         if verb=="invite" and len(args)==1 and args[0].startswith("family/") and text:
             args=[network.recall(out,args[0][7:])]
         to = targets(out,cfg,args)
-    if not text or (verb not in ("post","thread","reply") and not to):
-        raise ValueError("Supply an address and a message body.")
+    if not text:
+        raise ValueError("Write the message on the lines below the command.")
+    if verb not in ("post","thread","reply") and not to:
+        raise ValueError("Supply an address.")
     request = verb in ("ask","invite") or (verb=="thread" and not reply and bool(to))
     if request:
         from shared import provider_sessions
@@ -345,7 +347,10 @@ def _execute_track(out, cfg, row, d, source):
         if len(args) != 3:
             raise ValueError("Use track assign Q5 T1 (or track assign Q5 none).")
         from hybrid import initiative
-        return initiative.assign_track(out, actor, role, args[1], args[2])
+        question, track = args[1:]
+        if re.fullmatch(r"T[1-9]\d*", question, re.I) and not re.fullmatch(r"T[1-9]\d*", track, re.I):
+            question, track = track, question  # Either order says the same thing.
+        return initiative.assign_track(out, actor, role, question, track)
     raise ValueError("Unknown track subcommand. Use open, plan, bridge, target, verdict, or assign.")
 
 

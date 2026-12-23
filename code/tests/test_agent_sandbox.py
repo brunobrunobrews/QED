@@ -26,6 +26,21 @@ class AgentSandboxTests(unittest.TestCase):
             self.assertNotIn("bypassPermissions", cmd)
             self.assertEqual(cmd[cmd.index("--tools") + 1], allowed)
 
+    def test_no_cli_cuts_off_a_long_silent_thought(self):
+        from kernel.providers import claude
+        from shared import provider_sessions
+        for session in ("", "previous"):
+            text = " ".join(runner.codex_command("prompt", {}, ".", session))
+            self.assertIn('model_provider="qed-openai"', text)
+            self.assertIn("stream_idle_timeout_ms=2147483647", text)
+        with patch.dict("os.environ", {"API_TIMEOUT_MS": "5"}):
+            env = claude.claude_environment({})
+        self.assertEqual((env["CLAUDE_ENABLE_STREAM_WATCHDOG"], env["CLAUDE_ENABLE_BYTE_WATCHDOG"], env["API_FORCE_IDLE_TIMEOUT"]),
+                         ("0", "0", "0"))
+        self.assertEqual(env["API_TIMEOUT_MS"], "5")        # the user's own choice stands
+        # A conversation from before this change cannot switch provider, so its turn starts afresh from saved work.
+        self.assertTrue(provider_sessions.lost("Cannot change this thread's model provider from `openai` to `qed-openai` on resume."))
+
     @patch.object(runner, "_run_gemini_process")
     @patch.object(runner, "_spawn_cli")
     def test_google_clients(self, spawn, run):

@@ -107,6 +107,14 @@ def make_claude_options(claude_cfg: dict, working_dir: str | None = None) -> dic
     return options
 
 
+# Claude Code also takes silence for a dead connection after five minutes, and allows ten for a first answer.
+# QED's call_timeout_seconds is the only limit a long thought should meet. A value the user set is kept.
+PATIENCE = {
+    "CLAUDE_ENABLE_STREAM_WATCHDOG": "0", "CLAUDE_ENABLE_BYTE_WATCHDOG": "0", "CLAUDE_ENABLE_BYTE_WATCHDOG_BEDROCK": "0",
+    "API_FORCE_IDLE_TIMEOUT": "0", "API_TIMEOUT_MS": "2147483647", "CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS": "2147483647",
+}
+
+
 def claude_environment(options: dict) -> dict:
     """Isolate the selected Claude provider before invoking the CLI."""
     extra_env = options.get("env", {})
@@ -116,7 +124,7 @@ def claude_environment(options: dict) -> dict:
         "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
         "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "AWS_PROFILE", "ANTHROPIC_MODEL",
     }
-    env = {k: v for k, v in os.environ.items() if k not in provider_vars}
+    env = {**PATIENCE, **{k: v for k, v in os.environ.items() if k not in provider_vars}}
     env.update(extra_env)
     if options.get("reasoning_effort"):
         env["CLAUDE_CODE_EFFORT_LEVEL"] = options["reasoning_effort"]

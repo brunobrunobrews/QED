@@ -112,3 +112,35 @@ graphs with exactly seven inner vertices.
 - Two verified lemmas that contradict each other mislead whoever reads the record. The
   Synthesizer, which reads all of it, can send both back to the Referees
   (`verify L5 --against L9`) without holding up its brief.
+
+## Amendment, 23 December 2026: circling
+
+In a later Grötzsch run a track restated its own funding gap for an hour. Every sentence was
+true. The Orchestrator had assigned most of that work, so the step still read "no attempts":
+nobody tired, no stronger statement was invited, and Immune lay dormant beside a score that
+only climbed.
+
+- An attempt counts whoever assigned it. A question the Orchestrator asks about a track tires
+  its missing step like a lead someone picked up. An investigation it starts still says so with
+  `--missing-step`.
+- Circling is Immune's to judge. When three attempts have finished since it last looked and
+  the step has not moved, dormancy ends. It asks what each one ruled out. If they only say the
+  gap again, it names the kind of new fact the step needs and tags the track with it. The
+  Synthesizer writes that into the plan.
+- A new true restriction on what a counterexample looks like is not progress by itself. That
+  pattern is now a fourth inherited antibody, and Immune asks how much less is left to prove.
+- A hard step can take many attempts. Immune can answer that a track is closing in, and the
+  count starts again. This replaces "reaching a number wakes nobody" for Immune only.
+- A probe answers for the work before it. While a target is dormant, its danger counts only
+  what has started since.
+- Bridges get judged. In that run nobody ever judged one: Immune's assignment said that no
+  command was needed, its only exit for a sound bridge asked for a finite sweep, and a visit
+  without a verdict still counted as a probe. Now a verdict is what answers the visit, reading
+  one step of logic is enough, and a visit that leaves a target unjudged is asked about it
+  once, with its report kept. The Synthesizer also sees `untested_bridges` whenever it reads.
+  A track that states no bridge yet shows "none yet".
+- A refused filing command never holds back or loses a finished report. The author hears of it
+  next time.
+- Silence is not a dead call. Codex and Claude Code took five silent minutes for a lost
+  connection and threw the thought away, so longer thoughts never finished. QED lifts those
+  limits. `call_timeout_seconds` is the one that remains.

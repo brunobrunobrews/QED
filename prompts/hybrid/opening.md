@@ -14,13 +14,13 @@ Which chain of claims would prove the whole theorem, by a route no open track al
 <<track>> (<<title>>) has no proof plan yet: which chain of claims leads from its target to the theorem, and which one is missing first?
 
 ## [mutate]
-Pólya mutation for <<track>> (<<title>>): <<attempts>> attempts have stalled on the same step — which strictly stronger inductive statement (or potential/precoloring invariant) absorbs the known obstructions and implies the main theorem?
+Pólya mutation for <<track>> (<<title>>): <<attempts>> attempts have stalled on the same step — which strictly stronger inductive statement absorbs the known obstructions and implies the main theorem?
 
 ## [mutate-guide]
 Repeated attempts on this track's missing step have stalled without moving the frontier — a classic signal of Pólya's Inventor's Paradox (bare induction is too weak to close).
 Do **not** grind another local patch on the current gap. Instead:
 1. Inspect the known obstructions (`missing_step` / `petri_specimens` / `antibodies`).
-2. Invent a **strictly stronger inductive statement** $P^+ \implies \text{Main Theorem}$ — for example: precoloring a boundary face/cycle, introducing a linear potential/charge function, relaxing a hypothesis to allow $k$ controlled exceptions, or switching the induction parameter so the induction hypothesis actually carries across reductions.
+2. Invent a **strictly stronger inductive statement** $P^+ \implies \text{Main Theorem}$ — for example: proving more than the theorem asks so that each step hands more to the next, relaxing a hypothesis to allow $k$ controlled exceptions, or switching the induction parameter so the induction hypothesis actually carries across reductions.
 3. Test $P^+$ against small counterexamples and `petri` specimens in Python before committing. If $P^+$ survives, open it with `track open --exploratory` (stating the exact invariant in `target:` and `leverage:`), or update the plan via `track plan T# --new-step`.
 
 ## [missing-step]

@@ -249,19 +249,21 @@ INHERITED = (
      "The bridge is easy because the target carries the whole difficulty. The missing part is a mechanism that makes the target easier."),
     ("Work on a track keeps returning to what is already settled",
      "Each new result repeats a verified lemma under other wording. The missing part is the first unproved step of the plan."),
+    ("Each result says more about what a counterexample looks like, and none brings a contradiction closer",
+     "Every restriction is new and true, and the list of them can grow without end. The missing part is an argument that turns "
+     "restrictions already proved into a contradiction, or a reason to expect that a particular next one would complete it."),
 )
 
 
 def inherit(out) -> None:
-    """Give a project its inherited antibodies once, after any it already has."""
+    """Give a project each inherited antibody once, after any it already has."""
     base = _base(out)
     with db.lock(base):
         existing = all_antibodies(base)
-        if any(a.get("author") == "inherited" for a in existing):
-            return
+        known = {a.get("epitope") for a in existing if a.get("author") == "inherited"}
         last = max((int(a["id"][1:]) for a in existing if _ANTIBODY_RE.fullmatch(str(a.get("id") or ""))), default=0)
         now = time.time()
-        for n, (epitope, witness) in enumerate(INHERITED, last + 1):
+        for n, (epitope, witness) in enumerate((x for x in INHERITED if x[0] not in known), last + 1):
             db.write(base, f"antibodies/A{n}", dict(id=f"A{n}", epitope=epitope, keywords=[], source_ref="", witness=witness,
                                                     assay_path="", author="inherited", hits=0, created=now, updated=now))
 
@@ -450,6 +452,28 @@ def mark_wake_issued(out, target_revs: list[tuple[str, str, int]]) -> None:
         _save_state(base, state)
 
 
+def unjudged(out, row: dict) -> list[str]:
+    """Targets this visit has left no verdict on, and bridges still untested after it."""
+    since = float(row.get("started") or row.get("created") or 0)
+    targets = [t["target"] for e in (row.get("data") or {}).get("evidence") or () if isinstance(e, dict)
+               for t in e.get("targets") or () if isinstance(t, dict) and t.get("target")]
+    state = _load_state(_base(out))
+    untested = {t["track"] for t in track_store.untested_bridges(out)}
+    tagged = {op["target"] for op in state["opsonizations"] if float(op.get("ts") or 0) >= since}
+    left = []
+    for key in dict.fromkeys(targets):
+        if key in tagged:
+            continue
+        passed = float(((state["targets"].get(key) or {}).get("pass_receipt") or {}).get("ts") or 0) >= since
+        track = track_store.get(out, key) if key.startswith("T") else {}
+        ruled = any(h.get("actor") == "immune" and float(h.get("ts") or 0) >= since for h in (track or {}).get("history") or ())
+        if key in untested:
+            left.append(f"{key}: its bridge is still untested")
+        elif not passed and not ruled and (track or {}).get("phase") != "retired":
+            left.append(f"{key}: no verdict recorded")
+    return left
+
+
 def mark_auto_apoptosis(out, batch_targets: list[dict]) -> None:
     """Quota-leak guard #2: any target probed by @immune that did NOT explicitly request
     Stage-2 affinity maturation is automatically stamped anergic on its current revision."""
@@ -561,6 +585,8 @@ def danger_scan(
         *,
         attack_surface: str = "",
         verified_bridge: bool = False,
+        work: list[dict] = (),
+        attempts: list[dict] = (),
     ):
         key = obj["id"]
         rev = target_revision(kind, obj)
@@ -586,6 +612,16 @@ def danger_scan(
                 danger = round(phase_mult * (1.0 * (turns_on + apc_boost) + 1.5 * q_deps + 2.5 * stalled), 2)
         else:
             danger = round(phase_mult * (1.0 * turns_on + 1.5 * q_deps + 2.0 * child_claims + 2.5 * stalled), 2)
+        if anergic:
+            # The probe answered for the work before it. Only what has started since still counts.
+            probed = float(rec.get("last_probed") or 0)
+            danger = round(phase_mult * sum(float(j.get("created") or 0) > probed for j in work), 2)
+        # Dormancy ends when attempts keep coming and the step stays put. Looking at them starts the count again.
+        since_probe = [j for j in attempts if float(j.get("finished") or 0) > float(rec.get("last_probed") or 0)]
+        circling = {}
+        if len(since_probe) >= track_store.STEP_HALF:
+            circling = dict(attempts=len(since_probe), since=int(float(rec.get("last_probed") or 0)),
+                            work=[j["id"] for j in since_probe][-5:])
         ops = [op for op in state["opsonizations"] if op.get("active", True) and op.get("target") == key]
 
         next_stage = 0
@@ -597,6 +633,8 @@ def danger_scan(
             next_stage = 1
         elif not anergic and stage == 1 and presentations and danger >= threshold:
             # APC reopen (already capped by MAX_APC_REOPENS_PER_REVISION)
+            next_stage = 1
+        elif circling:
             next_stage = 1
 
         assessments.append(
@@ -610,7 +648,9 @@ def danger_scan(
                 threshold=threshold,
                 stage=stage,
                 next_stage=next_stage,
-                generation=(rec.get("apc_reopens", 0), rec.get("manual_requests", 0)),
+                generation=(rec.get("apc_reopens", 0), rec.get("manual_requests", 0),
+                            *([circling["since"]] if circling else [])),
+                circling=circling,
                 anergic=anergic,
                 mature_requested=mature_req,
                 manual_probe=manual,
@@ -691,6 +731,8 @@ def danger_scan(
             0,
             attack_surface="target_mechanism" if verified_bridge else "bridge_and_target",
             verified_bridge=verified_bridge,
+            work=all_on_track,
+            attempts=sorted((j for j in done if tid in track_store.step_tracks(j)), key=lambda j: j["finished"]),
         )
 
     # 2. Eligible Bank Claims (proposed/provisional, or verified neo-antigens only)
@@ -713,7 +755,7 @@ def danger_scan(
         child_claims = sum(1 for other in all_claims if other.get("id") != cid and cid in (other.get("depends") or ()))
         phase_mult = 2.0 if cid in neo else 1.0
         blob = f"{c.get('statement', '')} {c.get('conditions', '')}"
-        _assess("claim", c, blob, phase_mult, len(turns), 0, len(q_on), child_claims)
+        _assess("claim", c, blob, phase_mult, len(turns), 0, len(q_on), child_claims, work=turns)
 
     assessments.sort(key=lambda a: (not a["wake_ready"], -a["danger"], a["target"]))
     wake_candidates = [a for a in assessments if a["wake_ready"]]

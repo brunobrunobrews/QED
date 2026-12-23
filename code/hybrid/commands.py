@@ -319,6 +319,30 @@ ANSWERS = "\n\n# What answers it and when to stop\n"
 INTERNAL = {"chair_dispatch", "line", "execution", "delivery", "message", "message_from", "events", "receipt"}
 
 
+def refusals(turn):
+    return [(e["command"] + ": " if e.get("command") else "") + e["error"] for e in turn.get("effects") or () if e.get("error")]
+
+
+UNUSED_REPORTS = 6
+
+
+def unused_reports(out, state_brief):
+    """Researchers' reports that the last synthesis could have used and nothing has cited, newest last."""
+    from shared import lemma_bank, provider_sessions
+    read = float(db.read(out, "account").get("created") or 0)
+    messages = board.read_all(out)
+    texts = [state_brief or "", json.dumps(lemma_bank.load(out), default=str)]
+    texts += [str(t.get("plan") or "") for t in track_store.all_tracks(out)]
+    cited = set(re.findall(r"\bM\d+\b", " ".join(texts)))
+    for m in messages:
+        cited |= set(re.findall(r"\bM\d+\b", m["text"])) - {"M" + str(m["id"])}
+        cited |= {str(r) for r in m.get("refs") or ()}
+    refs = {j["report_ref"]: float(j.get("finished") or 0) for j in db.rows(out) if j.get("report_ref") and not j.get("watch")}
+    return [dict(report="M" + str(m["id"]), author=m["from"], text=m["text"][:1200]) for m in messages
+            if "M" + str(m["id"]) in refs and "M" + str(m["id"]) not in cited
+            and refs["M" + str(m["id"])] <= read][-UNUSED_REPORTS:]
+
+
 def clean(value):
     if isinstance(value, dict):
         return {k: clean(v) for k, v in value.items() if k not in INTERNAL and v not in (None, "", [], {})}
@@ -353,9 +377,10 @@ def assemble(role, question, material, reference, private=False, asker=None, wat
     else:
         asked = f"{asker}: {question}\n\n" if asker and question else f"{question}\n\n" if question else ""
         answer = "return_orchestrator" if role == "orchestrator" else "return"
+        watched = "hybrid/watch#" + ("immune-visit" if role == "immune" else "return")
         result = (
             f"{QUESTION}{asked}## Standing questions\nYour standing question: {header}\n\n{sections(material)}{ANSWERS}"
-            + prompt_text.load("hybrid/watch#return" if watch else "hybrid/questions#" + answer)
+            + prompt_text.load(watched if watch else "hybrid/questions#" + answer)
         )
     return family_chair.without_meters(result + "\n\n# Reference\n" + reference)
 
@@ -532,6 +557,10 @@ def prompt(out, cfg, row):
     elif state_brief and role not in ("synthesizer", "teacher"):
         material["state_of_proof"] = state_brief
         question_queue.record_state_read(out, row["target"])
+    if not row.get("watch") and role != "strategist" and not row.get("conversation"):
+        before = [r for r in db.rows(out) if r.get("target") == row["target"] and r["id"] != row["id"] and r.get("conversation")]
+        if before and (missed := refusals(max(before, key=lambda r: r["created"])["conversation"][-1])):
+            material["refused_last_time"] = missed
     if inbox["mail"]:
         material["mail"] = dict(latest=inbox["mail"][-1]["id"], count=len(inbox["mail"]) + inbox["earlier"])
     human = next(
@@ -599,8 +628,6 @@ def prompt(out, cfg, row):
         reference.append(prompt_text.load("hybrid/opening#revisit"))
     if role in ("synthesizer", "teacher"):
         reference.append(prompt_text.load("hybrid/network#dispositions"))
-    if role == "immune":
-        reference.append(prompt_text.load("hybrid/immune"))
     if knowledge.independent(out):
         reference.append(prompt_text.load("hybrid/network#sealed"))
     if profile.get("available"):
@@ -651,6 +678,15 @@ def prompt(out, cfg, row):
             reference.append(prompt_text.load("hybrid/immune"))
             material["memory_antibodies"] = immune_store.all_antibodies(out)
             material["active_opsonizations"] = immune_store.all_opsonizations(out)
+            circling = {t["target"]: t["circling"] for e in data.get("evidence") or () if isinstance(e, dict)
+                        for t in e.get("targets") or () if t.get("circling")}
+            if circling:
+                work = {j["id"]: j for j in db.rows(out)}
+                material["circling"] = [dict(track=tid, attempts=c["attempts"],
+                                             reports=[dict(report=work[i].get("report_ref", ""), author=work[i]["target"],
+                                                           text=str(work[i].get("result"))[:4000]) for i in c["work"] if i in work])
+                                        for tid, c in circling.items()]
+                material["unused_reports"] = unused_reports(out, state_brief)
             material["tracks"] = track_store.views(out, cfg=cfg)
         else:
             section = "synthesizer" if watch_kind in ("synthesizer", "teacher", "connector", "cartographer", "extractor") else watch_kind
@@ -674,7 +710,9 @@ def prompt(out, cfg, row):
             earlier = [r for r in db.rows(out) if r.get("watch") == watch_kind and r["id"] != row["id"] and r.get("conversation")]
             if earlier:
                 last = max(earlier, key=lambda r: r["created"])["conversation"][-1]
-                material["refused_last_time"] = [e["error"] for e in last.get("effects", []) if e.get("error")]
+                material["refused_last_time"] = refusals(last)
+            if untested := track_store.untested_bridges(out):
+                material["untested_bridges"] = untested
             absorbed = db.read(out, "account")
             last_read = max(float(absorbed.get("created") or 0), float(absorbed.get("reviewed") or 0))
             attempts = [dict(report=j["report_ref"], tracks=sorted(track_store.step_tracks(j)), text=str(j.get("result"))[:4000])

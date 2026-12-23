@@ -76,6 +76,16 @@ def _codex_environment():
     return env
 
 
+# A model sends nothing while it thinks. Codex takes five silent minutes for a dead connection, discards the thought
+# and starts it again, so a longer thought never finishes. Its built-in provider cannot be changed, hence a copy with
+# the same login and requests. A connection that drops is still noticed at once, and call_timeout_seconds still applies.
+NO_LIMIT_MS = 2_147_483_647
+_PATIENT_PROVIDER = [
+    "-c", 'model_provider="qed-openai"',
+    "-c", 'model_providers.qed-openai={name="OpenAI",wire_api="responses",requires_openai_auth=true,'
+          f"supports_websockets=true,stream_idle_timeout_ms={NO_LIMIT_MS}}}"]
+
+
 def _codex_sandbox_config(config):
     head = ["-c", 'approval_policy="never"',
             "-c", "sandbox_workspace_write.network_access=false",
@@ -98,7 +108,7 @@ def codex_command(prompt: str, config: dict, working_dir: str, resume: str = "")
     head = [config.get("cli_path", "codex"), *([] if no_search else ["--search"]), "-m", config.get("model", DEFAULT_CODEX_MODEL),
             "-c", f'model_reasoning_effort="{codex_reasoning_effort(config)}"',
             "--sandbox", "read-only" if review else "workspace-write", "--ask-for-approval", "never",
-            *_codex_sandbox_config(config)]
+            *_codex_sandbox_config(config), *_PATIENT_PROVIDER]
     if no_search:
         head += ["-c", 'web_search="disabled"']
     if review:
