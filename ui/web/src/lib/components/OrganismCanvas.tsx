@@ -19,8 +19,6 @@ export interface OrganismTrack {
   kill_condition: string;
   kill_reason?: string;
   phase: string;
-  used_cycle: number;
-  budget: number;
   stall_count: number;
   open_questions: number;
 }

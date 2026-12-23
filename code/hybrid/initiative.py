@@ -12,7 +12,7 @@ from shared import family_chair
 from store import jobs as db
 from store import tracks as track_store
 from store.tracks import STEP_HALF, disposition
-from hybrid import events as network_events
+from hybrid import events as network_events, discovery
 from shared import prompt_text
 from shared import provider_sessions
 from shared import settings
@@ -45,14 +45,13 @@ def public_questions(messages):
     for m in messages:
         ctx=m["context"]
         if (m["to"] or m["id"] in closed or ctx.get("opening") or ctx.get("listener")
-                or ctx.get("derived") or ctx.get("wrap_up") or m["type"]=="event"):
+                or ctx.get("record")=="checkpoint" or ctx.get("derived") or ctx.get("wrap_up") or m["type"]=="event"):
             continue
         ref="M"+str(m["id"])
         if ctx.get("thread")=="discussion" or m["type"]=="question":
             yield ref,m["text"],editions.get(m["id"]),m
         elif ctx.get("research") or ctx.get("verb") in ("post","reply") or m["from"]=="human":
-            # Older runs contain plain-text next questions. The Extractor handles
-            # indirect questions in new reports during its ordinary reading.
+            # Older runs contain plain-text next questions.
             for line in m["text"].splitlines():
                 line=line.strip().strip("*").strip()
                 if "?" not in line or line.startswith(("#","{","[","`")):
@@ -99,7 +98,7 @@ def catalogue(out,messages):
         if not x or x.get("status") in ("withdrawn","resolved","closed","refuted","stale"):
             continue
         q=x.get("question")
-        if not q and x.get("actor")!="handoff" and isinstance(x.get("next"),str) and "?" in x["next"]:
+        if not q and not x.get("resume_when") and x.get("actor")!="handoff" and isinstance(x.get("next"),str) and "?" in x["next"]:
             q=x["next"]
         if not q:
             continue
@@ -108,13 +107,19 @@ def catalogue(out,messages):
         add(f.stem,q,x.get("address") or x.get("actor"),ref,db.key(x.get("revision"),x.get("evidence")),sources=sources,born=f.stat().st_mtime,
             prior_attempt=previous.get(db.key(norm(q))) if isinstance(q,str) else None,
             conditions=x.get("conditions"),evidence=x.get("evidence"),why=x.get("why"),interested_in=x.get("interested"))
-    # Shared dependencies from the Cartographer are sampling hints, never proof obligations.
+    # Shared dependencies from a current synthesis are sampling hints, never proof obligations.
+    from store import records as pins
+    live = None
     groups={}
     for f in sorted(root.glob("graph-*.json")) if result else ():
         if f.is_symlink():
             continue
         for edge in sp.read_object(f).get("edges") or []:
             if isinstance(edge,dict) and edge.get("relation")=="requires" and edge.get("to"):
+                if live is None:
+                    live = pins.graph_revisions(out)
+                if not pins.edge_current(edge, live):
+                    continue
                 for ref in re.findall(r"\b[ML]\d+\b",str(edge.get("from",""))):
                     groups[ref]=str(edge["to"])
     for item in result.values():
@@ -149,6 +154,10 @@ def catalogue(out,messages):
             status="reopened"
         q.update(status=status,reopened=status in ("open","reopened"),revision=db.key(q["base_revision"],event["id"],status),
                  disposition=dict(by=event["author"],reason=event["text"],refs=event["refs"]))
+    for offer in discovery.offers(out,messages,network_events.records(out)):
+        if not any(norm(existing["question"]) == norm(offer["question"]) and existing.get("status") in ("open","reopened","blocked")
+                   for existing in result.values()):
+            result[offer["key"]] = dict(offer,base_revision=offer["revision"])
     return list(result.values())
 
 
@@ -287,15 +296,19 @@ def _compute_pheromone(
     thread_ref = item.get("thread") or item.get("source") or ""
     thread_mid = int(thread_ref[1:]) if isinstance(thread_ref, str) and re.fullmatch(r"M\d+", thread_ref) else None
     qid = item.get("qid") or ""
+    stuck = {int(r[1:]) for r in item.get("reports") or ()}
     if messages:
         for m in messages:
             if m.get("type") == "event":
                 continue
             # Trouble attracts help. A message resting on a verified lemma reports an answer, unless that lemma falls.
-            if not verified.isdisjoint(_cited(m.get("text") or "")):
+            if m.get("id") not in stuck and not verified.isdisjoint(_cited(m.get("text") or "")):
                 continue
             linked = False
+            # A missing step has no thread of its own. The reports that left it open are its thread.
             if thread_mid is not None and (m.get("reply_to") == thread_mid or m.get("id") == thread_mid and m.get("to")):
+                linked = True
+            elif m.get("id") in stuck or m.get("reply_to") in stuck:
                 linked = True
             elif qid and qid in (m.get("text") or ""):
                 linked = True
@@ -364,12 +377,17 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,veri
     for x in pool:
         if x.get("status","open") not in ("open","reopened"):
             continue
+        # A connection buys one voluntary offer. Omitted choices stay available.
+        if x.get("connection") and any(
+                prior.get("connection") == x["connection"] and disposition(j, prior) != "unused"
+                for j in jobs if j["kind"] == "investigation" and j["state"] not in ("withdrawn","cancelled","failed")
+                for prior in j["data"].get("sample", [])):
+            continue
         if x["revision"] in retired and not x.get("standing"):
             continue
         interests=[r for r in records if r.get("active",True) and
-                   ((r["kind"]=="specialize" and match(x["question"],r["text"])) or
-                    (r["kind"]=="listen" and r["trigger"] in ("finding","opportunity")
-                     and r["target"]!="*" and match(x["question"],r["target"])))]
+                   (r["kind"]=="listen" and r["trigger"] in ("finding","opportunity")
+                     and r["target"]!="*" and match(x["question"],r["target"]))]
         referrals=[r for r in records if r["kind"]=="refer" and r.get("question_key")==x["key"]
                    and r.get("edition_ref",x["revision"])==x["revision"]]
         occ_by_addr = {}
@@ -519,27 +537,74 @@ def participant(out,cfg,jobs,chosen,rng):
     return ""
 
 
+def visits(jobs,address,q,since=0.0):
+    """One researcher's finished work on a lead, newest first. Leads only shown to them do not count."""
+    def took(j):
+        return (any(x["key"]==q["key"] and disposition(j,x) in ("open","resolved","pass") for x in j["data"].get("sample") or ())
+                or bool(q.get("standing") and q.get("track") in track_store.step_tracks(j)))
+    return sorted((j for j in jobs if j["kind"]=="investigation" and j.get("target")==address and j["state"]=="done"
+                   and (j.get("finished") or 0)>since and (j.get("declined") or j.get("report_ref")) and took(j)),
+                  key=lambda j:j["finished"],reverse=True)
+
+
+def step_moved(out):
+    """When each track's missing step last became a different one. Only this wakes tired researchers at once.
+
+    Lemmas do not: whoever proved the smallest ones would then hold a step longest.
+    """
+    return {t["id"]:track_store.step_at(t) for t in track_store.all_tracks(out)}
+
+
 def reusable_researcher(out,cfg,jobs,choices,rng):
-    """Reuse an idle warm ordinary researcher who has not touched or declined these leads."""
-    idle=[x for x in idle_people(out,cfg,jobs) if x["role"]=="researcher"]
-    if not idle:
+    """Draw an idle researcher by how fresh they are to these leads. When the group is tired, a newcomer gets likelier.
+
+    Tiredness evaporates like any scent. PASS keeps someone away until the step changes.
+    """
+    now,moved=time.time(),step_moved(out)
+    def fresh(address,q):
+        past=visits(jobs,address,q,moved.get(q.get("track"),0.0))
+        if any(j.get("declined") for j in past):
+            return 0.0
+        tired=sum(0.5**(max(0.0,now-j["finished"])/PHEROMONE_HALF_LIFE_S) for j in past)
+        return STEP_HALF/(STEP_HALF+tired)
+    idle=[x["address"] for x in idle_people(out,cfg,jobs) if x["role"]=="researcher"]
+    weights=[max(fresh(address,q) for q in choices) for address in idle]
+    if not any(weights):
         return ""
-    job_targets={j["id"]:j["target"] for j in jobs if j.get("target")}
-    excluded=set()
-    for q in choices:
-        excluded.update(q.get("declined") or ())
-        if q.get("author"):
-            excluded.add(q["author"])
-        for jid in q.get("attempts") or ():
-            if jid in job_targets:
-                excluded.add(job_targets[jid])
-    for j in jobs:
-        if j["kind"]=="investigation" and j.get("data",{}).get("sample") and j.get("target"):
-            sample_keys={s.get("key") for s in j["data"]["sample"]}
-            if any(q.get("key") in sample_keys for q in choices):
-                excluded.add(j["target"])
-    eligible=[x for x in idle if x["address"] not in excluded]
-    return rng.choice(eligible)["address"] if eligible else ""
+    n=rng.choices(range(len(idle)),weights)[0]
+    return idle[n] if rng.random()<weights[n] else ""
+
+
+def trail(out,cfg,jobs,pool):
+    """An idle researcher goes back to the lead it just left open, and tires of it visit by visit.
+
+    The first return is certain on a healthy track. A changed step clears the count. PASS ends the trail.
+    """
+    moved=step_moved(out)
+    for person in idle_people(out,cfg,jobs):
+        if person["role"]!="researcher":
+            continue
+        mine=sorted((j for j in jobs if j["kind"]=="investigation" and j.get("target")==person["address"]
+                     and j.get("started") and j.get("finished")),key=lambda j:j["finished"],reverse=True)
+        last=mine[0] if mine else {}
+        if last.get("declined") or not last.get("report_ref"):
+            continue
+        left=[q for q in pool if not q.get("resting") and visits([last],person["address"],q)
+              and not any(x["key"]==q["key"] and disposition(last,x)=="resolved" for x in last["data"].get("sample") or ())]
+        if not left:
+            continue
+        lead=max(left,key=_item_weight)
+        since=moved.get(lead.get("track"),0.0)
+        tired=0
+        for j in mine:
+            if not visits([j],person["address"],lead,since):
+                break
+            tired+=1
+        # The step's own habituation counts everyone's attempts; this counts only one's own.
+        pull=min(1.0,lead.get("track_weight",1.0)/(lead.get("habituation") or 1.0))
+        # One decision per visit, so that asking again at the next free slot cannot change it.
+        if random.Random(last["id"]).random()<pull*STEP_HALF/(STEP_HALF+max(0,tired-1)):
+            return person["address"],lead,last["report_ref"]
 
 
 def verified_ids(out):
@@ -570,12 +635,14 @@ def standing_leads(out,advisories,jobs,now=None):
         key=db.key("step",t["id"])
         step=track_store.step_state(t,jobs)
         beside=step["beside"]
-        health=max(health,info["weight"]*STEP_HALF/(STEP_HALF+step["attempts"]))
+        habituation=STEP_HALF/(STEP_HALF+step["attempts"])
+        health=max(health,info["weight"]*habituation)
         plan=str(t.get("plan") or "").strip()
         leads.append(lead(key,revision=db.key(key,plan),source="step/"+t["id"],group="step/"+t["id"],track=t["id"],
             question=prompt_text.load("hybrid/opening#step" if plan else "hybrid/opening#step-unplanned",track=t["id"],title=t["title"]),
             note=track_store.step_note(step,t["id"]),reports=step["reports"],
-            need=round(STEP_PULL_MAX*beside/(beside+STEP_HALF),3)))
+            habituation=round(habituation,3),
+            need=round(STEP_PULL_MAX*beside/(beside+STEP_HALF)*habituation,3)))
     question=prompt_text.load("hybrid/opening#theorem")
     key=db.key("theorem",norm(question))
     need=max(THEOREM_SCENT_MIN,round(1.0-health,3))
@@ -596,14 +663,15 @@ def offer_pool(out,cfg,messages,jobs,now=None):
         tid = q.get("track") or ""
         if tid in retired_tracks:
             continue
-        if not tid and not q.get("theorem") and q["author"]!="human" and not q["shortlist"]:
+        if not tid and not q.get("connection") and not q.get("theorem") and q["author"]!="human" and not q["shortlist"]:
             weight = UNATTACHED_WEIGHT * 0.5 ** (max(0.0, now-(q.get("born") or now))/PHEROMONE_HALF_LIFE_S)
             if weight < SCENT_FLOOR:
                 continue
             q = dict(q, track_weight=weight)
         info = advisories.get(tid) if tid else None
         if info:
-            q = dict(q, track_weight=info["weight"], track_tension=q.get("note") or (info["note"] if info["tension"] else ""))
+            w = round(info["weight"] * float(q.get("habituation", 1.0)), 3)
+            q = dict(q, track_weight=w, track_tension=q.get("note") or (info["note"] if info["tension"] else ""))
         pool.append(q)
     # A track feeds only so many side questions. More of them share the same attention instead of drawing more.
     side=lambda q: q.get("track") and not q.get("standing") and q["author"]!="human" and not q["shortlist"]
@@ -647,8 +715,11 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
             or not db.read(out,"sitting").get("serial")):
         return
     if any(j["state"] not in db.FINAL and (j["kind"]=="reading" or j["data"].get("opening_peer")
-           or j["kind"] in ("submit","pipeline","tight","loose") or j.get("pause")
-           or (j["state"]=="approval" and j["data"].get("sample"))) for j in jobs):
+           or j["kind"] in ("submit","pipeline","tight","loose") or j.get("pause")) for j in jobs):
+        return
+    # Keep the proposal list bounded. A pending decision never occupies a provider slot.
+    proposals = [j for j in jobs if j["state"]=="approval" and j["data"].get("sample")]
+    if len(proposals) >= free:
         return
     # Keep human work, replies, checks, continuations, explicit peer starts and
     # Watchers ahead. Only new centrally commissioned research competes by lot.
@@ -658,7 +729,6 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
         return
     if eligible and free<=priority+len(eligible) and not rng.choice([True,False]):
         return
-    track_store.check_checkpoints(out, cfg=cfg, jobs=jobs)
     pool=offer_pool(out,cfg,messages,jobs)
     challenges=immune_leads(out,cfg,pool)
     if challenges and not any(j["target"]=="immune" and j["state"] not in db.FINAL for j in jobs):
@@ -667,14 +737,24 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
             dict(sample=[q],question=q["question"],voluntary=True,challenge_lead=True,
                  **({"track": q["track"]} if q.get("track") else {})),
             target="immune",rank=4,gated=family_chair.human_review(out,cfg))
-    pool=one_track(fresh_leads(out,cfg,jobs,pool,rng),rng)
+    back=trail(out,cfg,jobs,pool)
+    eligible_leads = fresh_leads(out,cfg,jobs,pool,rng)
+    pool=[back[1]] if back else one_track(eligible_leads,rng)
+    if not back:
+        # A documented transfer may span two otherwise separate track samples.
+        tracks = {q.get("track") for q in pool if q.get("track")}
+        related = {q.get("related_track") for q in pool if q.get("connection") and q.get("related_track")}
+        pool = pool + [q for q in eligible_leads if q not in pool and
+                       (q.get("related_track") in tracks or q.get("track") in related)]
     # Split the shortlist across simultaneous draws without handing out the same question twice.
     slots=max(1,free-priority-len(eligible))
     choices=sample(pool,rng,min(4,max(1,(len(pool)+slots-1)//slots)))
     if not choices:
         return
-    address=participant(out,cfg,jobs,choices,rng)
-    if address:
+    address=back[0] if back else participant(out,cfg,jobs,choices,rng)
+    if back:
+        pass
+    elif address:
         choices=[q for q in choices if address not in q["declined"]]
     else:
         address=reusable_researcher(out,cfg,jobs,choices,rng)
@@ -686,7 +766,14 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
     choice_tracks = {x.get("track") for x in choices if x.get("track")}
     data=dict(sample=choices,question=description(choices),
               why="Independent exploration of public questions",voluntary=True,
+              **({"returning": back[2]} if back else {}),
               **({"track": next(iter(choice_tracks))} if len(choice_tracks) == 1 else {}))
+    if not back and any(q.get("theorem") for q in choices):
+        data["perspective"] = "alternative"
+    elif any(q.get("connection") for q in choices):
+        data["perspective"] = "return"
+    elif any(q.get("active_neighbors") for q in choices):
+        data["perspective"] = "complement"
     if not address:
         data["identity"]=identity
     return db.enqueue(out,"opportunities/"+identity,"investigation","harness",data,
@@ -750,6 +837,14 @@ def revalidate(out,job,messages):
             return False
         if remaining:
             saved["data"].update(sample=remaining,question=description(remaining))
+            if not any(q.get("theorem") for q in remaining):
+                saved["data"].pop("perspective", None)
+                if any(q.get("connection") for q in remaining):
+                    saved["data"]["perspective"] = "return"
+                elif any(q.get("active_neighbors") for q in remaining):
+                    saved["data"]["perspective"] = "complement"
+            if not any(q.get("track")==saved["data"].get("track") for q in remaining):
+                saved["data"].pop("track",None)
         else:
             saved.update(state="withdrawn",result="Questions closed, revised or in progress elsewhere.")
         db.save(out,saved)

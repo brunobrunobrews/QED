@@ -39,15 +39,15 @@ FIELDS = re.compile(
 FLAGS = {
     "public", "unless-peer", "literal", "now", "repeat", "wake", "exploratory",
     "all-active-succeed", "decision", "wait", "independent", "progress", "wait-only", "all", "any",
-    "mature", "missing-step",
+    "mature", "missing-step", "new-step", "recruit", "history",
 }
 OPTIONS = {
     "confidence", "objective", "replaces", "panel", "n", "seat", "depends", "refs",
     "await", "mode", "thread", "note", "with", "draft", "kind", "scope", "step", "track",
-    "find", "offset",
+    "find", "offset", "against",
 }
 READS = network.QUERIES | {
-    "questions", "tracks", "antibodies", "mail", "context", "help", "who", "knowledge", "graph", "projects", "history", "board", "status",
+    "state_of_proof", "questions", "tracks", "antibodies", "mail", "context", "help", "who", "knowledge", "graph", "projects", "history", "board", "status",
 }
 PRIVATE = db.PRIVATE
 SUBMITTERS = {"strategist", "researcher", "key_prover", "detail_prover", "single_prover", "decomposer"}
@@ -60,7 +60,7 @@ VERBS = (
     | RECORD
     | PUBLIC
     | db.CONTROL
-    | {"start", "continue", "propose", "track", "antibody", "paper", "volunteer", "park", "resume", "python", "sql", "pipeline", "prove", "milestone", "anomaly-stop"}
+    | {"connect", "start", "propose", "track", "antibody", "paper", "volunteer", "park", "resume", "python", "sql", "pipeline", "prove", "milestone", "anomaly-stop"}
 )
 
 
@@ -127,8 +127,24 @@ def parse(text):
     return verb, dict(args=args, body=body.strip(), **fields, **opts)
 
 
+_DECISION = re.compile(
+    r"^(?=track[ \t]+(?:plan|assign|bridge|target|verdict)[ \t]+\S|antibody[ \t]+(?:present|opsonize|remember|pass)\b"
+    r"|disposition[ \t]+\S+[ \t]+(?:open|resolved|superseded|duplicate|blocked|reopened)\b"
+    r"|verify[ \t]+L\d+[ \t]+--against\b)",
+    re.M,
+)
+
+
+def separate(block):
+    """Several track, antibody or queue decisions written in one block are each a command."""
+    if not _DECISION.match(block):
+        return [block]
+    return [part.strip() for part in _DECISION.split(block) if part.strip()]
+
+
 def extract(raw):
-    return db.extract_blocks(raw)
+    plain, blocks = db.extract_blocks(raw)
+    return plain, [part for block in blocks for part in separate(block)]
 
 
 _DISPOSITION = re.compile(
@@ -141,8 +157,8 @@ _CITED = re.compile(r"(?:[\s,`\u2013-]|and\b|[LMQT]\d+\b|[0-9a-f]{24}\b)*", re.I
 
 def curation(plain, blocks):
     """The Synthesizer's queue decisions count wherever it writes them, several to a block or outside one."""
-    fenced = re.compile(r"^```\w*[ \t]*\n(track[ \t]+(?:plan|assign|beside|bridge|target)\b.*?)\n```[ \t]*$", re.M | re.S)
-    found = [m[1].strip() for m in fenced.finditer(plain)]
+    fenced = re.compile(r"^```\w*[ \t]*\n((?:track[ \t]+(?:plan|assign|bridge|target)|verify[ \t]+L\d+[ \t]+--against)\b.*?)\n```[ \t]*$", re.M | re.S)
+    found = [part for m in fenced.finditer(plain) for part in separate(m[1].strip())]
     plain = fenced.sub("", plain)
 
     def take(m):
@@ -167,6 +183,8 @@ def guide(verb):
         return prompt_text.load("hybrid/network#tracks")
     if verb in ("antibody", "antibodies", "immune"):
         return prompt_text.load("hybrid/immune")
+    if verb == "connect":
+        return prompt_text.load("hybrid/watch#synthesizer")
     if verb == "listen":
         return prompt_text.load("hybrid/network#operations") + "\n" + prompt_text.load("hybrid/network#settled")
     if verb in network.ACTIONS | network.QUERIES:
@@ -196,6 +214,8 @@ def lookup(out, cfg, actor, verb, args):
         return network.query(out, verb, args)
     if verb == "help":
         return guide(args[0] if args else "")
+    if verb == "state_of_proof":
+        return question_queue.read_state(out)
     if verb == "questions":
         from hybrid import initiative
         return initiative.catalogue(out, board.read_all(out))
@@ -215,9 +235,12 @@ def lookup(out, cfg, actor, verb, args):
         return dict(
             methodologists=method_watch.seats(cfg),
             roles=dialogue.specialties(cfg, out),
-            addresses=assignment_directory.describe(out),
-            roster=db.rows(out, "roster"),
-            family=network.family_roster(out),
+            addresses={a:v for a,v in assignment_directory.describe(out).items()
+                       if settings.research_mode(cfg) != "hybrid" or board.hybrid_handle(a)==a},
+            roster=[r for r in db.rows(out, "roster")
+                    if settings.research_mode(cfg) != "hybrid" or r["role"] not in board.HYBRID_ALIASES],
+            family=[r for r in network.family_roster(out)
+                    if settings.research_mode(cfg) != "hybrid" or r["role"] not in board.HYBRID_ALIASES],
             human=db.profile(out, cfg),
         )
     if verb == "projects":
@@ -358,7 +381,11 @@ def mailbox(out, row, args=(), since=None):
             raise ValueError("Expected mail or mail before M123.")
         before = int(args[1].lstrip("M"))
     messages = board.read_all(out)
-    posts = [m for m in messages if (before is None or m["id"] < before) and (row["target"] in m["to"] or row["role"] in m["to"])]
+    names = {row["target"], row["role"]}
+    aliases = "synthesizer" in names and db.read(out, "sitting").get("mode", "hybrid") == "hybrid"
+    posts = [m for m in messages if (before is None or m["id"] < before)
+             and (names.intersection(m["to"]) or aliases
+                  and any(board.hybrid_handle(addr)=="synthesizer" for addr in m["to"]))]
     fresh = [m for m in posts if since is not None and m["id"] > since]
     posts = posts[: len(posts) - len(fresh)]
     page = posts[-30:]
@@ -390,7 +417,8 @@ def _hybrid_programme_snapshot(out, cfg, folder, n):
         teacher=family_chair.child_briefs(out)[:3],
         recent=knowledge.recent(out, 4),
         roles=[h for h in dialogue.eligible(cfg, out) if h != "strategist"],
-        addresses=assignment_directory.describe(out),
+        addresses={a:v for a,v in assignment_directory.describe(out).items()
+                   if settings.research_mode(cfg) != "hybrid" or board.hybrid_handle(a)==a},
         board=board.format_messages([m for m in board.read_all(out) if not (m.get("context") or {}).get("wrap_up")][-8:]),
         directed=board.directed_focus(out, "strategist"),
         previous=prior,
@@ -449,13 +477,18 @@ def prompt(out, cfg, row):
         for k, v in data.items()
         if k not in ("question", "delivery", "args") and not (k == "body" and (v == question or parse_fields(v, data)))
     }
+    if data.get("retrospective") and row.get("watch") == "synthesizer":
+        return assemble("synthesizer", "Read the archived sources.", inputs,
+                        prompt_text.load("hybrid/watch#retrospective"), watch=True)
+    if row.get("comparisons"):
+        inputs["comparisons"] = row["comparisons"]
     if data.get("sample"):
         inputs["sample"] = [
             {
                 k: q[k]
                 for k in (
                     "source", "author", "why", "sources", "conditions", "evidence",
-                    "recommendations", "previous_reports", "active_neighbors", "pheromone", "track_tension",
+                    "connection", "related_track", "recommendations", "previous_reports", "active_neighbors", "pheromone", "track_tension",
                 )
                 if q.get(k)
             }
@@ -481,7 +514,17 @@ def prompt(out, cfg, row):
         project=Path(out).name,
         human=profile,
     )
-    if state_brief and role not in ("synthesizer", "teacher"):
+    independent_start = (data.get("perspective") == "alternative" and not row.get("conversation")
+                         and row["kind"] == "investigation" and not data.get("returning"))
+    if independent_start:
+        from shared import lemma_bank
+        # The prevailing plan is accessible on demand. Keep evidence and corrections in view.
+        facts = lemma_bank.load(out)
+        material["established"] = {c["id"]:c["statement"] for c in facts if c["status"]=="verified"}
+        material["corrections"] = {c["id"]:[c["statement"],c.get("note")] for c in facts
+                                   if c["status"]=="refuted" or c["status"]=="proposed" and c.get("note")}
+        material["known_failures"] = immune_store.digest(out)
+    elif state_brief and role not in ("synthesizer", "teacher"):
         material["state_of_proof"] = state_brief
         question_queue.record_state_read(out, row["target"])
     if inbox["mail"]:
@@ -518,20 +561,31 @@ def prompt(out, cfg, row):
             project_root=str(out),
         )
     ]
+    if independent_start:
+        reference.append(prompt_text.load("hybrid/opening#alternative"))
     if data.get("sample"):
         reference.append(prompt_text.load("hybrid/opening#initiative"))
     if row.get("kind") == "investigation":
         steps = {q["track"] for q in data.get("sample") or () if q.get("standing") and q.get("track")}
         steps |= {data["track"]} if data.get("missing-step") else set()
         steps = [t for t in (track_store.get(out, tid) for tid in sorted(steps)) if t]
-        if steps:
+        if steps and not independent_start:
             jobs_now = db.rows(out)
             inputs["missing_step"] = [dict(track=t["id"], target=t["target"], plan=t.get("plan") or "",
                                            reports=track_store.step_state(t, jobs_now)["reports"]) for t in steps]
             reference.append(prompt_text.load("hybrid/opening#missing-step"))
+        if data.get("returning"):
+            reference.append(prompt_text.load("hybrid/opening#returning", report=data["returning"]))
+        if any(q.get("active_neighbors") for q in data.get("sample") or ()):
+            reference.append(prompt_text.load("hybrid/opening#beside"))
     if row.get("kind") == "investigation" and mode == "hybrid" and role != "immune" and not data.get("track") and not data.get("opening_peer") and not knowledge.independent(out):
         seeking = any(q.get("theorem") for q in data.get("sample") or ())
-        reference.append(prompt_text.load("hybrid/opening#route" if seeking else "hybrid/opening#unattached"))
+        if seeking:
+            reference.append(prompt_text.load("hybrid/opening#route"))
+        elif not any(q.get("connection") for q in data.get("sample",[])):
+            reference.append(prompt_text.load("hybrid/opening#unattached"))
+    if any(q.get("connection") for q in data.get("sample",[])):
+        reference.append(prompt_text.load("hybrid/opening#revisit"))
     if role in ("synthesizer", "teacher"):
         reference.append(prompt_text.load("hybrid/network#dispositions"))
     if role == "immune":
@@ -556,6 +610,8 @@ def prompt(out, cfg, row):
     if role == "strategist":
         material["changed"] = changes(out, row)
         material["action_number"] = row["number"]
+        material["methodologist_follow_up"] = method_watch.advice_outcomes(
+            board.read_all(out), db.current_jobs(out, cfg), db.rows(out, "tracks"), viewer=row["target"])
         open_q = question_queue.open_queue(out)
         if open_q:
             material["open_queue"] = [{k: q[k] for k in ("id", "track", "question", "depends", "priority") if q.get(k)} for q in open_q[:12]]
@@ -610,7 +666,7 @@ def prompt(out, cfg, row):
                 material["refused_last_time"] = [e["error"] for e in last.get("effects", []) if e.get("error")]
             absorbed = db.read(out, "account")
             last_read = max(float(absorbed.get("created") or 0), float(absorbed.get("reviewed") or 0))
-            attempts = [dict(report=j["report_ref"], tracks=sorted(track_store.step_tracks(j)), text=str(j.get("result"))[:900])
+            attempts = [dict(report=j["report_ref"], tracks=sorted(track_store.step_tracks(j)), text=str(j.get("result"))[:4000])
                         for j in db.rows(out) if j.get("report_ref") and float(j.get("finished") or 0) > last_read and track_store.step_tracks(j)]
             if attempts:
                 material["step_attempts"] = attempts[-6:]
@@ -624,7 +680,7 @@ def prompt(out, cfg, row):
     if role in ("strategist", "methodologist"):
         reference.append(prompt_text.load("hybrid/watch#anomaly"))
     if role == "methodologist" and not row.get("watch"):
-        material["review_history"] = method_watch.review_context(out, cfg, db.current_jobs(out, cfg))
+        material["review_history"] = method_watch.review_context(out, cfg, db.current_jobs(out, cfg), viewer=row["target"])
     asker = None
     if data.get("message_from") and data.get("message"):
         asker = f"@{board.public_handle(data['message_from'])} asks (M{data['message']})"

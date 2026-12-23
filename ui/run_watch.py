@@ -1,5 +1,6 @@
 """Durable launch records shared by all Harness listeners."""
 from pathlib import Path
+import time
 
 from shared import board
 from shared import locks
@@ -17,6 +18,27 @@ def track(root):
     launch = sp.read_object(Path(root, projects.PID_FILE))
     if launch:
         sp.write(watch(root), launch)
+
+
+def record_exit(root, pid, code):
+    """The parent is the only process that can reliably collect the exit status."""
+    with locks.FileLock(str(Path(root, ".qed-watch.lock"))):
+        launch = sp.read_object(watch(root))
+        if launch and launch.get("pid") == pid:
+            sp.write(watch(root), dict(launch, exit_code=code, exited_at=time.time()))
+
+
+def record_interruption(root, launch, hb, reason):
+    # Keep operational facts, never the task payloads or conversation.
+    calls = [c.get("call") for c in hb.get("active") or [] if isinstance(c, dict)]
+    details = dict(launch=launch, run=hb.get("switch_run"), last_heartbeat=hb.get("at"),
+                   stage=hb.get("stage"), active_calls=calls, reason=reason, detected=time.time())
+    try:
+        folder = Path(root, "research", "diagnostics")
+        folder.mkdir(parents=True, exist_ok=True)
+        sp.write(folder / f"{int(launch['started'] * 1000)}-exit.json", details)
+    except OSError as exc:
+        print(f"Could not record interrupted launch: {exc}", flush=True)
 
 
 def publish_settings(root, run, cfg):
@@ -74,7 +96,12 @@ def inspect_launch(root, stop_tree, resume):
         launch = sp.read_object(path)
         if not launch:
             return
-        hb = sp.read_object(Path(root, "heartbeat.json"))
+        beat = Path(root, "heartbeat.json")
+        hb = sp.read_object(beat)
+        # One failed reading is not a death: a run that was beating moments ago is looked at again.
+        last = hb.get("ts") or (beat.stat().st_mtime if beat.exists() else 0)
+        if not alive and not hb.get("ended") and last >= launch["started"] - 1 and time.time() - last < projects.QUIET_AFTER:
+            return
         if hb.get("ts", 0) < launch["started"] - 1:
             hb = {}
         run = hb.get("switch_run")
@@ -84,6 +111,11 @@ def inspect_launch(root, stop_tree, resume):
         if not alive and (not ended or ended.startswith("crashed")):
             reason = reason or ended or "Runner exited without a final heartbeat."
         if reason and not launch.get("reported"):
+            record_interruption(root, launch, hb, reason)
+            if "exit_code" in launch:
+                reason += f" Process exit code {launch['exit_code']}."
+            if hb.get("at"):
+                reason += f" Last heartbeat {hb['at']} ({hb.get('stage') or 'unknown stage'})."
             stop_tree(root, reason)
             sp.write(path, dict(launch, reported=True))
             cancel(root)

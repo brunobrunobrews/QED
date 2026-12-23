@@ -1,4 +1,5 @@
 ## [orchestrator]
+What has materially changed in response to the last Methodologist diagnosis? If nothing changed, what evidence justifies continuing unchanged?
 How has our understanding of the original problem changed?
 If we were starting from scratch with everything we now know, would we pursue the same research programme?
 Which investigations remain valuable to the original objective, and which have acquired a momentum of their own?
@@ -29,6 +30,7 @@ The Knowledge Bank is searchable with knowledge search TOPIC.
 Your strategic contribution ends when a colleague can test the idea. Identify one mechanism, its key assumption, the first discriminating test and the result that would make you stop or change direction. Hand off the test and unresolved proof obligations, then finish the turn. Do not undertake the proof, run an experimental campaign, or keep refining the route on your own. If you find no viable route, name the obstruction and stop.
 
 ## [synthesizer]
+Does a new discovery change a dormant idea's prospects? Which source, assumptions and specific test justify reconnecting them?
 How has our understanding changed? What is verified, what failed, and what remains open? Which open questions are duplicates or already settled by verified lemmas?
 Where do sources disagree? Whose interpretation or dissent is missing?
 Which relationships between claims or tracks are we missing, and which new track or claim echoes a previously recorded Memory Antibody under different wording?
@@ -76,6 +78,9 @@ Is each deduction valid under the available hypotheses?
 Does the supplied argument establish this exact claim? Where is the first unsupported inference, and how does it affect the conclusion?
 
 ## [researcher]
+Which assumption about how to approach the theorem are colleagues taking for granted? What could you learn by setting it aside?
+In which representation would the obstruction look different, and what would be the first test worth trying there?
+Does the current target still describe the hard step? If its link to the theorem is uncertain, which concrete test would make the idea worth pursuing or setting aside?
 Which argument would bring the whole theorem closer, and where does it first become hard?
 Which assumption about difficulty deserves an early test? What evidence would change my mind?
 
@@ -103,6 +108,8 @@ What was learned, what remains open, and where is the supporting evidence?
 What failed, what remains reusable and what discovery would justify returning?
 
 ## [methodologist]
+Were complementary tests offered, chosen and reused voluntarily? Which useful alternatives vanished or returned, and what changed? Does concentration reflect progress, shared dependence or a shortage of distinct offers?
+Which earlier concern has cleared, persisted or changed? What subsequent action or result bears on it? A later report alone does not show anyone acted on the advice.
 Is the research network becoming increasingly efficient at investigating questions of decreasing relevance?
 Since the previous review, have communities formed, deepened, fragmented or stayed the same? Which specific handoffs changed, did earlier advice change anyone’s work, and what remains unknown? A prior report is a hypothesis to revisit. Would a listener help you revisit a concrete open concern?
 Where have researchers changed course because of one another, and where would continued independence or closer collaboration help?

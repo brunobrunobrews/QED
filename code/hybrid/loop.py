@@ -245,6 +245,12 @@ async def turn(out, cfg, tracker, row):
     for ref in data.get("delivery", []):
         db.advance(out, ref, "delivered")
     db.save(out, row)
+    if row.get("watch") == "synthesizer" and not data.get("retrospective") and "comparisons" not in row:
+        from hybrid import discovery
+        from store import records
+        row["comparisons"] = discovery.packet(out, network_events.records(out))
+        row["graph_snapshot"] = records.graph_revisions(out)
+        db.save(out,row)
     filename = "turns/" + db.key(source)
     cached = db.read(out, filename)
     if not cached:
@@ -274,7 +280,13 @@ async def turn(out, cfg, tracker, row):
     if not blocks and not row.get("watch"):
         plain, blocks = commands.legacy(cached["text"], row["role"])
     curator = row.get("watch") in ("synthesizer", "teacher")
-    if curator:
+    if data.get("retrospective") and curator:
+        # Treat archive readings as data. Never run replayed directives.
+        blocks = []
+        if not plain.strip():
+            row.update(state="failed", result="Archive reading returned no evidence or pass.")
+            return
+    elif curator:
         plain, blocks = commands.curation(plain, blocks)
     plain = initiative.record_choice(row, plain)
     responses = []
@@ -296,10 +308,10 @@ async def turn(out, cfg, tracker, row):
                 record = dict(result=value, follow=again, action=verb)
             except (ValueError, TypeError, IndexError) as e:
                 # A second reply would replace the Synthesizer's brief. It hears of refusals next time.
-                record = dict(error=str(e), follow=not (curator and block.split(None, 1)[0] in ("disposition", "track", "antibody")))
+                record = dict(error=str(e), follow=not (curator and block.split(None, 1)[0] in ("disposition", "track", "antibody", "verify", "connect")))
             flow_events.command(out, row["target"], block, "failed" if "error" in record else "processed")
             record["continuation"] = {
-                k: row[k] for k in ("wait", "match", "pending", "pause", "end", "continuation", "yield") if k in row
+                k: row[k] for k in ("wait", "match", "connections", "pending", "pause", "end", "continuation", "yield") if k in row
             }
             db.write(out, token, record)
         row.update(record["continuation"])
@@ -327,7 +339,13 @@ async def turn(out, cfg, tracker, row):
     message = data.get("message")
     if message:
         sent = [m for m in board.read_all(out) if m["from"] == row["target"] and m.get("reply_to") == message]
-        if sent and all(m["context"].get("progress") for m in sent):
+        # A prior progress receipt cannot veto the plain final answer posted below.
+        # An explicit progress command in *this* response still needs a follow-up.
+        progress_only = not plain.strip() or any(
+            m["context"].get("progress") and m["context"].get("chair_dispatch", "").startswith(source + "/")
+            for m in sent
+        )
+        if progress_only and sent and all(m["context"].get("progress") for m in sent):
             responses.append(dict(awaiting="A final answer, clarification or decline is still due."))
             follow = True
     if any(r.get("active") and r["execution"] == row["id"] for r in db.rows(out, "human_waits")):
@@ -357,6 +375,9 @@ async def turn(out, cfg, tracker, row):
         row["result"] = plain
     if row.get("watch"):
         wakes.publish(out, row, plain)
+        if row.get("comparisons") and not any("error" in r for r in responses) and (plain or row.get("connections")):
+            db.write(out, "comparison-receipts/"+row["id"], dict(created=time.time(),
+                     pairs=[x["id"] for x in row["comparisons"]], connections=row.get("connections",{})))
     elif row["role"] != "strategist" and plain:
         i = data.get("message")
         if i:
@@ -733,7 +754,7 @@ async def supervise(out, cfg, tracker, prompts, opts, pipeline, survey=None):
             if hitl.active_gate(out) or db.paused(out):
                 return None
             db.save(out, dict(leader, state="ready"))
-    last_scan = 0
+    last_scan = refused = 0
     try:
         while True:
             await safe_stop.checkpoint()
@@ -750,28 +771,41 @@ async def supervise(out, cfg, tracker, prompts, opts, pipeline, survey=None):
                         return None
                     if r.get("pause"):
                         _stop_safely(out, r["pause"], dict(action="pause", reason=r["pause"]))
-            db.reconcile_gates(out, cfg)
-            messages = wakes.route(out, cfg)
-            rows = db.current_jobs(out, cfg)
-            for r in rows:
-                if r["state"] == "pipeline_wait" and not hitl.active_gate(out) and not db.paused(out):
-                    db.save(out, dict(r, state="ready"))
-            wakes.resume(out, cfg, rows, messages)
-            scan_due = time.monotonic() - last_scan >= 3 or not active
-            if scan_due:
-                network_events.notify(out, messages, cfg)
-                wakes.scan(out, cfg)
-                await asyncio.to_thread(network.capture, out)
-                wakes.batch(out, flush=not active)
-                last_scan = time.monotonic()
-            limit = settings.parallel(cfg)["max_concurrent_agents"]
-            lanes = {network_mail.lane(r) for r in rows if r["id"] in active}
-            ordinary = sum(not network_mail.lane(r) and r["kind"] not in ("tight", "loose") for r in rows if r["id"] in active)
-            maintenance = sum(wakes.routine(r) for r in rows if r["id"] in active)
-            competing = any(not wakes.routine(r) and r["state"] in ("running", "ready") and r["rank"] < 4 for r in rows)
-            candidates = list(wakes.ready(out, cfg, messages, active))
-            if mode == "hybrid" and ordinary < limit and (scan_due or any(initiative.commission(j) for j in candidates)):
-                await asyncio.to_thread(initiative.schedule, out, cfg, messages, candidates, limit - ordinary, maintenance)
+            try:
+                db.reconcile_gates(out, cfg)
+                messages = wakes.route(out, cfg)
+                rows = db.current_jobs(out, cfg)
+                for r in rows:
+                    if r["state"] == "pipeline_wait" and not hitl.active_gate(out) and not db.paused(out):
+                        db.save(out, dict(r, state="ready"))
+                wakes.resume(out, cfg, rows, messages)
+                scan_due = time.monotonic() - last_scan >= 3 or not active
+                if scan_due:
+                    network_events.notify(out, messages, cfg)
+                    wakes.scan(out, cfg)
+                    await asyncio.to_thread(network.capture, out)
+                    wakes.batch(out, flush=not active)
+                    last_scan = time.monotonic()
+                limit = settings.parallel(cfg)["max_concurrent_agents"]
+                lanes = {network_mail.lane(r) for r in rows if r["id"] in active}
+                ordinary = sum(not network_mail.lane(r) and r["kind"] not in ("tight", "loose") for r in rows if r["id"] in active)
+                maintenance = sum(wakes.routine(r) for r in rows if r["id"] in active)
+                competing = any(not wakes.routine(r) and r["state"] in ("running", "ready") and r["rank"] < 4 for r in rows)
+                candidates = list(wakes.ready(out, cfg, messages, active))
+                if mode == "hybrid" and ordinary < limit and (scan_due or any(initiative.commission(j) for j in candidates)):
+                    await asyncio.to_thread(initiative.schedule, out, cfg, messages, candidates, limit - ordinary, maintenance)
+                refused = 0
+            except OSError as error:
+                # Windows can refuse a file for a moment. Leaving the loop would wait for every running agent,
+                # and each step here is safe to repeat, so look again shortly.
+                refused += 1
+                if refused == 1:
+                    safe_stop.record_fault(out, model_runner.run_id(), error, "scheduler")
+                if refused > 20:
+                    raise
+                print(f"[Hybrid] Scheduling will try again: {error!r}", flush=True)
+                await safe_stop.delay(0.5)
+                continue
             for candidate in candidates:
                 driver = candidate["kind"] in ("tight", "loose")
                 channel = network_mail.lane(candidate)
@@ -783,6 +817,11 @@ async def supervise(out, cfg, tracker, prompts, opts, pipeline, survey=None):
                     continue
                 if candidate["data"].get("sample") and not candidate.get("started"):
                     if not initiative.revalidate(out, candidate, messages):
+                        continue
+                if candidate["kind"] == "turn" and not candidate.get("started") and candidate["data"].get("message"):
+                    original = next((m for m in messages if m["id"] == candidate["data"]["message"]), {})
+                    if not network_events.can_wake(out, original, messages):
+                        db.save(out, dict(candidate, state="withdrawn", result="Listener or evidence changed."))
                         continue
                 row = db.claim(out, candidate["id"], cfg)
                 if not row:

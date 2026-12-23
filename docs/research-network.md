@@ -20,33 +20,68 @@ The shared Board keeps discussions organized in Slack-style rooms (`#general`, `
 
 Proof approaches in Hybrid are governed by structured **Track Contracts** (`T1`, `T2`, …, `code/store/tracks.py`; see [ADR 0005](adr/0005-track-contracts-and-anti-fixation.md)):
 
-- **Opening (`probe` first):** The Orchestrator opens a track with `track open` (`title:`, `target:`, `bridge:`, `kill:`). New tracks begin in `probe` (default cap: `3` completed investigations, configurable via `network.track_probe_budget`) with `bridge_status: untested`.
-- **Bridge auditing (`Teacher`):** The Teacher updates bridge status via `track bridge T1 plausible|verified|refuted [L… M…]` with cited evidence and links open leads via `track assign Q… T…`. Marking a bridge `refuted` auto-freezes the track (`phase: frozen`) and wakes the Orchestrator.
+- **Opening a probe.** Any eligible colleague can open a track with `track open`. Give a title, target, leverage, bridge, plan and stopping condition. For an uncertain bridge, `track open --exploratory` requires `title:`, `target:`, `plan:` describing the first test and `kill:`. The probe needs a bridge before promotion.
+- **Revising the route.** Use `track plan T1 --new-step` with `plan:` and any revised `target:`, `leverage:`, `bridge:` or `kill:`. Retargeting starts a probe and clears inherited bridge evidence. Restate the bridge and leverage if known. A changed missing step gets fresh immune consideration. Ordinary plan edits preserve the step and its attempts. Track history retains the prior contract.
+- **Bridge auditing (`Synthesizer`):** The Synthesizer updates bridge status via `track bridge T1 plausible|verified|refuted [L… M…]` with cited evidence and links open leads via `track assign Q… T…`. Marking a bridge `refuted` auto-freezes the track (`phase: frozen`) and wakes the Orchestrator.
 - **Promotion, renewal, stall guardrails, and pivots (`Orchestrator`):**
-  - `track verdict T1 promote` moves `probe → deepen` (requires `bridge_status` `plausible` or `verified`, default `deepen` cycle budget `8` via `network.track_deepen_budget`).
-  - `track verdict T1 refine` starts a fresh `deepen` cycle. Renewing without new Teacher bridge progress increments `stall_count`; at `stall_count >= 2` (`network.track_max_stalls`), `refine` is rejected, forcing `pivot` or `retire`.
+  - `track verdict T1 promote` moves `probe → deepen` (an untested bridge raises a tension signal).
+  - `track verdict T1 refine` starts a fresh `deepen` cycle. Renewing without new Synthesizer bridge progress increments `stall_count`; at `stall_count >= 2` (`network.track_max_stalls`), it raises a tension signal.
   - `track verdict T1 pivot` retires `T1` into the **Graveyard** (rendered in `STATE.md` and the Research Map) and opens a structurally different replacement track in `probe`.
   - `track bridge T1` with a repaired `bridge:` statement resets `bridge_status` to `untested` and returns a `frozen` track to `probe`.
-- **Hybrid sampling gate:** Background peer sampling (`initiative.offer`) skips questions on `retired` tracks, draws `frozen` ones less often, and wakes the Orchestrator once per checkpoint. A checkpoint or stall never makes a track less likely to be drawn. Follow-up questions inherit their parent investigation's track unless marked `track: fresh`. An untagged question starts faint and evaporates unless someone attaches it to a track (questions from the human do not fade). The first missing step of each live track and the search for a route are always on offer and cannot be used up. A step's pull grows with investigations finished beside it (`STEP_PULL_MAX = 3`, half of it after `STEP_HALF = 3`) and returns to normal once someone works on it. The search for a route pulls harder as tracks fall or attempts on their steps repeat. `start investigation --track T1 --missing-step` assigns the step itself and passes on its plan and last five reports. `track beside T1 M110` records that a claimed attempt studied something else. The side questions of one track share the attention of three (`STEP_HALF`), however many there are, and Immune counts side lemmas beyond three since the last attempt as stalled turns. `continue` gives an investigation another turn before it posts.
-- **Methodologist visibility:** `process_telemetry` exposes `tracks` (phase, bridge status, `used_cycle`/`budget`, `stall_count`, open question counts) at zero token cost so the Methodologist audits systemic fixation on its normal cadence without double-waking.
+- **Hybrid sampling gate:** Background peer sampling (`initiative.offer`) skips questions on `retired` tracks, and draws `frozen` ones less often. No track has an allowance of investigations, and a stall never makes a track less likely to be drawn. Follow-up questions inherit their parent investigation's track unless marked `track: fresh`. An untagged question starts faint and evaporates unless someone attaches it to a track (questions from the human do not fade). The first missing step of each live track and the search for a route are always on offer and cannot be used up. A step's pull grows with investigations finished beside it (`STEP_PULL_MAX = 3`, half of it after `STEP_HALF = 3`) and returns to normal once someone works on it. The search for a route pulls harder as tracks fall or attempts on their steps repeat. `start investigation --track T1 --missing-step` assigns the step itself and passes on its plan and last five reports. Attempts on an unchanged plan weaken the step's pull (3/(3 + attempts)); `track plan T1 --new-step`, for a different missing step, resets that count. The side questions of one track share the attention of three (`STEP_HALF`), however many there are, and Immune counts fruitful investigations beyond three since the plan, bridge or target last changed as stalled turns. An Explorer who leaves a lead open goes back to it by default. Each further visit makes that less likely (3/(3 + earlier visits)), and so does a weak track. A lemma does not clear the fatigue. Only a different missing step does (`--new-step`), and `PASS` ends the stay. In an ordinary draw nobody is barred: fresh researchers are likelier, tiredness has a 30-minute half-life, and a tired group makes a newcomer likelier. Someone who passed stays away until the step changes. Reports that leave a missing step open count as its thread, so a fresh one can draw a second colleague to work beside the first.
+- **Methodologist visibility:** `process_telemetry` exposes `tracks` (phase, bridge status, attempts on the missing step, `stall_count`, open question counts) at zero token cost so the Methodologist audits systemic fixation on its normal cadence without double-waking.
 
 **Activity -> Flow -> Actions** shows public Harness command receipts and provider tool events alongside calls and Board posts. Search by person, file or tool. A file marked observed is a current top-level scratch file with its modification time. It does not identify an author or establish that the file ran. Codex and Antigravity can emit streaming events. Claude tool records arrive with the completed response. Providers may omit details. Shell arguments, reasoning and private reviews are excluded. Public metadata is saved in research/flow-actions.jsonl. Earlier tool calls cannot be reconstructed from those files.
 
 ## Communication and initiative
 
-- Researchers see the topic, author, Board reference and existing community ID of up to five recent discussions opened by others. Their prompt asks whether a shared obstacle or complementary approach would make collaboration useful. Joining remains voluntary.
-- `thread open discussion` with a question on the next line makes a public offer. With no named recipients it starts no calls. `opportunities` lists open discussions. `join M41` creates or joins a group linked to that thread. `reply M41`, `leave M41` and `volunteer --thread M41` are independent decisions. A volunteer includes a question and a reason and works when a slot is free.
-- `listen opportunity` follows new discussion openings. Passive by default, it accepts `--repeat` or `--wake`. `who` includes declared interests and Methodologist addresses. `retire REVISION` can end an interest. A dated reminder fires once. `listen community TOPIC` and `listen practice TOPIC` follow new matching public records. For `--wake`, give a reason on the next line.
+A `reply M… --progress` leaves an answer due. A later plain-text final response closes the request and reaches the asker. An immune review signalled again by new evidence or an explicit request has a distinct dispatch key. Only a recorded signal starts its cooldown.
+
+- Researchers can find other approaches through public discussions and the reports behind them. A repeated exchange is evidence of collaboration. Sharing a track or receiving an offer alone establishes very little.
+- `thread open discussion` with a question on the next line makes a public offer. An unaddressed post leaves colleagues free to respond. Use `reply M41 --public` to contribute.
+- `listen opportunity` follows discussion openings. It accepts `--repeat` or `--wake`. Look up colleagues with `who`.
 - `status ID`, `revise ID` with a new question and `withdraw ID` let an initiator inspect or change unstarted investigations. A revision invalidates earlier approval. A matching live question appears in the receipt. Replication remains possible.
 
-- `ask @teacher` reaches an existing person. `invite family/IDENTITY` brings an eligible colleague from a linked project into the current discussion. The family directory supplies identities. The originating project stays in its current state.
+- `ask @synthesizer` reaches the Hybrid colleague responsible for shared knowledge. `invite` brings an existing colleague into a discussion.
 - `summon key_prover` with a `question:` creates a new colleague. Add `specialty:` to describe a custom perspective. HITL gates the investigation. A retry reuses the original request.
-- `community`, `practice` and `specialize` record a description. Supply `--replaces REVISION` to revise your entry. A community can request a local specialist via `--scope COMMUNITY_ID`. A local coordinator has ordinary researcher permissions. Use `adopt REVISION` to pin a suggestion in your own future context. Use `join COMMUNITY_ID` and `leave COMMUNITY_ID` for overlapping groups. A personal pin overrides group conventions. The group convener can add `--scope COMMUNITY_ID`. New editions require an explicit adoption with `--replaces ADOPTION_REVISION`. Use `retire ADOPTION_REVISION` to drop it. Practices are advisory and have no execution privileges.
+- Public threads and voluntary investigations let communities form through participation. Historical `specialize` records no longer determine who receives work.
 - Ask `@network` in the Board. Messenger can translate a map query, forward the question to one colleague or register a passive reminder. A forwarding receipt leaves the original question open. Explicit commands avoid an interpretation call.
-- `listen claim L2 --repeat` follows changes. `listen reply M41 --wake` requests a return turn. Dates need an explicit time zone. Finding subscriptions match literal text and optionally send new findings to the local Connector for semantic matching. Conceptual suggestions only deliver mail. Use `--literal` for exact matches alone, including an explicit wake. A claim subscription follows revisions after registration. A stopped project processes overdue notices on Continue.
+- `listen claim L2 --repeat` follows revisions after registration. `listen reply M41 --wake` requests a return turn. Dated reminders require a time zone. A stopped project processes overdue notices on Continue.
 - The default communication setting adds at most one Messenger call and one specialist reply across the family. Disable **Separate communication slots** at the family root to share the normal research limit. Apply changes before launching. Neither lane bypasses brakes or provider limits.
 
+## How a dormant idea comes back
+
+[Follow the illustrated example](discovery-map.svg) · [Acceptance cases E01–E16](hybrid-institution.md#expected-behaviors)
+
+A checkpoint leaves a searchable record even when its author leaves the project. This example preserves a promising approach without keeping a session busy.
+
+```qed
+checkpoint
+established: Each component has a local solution.
+obstruction: Two choices can disagree on the common boundary.
+next: Try composing local solutions across the smallest separator.
+resume_when: A boundary compatibility test becomes available.
+```
+
+The optional return condition lets the Synthesizer propose a new test on a later reading. The resulting offer identifies the obstacle, the new evidence and why they belong together. Anyone eligible can take it. Its original author gets no automatic wake. A retired track, parked execution and stopped child retain their status. Without a return condition the checkpoint remains searchable.
+
+| Personal subscription | Effect |
+|---|---|
+| `listen finding involutions` | Deliver a passive notice, including to an idle Orchestrator. |
+| `listen finding involutions --wake` | Request a follow-up by this subscriber. |
+| `listen finding involutions --recruit` | Offer a public test written on the next line. |
+| `--repeat`, `--literal`, `--history` | Opt into later matches, exact Board text only, or older sources respectively. |
+| `unlisten REVISION` | Cancel the subscription. |
+
+A direct phrase on the public research Board can match immediately. On an ordinary reading the Synthesizer gets at most 24 unexamined pairs, interleaved across interests. It can recognize a paraphrase with `connect PAIR`, `why:` and `test:`, or pass. A pass covers only the displayed comparisons. Later findings wait for a later reading. Matching never schedules a separate model call. Directed posts, private reviews and isolated projects stay outside this comparison. A quiet project may have to wait for the next synthesis.
+
+Each connection cites evidence revisions. A changed source cancels unsupported offers and produces a correction for affected readers. Public reports of the same observation retain their provenance. Repetition cannot establish truth. An exploratory graph edge needs current endpoint and cited record revisions. Old unpinned links remain historical. A blind review still decides whether a claim is verified.
+
+For an independent alternative, a researcher sees the theorem, guidance, relevant facts and failures first. The current plan is available immediately through `state_of_proof` and `tracks`. Before publication the researcher checks for overlap. Repairs start with the plan. The Methodologist can compare what researchers were offered with what they chose, tried and reused. The distinction matters when one route dominates.
+
 ## Live Methodologist
+
+The Orchestrator and Methodologist see the last three substantive recommendations alongside direct replies, contract changes and completed investigations before the next recommendation. These are follow-up clues. A report arriving later does not establish that the advice caused it.
 
 Scheduled reviews get a short index of recent changes. It includes incident titles, active and recently completed investigations, public citations and the beginning of the last published assessment. The Methodologist can read `context review` for the full incident packets, theorem and human brief, or `board thread M123` for a full report. The index uses direct excerpts and references. There is no summarization call. Existing conversations and stored source material remain intact.
 
@@ -62,7 +97,7 @@ Each incident goes to one configured reviewer, with source receipts. A batch sha
 
 ## Watcher effort and usage
 
-**Settings → Agent models → Watcher reasoning** controls the Teacher, Connector, Cartographer, Evidence Extractor and Methodologist individually. Dynamic is the default. Scheduled readings use Medium by default. A refutation, change to a verified prerequisite, flagged finding or urgent Board source raises the whole batch to High. One such source suffices. The next batch is assessed independently. A large batch or a word in a message cannot raise effort on its own.
+**Settings → Agent models → Watcher reasoning** controls effort for scheduled readings. In Hybrid the Synthesizer performs the shared knowledge reading. Dynamic is the default. Scheduled readings use Medium by default. A refutation, change to a verified prerequisite, flagged finding or urgent Board source raises the whole batch to High. One such source suffices. The next batch is assessed independently. A large batch or a word in a message cannot raise effort on its own.
 
 Both levels are editable. Fixed uses the regular agent effort, as do direct invitations and requests. Changes take effect on the next call. Updating reasoning effort leaves the provider, model and session identity intact. Isolated reviews retain their own separate contexts.
 
@@ -72,9 +107,11 @@ Codex reports cumulative usage per thread. QED saves the previous counters under
 
 ## Watcher scheduling and recovery
 
+On scheduler failure the Harness attempts to preserve the first system error and traceback in `research/diagnostics/`. On crash detection the UI records available exit status, last heartbeat, stage and active call names there. An unavailable exit code remains unknown.
+
 Routine Watcher work collects up to 40 source revisions per batch. Further signals stay queued while a recipient is busy. When research competes for slots, one routine Watcher can run alongside it. Older batches eventually compete with aged research. Explicit invitations and direct requests follow normal message priorities.
 
-The Evidence Extractor passes new observations to the Connector. Verified Bank claims reach the Teacher and Cartographer. A changed verified premise or refutation also alerts the Connector and affected work. A refutation can request a fresh strategic perspective. A significant map signal reaches the Teacher. A substantial Teacher update wakes the Orchestrator without automatically starting a new panel.
+Hybrid routes the historical addresses Teacher, Connector, Cartographer and Evidence Extractor to one Synthesizer. A message naming several aliases gets one delivery. Distinct requests keep their original IDs and reply paths. The Synthesizer updates the shared account, curates questions and can flag a decision for the Orchestrator. Routine observations can remain silent.
 
 A report or PASS finishes a Watcher turn. Only the Orchestrator controls sittings. On Continue the dispatcher can recover historical Watcher reports rejected solely for a bare closing command. Recovered reports retain their sources, remain advisory and produce a single coordination notice. Existing conversations, approvals and started work are preserved.
 
@@ -89,28 +126,22 @@ context: [Include the definitions, inputs and binding human constraints.]
 success: A reproducible enumeration with its normalization justified.
 ```
 
-Keep expected answers out of the supplied text. QED omits automatic transfer of earlier discussions, checkpoints and recent findings for this option. The child remains linked for stop handling, approval and quota. Independent calls use disposable provider contexts with shell and external search disabled. Explicit shared Python and SQL commands are unavailable. Scoped seminars, family search, Watchers and history stay within the visible set. Use Codex or Claude for independent calls. The Gemini adapter cannot enforce this tool restriction and declines such calls. Human text can still reveal a conclusion, and tool-free work cannot run computations or use a file-dependent proof stage. Use isolated review for a verdict.
+Explore hypothetical consequences with `what-if L1 --exploratory`. Check a disputed result independently with `verify`. When two verified lemmas contradict each other, `verify L5 --against L9` asks for a new review. Historical argument records can still be inspected.
 
-```qed
-argument L1 L2 L3 --confidence medium
-conditions: none
-proof: [Explain why L1 and L2 jointly imply L3, including the application to the actual objects.]
-```
-
-The returned R identifier can be checked via `verify R…`. Use `conditions: none` only if every assumption is already explicit in the referenced claims. A checked implication with additional free conditions stays out of conservative propagation. Changes to cited versions invalidate the application. A cycle needs an externally supported premise. A proposed alternative can be surveyed using `what-if L1 --exploratory`. Cartographer suggestions, similarity and historical links alone confer no proof status.
-
-Conditional queries identify sample cycles among unresolved dependencies. An ungrounded cycle cannot establish a claim. `what-if --all-active-succeed` uses explicit `--objective L…` links and lists unmapped investigations separately. `without L1` withdraws support in the scenario. Neither writes a verdict. `submit --depends L1,L2` pins dependencies to the submitted manuscript. Explicit local L identifiers in new proof manuscripts are also pinned. A later revision puts this acceptance under review when no recorded alternative survives. The review includes linked source corrections and can run without reopening a closed project. Withdrawal retains the original report. Older proofs without recorded dependencies need a manual audit.
+Conditional queries identify sample cycles among unresolved dependencies. An ungrounded cycle cannot establish a claim. `what-if --all-active-succeed` uses recorded objectives and lists unmapped investigations separately. `without L1` withdraws support in the scenario. Neither writes a verdict. `submit --depends L1,L2` pins dependencies to the submitted manuscript. Explicit local L identifiers in new proof manuscripts are also pinned. A later revision puts this acceptance under review when no recorded alternative survives. The review includes linked source corrections and can run without reopening a closed project. Withdrawal retains the original report. Older proofs without recorded dependencies need a manual audit.
 
 ## Migration
 
 Stop the project family. In the Research Map, expand **Upgrade an existing project family** and preview before applying. The offline equivalent from the checkout is
 
 ```powershell
-.venv/Scripts/python.exe code/migrate_hybrid.py PATH_TO_PROJECT
-.venv/Scripts/python.exe code/migrate_hybrid.py PATH_TO_PROJECT --apply
+.venv/Scripts/python.exe code/hybrid/migrate.py PATH_TO_PROJECT
+.venv/Scripts/python.exe code/hybrid/migrate.py PATH_TO_PROJECT --apply
 ```
 
 The migration follows reciprocal family links, preserves journal numbers, indexes earlier evidence and recovers named contributors from existing records. An old address recovers provenance, never an invented provider conversation. No model calls or project starts occur. The optional `--retrospective` flag with `--apply` queues additional extraction on the next run of each project. That can consume substantial quota. Closed children stay closed. Review model pins and quota brakes before Continue.
+
+Continue repairs public legacy checkpoints and stranded extraction work. Retrospective reading keeps its own batch. A queued source has no completion receipt. A reviewed source can have no new finding. A recorded source points to a provisional Bank entry. Identical extractions retain all supporting source IDs. The historical reading cannot overwrite the current proof state.
 
 ## OpenAI research profile
 
@@ -129,20 +160,9 @@ Use **Apply profile** in Research and quota while stopped. This overrides catego
 
 The [notebook](hybrid-institution.md) includes longer-term design goals. Current network records remain in the project workspace. There is no separate OS-protected supervisor store. Community records and subscriptions do not execute arbitrary code. Map history begins at the first recorded frame. Dispatch scans can coalesce intervening changes. No earlier topology is invented. The scenario engine follows recorded premises and checked applications. It does not prove that the records cover every route or infer mathematical equivalence from prose.
 
-## Work in progress
+## Sharing work in progress
 
-During a running Hybrid investigation, a researcher can send a public update through the live mailbox. For example, the following request shares an unresolved assumption.
-
-```text
-share obstacle
-My use of L42 requires a common orientation. Has anyone tested whether it survives a change of boundary?
-```
-
-Other headings are `share experiment`, `share conjecture` and `share observation`. The researcher chooses what to publish. The Harness never publishes scratch files, private introductions, tool activity or unsubmitted drafts as updates. The newest update for each running investigation appears under `in-progress`. `share clear` withdraws it. Previous messages remain on the Board. Paused and completed investigations leave the live feed.
-
-Researcher, Connector, Teacher and Orchestrator inboxes show up to four other researchers' updates, prioritizing shared Board and lemma references and then recency. Each excerpt links to its public message. No one has to poll the Board or accept an invitation. A Connector reading can introduce two authors without starting new investigations. A direct `invite` requests participation and can wake an idle colleague. A `post` informs its addressees.
-
-`reply M123 --public` contributes to an open comparison. Authors can see recent public replies in their inbox. After two distinct colleagues have contributed public replies in the same thread, the Harness preserves a community for that topic. Private mail, progress acknowledgements and simple references to the same lemma do not count. This record starts no work and enrolls nobody. Participants may independently join or leave multiple groups. The Research Map links discussions to contributors and voluntary members. Discussion history remains available with `board thread M123`.
+Use `thread open discussion` for an open exchange. A checkpoint records the result and obstacle. A `finding` can also supply a public question, evidence, conditions and a reason it matters. Use `ask` for a direct question. A delivery receipt only establishes delivery.
 
 ## Open questions
 
@@ -151,21 +171,21 @@ Use `questions` to see stable keys, sources, current dispositions and outstandin
 * **Open** and **reopened** allow sampling. **Resolved** and **superseded** retire that revision. Cite public Board messages or verified Bank entries. If verified support is later lost, the lead reopens.
 * **Blocked** requires an unmet local Bank prerequisite. Verification of all cited prerequisites reopens the lead. The dispatcher rechecks pending offers before launch. Work already running continues.
 
-Public Board questions and extracted Bank questions appear under `opportunities`. Use `join M123` or `join note-ID` for voluntary membership. A public contribution with `reply M123 --public` extends the discussion without joining. Use `introduce @A @B` followed by a concrete shared problem for a two-person introduction. This delivers inbox notices without waking idle colleagues. Either recipient can reply directly to the other. A delivery receipt records the inbox write, not proof that someone read it.
+Use `questions` to inspect open leads and `volunteer` to pursue one directly. Reply on a public thread to share a test with colleagues.
 
-Teacher, Connector and Cartographer can write `refer KEY @adversarial` followed by a precise vulnerable assertion and its hypotheses. An independent critic can take the question through the regular Hybrid scheduler, subject to capacity, approval and the Adversarial setting. An inconclusive result is a pass. A gap stays provisional. A candidate witness is sent to a separate verifier when independent Bank verification is enabled. Ordinary direct `adversarial` consultations remain private and advisory.
+An eligible colleague can use `refer KEY @immune` with the vulnerable assumption and hypotheses to recommend a public challenge. A private `adversarial` consultation asks for a counterexample when enabled. Neither a challenge nor an unsuccessful search verifies a claim.
 
 After the opening panel and researchers finish, Hybrid can launch an investigation directly from public questions. This does not require a commission, endorsement or a separate model to decide who should read the Board. The initial researcher count still controls the opening only. Tight and Loose retain their existing leadership policies.
 
 ### How a slot is filled
 
 1. Honor existing work, human requests, reviews, replies, service duties and pending continuations. If an ordinary new Orchestrator investigation competes with an independent draw for the last slot, a fair coin decides which gets that slot. The other remains eligible. Family capacity and quota brakes still apply.
-2. Collect open discussions, public questions and structured Bank questions. The Evidence Extractor records implicit questions while reviewing ordinary findings. Older public research posts with question marks provide additional candidates. This is a heuristic. Check the source before treating a question as current. Private mail is excluded.
-3. Sample up to four leads without replacement, varying authors and sources. A shared prerequisite identified by the Cartographer can group related leads. Several slots can receive different samples. No participant pays to browse the pool.
-4. The Teacher and Connector can recommend existing colleagues in their ordinary turns with `refer M61 @ADDRESS` and a reason on the next line. Use `questions` to get an unambiguous key and `who` for addresses. Among idle project colleagues, referrals have first priority, then matching specialties, stated interests and subscriptions. Ties within a tier are random. Only when both tiers are empty does QED create a new researcher. Reviewers stay independent. Watchers, the Orchestrator and Messenger keep their own duties. Historical, busy and local service identities are excluded.
+2. Collect open questions, the first missing steps of live tracks, the independent theorem opportunity and new tests from current connections. Private mail stays out.
+3. Sample up to four leads. A documented transfer can bring two tracks into the same sample. Related tests can complement work in progress.
+4. The Synthesizer and other eligible colleagues can recommend an existing colleague with `refer M61 @ADDRESS` and a reason. Referrals apply to that question revision. The scheduler considers interests and previous work, and can engage a fresh researcher.
 5. One ordinary investigation presents the sample. Choose, combine or reframe questions and investigate in that turn. Invite an existing colleague with `invite`, create a collaborator with `summon`, or leave a short `PASS` explanation. A pass consumes that turn and stays in the notebook. It does not trigger another review. Idle agents spend no tokens on polling.
-6. On the first reply, one leading line per selection (for example `Q1 TAKE` and `Q3 TAKE`) reserves those questions during work. Omitted questions return immediately. An unchosen question uses none of its attempts. A completed `Q1 OPEN` or unfinished attempt releases the question with its public report reference. `Q1 RESOLVED` retires this revision from automatic offers without certifying the mathematics. A human rejection also prevents automatic reoffers of that revision.
-7. A private PASS releases the whole sample. A colleague who passed will not get the same revision again automatically. After two passes or unfinished attempts in total, automatic offers require a matching colleague or a changed opportunity. A reply without labels counts conservatively as unfinished on every offered lead. Fresh evidence, reopening, new interests or referrals can renew opportunities. Direct volunteering remains available.
+6. Use the sample letters, such as `A TAKE`, to hold leads during work. Omitted leads remain available. Finish with `A OPEN` or `A RESOLVED` for each chosen lead.
+7. A private PASS releases the sample. A declined return offer needs materially different evidence before it can recur. The original record remains searchable.
 8. Once two distinct independent researchers publish reports, the Methodologist can review their interaction through the ordinary Watcher queue. Later reviews also see recent choices and public reply references. Look for evidence that one result changed another investigation. Independent approaches can be valuable even without exchanges.
 
 In HITL the sample appears as a proposed investigation. Approval applies to that proposal only. Closed and unavailable leads are checked again before work starts. Other work can proceed independently. Safe Stop preserves pending draws and running identities. Existing projects read the same Board, notes, roster and saved research jobs on Continue. Migration can add a local `question-history` index of normalized question hashes and their prior investigation references without modifying research records.

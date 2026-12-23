@@ -222,7 +222,7 @@ def _demote_dependents(lemmas, lemma_id):
                 changed = True
                 if lem["status"] == "verified":
                     lem["status"] = "proposed"
-                    lem["note"] = f"suspect: depends on refuted {lemma_id}"
+                    lem["note"] = f"suspect: depends on {lemma_id}, which is no longer verified"
 
 
 def set_status(output_dir: str, lemma_id: str, status: str, note: str = "") -> None:

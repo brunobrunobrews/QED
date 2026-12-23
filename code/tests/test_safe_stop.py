@@ -22,6 +22,19 @@ class PrivateStop(unittest.IsolatedAsyncioTestCase):
         self.run = mr.run_id()
         mr.write_heartbeat()
 
+    def test_scheduler_fault_keeps_failure_site_and_system_error(self):
+        try:
+            error = OSError(12, "Resource exhausted")
+            error.winerror = 1450
+            raise error
+        except OSError as exc:
+            safe_stop.record_fault(self.root, self.run, exc, "scheduler")
+        path, = (self.root / "research/diagnostics").glob("*-scheduler.json")
+        fault = json.loads(path.read_text(encoding="utf8"))
+        self.assertEqual(fault["winerror"], 1450)
+        self.assertEqual(fault["run"], self.run)
+        self.assertIn("raise error", fault["traceback"])
+
     async def test_abort_leaves_no_workspace_signal(self):
         token = safe_stop.request(self.root, self.run, reversible=True)
         ctx = safe_stop.current_call.set(1)

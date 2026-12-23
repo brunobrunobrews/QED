@@ -168,7 +168,7 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         self.assertIn("start where they stopped",text)
         self.finish(job)
         after=self.pool()
-        self.assertEqual(after[step]["pheromone"],calm)              # an honest attempt eases it
+        self.assertEqual(after[step]["need"],0)                      # an honest attempt eases it
         self.assertGreater(after["theorem"]["track_weight"],i.THEOREM_SCENT_MIN)     # and makes another route likelier
         self.assertEqual(after[step]["previous_reports"],["M1"])
         for _ in range(3):
@@ -192,26 +192,72 @@ class Pool(unittest.IsolatedAsyncioTestCase):
             db.save(self.out,dict(db.job(self.out,j["id"]),started=1,finished=time.time()-i.PHEROMONE_HALF_LIFE_S-1))
         self.assertTrue(self.take("theorem"))
 
-    def test_side_lemmas_wait_and_step_lemmas_wake(self):
-        import json
-        from store import questions
+    def test_first_flanking_lemma_wakes_and_repeated_side_lemmas_saturate(self):
+        import json, time
+        from store import questions, tracks
         self.quiet.stop()
         tid=self.track()
         self.assign(tid)
+        q2=questions.add(self.out,"researcher_j1","Does a second side property hold?",track=tid)
+        q3=questions.add(self.out,"researcher_j1","Does a third side property hold?",track=tid)
         questions.write_state(self.out,"Brief")
         (self.out/"lemmas").mkdir(exist_ok=True)
-        (self.out/"lemmas"/"lemmas.json").write_text(json.dumps([dict(id="L1",ts="",author="a",statement="S",status="verified",
-            scope="general",kind="lemma",depends=[],source=dict(attempt=0,strategy="s"),note="")]))
+        claims=[]
+        def add_verified(lid):
+            claims.append(dict(id=lid,ts="",author="a",statement=f"S {lid}",status="verified",
+                scope="general",kind="lemma",depends=[],source=dict(attempt=0,strategy="s"),note=""))
+            (self.out/"lemmas"/"lemmas.json").write_text(json.dumps(claims))
         for n in range(8):
             questions.record_state_read(self.out,f"researcher_j{n}")
-        def wakes(source):
-            job=self.take(source)
-            self.finish(job,banked=["L1"])
-            needed=questions.curation_delta(self.out,self.cfg)["needs_curation"]
-            db.save(self.out,dict(db.job(self.out,job["id"]),state="withdrawn"))
-            return needed
-        self.assertFalse(wakes("M"+str(self.msg["id"])))
-        self.assertTrue(wakes("step/"+tid))
+        # 1st verified flanking lemma on T1 wakes STATE.md cleanly (no entry-ticket penalty).
+        add_verified("L1")
+        j1=self.take("M"+str(self.msg["id"]))
+        self.finish(j1,banked=["L1"])
+        self.assertTrue(questions.curation_delta(self.out,self.cfg)["needs_curation"])
+        # Absorb L1 and L2 on the same unchanged plan; a 3rd side lemma saturates into linear aside.
+        add_verified("L2")
+        j2=self.take(q2["source"])
+        self.finish(j2,banked=["L2"])
+        questions.write_state(self.out,"Brief with L1 L2")
+        for n in range(8):
+            questions.record_state_read(self.out,f"researcher_j{n}")
+        add_verified("L3")
+        j3=self.take(q3["source"])
+        self.finish(j3,banked=["L3"])
+        self.assertFalse(questions.curation_delta(self.out,self.cfg)["needs_curation"])
+        # A missing-step lemma still wakes immediately even when side lemmas have saturated.
+        db.save(self.out,dict(db.job(self.out,j3["id"]),state="withdrawn"))
+        j4=self.take("step/"+tid)
+        self.finish(j4,banked=["L3"])
+        self.assertTrue(questions.curation_delta(self.out,self.cfg)["needs_curation"])
+        # Revising the plan resets saturation so fresh breakthroughs wake again.
+        db.save(self.out,dict(db.job(self.out,j4["id"]),state="withdrawn"))
+        t=tracks.update_plan(self.out,"synthesizer","synthesizer",tid,"Updated plan after L1, L2.",new_step=True)
+        db.write(self.out,"tracks/"+tid,dict(t,step_at=time.time()+1))
+        j5=self.take(q3["source"])
+        db.save(self.out,dict(j5,state="done",started=time.time()+2,finished=time.time()+3,banked=["L3"]))
+        self.assertTrue(questions.curation_delta(self.out,self.cfg)["needs_curation"])
+
+    def test_step_habituates_on_repeated_attempts_and_resets_on_plan_change(self):
+        import time
+        from store import tracks
+        self.quiet.stop()
+        tid=self.track()
+        self.assign(tid)
+        step="step/"+tid
+        self.assertEqual(self.pool()[step]["track_weight"],1.0)
+        for _ in range(3):
+            self.finish(self.take(step))
+        cooled=self.pool()
+        self.assertAlmostEqual(cooled[step]["track_weight"],0.5,places=2)
+        self.assertGreater(cooled["theorem"]["track_weight"],i.THEOREM_SCENT_MIN)
+        # A first plan names the step. Adding a result to it moves nothing, and a new step starts at full pull.
+        db.write(self.out,"tracks/"+tid,dict(tracks.get(self.out,tid),plan="Missing: Q1.",plan_at=1,step_at=1))
+        tracks.update_plan(self.out,"synthesizer","synthesizer",tid,"L2 done. Still missing: Q1.")
+        self.assertAlmostEqual(self.pool()[step]["track_weight"],0.5,places=2)
+        t=tracks.update_plan(self.out,"synthesizer","synthesizer",tid,"Weaker missing step.",new_step=True)
+        db.write(self.out,"tracks/"+tid,dict(t,step_at=time.time()+5))
+        self.assertEqual(self.pool()[step]["track_weight"],1.0)
 
     async def assigned(self,tid,flags="--missing-step"):
         await self.act("strategist",f"start investigation --track {tid} {flags}\nquestion: Does the step hold in general?")
@@ -239,26 +285,91 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         db.save(self.out,dict(job,finished=time.time()+1))
         self.assertEqual((state()["attempts"],state()["beside"],state()["reports"]),(1,0,[job["report_ref"]]))
         self.assertEqual(self.pool()["step/"+tid]["previous_reports"],[job["report_ref"]])
-        # The Synthesizer reads the report and finds that it studied something else.
+        # track beside is removed; revising the plan instead resets step accounting naturally.
         with self.assertRaises(ValueError):
-            await self.act("researcher",f"track beside {tid} {job['report_ref']}\nA gadget")
-        await self.act("synthesizer",f"track beside {tid} {job['report_ref']}\nIt studies one gadget.")
-        self.assertEqual((state()["attempts"],state()["beside"]),(0,3))
+            await self.act("synthesizer",f"track beside {tid} {job['report_ref']}\nIt studies one gadget.")
+        t,_=await self.act("synthesizer",f"track plan {tid} --new-step\nRevised chain: bridge then degree-5.")
+        db.write(self.out,"tracks/"+tid,dict(t,step_at=time.time()+5))
+        self.assertEqual(state()["attempts"],0)
 
-    async def test_a_live_argument_can_continue(self):
+    async def test_an_agent_returns_to_the_lead_it_left_open(self):
         self.quiet.stop()
-        job=self.take("theorem")
-        job.update(number=2,state="running",started=1)
-        before=len(board.read_all(self.out))
-        with patch("hybrid.loop.ask",return_value="A TAKE\nIt still moves.\n```qed\ncontinue\nTry the outer face.\n```"):
-            await engine.turn(self.out,self.cfg,None,job)
-        self.assertEqual((job["state"],len(board.read_all(self.out))),("ready",before))
-        self.assertEqual([e.get("error") for e in job["conversation"][-1]["effects"]],[None])
-        self.assertIn("Try the outer face",cmd.prompt(self.out,self.cfg,job))
-        with patch("hybrid.loop.ask",return_value="A OPEN\nIt stops there."):
-            await engine.turn(self.out,self.cfg,None,job)
-        self.assertEqual(job["state"],"done")
-        self.assertTrue(job["report_ref"])
+        tid=self.track()
+        self.person("researcher","researcher_j1")
+        self.person("researcher","researcher_j2")
+        step="step/"+tid
+        with patch.object(i,"reusable_researcher",return_value="researcher_j1"):
+            job=self.take(step)
+        self.assertNotIn("returning",job["data"])
+        self.finish(job)
+        offer=lambda: i.offer(self.out,self.cfg,board.read_all(self.out),db.rows(self.out),[],1,self.rng)
+        back=offer()                                                 # the first return is certain
+        self.assertEqual((back["target"],back["data"]["returning"],[q["source"] for q in back["data"]["sample"]]),
+                         ("researcher_j1","M1",[step]))
+        text=cmd.prompt(self.out,self.cfg,dict(back,number=1,role="researcher",seat="researcher_j1"))
+        self.assertIn("You left this open in `M1`",text)
+        # Nothing new to try: the trail ends, and the lead is open to a different angle.
+        self.finish(back,declined=True)
+        self.assertNotIn("returning",(offer() or {"data":{}})["data"])
+
+    def test_visits_tire_and_only_a_changed_step_refreshes(self):
+        lead=dict(key="k",source="step/T1",track="T1",standing=True,track_weight=1.0)
+        self.person("researcher","researcher_j1")
+        def visits(n):
+            return [dict(id=f"{trial}-{v}",kind="investigation",state="done",target="researcher_j1",started=1e9+v*10,finished=1e9+v*10+9,
+                         report_ref="M1",data=dict(sample=[lead]),choices={"k":"open"}) for v in range(1,n+1)]
+        def stays(n,q=lead):
+            nonlocal trial
+            total=0
+            for trial in range(300):
+                total+=bool(i.trail(self.out,self.cfg,visits(n),[q]))
+            return total/300
+        trial=0
+        self.assertEqual(stays(1),1.0)
+        self.assertAlmostEqual(stays(4),0.5,delta=0.1)
+        self.assertLess(stays(1,dict(lead,track_weight=0.1)),0.2)     # a faint lead does not hold anyone
+        with patch.object(i,"step_moved",return_value={"T1":1e9+45}):
+            self.assertEqual(stays(4),1.0)
+
+    def test_a_draw_prefers_the_fresh_and_bars_nobody(self):
+        import time
+        now=time.time()
+        lead=dict(key="k",source="step/T1",track="T1",standing=True)
+        self.person("researcher","researcher_j1")
+        def job(ago,**fields):
+            return dict(dict(id=str(ago),kind="investigation",state="done",target="researcher_j1",started=now-ago-9,
+                             finished=now-ago,report_ref="M1",data=dict(sample=[lead]),choices={"k":"open"}),**fields)
+        def drawn(jobs,moved=0.0):
+            rng=random.Random(4)
+            with patch.object(i,"step_moved",return_value={"T1":moved}):
+                return sum(bool(i.reusable_researcher(self.out,self.cfg,jobs,[lead],rng)) for _ in range(400))/400
+        self.assertEqual(drawn([]),1.0)
+        self.assertEqual(drawn([job(1,choices={"other":"open"})]),1.0)     # only shown the lead
+        three=[job(1),job(2),job(3)]
+        self.assertAlmostEqual(drawn(three),0.5,delta=0.08)                 # otherwise a newcomer
+        self.assertAlmostEqual(drawn([job(n+2*1800) for n in (1,2,3)]),0.8,delta=0.08)     # time passes
+        self.assertEqual(drawn(three,moved=now),1.0)                        # the step changed
+        passed=[job(1,declined=True,choices={})]
+        self.assertEqual((drawn(passed),drawn(passed,moved=now)),(0.0,1.0))
+
+    def test_a_step_someone_just_left_open_draws_a_second_colleague(self):
+        self.quiet.stop()
+        tid=self.track()
+        self.person("researcher","researcher_j1")
+        step="step/"+tid
+        self.finish(self.take(step))
+        # An open report rests on verified lemmas too. That does not make it an answer.
+        report=board.post(self.out,"researcher_j1","By L1 it stops at the outer face.")
+        for j in db.rows(self.out):
+            if j.get("report_ref"):
+                db.save(self.out,dict(j,report_ref="M"+str(report["id"])))
+        self.take(step)
+        with patch.object(i,"verified_ids",return_value={"L1"}):
+            self.assertTrue(self.pool()[step]["active_neighbors"])
+            beside=self.take(step)
+            self.assertNotIn(step,self.pool(__import__("time").time()+7200))   # the scent evaporates
+        text=cmd.prompt(self.out,self.cfg,dict(beside,number=1,role="researcher",seat="researcher#2"))
+        self.assertIn("Someone is working on this right now",text)
 
     def test_more_side_questions_share_the_same_attention(self):
         self.quiet.stop()
@@ -422,7 +533,7 @@ class Pool(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(leads),{first["key"],third["key"]})
         self.assertEqual(leads[first["key"]]["previous_reports"],[job["report_ref"]])
         self.assertFalse(leads[third["key"]]["attempts"])
-        self.assertNotEqual(job["target"],again["target"])
+        self.assertEqual(job["target"],again["target"])               # the third was only shown to them
         self.assertIsNone(self.draw())
         from hybrid import method_watch
         snapshot=method_watch.collaboration(self.out,db.rows(self.out))

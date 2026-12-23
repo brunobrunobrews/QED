@@ -4,7 +4,9 @@ All signals use the ordinary Watcher queue. No timers, extra provider slots,
 mathematical verdicts or changes to the Harness.
 """
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
+import re
 
 from shared import board
 from store import jobs as db
@@ -42,7 +44,11 @@ def compact_review(out,cfg,row,material):
         text=norm(text)
         return text[:160]+("…" if len(text)>160 else "")
     def summary(j):
+        offered = [dict(source=q["source"], connection=q.get("connection"),
+                        choice=j.get("choices",{}).get(q["key"],"pass" if j.get("declined") else "unselected"))
+                   for q in j["data"].get("sample",[]) if q.get("key") and q.get("source")]
         return dict(turn=j["number"],by=j["target"],via=j["actor"],report=j.get("report_ref"),
+                    offered=offered, perspective=j["data"].get("perspective"),
                     topic=short(j["data"].get("question","")))
     data=row["data"]
     receipts=[]
@@ -69,16 +75,50 @@ def compact_review(out,cfg,row,material):
         links.append(dict(ref="M"+str(m["id"]),by=m["from"],reply=m.get("reply_to"),
                         cites=list(dict.fromkeys(re.findall(r"\b[ML]\d+\b",m["text"])))[:6]))
     material["peer_links"]=links[-12:]
-    material["review_history"]=review_context(out,cfg,jobs,compact=True)
+    material["review_history"]=review_context(out,cfg,jobs,compact=True,viewer=row["target"])
     from store import questions as question_queue
     material["telemetry"]=question_queue.process_telemetry(out,cfg,jobs)
 
 
-def review_context(out,cfg,jobs,compact=False):
+def advice_outcomes(messages, jobs, tracks, *, viewer):
+    """Pair recent advice with subsequent observations, without inferring causality."""
+    advice = [m for m in messages if m["context"].get("methodology")
+              and not re.match(r"^[\s#*_>]*PASS\b", m["text"], re.I)][-3:]
+    result = []
+    edits = sorted(((e["ts"], t["id"], e) for t in tracks for e in t.get("history", [])
+                    if e.get("op") and e.get("ts")), key=lambda item: item[0])
+    completed = sorted((j for j in jobs if j.get("kind") == "investigation"
+                        and j.get("state") == "done" and not j.get("declined")),
+                       key=lambda j: j.get("finished") or 0)
+    for i, msg in enumerate(advice):
+        start = datetime.fromisoformat(msg["ts"]).timestamp()
+        until = advice[i+1] if i+1 < len(advice) else None
+        end = datetime.fromisoformat(until["ts"]).timestamp() if until else float("inf")
+        revisions = [dict(track=tid, action=e["op"], by=e.get("actor"))
+                     for ts, tid, e in edits if start <= ts < end]
+        reports = [j.get("report_ref") for j in completed if start <= (j.get("finished") or 0) < end]
+        replies = [f"M{m['id']}" for m in messages if m.get("reply_to") == msg["id"]
+                   and m["from"] == "strategist" and not m["context"].get("progress")]
+        # A later clarification can be a reply to a separate question about M158, for example.
+        ref = f"M{msg['id']}"
+        follow_up = [dict(ref=f"M{m['id']}", summary=m["text"][:240]) for m in messages
+                     if m["id"] > msg["id"] and m["from"] == msg["from"]
+                     and (not m.get("to") or viewer == m["from"] or viewer in m["to"])
+                     and not m["context"].get("progress")
+                     and (m.get("reply_to") == msg["id"] or re.search(rf"\b{ref}\b", m["text"]))]
+        result.append(dict(advice=ref, summary=msg["text"][:320], follow_up=follow_up[-2:],
+                           until=f"M{until['id']}" if until else "now", replies=replies[-3:],
+                           contract_changes=revisions[-6:], investigations_finished=len(reports),
+                           reports=[r for r in reports if r][-4:]))
+    return result
+
+
+def review_context(out,cfg,jobs,compact=False,viewer="methodologist"):
     end,completed=progress(out,jobs)
     messages=board.read_all(out)
     earlier=[m for m in messages if m["context"].get("methodology")]
     return dict(interval=interval(cfg),completed_since_review=len(completed),
+        outcomes=advice_outcomes(messages,jobs,db.rows(out,"tracks"),viewer=viewer),
         recent_work=[] if compact else [dict(number=j.get("number"),researcher=j["target"],report=j.get("report_ref"),
                           initiator=j["actor"]) for j in completed[-12:]],
         previous_advice=[dict(ref="M"+str(m["id"]),summary=m["text"][:450]) for m in earlier[-1:]])
@@ -246,5 +286,5 @@ def publish(out,row,text):
     targets=list(dict.fromkeys(["strategist",*peers]))
     msg=board.post(out,row["target"],text,to=targets,refs=sources,parse_mentions=False,
                    context=dict(derived=True,methodology=True,chair_dispatch="method/"+row["id"]))
-    if text.strip().startswith("UPDATE") and db.read(out,"sitting").get("mode")=="hybrid":
+    if re.match(r"^[\s#*_>]*UPDATE\b", text, re.I) and db.read(out,"sitting").get("mode")=="hybrid":
         db.wake(out,dict(methodology=msg["id"],source=row["target"],change=text))

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1040" role="img" aria-labelledby="title desc">
+<title id="title">How a dormant idea returns</title>
+<desc id="desc">A checkpoint and a later finding meet during synthesis. A supported connection can send passive mail, request a follow-up, or offer a voluntary test. A change in evidence invalidates dependent offers. Verification stays independent.</desc>
+<defs>
+ <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#176558" d="M0 0 10 5 0 10 2 5Z"/></marker>
+ <pattern id="stipple" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r=".9" fill="#176558" opacity=".22"/></pattern>
+</defs>
+<rect width="1200" height="1040" fill="#faf6eb"/>
+<path stroke="#1c433b" stroke-width="2" d="M44 47H1156M44 977H1156"/>
+<g fill="none" stroke="#176558" stroke-width="2.7" marker-end="url(#arrow)">
+ <path d="M308 306V329Q308 350 330 350H428V375"/>
+ <path d="M892 306V329Q892 350 870 350H772V375"/>
+ <path d="M600 525V595"/>
+ <path d="M600 525V560H220V595"/>
+ <path d="M600 525V560H980V595"/>
+ <path d="M980 756V794"/>
+ <path stroke-dasharray="6 6" d="M807 867H782"/>
+ <path stroke-dasharray="6 6" d="M43 871H21V225H43"/>
+</g>
+<text x="44" y="35" font-family="Segoe UI, sans-serif" font-size="16" fill="#176558">Q.E.D.     /     HYBRID RESEARCH</text>
+<text x="930" y="35" font-family="Segoe UI, sans-serif" font-size="16" fill="#9c4529">PLATE   ·   REGENERATION</text>
+<text x="44" y="105" font-family="Georgia, serif" font-size="46" fill="#193d36">How a dormant idea returns</text>
+<text x="44" y="139" font-family="Segoe UI, sans-serif" font-size="22" fill="#193d36">An obstacle can outlive the project that first brought it to light.</text>
+<rect x="44" y="171" width="528" height="135" rx="12" fill="#fffdf7" stroke="#176558" stroke-width="1.6"/>
+<circle cx="80" cy="210" r="18" fill="#176558"/>
+<text x="73" y="217" font-family="Segoe UI, sans-serif" font-size="19" fill="#fffdf7">1</text>
+<text x="111" y="218" font-family="Georgia, serif" font-size="26" fill="#193d36">Leave a checkpoint</text>
+<text x="68" y="257" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">Save the result, the obstruction and a first test.</text>
+<text x="68" y="285" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">What finding would make it worth returning?</text>
+<rect x="628" y="171" width="528" height="135" rx="12" fill="#fffdf7" stroke="#176558" stroke-width="1.6"/>
+<circle cx="664" cy="210" r="18" fill="#176558"/>
+<text x="657" y="217" font-family="Segoe UI, sans-serif" font-size="19" fill="#fffdf7">2</text>
+<text x="695" y="218" font-family="Georgia, serif" font-size="26" fill="#193d36">New evidence arrives</text>
+<text x="652" y="257" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">A public finding or revised claim suggests a test.</text>
+<text x="652" y="285" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">Only accessible evidence enters the comparison.</text>
+<rect x="185" y="377" width="830" height="148" rx="12" fill="#e7efe4" stroke="#176558" stroke-width="1.6"/>
+<circle cx="221" cy="416" r="18" fill="#176558"/>
+<text x="214" y="423" font-family="Segoe UI, sans-serif" font-size="19" fill="#fffdf7">3</text>
+<text x="252" y="424" font-family="Georgia, serif" font-size="26" fill="#193d36">Compare assumptions during ordinary synthesis</text>
+<text x="387" y="463" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">Which result changes the obstacle? Why now?</text>
+<text x="387" y="491" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">Name both sources and propose a test, or pass.</text>
+<text x="387" y="519" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">A direct phrase can also match on the Board.</text>
+<g transform="translate(282 466)" stroke="#176558" stroke-width="2">
+ <path d="M-65 -7Q-52 -46 -19 -30C9 -19 -9 13 19 19Q-27 50 -54 26Q-72 12 -65 -7Z" fill="url(#stipple)"/>
+ <path d="M60 1C68 -34 32 -35 17 -29C-8 -19 15 -10 -7 5Q48 55 60 1Z" fill="#bbdacf"/>
+ <path d="M-31 -12Q-24 -21 -14 -9T-32 7Q-45 1 -31 -12ZM24 -10Q34 -19 42 -7T23 7Q15 -1 24 -10Z" fill="#f7f6e7"/>
+ <path d="M-13 0Q0 -7 13 0" stroke-dasharray="3 3" fill="none"/>
+</g>
+<rect x="44" y="597" width="352" height="159" rx="12" fill="#fffdf7" stroke="#176558" stroke-width="1.6"/>
+<circle cx="80" cy="636" r="18" fill="#176558"/>
+<text x="73" y="643" font-family="Segoe UI, sans-serif" font-size="19" fill="#fffdf7">A</text>
+<text x="111" y="644" font-family="Georgia, serif" font-size="26" fill="#193d36">Notify</text>
+<text x="68" y="683" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">Default for a listener.</text>
+<text x="68" y="711" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">Leave a notice in the inbox.</text>
+<text x="68" y="739" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">No model turn starts.</text>
+<rect x="424" y="597" width="352" height="159" rx="12" fill="#fffdf7" stroke="#176558" stroke-width="1.6"/>
+<circle cx="460" cy="636" r="18" fill="#176558"/>
+<text x="453" y="643" font-family="Segoe UI, sans-serif" font-size="19" fill="#fffdf7">B</text>
+<text x="491" y="644" font-family="Georgia, serif" font-size="26" fill="#193d36">Wake</text>
+<text x="448" y="683" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">By request only.</text>
+<text x="448" y="711" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">The subscriber can follow up</text>
+<text x="448" y="739" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">when a slot becomes available.</text>
+<rect x="804" y="597" width="352" height="159" rx="12" fill="#fcf0dd" stroke="#9c4529" stroke-width="1.6"/>
+<circle cx="840" cy="636" r="18" fill="#9c4529"/>
+<text x="833" y="643" font-family="Segoe UI, sans-serif" font-size="19" fill="#fffdf7">C</text>
+<text x="871" y="644" font-family="Georgia, serif" font-size="26" fill="#193d36">Recruit</text>
+<text x="828" y="683" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">A return condition or explicit</text>
+<text x="828" y="711" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">request offers the test to peers.</text>
+<text x="828" y="739" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">The original author can move on.</text>
+<rect x="804" y="796" width="352" height="151" rx="12" fill="#fffdf7" stroke="#9c4529" stroke-width="1.6"/>
+<circle cx="840" cy="835" r="18" fill="#9c4529"/>
+<text x="833" y="842" font-family="Segoe UI, sans-serif" font-size="19" fill="#fffdf7">4</text>
+<text x="871" y="843" font-family="Georgia, serif" font-size="26" fill="#193d36">Choose a test</text>
+<text x="828" y="882" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">Take, reframe or decline it.</text>
+<text x="828" y="910" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">Normal priorities, HITL and</text>
+<text x="828" y="938" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">quota brakes still apply.</text>
+<rect x="44" y="796" width="732" height="151" rx="12" fill="#fffdf7" stroke="#176558" stroke-width="1.6"/>
+<circle cx="80" cy="835" r="18" fill="#176558"/>
+<text x="73" y="842" font-family="Segoe UI, sans-serif" font-size="19" fill="#fffdf7">5</text>
+<text x="111" y="843" font-family="Georgia, serif" font-size="26" fill="#193d36">Keep the evidence and revisit corrections</text>
+<text x="68" y="882" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">New work can leave a checkpoint of its own. A changed source</text>
+<text x="68" y="910" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">withdraws unsupported offers. Historical links stay visible.</text>
+<text x="68" y="938" font-family="Segoe UI, sans-serif" font-size="20" fill="#193d36">Independent review determines what counts as verified.</text>
+<text x="44" y="1013" font-family="Segoe UI, sans-serif" font-size="18" fill="#176558">Solid arrows show delivery choices. Dashed arrows show how later research can feed back into memory.</text>
+</svg>

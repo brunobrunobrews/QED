@@ -101,6 +101,19 @@ class Network(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.send("without L1"))["reachable"],[])
         self.assertEqual(set((await self.send("requires L3"))["gaps"]),{"L1","L2","L3","L4"})
 
+    async def test_messenger_listener_uses_private_one_shot_delivery(self):
+        for i,query in enumerate(["listen finding roots", "listen finding maps --recruit\nTry a map"]):
+            m=board.post(self.out,"human","Tell me when relevant",to=["network"],type="question")
+            dispatch.route(self.out,self.cfg)
+            self.runner.script["private_messenger_"]=json.dumps(dict(query=query))
+            row=next(j for j in db.rows(self.out) if j["data"].get("message")==m["id"])
+            await network_mail.respond(self.out,self.cfg,None,row)
+            await network_mail.respond(self.out,self.cfg,None,row)
+            notice,=db.rows(self.out,"network")
+            self.assertEqual(notice["author"],"human")
+            self.assertFalse(notice["wake"] or notice["recruit"])
+        self.assertEqual(len(self.runner.calls),2)
+
     async def test_messenger_forwards_once(self):
         m=board.post(self.out,"human","Where did we use this?",to=["network"],type="question",context=dict(director=True))
         dispatch.route(self.out,self.cfg)
@@ -112,7 +125,7 @@ class Network(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(db.rows(self.out)),2)
         target=db.rows(self.out)[1]
         self.assertEqual(target["data"]["question"],m["text"])
-        self.assertEqual(target["target"],"cartographer")
+        self.assertEqual(target["target"],"synthesizer")
         self.assertEqual(len([x for x in board.read_all(self.out) if x["reply_to"]==m["id"]]),1)
         self.assertFalse(db.rows(self.out,"wake"))
 

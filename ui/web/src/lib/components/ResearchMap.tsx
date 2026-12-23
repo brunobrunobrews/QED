@@ -40,12 +40,10 @@ interface TrackContract {
   superseded_by?: string;
   author?: string;
   phase: string;
-  used_cycle: number;
   used_total: number;
-  budget: number;
   stall_count: number;
   max_stalls: number;
-  over_budget: boolean;
+  step?: { attempts: number; beside: number };
   stalled?: boolean;
   sampling_blocked: boolean;
   sampling_weight?: number;
@@ -77,10 +75,9 @@ function safeWorkspaceName(raw: string): string {
   return (raw || '').replace(/[^A-Za-z0-9_.-]+/g, '_').replace(/^[._]+|[._]+$/g, '') || 'worker';
 }
 
-function trackPhaseClass(phase: string, overBudget: boolean): string {
+function trackPhaseClass(phase: string): string {
   if (phase === 'frozen') return 'bad';
   if (phase === 'retired') return '';
-  if (overBudget) return 'warn';
   if (phase === 'deepen') return 'ok';
   return 'accent';
 }
@@ -948,26 +945,23 @@ export function ResearchMap({ project }: { project: any }) {
                   {activeTracks.length > 0 && (
                     <div className="rm-cards">
                       {activeTracks.map((t) => {
-                        const pct = t.budget > 0 ? Math.min(100, Math.round((t.used_cycle / t.budget) * 100)) : 0;
                         const weight = typeof t.sampling_weight === 'number' ? t.sampling_weight : 1;
                         return (
                           <article
                             key={t.id}
-                            className={`rm-card${t.phase === 'frozen' ? ' refuted' : t.over_budget || t.stalled ? ' rm-card-warn' : ''}`}
+                            className={`rm-card${t.phase === 'frozen' ? ' refuted' : t.stalled ? ' rm-card-warn' : ''}`}
                           >
                             <div className="rm-card-top">
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                                 <strong className="mono" style={{ color: 'var(--accent-text)', fontSize: '0.86rem' }}>
                                   {t.id}
                                 </strong>
-                                <span className={`rm-pill ${trackPhaseClass(t.phase, t.over_budget)}`}>
+                                <span className={`rm-pill ${trackPhaseClass(t.phase)}`}>
                                   {t.phase === 'frozen'
                                     ? t.freeze_reason === 'target_refuted'
                                       ? 'target refuted'
                                       : 'bridge refuted'
-                                    : t.over_budget
-                                      ? `${t.phase} · checkpoint`
-                                      : t.phase}
+                                    : t.phase}
                                 </span>
                                 <span className={`rm-pill ${bridgeStatusClass(t.bridge_status)}`}>
                                   bridge: {t.bridge_status}
@@ -990,7 +984,8 @@ export function ResearchMap({ project }: { project: any }) {
                               </div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                                 <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                                  {t.budget > 0 ? `${t.used_cycle}/${t.budget} cycle` : 'repair'} · {t.open_questions} Qs
+                                  {t.phase === 'frozen' ? 'repair · ' : t.step ? `${t.step.attempts} ${t.step.attempts === 1 ? 'try' : 'tries'} at the missing step · ` : ''}
+                                  {t.open_questions} Qs
                                 </span>
                                 {!frame && (
                                   <button
@@ -1018,15 +1013,6 @@ export function ResearchMap({ project }: { project: any }) {
                             {t.tension_note && (
                               <div className="rm-why" style={{ borderLeftColor: t.phase === 'frozen' ? 'var(--bad)' : 'var(--warn)' }}>
                                 <strong>Interoception:</strong> {t.tension_note}
-                              </div>
-                            )}
-
-                            {t.budget > 0 && (
-                              <div className="rm-track-bar" aria-label={`Cycle budget ${t.used_cycle} of ${t.budget}`}>
-                                <div
-                                  className={`rm-track-fill${t.over_budget ? ' warn' : ''}`}
-                                  style={{ width: `${pct}%` }}
-                                />
                               </div>
                             )}
 

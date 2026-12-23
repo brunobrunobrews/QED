@@ -417,15 +417,62 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
     stale_flags = list(field.get("stale_flags") or [])
 
     # Divergence (D): unabsorbed informational mass missing from the shared compressed field.
-    # What moves a proof plan misleads every reader until it is absorbed. The rest can wait for company.
-    step_results = {lid for j in all_jobs if j.get("banked") and track_store.step_tracks(j) for lid in j["banked"]}
+    # Newly verified claims advance the field with diminishing marginal sensitivity on an unchanged plan:
+    # breakthroughs (from either a missing step or a flanking Q# lead) amplify with C, while repeated
+    # side-lemmas on a static plan saturate into linear `aside` mass instead of spamming wakes.
+    q_rows = db.rows(out, "questions")
+    q_by_id = {str(q.get("id") or "").upper(): track_store.clean_tid(q.get("track")) for q in q_rows if q.get("track")}
+    q_by_key = {str(q.get("key") or ""): track_store.clean_tid(q.get("track")) for q in q_rows if q.get("track")}
+    tracks_by_id = {t["id"]: t for t in tracks}
+    step_results: set[str] = set()
+    claim_tracks: dict[str, set[str]] = {}
+    prior_verified_on_plan: dict[str, set[str]] = {tid: set() for tid in tracks_by_id}
+    for j in all_jobs:
+        if j.get("state") == "withdrawn" or not j.get("banked"):
+            continue
+        j_steps = track_store.step_tracks(j)
+        j_tracks = track_store._job_tracks(j, q_by_id, q_by_key) | j_steps
+        finished = float(j.get("finished") or 0.0)
+        for lid in j["banked"]:
+            if j_steps:
+                step_results.add(lid)
+            if j_tracks:
+                claim_tracks.setdefault(lid, set()).update(j_tracks)
+            if lid in cur_verified and lid not in new_verified:
+                for tid in j_tracks:
+                    t_obj = tracks_by_id.get(tid)
+                    if t_obj and finished > track_store.frontier_moved_at(t_obj):
+                        prior_verified_on_plan.setdefault(tid, set()).add(lid)
+
     moving = 2.0 * len(track_shifts) + 3.0 * len(stale_flags)
     aside = 0.75 * len(done_since)
+    seen_new_on_track: dict[str, int] = {tid: len(lids) for tid, lids in prior_verified_on_plan.items()}
     for lid in new_verified:
+        if lid in absorbed_ids:
+            aside += 0.25
+            continue
         if lid in step_results:
-            moving += 2.0 if lid not in absorbed_ids else 1.0
+            moving += 2.0
+            continue
+        tids = sorted(claim_tracks.get(lid) or ())
+        if not tids:
+            # Unattached verified lemma: 1st wakes gently, further ones saturate linearly.
+            n_seen = seen_new_on_track.get("", 0)
+            seen_new_on_track[""] = n_seen + 1
+            if n_seen == 0:
+                moving += 1.0
+            else:
+                aside += 0.75
+            continue
+        min_seen = min(seen_new_on_track.get(tid, 0) for tid in tids)
+        for tid in tids:
+            seen_new_on_track[tid] = seen_new_on_track.get(tid, 0) + 1
+        if min_seen == 0:
+            moving += 2.0
+        elif min_seen == 1:
+            moving += 1.0
         else:
-            aside += 0.75 if lid not in absorbed_ids else 0.25
+            aside += 0.75
     for q in uncurated_questions:
         aside += 0.75 if q["id"] not in absorbed_ids else 0.25
     divergence = moving + aside

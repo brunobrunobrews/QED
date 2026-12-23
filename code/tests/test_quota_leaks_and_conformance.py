@@ -315,6 +315,9 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         imm_row = dict(ijob, role="immune", seat="immune#1", line="l1")
         with self.assertRaisesRegex(ValueError, "Self-tolerance"):
             await actions.execute(self.out, cfg_imm, imm_row, *cmd.parse("verify\nstatement: X\nproof: Y"), "iv1")
+        # Damaged self is not self: two verified lemmas in conflict may go back to the Referees.
+        await actions.execute(self.out, cfg_imm, imm_row, *cmd.parse("verify L1 --against L2"), "iv2")
+        self.assertTrue([j for j in db.rows(self.out) if j["kind"] == "verify" and j["data"].get("against") == "L2"])
         with self.assertRaisesRegex(ValueError, "explorers"):
             await actions.execute(self.out, cfg_imm, imm_row, *cmd.parse("paper search planar"), "ip1")
 
@@ -347,6 +350,15 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
             "ap2",
         )
         self.assertTrue(p2["already_presented"])
+
+        evidence.scan(self.out, cfg_imm)
+        reopened = [s for s in db.rows(self.out, "signals") if s["target"] == "immune"]
+        self.assertEqual(len(reopened), 2)
+        issued = db.read(self.out, "immune")["last_wake_ts"]
+        evidence.scan(self.out, cfg_imm)
+        self.assertEqual(db.read(self.out, "immune")["last_wake_ts"], issued)
+        evidence.batch(self.out, flush=True)
+        self.assertEqual(len([r for r in db.rows(self.out) if r["target"] == "immune"]), 2)
 
         # Opsonize with --mature unlocks ONE Stage-2 deep follow-up, and does NOT wake Orchestrator (Guard #7)
         op, _ = await actions.execute(
@@ -442,8 +454,8 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         return track_store.open_track(self.out, "strategist", title="Cover", target="Coloring", bridge="Covers give colorings",
                                       kill_condition="A frozen cover")["id"]
 
-    def test_attempts_at_the_step_are_healthy_and_a_run_of_side_lemmas_is_not(self):
-        from store import immune as immune_store
+    def test_attempts_at_the_step_are_healthy_and_plan_movement_resets_drift(self):
+        from store import immune as immune_store, tracks as track_store
         tid = self.bridge()
         def work(n, **data):
             job = db.enqueue(self.out, f"s/{n}", "investigation", "harness", dict(question=f"Q{n}", track=tid, **data), target=f"researcher_j{n}")
@@ -451,10 +463,14 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
             bank.independent_result(self.out, item, "VERIFIED", "Sound", "Proof", {})
             db.save(self.out, dict(job, state="done", started=time.time(), finished=time.time() + n, banked=[] if data else [item["id"] if isinstance(item, dict) else item]))
             return immune_store.danger_scan(self.out)["assessments"][0]["breakdown"]["stalled_turns"]
-        self.assertEqual(work(1, **{"missing-step": True}), 0)          # it failed, and that is fine
-        self.assertEqual([work(n) for n in (2, 3, 4)], [0, 0, 0])
-        self.assertEqual(work(5), 1)
-        self.assertEqual(work(6, **{"missing-step": True}), 0)
+        self.assertEqual(work(1, **{"missing-step": True}), 0)          # 1st honest attempt at the step is healthy
+        self.assertEqual([work(n) for n in (2, 3, 4)], [0, 0, 0])       # up to STEP_HALF verified lemmas are healthy
+        self.assertEqual(work(5), 1)                                    # 4th verified lemma on static plan = drift
+        self.assertEqual(work(6, **{"missing-step": True}), 2)          # repeated fruitless step attempt also adds tension
+        # Advancing the plan (whether via a step or a flanking Q# breakthrough) resets drift cleanly.
+        t = track_store.update_plan(self.out, "synthesizer", "synthesizer", tid, "Updated plan after breakthrough.", new_step=True)
+        db.write(self.out, "tracks/" + tid, dict(t, step_at=time.time() + 10))
+        self.assertEqual(immune_store.danger_scan(self.out)["assessments"][0]["breakdown"]["stalled_turns"], 0)
 
     async def test_researcher_is_credited_for_lemmas_its_turn_verified(self):
         from hybrid import mailbox

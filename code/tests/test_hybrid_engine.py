@@ -1,4 +1,5 @@
 import json
+import os
 import asyncio
 import tempfile
 import unittest
@@ -92,7 +93,7 @@ class Institution(unittest.IsolatedAsyncioTestCase):
 
     async def test_one_slot_question(self):
         self.runner.script={"turn_strategist_":["```qed\nask @teacher --wait\nPrevious work?\n```",
-                            "```qed\npause\nEvidence exhausted\n```"],"turn_teacher":"Parity"}
+                            "```qed\npause\nEvidence exhausted\n```"],"turn_synthesizer":"Parity"}
         with self.assertRaises(safe_stop.SafeStop):
             await self.drive()
         self.assertEqual(len(self.runner.calls),3,self.runner.names())
@@ -102,7 +103,7 @@ class Institution(unittest.IsolatedAsyncioTestCase):
     async def test_close(self):
         self.runner.script={"turn_strategist_":"```qed\nsubmit\nproof: No intermediate divisor.\n```",
                             "easy_path_structural":"Overall Verdict: PASS","easy_path_verify":"Overall Verdict: PASS",
-                            "turn_teacher":"Report"}
+                            "turn_synthesizer_closeout":"Report"}
         self.assertEqual(await self.drive(),"No intermediate divisor.")
         self.assertEqual(await self.drive(),"No intermediate divisor.")
         self.assertEqual(len(self.runner.calls),4)
@@ -159,11 +160,13 @@ class Institution(unittest.IsolatedAsyncioTestCase):
     def test_migration_does_not_resend_or_repeat(self):
         from hybrid import migrate as migrate_hybrid
         board.post(self.out,"human","Earlier directive",to=["teacher"],type="question")
+        board.post(self.out,"researcher","Public finding", context={"research":True})
         migrate_hybrid.migrate(self.out)
         self.assertFalse(db.read(self.out,"migration"))
         for _ in range(2):
             migrate_hybrid.migrate(self.out,apply=True,retrospective=True)
         self.assertEqual(len(db.rows(self.out,"signals")),1)
+        self.assertEqual(db.rows(self.out,"signals")[0]["material"]["text"],"Public finding")
         dispatch.initialize(self.out,self.cfg)
         dispatch.route(self.out,self.cfg)
         self.assertFalse(db.rows(self.out))
@@ -219,7 +222,7 @@ class Institution(unittest.IsolatedAsyncioTestCase):
     def test_orchestrator_opens_records_on_request(self):
         dispatch.initialize(self.out,self.cfg)
         row=dict(role="strategist",target="strategist",seat="strategist#1",data=dict(question="Opening sitting"),number=1)
-        with patch("modes.tight.hybrid_chair.snapshot",return_value=dict(resources="hidden",last_result="long record",teacher=["brief"])) as snapshot:
+        with patch.object(commands,"_hybrid_programme_snapshot",return_value=dict(resources="hidden",last_result="long record",teacher=["brief"])) as snapshot:
             prompt=commands.prompt(self.out,self.cfg,row)
             snapshot.assert_not_called()
             self.assertNotIn("long record",prompt)
@@ -227,6 +230,47 @@ class Institution(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(commands.context(self.out,self.cfg,row,["last_result"]),"long record")
             self.assertEqual(commands.context(self.out,self.cfg,row,["child_briefs"]),["brief"])
             self.assertNotIn("resources",commands.context(self.out,self.cfg,row,[]))
+
+    async def test_a_refused_file_does_not_hold_new_work_for_running_agents(self):
+        self.cfg["decomposition"]["parallel"]["max_concurrent_agents"]=2
+        dispatch.initialize(self.out,self.cfg)
+        db.write(self.out,"sitting",dict(db.read(self.out,"sitting"),serial=1))
+        start=lambda n: db.enqueue(self.out,"job/"+n,"investigation","strategist",dict(question=n),target="researcher_"+n)
+        first,second,route=start("one"),asyncio.Event(),dispatch.route
+        async def run_one(out,cfg,tracker,prompts,opts,pipeline,row):
+            if row["id"]==first["id"]:
+                await second.wait()
+                return dict(row,state="done")
+            second.set()
+            return dict(row,state="done",verified="proof")
+        calls=[]
+        def refused(*args):
+            calls.append(1)
+            if len(calls)==2:
+                start("two")
+                raise PermissionError(13,"Permission denied")
+            return route(*args)
+        with patch.object(engine,"prepare_opening",AsyncMock()),patch.object(engine,"run_one",run_one), \
+             patch.object(engine,"close",AsyncMock(return_value="proof")),patch.object(dispatch,"route",refused), \
+             patch.object(engine.initiative,"schedule"):
+            self.assertEqual(await asyncio.wait_for(engine.supervise(self.out,self.cfg,None,None,None,None),20),"proof")
+
+    @unittest.skipUnless(os.name=="nt","PowerShell")
+    async def test_a_codex_agent_can_ask_from_powershell_without_python(self):
+        """Codex's sandbox account often cannot run the project's Python."""
+        import subprocess
+        from hybrid import mailbox as qed_mailbox
+        async def runner(**params):
+            self.assertNotIn("qed_mailbox",params["prompt"])
+            script=next(Path(self.out).resolve().glob("qed-turn-*/qed.ps1")).as_posix()
+            self.assertIn(script,params["prompt"])
+            command=f'. ([scriptblock]::Create((Get-Content -Raw "{script}")))\nqed help planning'
+            done=await asyncio.to_thread(subprocess.run,["powershell","-NoProfile","-Command",command],capture_output=True,text=True)
+            return done.stdout+done.stderr
+        row=dict(id="turn",target="researcher_1",role="researcher",seat="researcher#1",number=1,line="work")
+        params=dict(prompt="",working_dir=self.out,agent_role_cfg=dict(provider="codex"))
+        reply=await asyncio.wait_for(qed_mailbox.call(self.out,self.cfg,row,params,runner),60)
+        self.assertIn("result",json.loads(reply))
 
     async def test_mailbox(self):
         from hybrid import mailbox as qed_mailbox
@@ -340,7 +384,7 @@ class Institution(unittest.IsolatedAsyncioTestCase):
             return dict(verdict="VERIFIED",statement=data["statement"])
         async def runner(**params):
             computed=await requested(params["prompt"],"calc","python\nprint(2+3)")
-            help=await requested(params["prompt"],"rules","help planning")
+            help=await requested(params["prompt"],"rules","\ufeffhelp planning")  # as PowerShell writes UTF-8
             pending=await requested(params["prompt"],"check","verify\nstatement: n odd\nproof: given")
             final=await requested(params["prompt"],"pause","pause\nNothing left.")
             proposal=await requested(params["prompt"],"start","start investigation\nquestion: Why?")
@@ -440,17 +484,41 @@ class Institution(unittest.IsolatedAsyncioTestCase):
     async def test_progress_is_not_an_answer(self):
         self.runner.script={"turn_strategist_":["```qed\nask @teacher --wait\nAny examples?\n```",
                             "```qed\npause\nNo more evidence\n```"],
-                            "turn_teacher":["```qed\nreply M2 --progress\nSearching\n```",
+                            "turn_synthesizer":["```qed\nreply M2 --progress\nSearching\n```",
                                               "```qed\nreply M2\nExample found\n```"]}
         with self.assertRaises(safe_stop.SafeStop):
             await self.drive()
         self.assertEqual(len(self.runner.calls),4)
         self.assertIn("Example found",self.runner.calls[-1]["prompt"])
 
+    async def test_plain_answer_after_progress_reaches_asker_once(self):
+        execute = engine.actions.execute
+        states = []
+        async def observe(out, cfg, row, verb, data, source):
+            result = await execute(out, cfg, row, verb, data, source)
+            if verb == "reply" and data.get("progress"):
+                states.append(db.read(out,dispatch.receipt(2,row["target"]))["state"])
+            return result
+        self.enterContext(patch.object(engine.actions,"execute",observe))
+        self.runner.script={"turn_strategist_":["```qed\nask @teacher --wait\nAny examples?\n```",
+                                                "```qed\npause\nNo more evidence\n```"],
+                            "turn_synthesizer":["```qed\nreply M2 --progress\nSearching\n```",
+                                            "The witness extends with y=1."]}
+        with self.assertRaises(safe_stop.SafeStop):
+            await self.drive()
+        self.assertEqual(len(self.runner.calls), 4)
+        self.assertIn("extends with y=1", self.runner.calls[-1]["prompt"])
+        self.assertEqual(states, ["acknowledged"])
+        self.assertEqual(db.read(self.out,dispatch.receipt(2,"synthesizer"))["state"], "answered")
+        answers = [m for m in board.read_all(self.out) if m.get("reply_to")==2]
+        self.assertEqual([bool(m["context"].get("progress")) for m in answers], [True,False])
+
     async def test_who_and_private_verification(self):
         from hybrid import wakes as hybrid_evidence
         dispatch.initialize(self.out,self.cfg)
-        self.assertIn("teacher",commands.lookup(self.out,self.cfg,"teacher#1","who",[])["roles"])
+        directory = commands.lookup(self.out,self.cfg,"synthesizer#1","who",[])["roles"]
+        self.assertIn("synthesizer",directory)
+        self.assertNotIn("teacher",directory)
         self.runner.script={"private_lemma":'{"verdict":"VERIFIED","reason":"No possible divisor."}'}
         response=await hybrid_evidence.verify(self.out,self.cfg,None,dict(statement="2 is prime",
                                        proof="No integer between 1 and 2",resume="unrelated confidential note"))
@@ -468,18 +536,16 @@ class Institution(unittest.IsolatedAsyncioTestCase):
         dispatch.route(self.out,self.cfg)
         self.assertFalse(db.rows(self.out))
 
-    def test_extractor_merges_provenance_without_promoting(self):
+    def test_synthesis_preserves_provenance_without_promoting(self):
         from hybrid import wakes as hybrid_evidence
-        import json
-        from shared import knowledge
-        for i in (1,2):
-            ref="project/M"+str(i)
-            row=dict(watch="extractor",target="extractor",id=str(i),data=dict(sources=[ref]))
-            hybrid_evidence.publish(self.out,row,json.dumps([dict(source=ref,conditions="n even",
-                   evidence="n=2k",claim="n squared is even",status="verified")]))
-        item,=[r for r in knowledge.records(self.out) if "note-extracted" in r["id"]]
-        self.assertEqual(item["statement"]["sources"],["project/M1","project/M2"])
-        self.assertEqual(item["status"],"provisional")
+        from shared import lemma_bank
+        sources=["project/M1","project/M2"]
+        row=dict(watch="synthesizer",target="synthesizer",id="s1",data=dict(sources=sources))
+        hybrid_evidence.publish(self.out,row,"M1 and M2 say that for even n, n squared is even.")
+        item=db.read(self.out,"insights/s1")
+        self.assertEqual(item["sources"],sources)
+        self.assertEqual(item["status"],"advisory")
+        self.assertFalse(lemma_bank.load(self.out))
 
 
 class DraftReferee(unittest.IsolatedAsyncioTestCase):

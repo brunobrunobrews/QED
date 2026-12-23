@@ -74,7 +74,41 @@ steps faded, so the Grötzsch and Four Color runs drifted into particular exampl
 - The Harness counts and weighs. Agents still choose what to take, and write the plan.
 - The Orchestrator's own assignments follow the same facts. They can name the missing step,
   and their reports reach the next colleague on it.
-- Whether a report really addressed the step is a reading, so the Synthesizer decides it
-  in its ordinary turn. It wakes for nothing extra.
-- Immune treats a failed attempt at the step as healthy, and side lemmas as drift once
-  more than three arrive without one.
+- Progress is measured by the missing step, bridge or target changing, not by which lead a report
+  was filed under. Attempts on an unchanged plan weaken the step's pull and strengthen the
+  search for another route; a plan whose author says the step is a different one
+  restores it. Adding results to a plan does not.
+- Immune treats a first failed attempt at the step as healthy, and more than three lemmas
+  on an unchanged plan as drift.
+
+## Amendment, 22 December 2026: staying with a problem
+
+In the Grötzsch run, five different agents each made one short attempt at the same
+missing step and met the same obstacle. The draw excluded anyone who had already worked
+on a lead. A second colleague could not join them either, because joining needs a scent
+that rises with replies on a thread, and a missing step has no thread.
+
+- An agent goes back to the lead it left open, and tires of it visit by visit. `PASS`
+  ends the stay. This replaces `continue`.
+- Only a different missing step refreshes everyone at once. Lemmas do not, because whoever
+  proved the smallest ones would then hold the step longest.
+- An ordinary draw bars nobody. Fresh agents are likelier, tiredness fades with the same
+  half-life as scent, and a newcomer becomes likelier as the group tires.
+- Reports that leave a step open count as its thread, so a fresh report can draw a
+  colleague in beside the one already there. Nobody is obliged to answer.
+
+## Amendment, 22 December 2026: no allowance
+
+The budgets in point 1 (`probe=3`, `deepen=8`) outlived the gate they served. In the
+Grötzsch run the only track showed "33/3". The Methodologist called it far over budget and
+asked for a target with a fixed endpoint, so work on a step about every graph turned to
+graphs with exactly seven inner vertices.
+
+- Tracks have no allowance, and reaching a number wakes nobody.
+- The Methodologist sees the attempts on the missing step and the work done beside it, as
+  plain facts. It asks what each attempt learned, not how many there were.
+- Tiredness, return visits and `--new-step` already decide who works on a step and when it
+  counts as moved.
+- Two verified lemmas that contradict each other mislead whoever reads the record. The
+  Synthesizer, which reads all of it, can send both back to the Referees
+  (`verify L5 --against L9`) without holding up its brief.

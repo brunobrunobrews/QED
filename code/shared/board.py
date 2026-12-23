@@ -60,6 +60,7 @@ GROUPS = {
     "provers": ("key_prover", "detail_prover", "single_prover",),
 }
 ALIASES = {
+    "evidence_extractor": "extractor",
     "loose_prover": "key_prover",
     "conference": "seminar", "survey": "literature_survey", "summary": "proof_summary", "writer": "proof_writeup",
     "manager": "orchestrator", "gerente": "orchestrator", "boss": "orchestrator",
@@ -89,6 +90,14 @@ def _paths(output_dir: str) -> tuple[str, str, str, str]:
 
 
 _INSTANCE = re.compile(r"(.+?)_(?:a[1-9]\d*_r[1-9]\d*_p[1-9]\d*|j[1-9]\d*(?:_b[1-9]\d*)?)$")
+
+
+HYBRID_ALIASES = frozenset({"teacher", "cartographer", "connector", "extractor", "evidence_extractor"})
+
+
+def hybrid_handle(name):
+    """Resolve historical recipients at dispatch. Never rewrite the Board transcript."""
+    return "synthesizer" if base_handle(name) in HYBRID_ALIASES else name
 
 
 def base_handle(name):

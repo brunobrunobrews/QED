@@ -19,6 +19,32 @@ def revision(item: dict) -> str:
     return db.key({k: item.get(k) for k in ("statement", "status", "source", "depends", "independent")})
 
 
+def graph_revisions(out):
+    """Only public local records may support a visible advisory edge."""
+    from shared import board
+    pins = {c["id"]: revision(c) for c in bank.load(out) if c["status"] != "archived"}
+    pins.update({"M"+str(m["id"]): db.key(m) for m in board.read_all(out)
+                 if not m["to"] and not m["context"].get("withdrawn")})
+    for group in ("tracks", "questions"):
+        pins.update({x["id"]: db.key(x) for x in db.rows(out, group)})
+    return pins
+
+
+def pin_edges(out, edges, snapshot=None):
+    pins = graph_revisions(out) if snapshot is None else snapshot
+    for edge in edges:
+        support = [edge["why"],edge.get("sources"),edge.get("evidence"),edge.get("depends")]
+        refs = {edge["from"], edge["to"], *re.findall(r"\b[MLQT]\d+\b", str(support))}
+        edge["pins"] = {k: pins.get(k) for k in sorted(refs)}
+    return edges
+
+
+def edge_current(edge, live):
+    pins = edge.get("pins")
+    return (isinstance(pins, dict) and edge.get("from") in pins and edge.get("to") in pins
+            and all(v and live.get(k) == v for k, v in pins.items()))
+
+
 def archive(out, entry: dict) -> str:
     stamp = revision(entry)
     name = "versions/" + db.key(entry["id"], stamp)
@@ -98,8 +124,9 @@ def compact_bank_material(item: dict, changed: bool = False) -> dict:
 _compact_bank_material = compact_bank_material
 
 
-def watch(out, cfg, event: str, material, targets) -> None:
+def watch(out, cfg, event: str, material, targets) -> bool:
     """Dedup by event revision and recipient even across dispatcher restarts."""
+    created = False
     for role in targets:
         if role == "connector" and not settings.parallel(cfg)["lightbulb"]:
             continue
@@ -114,6 +141,8 @@ def watch(out, cfg, event: str, material, targets) -> None:
         ident = "signals/" + db.key(source, role)
         if not db.read(target_root, ident):
             db.write(target_root, ident, dict(id=ident, source=source, target=role, created=time.time(), material=material))
+            created = True
+    return created
 
 
 def routine(row: dict) -> bool:

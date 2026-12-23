@@ -101,13 +101,13 @@ def records(out, *, local=False):
                 yield dict(id=f'{pid}/{sid}/attempt-{j.get("attempt")}', kind="judgment", status=j["verdict"],
                            statement=j.get("strongest"), gap=j.get("gap"), source=j.get("attempt"))
         for path in sorted((root / "research").glob("*.json")):
-            if path.is_symlink() or path.stem.split("-")[0] not in ("teacher","graph","finding","note"):
+            if path.is_symlink() or path.stem.split("-")[0] not in ("teacher","graph","finding","note","checkpoint"):
                 continue
             value = sp.read_object(path)
             if value:
                 if path.stem.startswith("teacher-child-") and not current_brief(root, value):
                     continue
-                kind = {"teacher": "debrief", "graph": "dependencies", "note": "finding",
+                kind = {"checkpoint":"checkpoint", "teacher": "debrief", "graph": "dependencies", "note": "finding",
                         "finding": "assignment"}[path.stem.split("-")[0]]
                 if kind == "finding":
                     value = institution.enrich(replay, path.stem, value)
@@ -120,7 +120,7 @@ def records(out, *, local=False):
                     from shared import seminar
                     value["steps"] = seminar.contributions(value.get("steps", []))
                 yield dict(id=f"{pid}/{path.stem}", kind=kind,
-                           status="provisional" if kind == "assignment" or (path.stem.startswith("note-") and kind != "question") else "advisory",
+                           status="provisional" if kind in ("assignment","checkpoint") or (path.stem.startswith("note-") and kind != "question") else "advisory",
                            statement=value)
         # Keep narrative maps and transfers discoverable even without structured edges.
         for path in sorted((root/"research"/"hybrid"/"insights").glob("*.json")):
@@ -269,6 +269,21 @@ def bank_entry(out, actor, data, cfg, state=None):
                           depends=(data.get("depends") or "").split(","))
 
 
+def remember_checkpoint(out, actor, data, source, route="", *, created=None, cursor=None):
+    """Use the same record for mailbox and fenced checkpoints, including historical imports."""
+    if not all(isinstance(data.get(k), str) and data[k].strip() for k in ("established", "obstruction", "next")):
+        raise ValueError("A checkpoint needs established:, obstruction: and next:.")
+    note = {k: data[k] for k in ("established", "obstruction", "next", "artifacts", "resume_when") if data.get(k)}
+    note.update(actor=actor, route=route, source=source)
+    path = folder(out) / ("checkpoint-" + review.digest([actor, source]) + ".json")
+    if not path.exists():
+        import time
+        from shared import board
+        sp.write(path, dict(note, ts=created or time.time(),
+                            cursor=board.last_id(out) if cursor is None else cursor))
+    return path.stem
+
+
 def save_note(out, actor, data, *, state=None, address=None, call=None, route=None):
     """Only the harness sets identity, scope and status. A note grants no authority."""
     if not isinstance(data, dict):
@@ -296,6 +311,21 @@ def save_note(out, actor, data, *, state=None, address=None, call=None, route=No
     if state and Path(state.output_dir).resolve() == Path(out).resolve():
         note.update(attempt=state.attempt, revision=state.revision, proof=state.proof,
                     branch=state.branch, strategy=strategies.assigned(out, state.attempt))
+    # Repeated public reports can add provenance without changing the finding.
+    if call and address and "question" not in note and not state:
+        from shared.locks import FileLock
+        import time
+        if data.get("depends"):
+            note["depends"] = data["depends"]
+        core = {k:v for k,v in note.items() if k not in ("actor","address","call","route")}
+        path = folder(out) / ("note-" + review.digest(core) + ".json")
+        with FileLock(path.with_suffix(".lock")):
+            record = sp.read_object(path) or dict(note, ts=time.time())
+            refs = record.setdefault("reports", {})
+            if call not in refs:
+                refs[call] = dict(actor=actor, address=address, route=route)
+                sp.write(path, record)
+        return record
     # A legacy replay without address metadata must resolve to the same original observation.
     identity = note if "question" in note else {k:v for k,v in note.items() if k not in ("address","call","route")}
     path = folder(out) / ("note-" + review.digest(identity) + ".json")

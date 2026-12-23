@@ -1,4 +1,5 @@
 """Offline coverage for Orchestrator allocation and route admission with older saved limits."""
+import time
 import asyncio
 from pathlib import Path
 import tempfile
@@ -283,6 +284,37 @@ class PlanBudgetTest(unittest.IsolatedAsyncioTestCase):
                 run_watch.inspect_launch(root, stop, resume)
         resume.assert_called_once_with(root)
         stop.assert_not_called()
+
+    def test_a_run_that_was_beating_moments_ago_is_not_declared_dead(self):
+        root, stop, now = self.root, Mock(), time.time()
+        sp.write(Path(root, projects.PID_FILE), {"pid": 11, "started": now - 60})
+        sp.write(Path(root, ".qed-watch.json"), dict(started=now - 60, initialized=True))
+        beat = Path(root, "heartbeat.json")
+        sp.write(beat, dict(switch_run="live", ts=now - 5))
+        with patch.object(projects, "running", return_value=False):
+            run_watch.inspect_launch(root, stop, Mock())
+            beat.write_text("", "utf8")  # The heartbeat cannot be read either.
+            run_watch.inspect_launch(root, stop, Mock())
+            stop.assert_not_called()
+            sp.write(beat, dict(switch_run="live", ts=now - 40))
+            run_watch.inspect_launch(root, stop, Mock())
+            stop.assert_called_once()
+
+    def test_exit_status_and_last_call_follow_the_correct_launch(self):
+        root, stop = self.root, Mock()
+        sp.write(Path(root, projects.PID_FILE), dict(pid=11, started=99))
+        sp.write(Path(root,"heartbeat.json"), dict(switch_run="run", ts=100, at="12:13",
+                 stage="hybrid", active=[dict(call="turn_115", prompt="private")]))
+        run_watch.track(root)
+        run_watch.record_exit(root, 12, 8)
+        self.assertNotIn("exit_code", sp.read_object(run_watch.watch(root)))
+        run_watch.record_exit(root, 11, 9)
+        with patch.object(projects, "running", return_value=False):
+            run_watch.inspect_launch(root, stop, Mock())
+        self.assertIn("exit code 9", stop.call_args.args[1])
+        record = sp.read_object(Path(root,"research","diagnostics","99000-exit.json"))
+        self.assertEqual(record["active_calls"],["turn_115"])
+        self.assertNotIn("private", str(record))
 
     def test_missing_exit_marker_is_a_crash_but_manual_stop_is_not(self):
         root = self.root

@@ -21,7 +21,7 @@ from shared import subprojects as sp
 FINAL = {"done", "cancelled", "rejected", "withdrawn", "failed"}
 GATED = {"investigation", "project", "prove", "pipeline", "submit"}
 CONTROL = {"prioritize", "redirect", "pause", "submit", "report"}
-PRIVATE = {"verify", "decompose", "strategize", "literature"}
+PRIVATE = {"verify", "adversarial", "decompose", "strategize", "literature"}
 BLOCK = re.compile(r"^```qed[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.M | re.S)
 
 
@@ -384,12 +384,22 @@ def circuit_open(out, seat: str) -> bool:
 
 
 def discussion_links(jobs_list) -> dict:
-    """Only explicit investigations and Connector citations, never private transcripts."""
+    """Trace explicit discussions, recorded connections and chosen tests, never mere mentions."""
     links = {}
     for row in jobs_list:
         if row["kind"] == "investigation":
             k = str(row["data"].get("thread") or "").lstrip("#TM")
             refs = [k] if k.isdecimal() else []
+            for q in row["data"].get("sample",[]):
+                if not q.get("connection") or not row.get("choices",{}).get(q["key"]):
+                    continue
+                for ref in q["sources"]:
+                    if re.fullmatch("M[1-9][0-9]*",ref) and ref[1:] not in refs:
+                        refs.append(ref[1:])
+        elif row.get("watch") == "synthesizer" and row["state"] == "done":
+            refs = sorted({ref[1:] for link in row.get("connections",{}).values()
+                           for ref in (link["source"],link.get("origin",""))
+                           if re.fullmatch("M[1-9][0-9]*", ref)})
         elif row.get("watch") == "connector" and row["state"] == "done" and isinstance(row.get("result"), str):
             text = row["result"].strip()
             refs = [] if text.startswith("PASS") else sorted(set(re.findall(r"\bM([1-9]\d*)\b", text)))
@@ -403,6 +413,8 @@ def discussion_links(jobs_list) -> dict:
                     state=row["state"],
                     seat=row.get("seat") or row["target"],
                     kind=row.get("watch") or row["kind"],
+                    **({"connections":[key for key, link in row["connections"].items() if "M"+k in (link["source"],link.get("origin"))]}
+                       if row.get("connections") else {}),
                 )
             )
     return links

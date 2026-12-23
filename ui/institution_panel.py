@@ -165,7 +165,12 @@ def thread(out, message):
         work = []
         for item in links.get(str(m["id"]),[]):
             jid = item["id"]
-            if item["kind"]=="connector":
+            if item["kind"]=="synthesizer":
+                for key in item.get("connections",[]):
+                    link=store.read(out,"connections/"+key)
+                    if link and not link.get("stale"):
+                        work.append(dict(item,text=link["reason"],answer=link["test"]))
+            elif item["kind"]=="connector":
                 insight = store.read(out,"insights/"+jid)
                 if insight.get("role")=="connector":
                     work.append(dict(item,text=insight["statement"]))

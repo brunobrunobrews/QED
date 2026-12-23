@@ -169,6 +169,7 @@ def graph(out) -> dict:
         review = db.read(out, "argument-checks/" + db.key(r["id"]))
         edges.append(dict(r, current=current, checked=current and review.get("verdict") == "VERIFIED", review=review))
     advisory = []
+    live = evidence.graph_revisions(out)
     for file in sorted(Path(out, "research").glob("graph-*.json")):
         if file.is_symlink():
             continue
@@ -176,7 +177,8 @@ def graph(out) -> dict:
         for edge in doc.get("edges") or []:
             if not isinstance(edge, dict) or not all(isinstance(edge.get(k), str) for k in ("from", "to", "why", "relation")):
                 continue
-            advisory.append(dict(edge, origin=file.stem, sources=doc.get("sources", [])))
+            advisory.append(dict(edge, origin=file.stem, sources=doc.get("sources", []),
+                                 current=evidence.edge_current(edge, live), unpinned=not edge.get("pins")))
     return dict(claims=claims, arguments=edges, links=advisory, revision=db.key(claims, edges, advisory))
 
 
@@ -359,7 +361,7 @@ def query(out, verb, args, exploratory=False, active=False) -> dict:
     conflicts = [i for i in assume if i not in claims or claims[i]["status"] == "refuted"]
     if conflicts:
         raise ValueError("Conflicting or invalid assumptions: " + ", ".join(conflicts))
-    known_conflicts = [e for e in view["links"] if e["relation"] == "contradicts" and {e["from"], e["to"]} <= assume]
+    known_conflicts = [e for e in view["links"] if e["current"] and e["relation"] == "contradicts" and {e["from"], e["to"]} <= assume]
     if known_conflicts:
         return dict(scenario=verb, revision=view["revision"], conflicts=known_conflicts, reachable=[], assumed=sorted(assume))
     support = set(assume)
@@ -370,6 +372,8 @@ def query(out, verb, args, exploratory=False, active=False) -> dict:
     ] + edges
     if exploratory:
         for edge in view["links"]:
+            if not edge["current"]:
+                continue
             a, b = edge["from"], edge["to"]
             if a in claims and b in claims and edge["relation"] in ("sufficient", "equivalent"):
                 for x, y in ([(a, b), (b, a)] if edge["relation"] == "equivalent" else [(a, b)]):

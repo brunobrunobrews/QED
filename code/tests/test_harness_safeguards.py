@@ -231,17 +231,17 @@ class HarnessSafeguardsTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(d0["needs_curation"])
         self.assertEqual(d0["reads_since_synthesis"], 0)
 
-        # Add 1 side claim + 1 track shift -> D = 2.75. While the colony is idle (0 reads, C=1.0), P = 2.75 < 6.0
+        # Add 1 side claim + 1 track shift -> D = 3.0. While the colony is idle (0 reads, C=1.0), P = 3.0 < 6.0
         item = bank.add(self.out, "researcher_j1", "Key bound holds", 1, 1, 1)
         bank.independent_result(self.out, item, "VERIFIED", "Sound", "Proof", {})
         track_store.open_track(
             self.out, "researcher_j1", title="Discharging", target="A", bridge="A => B", kill_condition="No sink", cfg=self.cfg
         )
         d_idle = question_queue.curation_delta(self.out, self.cfg)
-        self.assertEqual(d_idle["divergence"], 2.75)
+        self.assertEqual(d_idle["divergence"], 3.0)
         self.assertFalse(d_idle["needs_curation"])
 
-        # Four workers inhale the stale STATE.md -> C = 3.0 on the track shift, P = 6.75 >= 6.0 -> symbiotic wake triggers!
+        # Four workers inhale the stale STATE.md -> C = 3.0 on both, P = 9.0 >= 6.0 -> symbiotic wake triggers!
         question_queue.record_state_read(self.out, "researcher_j1")
         for n in (2, 3, 4):
             question_queue.record_state_read(self.out, f"researcher_j{n}")

@@ -6,7 +6,7 @@ from shared import board
 from store import jobs as db
 from store import records as evidence
 from shared import lemma_bank as bank
-from shared import settings
+from hybrid import discovery
 
 
 def records(out):
@@ -73,8 +73,15 @@ def record(out, row, verb, d, source):
             entry.update(trigger=trigger, target=target, active=True, repeat=bool(d.get("repeat")),
                          semantic=trigger == "finding" and not d.get("literal"),
                          wake=bool(d.get("wake")), cursor=board.last_id(out))
-            if entry["semantic"] and entry["wake"]:
-                raise ValueError("Conceptual matches are advisory. Use --literal for an exact wake trigger.")
+            if d.get("recruit") and (trigger != "finding" or d.get("wake")):
+                raise ValueError("Use --recruit alone on a finding listener.")
+            if d.get("history") and trigger != "finding":
+                raise ValueError("--history applies to findings only.")
+            if d.get("recruit") and not entry["text"]:
+                raise ValueError("Give a public test or question below the recruitment listener.")
+            entry.update(recruit=bool(d.get("recruit")),history=bool(d.get("history")))
+            if entry["history"]:
+                entry["cursor"] = 0
         elif verb != "unlisten" and not entry["text"]:
             raise ValueError("Supply a description.")
         db.write(out, "network/" + key, entry)
@@ -98,7 +105,7 @@ def practices(out, row):
 MAX_REPEAT_WAKES = 20
 
 
-def deliver(out, sub, events):
+def deliver(out, sub, events, *, connections=()):
     with db.lock(out):
         if db.read(out, "closure") or not any(r["revision"] == sub["revision"] and r.get("active") for r in records(out)):
             return
@@ -106,6 +113,8 @@ def deliver(out, sub, events):
                    if not db.read(out, "listener/" + db.key(sub["revision"], event))]
         if not pending:
             return
+        ids = [discovery.pair_id(sub,src) for src,*_ in connections
+               if any(e in (src["ref"],"M"+str(src.get("mid"))) for e,_ in pending)]
         token = "listener/" + db.key(sub["revision"], pending[0][0])
         fires = len([r for r in db.rows(out, "listener") if r.get("sub") == sub["revision"]])
         capped = bool(sub.get("repeat") and sub.get("wake") and fires + 1 >= MAX_REPEAT_WAKES)
@@ -113,25 +122,51 @@ def deliver(out, sub, events):
         text += "\n".join(event + " " + detail for event, detail in pending)
         if capped:
             text += "\n[Listener reached its automatic repeat-wake limit and has been deactivated.]"
-        board.post(out, "harness", text, to=[sub["author"]], type="question" if sub["wake"] else "info",
-                   parse_mentions=False, context=dict(chair_dispatch=token, listener=True, request=sub["wake"]))
-        if not sub["repeat"] or capped:
-            db.write(out, "network/" + db.key(token), dict(sub, matched=pending[-1][0], active=False, created=time.time()))
+        if not sub.get("recruit"):
+            board.post(out, "harness", text, to=[sub["author"]], type="question" if sub["wake"] else "info",
+                       parse_mentions=False, context=dict(chair_dispatch=token, listener=True, request=sub["wake"], connections=ids))
+        for src, reason, test, job, direct in connections:
+            # Already delivered events must never overwrite an invalidated receipt.
+            if not any(src["ref"] == e or "M"+str(src.get("mid")) == e for e,_ in pending):
+                continue
+            discovery.save(out, sub, src, reason, test, job, direct=direct)
         for event, _ in pending:
             db.write(out, "listener/" + db.key(sub["revision"], event), dict(event=event, sub=sub["revision"], created=time.time()))
+        if not sub["repeat"] or capped:
+            db.write(out, "network/" + db.key(token), dict(sub, matched=pending[-1][0], active=False, created=time.time()))
 
 
-def match(out, row, d):
-    if row.get("watch") != "connector" or len(d["args"]) != 2 or not d["body"]:
-        raise ValueError("Connector match needs a listener revision, source and explanation.")
-    ref, event = d["args"]
-    source = next((v for v in row["data"].get("evidence", []) if isinstance(v, dict)
-                   and v.get("candidate") == event and ref in v.get("interests", {})), None)
-    sub = next((r for r in records(out) if r["revision"] == ref and r.get("semantic")), None)
-    if not source or not sub:
-        raise ValueError("Unrelated source or obsolete listener.")
-    deliver(out, sub, [(event, "Possible connection · " + d["body"] + "\n" + source["passage"])])
-    return "Reviewed"
+def can_wake(out, message, messages):
+    """A notice may still exist after its recipient cancels or loses access."""
+    ids = (message.get("context") or {}).get("connections")
+    if not ids:
+        return True
+    return set(ids).issubset(c["id"] for c in discovery.current(out, messages, records(out)))
+
+
+def connect(out, row, d):
+    """The Synthesizer may answer only a pair in its current packet."""
+    if row.get("watch") != "synthesizer" or len(d["args"]) != 1 or not d.get("why") or not d.get("test"):
+        raise ValueError("Use connect PAIR with why: and test: during synthesis.")
+    item = next((x for x in row.get("comparisons", []) if x["id"] == d["args"][0]), None)
+    if not item:
+        raise ValueError("Unknown comparison.")
+    key = item["id"]
+    if not db.read(out,"connections/"+key):
+        pair = discovery.resolve(out, records(out), item)
+        if not pair:
+            raise ValueError("The source or subscription changed.")
+        sub, src = pair
+        if sub.get("implicit"):
+            discovery.save(out, sub, src, d["why"], d["test"], row["id"])
+        else:
+            detail = "Possible connection · " + d["why"] + "\nTest · " + d["test"]
+            deliver(out, sub, [(src["ref"],detail)], connections=[(src,d["why"],d["test"],row["id"],False)])
+    link = db.read(out,"connections/"+key)
+    if not link:
+        raise ValueError("The listener already received or withdrew this finding.")
+    row.setdefault("connections", {})[key] = dict(source=link["source"], origin=link.get("origin",""), reason=link["reason"], test=link["test"])
+    return key
 
 
 def settled(out, sub, messages):
@@ -166,8 +201,12 @@ def settled(out, sub, messages):
 def notify(out, messages, cfg=None):
     if db.read(out, "closure"):
         return
-    candidates = {}
-    for sub in records(out):
+    from shared import knowledge
+    if knowledge.independent(out):
+        return
+    subscriptions = records(out)
+    list(discovery.current(out, messages, subscriptions, reconcile=True))
+    for sub in subscriptions:
         if sub["kind"] != "listen" or not sub["active"]:
             continue
         owner, trigger, target = sub["author"], sub["trigger"], sub["target"]
@@ -188,7 +227,7 @@ def notify(out, messages, cfg=None):
                 db.write(out, state, dict(stamp=stamp, seq=seq))
         else:
             for m in messages:
-                if m["from"] == owner or m["context"].get("listener"):
+                if m["from"] == owner or m["context"].get("listener") or (m["to"] and owner not in m["to"]):
                     continue
                 event = "M" + str(m["id"])
                 if m["id"] <= sub["cursor"]:
@@ -199,13 +238,16 @@ def notify(out, messages, cfg=None):
                     events.append((event, m["text"]))
                 if trigger == "reply" and "M" + str(m.get("reply_to")) == target:
                     events.append((event, ""))
-                if trigger != "finding" or m["id"] <= sub["cursor"] or not m["context"].get("research"):
+                if trigger != "finding" or not discovery.public(m):
                     continue
                 if target.casefold() in m["text"].casefold():
                     events.append((event, m["text"]))
-                elif sub.get("semantic") and not m["context"].get("derived") and settings.parallel(cfg or {})["lightbulb"]:
-                    candidates.setdefault(event, dict(candidate=event, passage=m["text"], interests={}))["interests"][sub["revision"]] = target
         if events:
-            deliver(out, sub, events)
-    # Semantic listeners are now folded into the Unified Field Synthesizer (no legacy connector signals).
-    return
+            connections = []
+            if trigger == "finding":
+                sources = discovery._sources(out, messages)
+                by_post = {"M"+str(s["mid"]):s for s in sources.values() if s.get("mid")}
+                events = [(ref,t) for ref,t in events if ref in by_post]
+                connections = [(by_post[ref], "Literal finding: " + target, sub["text"], "", True)
+                               for ref, _ in events]
+            deliver(out, sub, events, connections=connections)

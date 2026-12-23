@@ -27,8 +27,8 @@ lemmas, counterexamples, and open obstructions.
 
 - **Anti-fixation guardrails in Hybrid.** Every proof track declares its target sub-theorem,
   its reduction bridge to the main theorem, and a kill condition. New tracks start in a short
-  `probe` phase before unlocking `deepen`, auto-freeze when a bridge is refuted, enforce
-  checkpoint budgets with a stall limit against rubber-stamped renewals, and record dead
+  `probe` phase before unlocking `deepen`, auto-freeze when a bridge is refuted, are
+  judged by whether their first missing step has moved, and record dead
   ends in a **Retired Tracks Graveyard** so fresh agents do not repeat them.
 - **Blind verification + executable witness checks.** Referees run in clean, tool-free,
   search-free contexts without seeing authorship or team persuasion. For finite
@@ -92,6 +92,7 @@ Layer boundaries, acyclicity, and a clean `code/` root are enforced automaticall
 | [FORK_NOTES.md](FORK_NOTES.md) | Clean, end-to-end walkthrough of how QED works today and why each design choice was made |
 | [Setup & configuration](docs/setup.md) | Installation, authentication, models, limits, quota brakes, standalone verifier, and security |
 | [Running proofs](docs/guide.md) | Steering runs, Auto vs. HITL, subprojects, stopping, resuming, and output files |
+| [How a dormant idea returns](docs/discovery-map.svg) | Checkpoints, semantic listeners, voluntary recruitment and corrections in Hybrid |
 | [Research network & Track Contracts](docs/research-network.md) | Hybrid peer initiative, Question Queue, Track Contracts, `paper` reader, and Methodologist |
 | [Hybrid design notebook](docs/hybrid-institution.md) · [ADRs](docs/adr/) | Architectural principles and decision records (`ADR 0001`–`0005`) |
 | [Editing prompts](prompts/README.md) | The 5-folder prompt layout and runtime placeholder rules |

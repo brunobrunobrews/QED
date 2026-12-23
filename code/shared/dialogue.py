@@ -16,9 +16,10 @@ from shared import settings
 from shared import subprojects as sp
 
 
-def eligible(cfg, out=None):
+def eligible(cfg, out=None, *, legacy=False):
     count = settings.strategist_count(out, cfg) if out else settings.strategist(cfg)["count"]
     return [role for role in board.ROLES if role not in ("human", "orchestrator", "seminar", "subagent", "network")
+            and (legacy or settings.research_mode(cfg) != "hybrid" or role not in board.HYBRID_ALIASES)
             and (not role.startswith("strategist_") or int(role[-1]) <= count)
             and (role != "adversarial" or settings.research(cfg, out)["adversarial"])]
 
@@ -93,7 +94,9 @@ def command(text):
 
 
 def people(out, cfg, sender, kind, data):
-    available = eligible(cfg, out)
+    # Retired interview/pollination transcripts use the original seats.
+    # Current Hybrid commands resolve recipients before dispatch in actions.targets.
+    available = eligible(cfg, out, legacy=True)
     if kind == "pollinate" and data.get("agents") is not None:
         chosen = _named(data.get("agents"), available, sender)
         if len(chosen) < 2:

@@ -80,7 +80,9 @@ def _reap_finished_procs() -> None:
     """Reap finished child Popen objects so POSIX never accumulates zombie processes."""
     for key, proc in list(_s()._PROCS.items()):
         try:
-            if proc.poll() is not None:
+            code = proc.poll()
+            if code is not None:
+                run_watch.record_exit(key, proc.pid, code)
                 _s()._PROCS.pop(key, None)
         except Exception:
             _s()._PROCS.pop(key, None)

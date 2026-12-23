@@ -111,8 +111,6 @@ hybrid:
   opening_readings: true         # Independent opening survey + perspectives on fresh runs
   opening_peers: 2               # Initial Explorers launched on fresh runs (0..5)
   communication_capacity: true   # Reserve separate non-blocking slots for Messenger & direct replies
-  track_probe_budget: 3          # Sensory checkpoint threshold for probe-phase tracks
-  track_deepen_budget: 8         # Sensory checkpoint threshold for deepen-phase tracks
   track_max_stalls: 2            # Deepen cycles without movement before raising stall tension
   immune_primary_threshold: 4.0  # Danger threshold without Memory Antibody match
   immune_secondary_threshold: 2.0 # Lowered threshold when Memory Antibody / APC matches

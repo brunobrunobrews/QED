@@ -318,6 +318,7 @@ docs/*
 !docs/architecture-map.svg
 !docs/hybrid.html
 !docs/hybrid-map.svg
+!docs/discovery-map.svg
 !docs/architecture-critique.md
 !docs/research-design.md
 !docs/architecture.es.html

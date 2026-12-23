@@ -1,0 +1,198 @@
+"""Revision-bound comparisons. Derive offers from receipts, never enqueue a model here."""
+from datetime import datetime
+from pathlib import Path
+import re
+import time
+
+from shared import board, knowledge, lemma_bank, subprojects as sp
+from store import jobs as db, records
+
+
+def public(m):
+    ctx = m.get("context") or {}
+    research = ctx.get("research") or ctx.get("verb") in ("post", "reply")
+    return (not m.get("to") and research and not ctx.get("listener")
+            and not ctx.get("withdrawn") and not ctx.get("wrap_up")
+            and not ctx.get("derived") and m.get("from") not in ("harness", "human"))
+
+
+def _time(value):
+    if isinstance(value, (int, float)):
+        return value
+    try:
+        return datetime.fromisoformat(str(value)).timestamp()
+    except ValueError:
+        return 0
+
+
+def _sources(out, messages=None):
+    """Only the local public Board and knowledge visible under the current family boundary."""
+    here = Path(out).resolve()
+    result = {}
+    for root in knowledge.visible(out):
+        prefix = "" if root == here else root.name + "/"
+        claims = {c["id"]:c for c in lemma_bank.load(root) if c["status"] != "archived"}
+        pins = {k:records.revision(c) for k,c in claims.items()}
+
+        def add(ref, data, text, ts, author, **extra):
+            cited = {k:pins[k] for k in re.findall(r"\bL[1-9]\d*\b", text) if k in pins}
+            key = prefix + ref
+            result[key] = dict(ref=key, revision=db.key(data, cited), text=text, ts=_time(ts),
+                               author=author, **extra)
+
+        public_posts = {}
+        withheld = set()
+        if root == here:
+            for m in messages if messages is not None else board.read_all(root):
+                dispatch = m["context"].get("chair_dispatch")
+                if dispatch and not public(m):
+                    withheld.add(dispatch)
+                if public(m):
+                    ctx = m["context"]
+                    if ctx.get("record") in ("checkpoint","finding") and ctx.get("chair_dispatch"):
+                        public_posts[ctx["chair_dispatch"]] = m
+                    else:
+                        add("M"+str(m["id"]),m,m["text"],m["ts"],m["from"],mid=m["id"])
+        for key, c in claims.items():
+            if c["status"] in ("verified","refuted"):
+                archived = db.read(root, "versions/" + db.key(key, pins[key]))
+                add(key, pins[key], c["status"] + " · " + c["statement"],
+                    archived.get("created") or c.get("ts"), c.get("author"))
+        for file in sorted((root/"research").glob("*.json")):
+            if file.is_symlink() or not file.name.startswith(("checkpoint-", "note-")):
+                continue
+            note = sp.read_object(file)
+            if not note or note.get("status") in ("withdrawn","refuted","stale","closed","resolved"):
+                continue
+            text = "\n".join(f"{k}: {note[k]}" for k in ("established","claim","conditions","evidence",
+                              "obstruction","obstacle","next","resume_when") if note.get(k))
+            if not text:
+                continue
+            # A public notebook post and its searchable note describe one event.
+            origin = note.get("call") or note.get("source")
+            if isinstance(origin,str) and origin in withheld:
+                continue
+            post = public_posts.get(origin) if isinstance(origin,str) else None
+            mid = post and post["id"]
+            if post and not file.stem.startswith("checkpoint-"):
+                ref = "M"+str(mid)
+            else:
+                ref = file.stem
+            stable = {k:v for k,v in note.items() if k not in ("reports","sources")}
+            add(ref, stable, text, note.get("ts") or file.stat().st_mtime,
+                note.get("address") or note.get("actor"), condition=note.get("resume_when"),
+                mid=mid, literal=post["text"] if post else text, cursor=note.get("cursor",mid),
+                track=note.get("route") if root == here else "")
+    return result
+
+
+def interests(out, subscriptions, sources):
+    for sub in subscriptions:
+        if sub.get("active") and sub.get("semantic"):
+            yield sub
+    for src in sources.values():
+        condition = str(src.get("condition") or "").strip()
+        if condition.casefold().strip(".") not in ("","none","never","n/a","false","no","-") and "/" not in src["ref"]:
+            yield dict(id=src["ref"], revision=src["revision"], author=src["author"],
+                       target=condition, text=src["text"], created=src["ts"],
+                       origin="M"+str(src["mid"]) if src.get("mid") else "",
+                       recruit=True, implicit=True, track=src.get("track"), cursor=src.get("cursor"))
+
+
+def pair_id(interest, source):
+    return db.key(interest["id"], interest["revision"], source["ref"], source["revision"])
+
+
+def packet(out, subscriptions, limit=24):
+    """Freeze just the comparisons shown. Unseen pairs stay eligible even after PASS."""
+    if knowledge.independent(out):
+        return []
+    sources = _sources(out)
+    covered = {k for batch in db.rows(out,"comparison-receipts") for k in batch["pairs"]}
+    candidates = sorted(sources.values(),key=lambda s:(s["ts"],s["ref"]))
+    groups = []
+    for sub in interests(out, subscriptions, sources):
+        pending = []
+        for src in candidates:
+            if sub["id"] == src["ref"] or (not sub.get("implicit") and src["author"] == sub["author"]):
+                continue
+            if not sub.get("history"):
+                if src.get("mid") and sub.get("cursor") is not None:
+                    if src["mid"] <= sub["cursor"]:
+                        continue
+                elif src["ts"] < int(sub["created"]):
+                    continue
+            if src.get("mid") and not sub.get("implicit") and sub["target"].casefold() in src.get("literal",src["text"]).casefold():
+                continue  # The direct listener path owns literal Board hits.
+            key = pair_id(sub,src)
+            if key in covered or db.read(out,"connections/"+key):
+                continue
+            pending.append(dict(id=key, interest=sub["id"], subscription=sub["revision"],
+                                condition=sub["target"][:500], obstacle=sub["text"][:650],
+                                source=src["ref"], revision=src["revision"], finding=src["text"][:900]))
+            if len(pending) == limit:
+                break
+        if pending:
+            groups.append(pending)
+    # Interleave interests so one long history cannot monopolize a reading.
+    return [g[i] for i in range(limit) for g in groups if i < len(g)][:limit]
+
+
+def resolve(out, subscriptions, item):
+    if knowledge.independent(out) or db.read(out,"closure"):
+        return None
+    sources = _sources(out)
+    src = sources.get(item["source"])
+    for sub in interests(out, subscriptions, sources):
+        if src and pair_id(sub, src) == item["id"]:
+            return sub,src
+    return None
+
+
+def save(out, sub, src, reason, test, job, *, direct=False):
+    key = pair_id(sub, src)
+    value = dict(id=key, interest=sub["id"], subscription=sub["revision"], author=sub["author"],
+                 source=src["ref"], revision=src["revision"], reason=reason, test=test,
+                 effect="recruit" if sub.get("recruit") else "wake" if sub.get("wake") else "notify",
+                 implicit=bool(sub.get("implicit")), direct=direct, created=time.time(), job=job,
+                 track=sub.get("track"), origin=sub.get("origin",""), evidence=src["text"][:900], condition=sub["target"])
+    db.write(out,"connections/"+key,value)
+    return value
+
+
+def current(out, messages, subscriptions, *, reconcile=False):
+    links = db.rows(out, "connections")
+    if not any(not link.get("stale") for link in links):
+        return
+    sources = {} if knowledge.independent(out) else _sources(out,messages)
+    by_id = {s["id"]:s for s in subscriptions}
+    for item in links:
+        if item.get("stale"):
+            continue
+        src = sources.get(item["source"])
+        sub = sources.get(item["interest"]) if item["implicit"] else by_id.get(item["interest"])
+        if sub and src and sub["revision"] == item["subscription"] and src["revision"] == item["revision"]:
+            yield item
+        elif reconcile:
+            # No quoted text survives loss of access. The receipt keeps the audit history.
+            key=item["id"]
+            affected = {j["target"] for j in db.rows(out) if j.get("started")
+                        and any(q.get("connection")==key for q in j["data"].get("sample",[]))}
+            if sub and sub["revision"] == item["subscription"] and not item["implicit"] and item["effect"] != "recruit":
+                affected.add(item["author"])
+            if affected:
+                board.post(out,"harness","Correction: a source or interest behind connection " + key +
+                           " changed. Recheck the evidence before relying on it.", to=sorted(affected),
+                           parse_mentions=False, context=dict(listener=True,request=False,chair_dispatch="stale/"+key))
+            db.write(out,"connections/"+key,dict(item, stale=True, invalidated=time.time()))
+
+
+def offers(out, messages, subscriptions):
+    for c in current(out,messages,subscriptions):
+        if c["effect"] != "recruit":
+            continue
+        yield dict(key=c["id"], revision=c["id"], connection=c["id"], source=c["source"],
+                   question=c["test"], status="open", group=c["interest"], author=c["author"],
+                   sources=[c["interest"],*([c["origin"]] if c.get("origin") else []),c["source"]], why=c["reason"], conditions=c["condition"],
+                   evidence=c["evidence"], born=c["created"], related_track=c.get("track"),
+                   interested_in=c["implicit"])

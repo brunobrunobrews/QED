@@ -1,5 +1,18 @@
 # QED as a research network
 
+**Next experiment** · [Differentiation, regeneration and the Grötzsch prediction](#17-differentiation-and-regeneration).
+Design under discussion. The prediction is for evaluation only and stays out of agent prompts.
+
+**Before implementation** · [Agreed design and expected behaviors](#18-discovery-and-recruitment)
+and [the legacy audit](#19-audit-of-the-transition-to-hybrid) distinguish decisions
+from what the current Harness actually does. These sections take precedence over
+older proposals about listeners, specialist identities and dormant work.
+
+**Reading the historical sections.** Earlier entries describe the releases
+and proposals of their day. In particular, the fixed track budgets below,
+separate Watcher names and meeting commands are historical. See the
+[audit](#19-audit-of-the-transition-to-hybrid) for the current handoffs.
+
 **Architecture & Anti-Fixation Update · 20 December 2026.**
 The codebase has been reorganized into **3 CLI entrypoints** (`code/pipeline.py`,
 `code/launch_guard.py`, `code/smoke_test.py`) and **6 packages** enforcing an acyclic
@@ -2196,6 +2209,10 @@ the same source links.
 
 ### 13.3 Personal listeners and alarms
 
+The [delivery choices in §18](#delivery-choices) extend this design to
+explicitly requested conceptual follow-ups and recruitment. The
+[audit in §19](#19-audit-of-the-transition-to-hybrid) records present gaps.
+
 Any researcher can register a passive listener for themselves within their
 authorized scope. The dispatcher owns it. No model watches a clock, polls a
 file in a loop or sleeps inside a paid turn. The researcher can keep working,
@@ -2766,6 +2783,397 @@ evidence-based pause and interim report. The map can reveal overlooked gaps,
 unused evidence and possible returns. No mandatory rescue ceremony, recurring
 idle alarm or automatic retry ladder.
 
+## 17. Differentiation and regeneration
+
+**Design record. The scheduler now supports these opportunities.** Keep independent opportunities
+available even while the leading proof progresses. No slot is reserved for
+them. Let experience, recognition and voluntary choices reveal specialties.
+The Grötzsch experiment remains on hold. Section 18 records the agreed design.
+
+### Where a perspective could come from
+
+A researcher tries a construction because of a question they happen to see.
+Their report leaves an unresolved observation. A colleague reuses the
+construction on another question, discovers its limit and asks the first
+researcher about an exception. The first researcher now has an unusual
+advantage on that exception. The same exchange could also convince them to
+abandon the construction. This sequence is the proposed mechanism for
+specialization. A single assignment cannot establish that it happened.
+
+**Decision.** Start with no inferred identity in the roster. Use the
+researcher's voluntary interests, the methods they actually tried and later
+uses of their work. The Synthesizer can mention the connection in its ordinary
+reading, with report references and any competing interpretation. For example,
+“R7 tried a cut argument in M12. R9 reused it in M24 and found a boundary
+case. R7 may have a useful test for that case.” The recommendation belongs
+to that question. It expires with the premise. A researcher can change
+direction, disagree or decline. A method can persist after its author leaves.
+
+Distinguish self-selection from assignment. If the dispatcher repeatedly
+offers R7 only cut problems, the resulting history tells us about the
+dispatcher. Stronger evidence would be R7 voluntarily using the idea on a
+different problem, or another colleague independently seeking it out.
+
+### What differs from the present Harness
+
+The [initiative scheduler](../code/hybrid/initiative.py) already offers
+different samples, follows unfinished work, considers referrals and interests,
+and can recruit a fresh researcher. The [prompt builder](../code/hybrid/commands.py)
+already supplies local evidence, previous reports, colleagues and applicable
+missing steps. Ordinary researchers also receive the shared proof state when
+available. Provider sessions can be scoped to a particular investigation.
+An address alone cannot carry understanding across new conversations.
+
+**Exposure order under evaluation.** For an independent search for an alternative,
+try presenting the theorem, human guidance, relevant established facts,
+corrections and known failures first. Let the investigator frame a first test
+before foregrounding the prevailing plan and its interpretation. The full
+state remains available throughout. Compare against it before publishing a
+duplicate or relying on a contested result. Continue to give researchers
+repairing an existing proof its full plan up front. Keep blind reviews isolated.
+This is a change to the order and emphasis of evidence. There is no need for
+another context store or a call merely to obtain a first impression.
+
+### Recruitment and regeneration
+
+At ordinary free-slot decisions, allow offers to continue a line, complement
+a colleague, test an independent representation, reconnect a finding to a
+stalled route or recover a lost approach. Researchers may decline all of them.
+Preserve explicit requests, ongoing work, family capacity and HITL gates.
+Even a healthy programme leaves the independent theorem question eligible.
+Avoid quotas for diversity, compulsory forks and automatic retirement.
+
+Two questions would invite researchers to challenge the programme.
+
+> Which assumption about how to approach the theorem are colleagues taking
+> for granted? What could you learn by setting it aside?
+>
+> In which representation would the obstruction look different, and what
+> would be the first test worth trying there?
+
+Regeneration becomes useful when apparently separate proofs depend on one
+unresolved claim, a correction removes their premise, a useful method loses
+its last investigator, or accumulating results leave the same gap untouched.
+Any researcher can surface this. The Synthesizer can connect evidence during
+ordinary synthesis. The Methodologist can ask whether concentration is still
+productive. The Orchestrator can intervene without becoming the sole source
+of alternatives. Use the existing queue, listeners and recruitment path.
+
+A dormant line leaves a result, an obstacle and a concrete reason to return.
+It costs no polling calls. A relevant change can make it eligible for a fresh
+offer, including to another researcher. A refuted premise remains marked as
+such. Retain the surviving work and the reason for retiring a route. A revival
+should identify what changed. Repeated scheduling ticks are insufficient.
+Keep dormancy with the idea in the Knowledge Bank. No extra track phase is needed.
+
+### Grötzsch experiment · prediction recorded before the run
+
+**Historical observation.** The archived run had one recorded track, T1.
+M68 developed the dual-flow interpretation using L25 and L29 but stopped at
+the global orientation problem. The author considered the translation as
+hard as the original theorem. Q3 and Q6 raised closely related boundary
+extension questions. The alleged obstruction behind L28, L30 and L31 was
+faulty. L32 and L36 showed the witness extends. That correction alone cannot
+settle the universal extension question.
+
+**Prediction.** If alternatives can survive their first inconclusive result,
+the following activity could emerge without assigning these specialties.
+The names and record IDs describe the old run. New runs will have their own.
+
+| Possible community | First useful investigation | Evidence the idea has a life beyond its originator |
+|---|---|---|
+| Structural and discharging arguments | Look for a reducible configuration in a minimal counterexample. | A colleague uses or challenges the reduction on a different short-face case. |
+| Dual flows | Test which locally admissible orientation choices fail to fit together globally. | A second researcher develops a cut constraint or tests a proposed obstruction, even while the full equivalence remains hard. |
+| Boundary extensions | Separate the extension problem from the reduction that originally motivated it. | Someone independently checks the witness, revises a downstream argument and pursues a surviving boundary question. |
+
+One possible exchange between communities is the question “Can an obstruction
+to extending a boundary coloring be expressed as an obstruction to extending
+a prescribed boundary flow?” This is a conjectured conversation, with no
+claim that such a correspondence holds.
+
+**Test protocol.** Start a fresh project only after the design is settled.
+Use the original theorem and human constraints. Keep this prediction, the
+old reports, the suggested specialties and the proposed exchange out of the
+researchers' inputs. Record the revision, models, efforts, available slots,
+quota brake and any interventions. Compare the runs at similar amounts of
+completed research and record usage. The archive is a historical comparison,
+since several reliability fixes have landed since that run.
+
+Read `research/hybrid/STATE.md` when present, then `lemmas/LEMMAS.md` and
+`board/board.jsonl`. Trace apparent handoffs back to offers, choices, reports,
+track revisions and citations. For each candidate line, record who originated
+it, what was volunteered or directed, who changed the next test, what survived
+and what prompted a return. Distinguish the following observations.
+
+| Observation | Interpretation |
+|---|---|
+| A different representation gets one report and disappears. | Variety at opening only. |
+| A second person changes a test or an inference using the first person's work. | Evidence of collaboration. Check whether it was directed or voluntary. |
+| An alternative sustains its own unresolved question and follow-up work while the main proof advances. | Evidence of differentiation. Other mathematical approaches count too. |
+| A dormant idea is taken up again because identifiable new evidence changes its prospects. | Evidence of regeneration. Without such an opportunity, mark regeneration untested. |
+| Many agents or track names reproduce the same dependency, or repeat the same failed test. | Evidence against the intended effect. |
+
+Report whether the specific prediction and the broader mechanism held
+separately. A quick proof may leave little opportunity to observe either.
+One run can reveal a failure mode, but cannot establish a causal effect.
+
+## 18. Discovery and recruitment
+
+**Implemented path** · [Discovery plate](discovery-map.svg) · [Commands](research-network.md#how-a-dormant-idea-comes-back)
+
+A researcher can finish an
+investigation, leave an obstacle and work elsewhere. Later evidence can make
+that obstacle worth another look, even after the original researcher leaves or
+the track retires. The useful information is what survived, what prevented
+progress and what changed since. The person who returns may be someone else.
+
+### One path from a discovery to a possible return
+
+1. **Preserve the idea.** Reuse the checkpoint fields `established`,
+   `obstruction`, `next`, optional `artifacts` and `resume_when`. Keep a
+   searchable Bank record linked to the source, author, project, revision
+   and supporting evidence. A notebook page, Board report and Bank entry for
+   the same event should point to each other. A correction retains the old
+   record for inspection and marks affected uses stale.
+2. **Remember the interest.** A meaningful `resume_when` serves as an implicit
+   research interest. It can make that idea available to colleagues again.
+   Its lifetime belongs to the idea. An explicit personal listener continues
+   to belong to its subscriber. Neither requires the old session to stay
+   alive. Withdrawing a personal subscription stops its notices. Withdrawing
+   the idea or invalidating its premise removes unsupported offers.
+3. **Compare new evidence.** The dispatcher handles exact matches, claim
+   revisions and satisfied dependencies directly. Keep unresolved conceptual
+   comparisons for the Synthesizer's next ordinary reading. Include findings,
+   corrected claims and obstacles which the reader is allowed to compare.
+   Group related interests with their individual references intact. Shared
+   terms can order the work. Different notation or vocabulary must still
+   get a chance to match. Explicit historical lookup can include earlier
+   evidence. Ordinary subscriptions start at their registration cursor.
+4. **Exercise judgment.** Ask the Synthesizer “Which finding materially
+   changes an outstanding obstacle? Under which assumptions, and what test
+   would now be worth trying?” An answer identifies the source and interest
+   revisions and explains the connection. A mere resemblance can be
+   dismissed. Record which comparisons were actually covered. Save the
+   rest for another ordinary pass, including across interruptions. A quiet
+   project may wait until its next synthesis. No periodic model calls or
+   dedicated matching agent.
+5. **Deliver once.** Check current evidence, authorization, project state
+   and listener revision again at delivery. Coalesce repeated sources and
+   duplicate paths to the same effect. Keep the reason, provenance and
+   outcome visible. An advisory match confers no proof authority. A later
+   correction must reach anyone who relied on the earlier connection.
+
+### Delivery choices
+
+| Choice | Effect of a relevant match |
+|---|---|
+| **Notify** by default | Deliver a source-linked notice to the active inbox or the idle subscriber's mail. No model turn, including for the Orchestrator. |
+| **Wake** by explicit request | Make one follow-up by the subscriber eligible after a concrete event or a justified conceptual match. Merge with existing work when possible. |
+| **Recruit** by explicit request | Offer a useful question or experiment to eligible colleagues. A researcher may volunteer, change the approach or decline. |
+
+An explicit return condition on a shared checkpoint authorizes consideration
+of that idea for recruitment. It does not authorize waking its author. Default
+to one delivery per subscription unless repeating was requested. Use the
+existing listener revision and source revision to prevent duplicate effects.
+Suppress self-generated chains. A withdrawn, superseded or inaccessible
+source cannot trigger a stale action. A stopped project stays stopped.
+Reconcile eligible notices once on Continue. Respect family slots, quota
+brakes, HITL and independent review boundaries throughout.
+
+### Reuse the existing opportunity pool
+
+The existing question queue remains the durable record for open questions.
+An opportunity is an offer assembled from that queue and evidence already
+in the project. There is no second queue of mathematical obligations.
+
+| Source | What a researcher could be offered |
+|---|---|
+| Open question or missing step | Continue a proof, or try a different way through its obstruction. |
+| A colleague's current work | Contribute a complementary test or challenge an assumption. |
+| Verified discovery or corrected evidence | Revisit the specific inference or abandoned opportunity that changed. |
+| Dormant idea or failed attempt | Try a newly plausible test using the surviving work. |
+| The theorem | Explore a representation outside the prevailing plan. |
+
+The dispatcher can recognize structural changes, the Synthesizer can relate
+different mathematical descriptions, and any researcher can point out an
+opportunity. Explain why it matters now. A new lemma alone is insufficient
+reason for a new investigation. If a connection crosses tracks, allow the
+offer to show both sides together. Preserve the existing priority for human
+work, replies, checks and continuations. Use referrals, interests, available
+colleagues and fresh researchers within ordinary capacity. Give the original
+investigator's experience weight without assigning ownership. Keep the
+independent theorem opportunity available. No compulsory diversity ratio,
+funding system, voting or automatic retirement.
+
+Parking preserves an execution for resumption. Blocking records an explicit
+unmet prerequisite. Freezing marks a damaged contract for repair. Dormancy
+preserves a mathematical possibility without ongoing work. Reviving a useful
+idea from a retired line does not reactivate its parent, erase a refutation
+or resume a parked child. A decline leaves the record available for a
+materially different opportunity. Repeated scans alone cannot revive it.
+
+### Expected behaviors
+
+These are acceptance examples for the runtime. They are separate
+from the open-ended scientific predictions in §17.
+
+| ID | Given this situation | Observable outcome |
+|---|---|---|
+| E01 | Someone interested in involutions receives a report about self-inverse permutations. | At the next ordinary synthesis, a supported link can deliver one notice with the report ID and explanation despite no shared phrase. |
+| E02 | A report uses similar words under incompatible assumptions. | The Synthesizer can dismiss the comparison. No semantic wake, offer or verdict change follows. |
+| E03 | A literal match is also recognized during synthesis. | Only one effect for the same subscription and evidence revision. Literal-only subscriptions skip conceptual review. |
+| E04 | Ten findings arrive while a Synthesizer reading is running. | Later evidence remains pending. Finishing the current reading or returning PASS does not discard unseen comparisons. There is no call per pair. |
+| E05 | A recipient is idle, busy or the Orchestrator. | Notify remains passive in every case. Wake can request one eligible follow-up. Recruit leaves selection open. |
+| E06 | A subscriber cancels, loses access, or receives a correction during comparison. | Revalidate before delivery. Suppress stale matches, retain a trace of the decision and avoid disclosing restricted evidence. |
+| E07 | A project stops between recording and delivery. | No automatic restart. Continue reconciles pending work without duplicate messages, assignments or polling. |
+| E08 | A researcher leaves a checkpoint, changes projects or loses the original session. | The surviving result, obstacle and reason to return remain discoverable by authorized colleagues. |
+| E09 | A new cut result addresses the old orientation obstruction from M68. | A cross-track offer can cite both records and propose a test. A different researcher can take it without reopening T1. |
+| E10 | A dormant idea has no new evidence, or a candidate declines it. | No periodic investigation or repeated identical offer. The idea remains searchable. |
+| E11 | A verified prerequisite appears or cited support falls. | Reopen affected questions through the existing revision checks. Independently recheck any mathematical conclusion. |
+| E12 | Several reports repeat the same observation. | One provisional finding retains all admissible sources. Repetition alone cannot verify it or multiply investigations. |
+| E13 | One slot remains, or HITL is awaiting a decision on one offer. | Existing priorities and authorization still hold. Unrelated eligible work can proceed. No slot is reserved for a community. |
+| E14 | A new direction is productive or an old one dominates. | The Methodologist can distinguish voluntary reuse, imposed repetition and productive concentration from the recorded offers, choices and subsequent tests. |
+| E15 | A private referee or isolated inquiry is active. | Neither receives ambient suggestions or contributes hidden material to public matching. |
+| E16 | A user inspects a connection or migrates the same history twice. | They can trace the original evidence, reason, recipient and disposition. Completed revisions produce no duplicate work. |
+
+### Example of a return
+
+Suppose a researcher saves M68's orientation obstruction with a request to
+reconsider it if someone finds a way to control orientations across cuts.
+Later, a colleague reports a method for joining two partial flows. The
+language differs from the original request. The Synthesizer compares the
+hypotheses, including which boundary values may be prescribed.
+
+If the method can handle the boundary data in M68, a useful offer is
+“Can this joining lemma preserve the prescribed boundary values across
+the cut in M68?” Cite the checkpoint and the new evidence. If the lemma
+assumes freedom to choose those values, explain the mismatch and leave the
+interest pending. Neither outcome settles the theorem. This example belongs
+to the evaluation notes and stays out of the Grötzsch run.
+
+## 19. Audit of the transition to Hybrid
+
+**Scope.** Compared the research-network baseline at `b163919`, the
+pre-consolidation tree at `ab9c511`, the five-organ change at `d6dcdc5` and
+the working tree based on `22fa578`. The latter includes local changes.
+The audit covers evidence, listeners, recruitment, migration, review,
+authority and visibility. It does not measure live model judgment. “Replayed”
+means an isolated temporary-project check with synthetic inputs. “Traced”
+means the code path was inspected. These are observations and repair
+proposals, not release notes.
+
+### Ten gaps recorded before the repair
+
+1. **Conceptual listeners lose their handoff. Replayed and traced.**
+   [events.py](../code/hybrid/events.py) builds nonliteral candidates and
+   returns. Its match handler still expects a Connector. The public parser
+   rejects `match`. [The existing test](../code/tests/test_network_events.py)
+   checks that the retired Connector stays idle and a literal hit delivers.
+   It never requires a notice for the paraphrase. Preserve direct delivery
+   and give the Synthesizer a validated, source-bound result path. Avoid
+   reviving a Connector call for each candidate. E01–E04.
+2. **Passive mail can spend attention. Replayed.** Three passive literal
+   subscribers received notices with `request=false`. Only the Orchestrator
+   acquired a wake record. [wakes.route](../code/hybrid/wakes.py) accepts the
+   listener flag itself in that branch. Gate activation on the delivery
+   choice and check the resulting wake queue as well as the message. E05.
+3. **Audience checks need to precede matching. Replayed with a synthetic
+   addressed research post.** A literal listener outside the addressed
+   recipients received the passage. Addressing alone does not establish
+   confidentiality. Specify which directed posts are eligible and check
+   visibility at collection and again at delivery. No disclosure in a live
+   project was established. E06, E15.
+4. **Retrospective extraction can finish without a Bank record. Replayed.**
+   [migrate.py](../code/hybrid/migrate.py) marks a revision archived when it
+   queues `extractor`. A test import, batch and simulated publication left an
+   insight but no searchable Bank finding or Synthesizer account. Repeating
+   the import queued nothing. The former extraction publisher combined
+   matching evidence and retained its source list. The new advisory
+   publisher alone does not perform this merge. Distinguish queued, reviewed
+   and recorded outcomes. Reconcile stranded revisions, preserve provisional
+   status and merge equivalent provenance under the Synthesizer. E12, E16.
+5. **Role consolidation stops short of dispatch. Replayed and traced.**
+   [The directory](../code/shared/dialogue.py) still offers Teacher,
+   Connector, Cartographer and Extractor alongside Synthesizer. Five addressed
+   test questions produced five distinct turn targets. Shared prompt or model
+   aliases do not unify execution. The [kernel profiles](../code/kernel/invoke.py)
+   and [turn runner](../code/hybrid/loop.py) also distinguish these handles.
+   Normalize historical addresses before eligibility, session and capability
+   selection. Preserve each distinct request, original author, reply address
+   and historical attribution. Do not collapse independent reviews. E05, E15–E16.
+
+### Knowledge that survives unevenly
+
+6. **Checkpoint recall depends on the entry point. Replayed and traced.**
+   A standard Hybrid checkpoint with `established`, `obstruction`, `next`
+   and `resume_when` produced a notebook page and Board post, but no searchable
+   Bank record or candidate in the test. [save_note](../code/shared/knowledge.py)
+   accepts claim or question packets. The guided [mailbox](../code/hybrid/mailbox.py)
+   also uses [research_projects.collect](../code/shared/research_projects.py),
+   which stores dedicated checkpoint files. Unify these representations
+   while keeping the original text and references. E08–E10.
+7. **Reconnection exists outside the ordinary Hybrid scan. Traced.**
+   [research_landscape.py](../code/modes/tight/research_landscape.py)
+   collects parked questions, obstacles, return conditions and evidence.
+   Tight reaches it through `research_projects.reconnect` and Loose calls
+   `refresh`. The normal Hybrid scan uses a different curation path. Reuse
+   the evidence selection, revision and source checks inside ordinary
+   synthesis. Avoid running the older model loop alongside it. E04, E08–E11.
+8. **Advisory graph links can outlive their premises. Replayed.**
+   In [map.py](../code/store/map.py), old argument records compare pinned
+   revisions. A synthetic low-confidence `sufficient` link still made L2
+   reachable in exploratory mode after changing L1's statement. The ordinary
+   query excluded it. Pin the endpoints and source revisions of advisory
+   links, label old unpinned records and require reconsideration before
+   recruitment or renewed inference. E06, E11.
+9. **Discussion attribution still expects the Connector. Replayed and
+   traced.** [discussion_links](../code/store/jobs.py) associated a completed
+   Connector report citing M1 with the thread. The equivalent Synthesizer
+   report returned no link. [The UI reader](../ui/institution_panel.py) also
+   handles Connector details specially. Preserve explicit source-linked
+   Synthesizer connections and their actual follow-ups. Merely mentioning a
+   message should not count as collaboration. E14, E16.
+10. **Instructions and command availability diverged. Replayed and traced.**
+    The [live help](../prompts/hybrid/help.md) advertises `adversarial`
+    while the shared parser rejects it. [Messenger](../prompts/hybrid/messenger.md)
+    describes literal finding search and the [network guide](research-network.md)
+    still describes Connector delivery. Historical `specialize` records can
+    influence [selection](../code/hybrid/initiative.py) although the command is
+    retired. Inventory help against the parser, live mailbox and mode-specific
+    permissions. Distinguish an Immune challenge from a private independent
+    counterexample search. Decide explicitly whether the latter still needs
+    a supported invocation. E01, E15.
+
+### Keep working mechanisms and intentional retirements
+
+- Preserve direct claim-change listeners, question revision checks, referral
+  shortlists, voluntary selection, unfinished trails, theorem-level openings,
+  shared discussion threads, immune memory and blind verification. A parked
+  execution and an Immune pass have their own return rules.
+- The retired community, practice, standalone argument and Connector commands
+  are explicitly covered by command-rejection tests. Earlier meeting formats
+  gave way to discussions. Preserve useful evidence and handoffs without
+  silently reintroducing the old commands, agents or compulsory meetings.
+- **Validation boundary.** The network events, research network, migration
+  replay, watcher dispatch, question curation and research-project checks
+  passed in this working tree (48 tests). The additional temporary-project
+  probes above exposed cases outside those assertions. No provider was
+  invoked and the Grötzsch experiment has not started.
+
+### Repair record and validation boundary
+
+The audit above describes the earlier tree. Keep it as a record of the failure cases. The following paths supersede the behavior described there.
+
+| Audit items | Current path | What to inspect |
+|---|---|---|
+| 1–3 | [Events](../code/hybrid/events.py) and [discovery](../code/hybrid/discovery.py) separate direct matches from comparisons on an ordinary Synthesizer turn. | `comparisons` holds the frozen sample. `comparison-receipts/` records coverage. `connections/` records selected evidence and the delivery choice. A passive notice has no wake. |
+| 4–5 | [Migration](../code/hybrid/migrate.py) separates retrospective batches and repairs incomplete imports. [Routing](../code/hybrid/wakes.py) canonicalizes old knowledge addresses. | Compare queued signals with `imports/` receipts and the cited Bank notes. Preserve historical authorship and distinct messages. |
+| 6–7 | [Checkpoint storage](../code/shared/knowledge.py) and [research opportunities](../code/hybrid/initiative.py) preserve dormant work and make a justified test available to volunteers. | Compare the checkpoint, source revision, offer, selected leads and subsequent report. A volunteer may change the test or decline. |
+| 8–9 | [Graph records](../code/store/records.py) pin supporting revisions. [Discussion links](../code/store/jobs.py) attach explicit findings and follow-ups. | Inspect stale and unpinned links separately from current ones. A proposed connection is weaker evidence of collaboration than a peer actually using it. |
+| 10 | [Live command help](../prompts/hybrid/help.md) and [network instructions](../prompts/hybrid/network.md) distinguish the private challenge, public immune referral and listener choices. | Hybrid preserves direct `adversarial` checks when enabled. Historical specialization labels carry no scheduling privilege. |
+
+[Scripted acceptance checks](../code/tests/test_discovery.py) exercise delivery, recovery and recruitment in temporary projects. A reading covers at most 24 comparisons, interleaved across interests. Unexamined pairs wait for later ordinary synthesis. A match may be wrong, a quiet run can end with unexamined evidence, and a research sample may never produce a productive exchange. Evaluate these separately from dispatch correctness. The prediction in §17 remains sealed from research inputs and the experiment is still on hold.
+
 ## References
 
 - [Safely scaling multi-agent teams with Claude Fable 5.2](https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/)
@@ -2798,4 +3206,15 @@ mandatory reviews or polling calls. See [research-network.md](research-network.m
 
 ## Independent work from open questions
 
-This decision supersedes a fixed population of potential researchers and any coin toss between a new and an existing colleague. The opening count seeds Hybrid. Thereafter open questions in the unified Question Queue can support additional investigations directly (`code/hybrid/initiative.py`). When Track Contracts are open, peer sampling filters to questions tied to an active track (or general/bridge questions) and excludes tracks that are frozen, retired, or blocked pending a bridge/checkpoint verdict. The ordinary Teacher and Connector readings can suggest candidates. The scheduler prefers those eligible colleagues, then relevant idle interests, then a new researcher. An agent chooses the intellectual direction and can decline. A reviewer keeps independent sessions. Watchers continue their primary work. See [the live rules](research-network.md#open-questions) and [the diagram](hybrid-map.svg#initiative).
+The opening count seeds Hybrid. The [initiative scheduler](../code/hybrid/initiative.py)
+can draw from questions, unfinished work, missing steps and the theorem itself.
+It can return a researcher to a previous lead. For a new offer it considers
+eligible referrals, interests and specialties, then an available researcher
+or a fresh one. The Synthesizer and other colleagues can refer someone.
+An agent can decline. Reviewers retain independence and Watchers retain
+their primary duties.
+
+The current [track sampler](../code/store/tracks.py) excludes retired tracks
+and reduces the weight of frozen tracks to allow repair. Unattached leads can
+fade. See [the live rules](research-network.md#open-questions) and
+[the diagram](hybrid-map.svg#initiative). Section 18 describes how the same path handles new discoveries and opportunities to return.

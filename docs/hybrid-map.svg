@@ -49,7 +49,7 @@
 <rect x="972" y="638" width="415" height="144" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
 <text x="990" y="671" font-size="22" fill="#e5bd79" font-weight="650">Direct initiative</text>
 <text x="990" y="701" font-size="18" fill="#c4d6ec" font-weight="400">A colleague may start research, a</text>
-<text x="990" y="723" font-size="18" fill="#c4d6ec" font-weight="400">Tight proof, a Seminar or a child.</text>
+<text x="990" y="723" font-size="18" fill="#c4d6ec" font-weight="400">Tight proof, discussion or child.</text>
 <path d="M933 710h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
 </g>
 <g id="part2"><rect x="22" y="823" width="1396" height="459" rx="22" fill="#0f1c30" stroke="#2b4764"/>
@@ -103,7 +103,7 @@
 <rect x="54" y="1534" width="415" height="142" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
 <text x="72" y="1567" font-size="22" fill="#82baff" font-weight="650">Board dialogue</text>
 <text x="72" y="1597" font-size="18" fill="#c4d6ec" font-weight="400">Ask, reply, give progress, invite,</text>
-<text x="72" y="1619" font-size="18" fill="#c4d6ec" font-weight="400">interview or pollinate.</text>
+<text x="72" y="1619" font-size="18" fill="#c4d6ec" font-weight="400">or open a discussion.</text>
 <rect x="513" y="1534" width="415" height="142" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
 <text x="531" y="1567" font-size="22" fill="#67e3cb" font-weight="650">Suspended conversation</text>
 <text x="531" y="1597" font-size="18" fill="#c4d6ec" font-weight="400">Save the caller and release its slot.</text>
@@ -111,36 +111,36 @@
 <text x="531" y="1641" font-size="18" fill="#c4d6ec" font-weight="400">colleague.</text>
 <path d="M474 1605h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
 <rect x="972" y="1534" width="415" height="142" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
-<text x="990" y="1567" font-size="22" fill="#e5bd79" font-weight="650">Seminar</text>
-<text x="990" y="1597" font-size="18" fill="#c4d6ec" font-weight="400">Brief talks, selective discussion of</text>
-<text x="990" y="1619" font-size="18" fill="#c4d6ec" font-weight="400">peer work and one shared Coffee.</text>
+<text x="990" y="1567" font-size="22" fill="#e5bd79" font-weight="650">Discussion thread</text>
+<text x="990" y="1597" font-size="18" fill="#c4d6ec" font-weight="400">A shared obstacle can draw peers</text>
+<text x="990" y="1619" font-size="18" fill="#c4d6ec" font-weight="400">with complementary tests.</text>
 <path d="M933 1605h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
 </g>
 <g id="part4"><rect x="22" y="1724" width="1396" height="428" rx="22" fill="#0f1c30" stroke="#2b4764"/>
 <text x="52" y="1774" font-size="21" fill="#65dac8" font-weight="700">04     MEMORY</text>
 <text x="334" y="1775" font-size="31" fill="#f0f5ff" font-weight="600">How does a discovery travel?</text>
 <rect x="54" y="1798" width="415" height="156" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
-<text x="72" y="1831" font-size="22" fill="#82baff" font-weight="650">Evidence extractor</text>
+<text x="72" y="1831" font-size="22" fill="#82baff" font-weight="650">Synthesizer · evidence</text>
 <text x="72" y="1861" font-size="18" fill="#c4d6ec" font-weight="400">Record claims, conditions, attempts,</text>
 <text x="72" y="1883" font-size="18" fill="#c4d6ec" font-weight="400">counterexamples and precise gaps.</text>
 <rect x="513" y="1798" width="415" height="156" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
-<text x="531" y="1831" font-size="22" fill="#67e3cb" font-weight="650">Cartographer</text>
+<text x="531" y="1831" font-size="22" fill="#67e3cb" font-weight="650">Synthesizer · map</text>
 <text x="531" y="1861" font-size="18" fill="#c4d6ec" font-weight="400">Map directed relationships and</text>
-<text x="531" y="1883" font-size="18" fill="#c4d6ec" font-weight="400">confidence. Identify shared</text>
-<text x="531" y="1905" font-size="18" fill="#c4d6ec" font-weight="400">prerequisites.</text>
+<text x="531" y="1883" font-size="18" fill="#c4d6ec" font-weight="400">confidence. Pin the source</text>
+<text x="531" y="1905" font-size="18" fill="#c4d6ec" font-weight="400">revisions used by each edge.</text>
 <path d="M474 1876h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
 <rect x="972" y="1798" width="415" height="156" rx="12" fill="#132742" stroke="#e5bd79" stroke-opacity=".56"/>
-<text x="990" y="1831" font-size="22" fill="#e5bd79" font-weight="650">Connector</text>
-<text x="990" y="1861" font-size="18" fill="#c4d6ec" font-weight="400">Match new evidence to earlier</text>
-<text x="990" y="1883" font-size="18" fill="#c4d6ec" font-weight="400">obstacles and cite the original</text>
-<text x="990" y="1905" font-size="18" fill="#c4d6ec" font-weight="400">discussion.</text>
+<text x="990" y="1831" font-size="22" fill="#e5bd79" font-weight="650">Synthesizer · discovery</text>
+<text x="990" y="1861" font-size="18" fill="#c4d6ec" font-weight="400">Relate findings to obstacles.</text>
+<text x="990" y="1883" font-size="18" fill="#c4d6ec" font-weight="400">Notify, request a wake or offer</text>
+<text x="990" y="1905" font-size="18" fill="#c4d6ec" font-weight="400">a test to volunteers.</text>
 <path d="M933 1876h33" fill="none" stroke="#82baff" stroke-width="2.4" marker-end="url(#arr)"/>
 <rect x="54" y="1968" width="415" height="156" rx="12" fill="#132742" stroke="#82baff" stroke-opacity=".56"/>
 <text x="72" y="2001" font-size="22" fill="#82baff" font-weight="650">Knowledge Bank</text>
 <text x="72" y="2031" font-size="18" fill="#c4d6ec" font-weight="400">Keep revisions and review scope. A</text>
 <text x="72" y="2053" font-size="18" fill="#c4d6ec" font-weight="400">provisional lead stays provisional.</text>
 <rect x="513" y="1968" width="415" height="156" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
-<text x="531" y="2001" font-size="22" fill="#67e3cb" font-weight="650">Family Teacher</text>
+<text x="531" y="2001" font-size="22" fill="#67e3cb" font-weight="650">Synthesizer · shared state</text>
 <text x="531" y="2031" font-size="18" fill="#c4d6ec" font-weight="400">Explain changed understanding. Recall</text>
 <text x="531" y="2053" font-size="18" fill="#c4d6ec" font-weight="400">abandoned questions when evidence</text>
 <text x="531" y="2075" font-size="18" fill="#c4d6ec" font-weight="400">changes.</text>
@@ -220,7 +220,7 @@
 <text x="72" y="3141" font-size="18" fill="#c4d6ec" font-weight="400">Freeze new work, announce acceptance</text>
 <text x="72" y="3163" font-size="18" fill="#c4d6ec" font-weight="400">and preserve unfinished research.</text>
 <rect x="513" y="3078" width="415" height="191" rx="12" fill="#132742" stroke="#67e3cb" stroke-opacity=".56"/>
-<text x="531" y="3111" font-size="22" fill="#67e3cb" font-weight="650">Teacher closeout</text>
+<text x="531" y="3111" font-size="22" fill="#67e3cb" font-weight="650">Research closeout</text>
 <text x="531" y="3141" font-size="18" fill="#c4d6ec" font-weight="400">Save the proof, cited research report,</text>
 <text x="531" y="3163" font-size="18" fill="#c4d6ec" font-weight="400">surviving discoveries and open</text>
 <text x="531" y="3185" font-size="18" fill="#c4d6ec" font-weight="400">questions.</text>
@@ -251,9 +251,9 @@
 <text x="54" y="48" fill="#6be2c9" font-size="19" font-weight="700">HYBRID   /   INDEPENDENT EXPLORATION</text>
 <text x="54" y="94" fill="#f4f8ff" font-size="32" font-weight="600">How an open question reaches an idle colleague</text>
 <g transform="translate(54 130)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#82baff" stroke-opacity=".64"/><text x="17" y="34" fill="#82baff" font-size="19" font-weight="650">01  Public sources</text>
-<text x="17" y="68" fill="#d3deee" font-size="16">Open Board questions, discussions</text>
-<text x="17" y="93" fill="#d3deee" font-size="16">and Bank findings. Group shared</text>
-<text x="17" y="118" fill="#d3deee" font-size="16">dependencies where known.</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">Open leads, missing steps and</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">dormant ideas with new evidence.</text>
+<text x="17" y="118" fill="#d3deee" font-size="16">Keep alternative routes eligible.</text>
 </g>
 <g transform="translate(446 130)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#82baff" stroke-opacity=".64"/><text x="17" y="34" fill="#82baff" font-size="19" font-weight="650">02  A free research slot</text>
 <text x="17" y="68" fill="#d3deee" font-size="16">Human work, checks and resumes</text>
@@ -261,9 +261,9 @@
 <text x="17" y="118" fill="#d3deee" font-size="16">against a new central investigation.</text>
 </g>
 <g transform="translate(838 130)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#82baff" stroke-opacity=".64"/><text x="17" y="34" fill="#82baff" font-size="19" font-weight="650">03  A varied sample</text>
-<text x="17" y="68" fill="#d3deee" font-size="16">Up to four leads per slot. Different</text>
-<text x="17" y="93" fill="#d3deee" font-size="16">agents get disjoint samples. Skip</text>
-<text x="17" y="118" fill="#d3deee" font-size="16">active or already exposed work.</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">Up to four leads. Try another</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">approach, help a peer or revisit</text>
+<text x="17" y="118" fill="#d3deee" font-size="16">an obstacle with a new test.</text>
 </g>
 <g transform="translate(54 332)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#6be2c9" stroke-opacity=".64"/><text x="17" y="34" fill="#6be2c9" font-size="19" font-weight="650">06  One research turn</text>
 <text x="17" y="68" fill="#d3deee" font-size="16">Choose, combine, reframe or pass.</text>
@@ -271,12 +271,12 @@
 <text x="17" y="118" fill="#d3deee" font-size="16">Peers can reply or introduce others.</text>
 </g>
 <g transform="translate(446 332)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#6be2c9" stroke-opacity=".64"/><text x="17" y="34" fill="#6be2c9" font-size="19" font-weight="650">05  Select a colleague</text>
-<text x="17" y="68" fill="#d3deee" font-size="16">First an idle referral, then matching</text>
-<text x="17" y="93" fill="#d3deee" font-size="16">interests, then a fresh researcher.</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">Referrals, interests and previous</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">work inform a voluntary choice.</text>
 <text x="17" y="118" fill="#d3deee" font-size="16">Randomize ties. HITL can decline.</text>
 </g>
 <g transform="translate(838 332)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#6be2c9" stroke-opacity=".64"/><text x="17" y="34" fill="#6be2c9" font-size="19" font-weight="650">04  Advice on existing calls</text>
-<text x="17" y="68" fill="#d3deee" font-size="16">Teacher and Connector may refer</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">The Synthesizer may recommend</text>
 <text x="17" y="93" fill="#d3deee" font-size="16">colleagues. Preserve Watcher duties</text>
 <text x="17" y="118" fill="#d3deee" font-size="16">and independent reviewer isolation.</text>
 </g>
@@ -290,10 +290,10 @@
 <text x="17" y="93" fill="#d3deee" font-size="16">with a report. PASS stays private.</text>
 <text x="17" y="118" fill="#d3deee" font-size="16">RESOLVED retires this revision.</text>
 </g>
-<g transform="translate(838 534)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#ffcf83" stroke-opacity=".64"/><text x="17" y="34" fill="#ffcf83" font-size="19" font-weight="650">09  Consider again</text>
-<text x="17" y="68" fill="#d3deee" font-size="16">After two attempts, wait for a match</text>
-<text x="17" y="93" fill="#d3deee" font-size="16">or a change. Methodologist traces</text>
-<text x="17" y="118" fill="#d3deee" font-size="16">how peers use each other’s work.</text>
+<g transform="translate(838 534)"><rect width="348" height="150" rx="13" fill="#132742" stroke="#ffcf83" stroke-opacity=".64"/><text x="17" y="34" fill="#ffcf83" font-size="19" font-weight="650">09  Recheck evidence</text>
+<text x="17" y="68" fill="#d3deee" font-size="16">A changed premise invalidates</text>
+<text x="17" y="93" fill="#d3deee" font-size="16">a stale offer. Trace who used</text>
+<text x="17" y="118" fill="#d3deee" font-size="16">the new evidence and how.</text>
 </g>
 <path d="M407 205h33" stroke="#82baff" stroke-width="2" fill="none" marker-end="url(#arr)"/>
 <path d="M799 205h33" stroke="#82baff" stroke-width="2" fill="none" marker-end="url(#arr)"/>

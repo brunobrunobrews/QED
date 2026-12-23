@@ -15,7 +15,7 @@ from hybrid import opening as opening_mod
 from hybrid import review as review_mod
 from shared import knowledge
 from shared import lemma_bank as bank
-from hybrid import method_watch
+from hybrid import method_watch, migrate
 from shared import settings
 from store import immune as immune_store
 from store import jobs as db
@@ -170,6 +170,8 @@ URGENT_LINE = re.compile(
 
 def publish(out, row, text, *, recovered=False):
     role = row.get("watch")
+    if migrate.finish_import(out, row, text or ""):
+        return
     # Quota-leak guard #2: Auto-apoptosis on ANY @immune turn exit (even PASS or plain prose).
     if role == "immune":
         probed = [
@@ -225,7 +227,7 @@ def publish(out, row, text, *, recovered=False):
     if role in ("synthesizer", "teacher"):
         prose, edges = _extract_graph_edges(text)
         if edges:
-            sp.write(knowledge.folder(out) / ("graph-" + row["id"] + ".json"), dict(edges=edges, sources=sources))
+            sp.write(knowledge.folder(out) / ("graph-" + row["id"] + ".json"), dict(edges=evidence.pin_edges(out, edges, row.get("graph_snapshot")), sources=sources))
         # Quota-leak guard #6: Routine synthesis silently updates STATE.md & graph edges;
         # explicit READY_TO_SUBMIT / DECISION_NEEDED, or UPDATE on the first non-empty line, wakes the Allocator.
         # READY_TO_SUBMIT and DECISION_NEEDED may also open a later line, under a heading or list marker.
@@ -249,15 +251,22 @@ def batch(out, flush=False) -> bool:
     if not signals:
         return False
     pending = {}
+    hybrid = db.read(out, "sitting").get("mode", "hybrid") == "hybrid"
     for s in signals:
         if not s.get("issued"):
-            pending.setdefault(s["target"], []).append(s)
+            target = s["target"]
+            if s.get("retrospective"):
+                target = "synthesizer"
+            if hybrid:
+                target = board.hybrid_handle(target)
+            pending.setdefault((target, bool(s.get("retrospective"))), []).append(s)
     if not pending:
         return False
     mode = db.read(out, "sitting").get("mode", "hybrid")
     jobs_list = [j for j in db.rows(out) if routine(j) and j.get("mode", "hybrid") == mode and j["state"] not in db.FINAL]
-    for role, inputs in pending.items():
-        waiting = [j for j in jobs_list if j["target"] == role]
+    for (role, retro), inputs in pending.items():
+        waiting = [j for j in jobs_list if (board.hybrid_handle(j["target"]) if hybrid else j["target"]) == role
+                   and bool(j["data"].get("retrospective")) == retro]
         if waiting and (len(waiting) > 1 or not untouched(waiting[0])):
             continue
         if not waiting and not flush and time.time() < min(inputs[0]["created"] + 180, inputs[-1]["created"] + 45):
@@ -280,17 +289,26 @@ def batch(out, flush=False) -> bool:
                 row = db.job(out, row["id"])
                 if not untouched(row):
                     continue
+                if hybrid and row["target"] != role:
+                    row.update(original_target=row["target"], target=role, role=role, watch=role)
+                    row["data"]["watch"] = role
+                    row.pop("seat", None)
                 row["data"].update(sources=sources, evidence=items, total=len(sources))
                 db.save(out, row)
         else:
             data = dict(
                 sources=sources,
                 evidence=items,
-                position=1,
+                position=1, retrospective=retro,
                 total=len(sources),
                 watch="strategy" if role.startswith("strategist_") else board.base_handle(role),
             )
-            row = db.enqueue(out, "watch/" + db.key(mode, role, sources), "turn", "orchestrator", data, target=role)
+            origin = "watch/" + db.key(mode, role, sources, retro)
+            # A withdrawn batch can be rebuilt with precisely the same sources.
+            old = db.job(out, "I"+db.key(origin))
+            if old and old["state"] in db.FINAL:
+                origin += "/" + db.key([s.get("retry",0) for s in assigned],len(jobs_list),len(db.rows(out)))
+            row = db.enqueue(out, origin, "turn", "orchestrator", data, target=role)
         for item in assigned:
             db.write(out, item["id"], dict(item, issued=row["id"]))
     return True
@@ -332,12 +350,14 @@ def repair(out, cfg) -> dict:
     waiting.add(db.read(out, "sitting").get("waiting"))
     counts = {}
     for row in held:
-        counts[row["target"]] = counts.get(row["target"], 0) + 1
+        group = (row["target"],bool(row["data"].get("retrospective")))
+        counts[group] = counts.get(group, 0) + 1
     released = 0
     for row in held:
-        if row["id"] in waiting or counts[row["target"]] < 2:
+        if row["id"] in waiting or counts[(row["target"],bool(row["data"].get("retrospective")))] < 2:
             continue
-        signals = [db.read(out, "signals/" + db.key(source, row["target"])) for source in row["data"]["sources"]]
+        signals = [next((s for s in db.rows(out,"signals") if s["source"] == source
+                         and s.get("issued") == row["id"]), {}) for source in row["data"]["sources"]]
         if not signals or any(not s or s.get("issued") not in (None, row["id"]) for s in signals):
             continue
         for s in signals:
@@ -435,7 +455,6 @@ def scan(out, cfg) -> None:
                         actor=str(last_hist.get("actor") or ""),
                     )
                 db.write(out, tname, dict(bridge_status=b_status, updated=tr.get("updated", 0)))
-        track_store.check_checkpoints(out, cfg=cfg, jobs=jobs_list)
         # Coalesced progress-wave wake: wake the Attention Allocator once per N newly verified Bank lemmas
         # since its last sitting (default N=5; 0 disables) so medium/long runs stay steered without per-lemma spam.
         hyb_net = {**((cfg or {}).get("network") or {}), **((cfg or {}).get("hybrid") or {})}
@@ -500,9 +519,10 @@ def scan(out, cfg) -> None:
             )
             candidates = imm_scan["wake_candidates"][:3]
             if candidates:
-                # Quota-leak guard #2: dedup strictly by (target, revision, next_stage) — never float danger score!
+                # A permitted reopen can revisit stage one on the same revision.
+                # Scores and scan timestamps must never create new wake identities.
                 sig_tuple = [(c["target"], c["revision"], c["next_stage"]) for c in candidates]
-                event_key = "immune/" + db.key(sig_tuple)
+                event_key = "immune/" + db.key(sorted((*sig, c["generation"]) for sig, c in zip(sig_tuple, candidates)))
                 packet = dict(
                     targets=[
                         dict(
@@ -526,8 +546,8 @@ def scan(out, cfg) -> None:
                     ],
                     unharvested_refutations=imm_scan["unharvested_refutations"][:6],
                 )
-                watch(out, cfg, event_key, packet, ["immune"])
-                immune_store.mark_wake_issued(out, sig_tuple)
+                if watch(out, cfg, event_key, packet, ["immune"]):
+                    immune_store.mark_wake_issued(out, sig_tuple)
                 if any(c.get("manual_probe") for c in candidates):
                     batch(out, flush=True)
 
@@ -562,11 +582,20 @@ def initialize(out, cfg) -> None:
     db.write(out, "sitting", dict(state, mode=mode))
     if mode == "hybrid":
         immune_store.inherit(out)
+        migrate.repair_imports(out)
     opening_mod.migrate(out)
     post(out, "orchestrator", sp.read(Path(out, "problem.tex")), "opening/theorem", opening=True)
     if board.brief(out):
         post(out, "human", board.brief(out), "opening/brief", opening=True)
     for row in db.current_jobs(out, cfg):
+        if mode == "hybrid" and row["state"] not in db.FINAL and row["kind"] == "turn" and row["target"] in board.HYBRID_ALIASES:
+            if row["target"] == "extractor" and row["data"].get("watch"):
+                row["data"]["retrospective"] = True
+            row.update(original_target=row["target"], target="synthesizer", role="synthesizer")
+            row.pop("seat", None)
+            if row["data"].get("watch"):
+                row["data"]["watch"] = row["watch"] = "synthesizer"
+            db.save(out, row)
         if row["state"] == "running":
             row.update(state="ready")
             db.save(out, row)
@@ -667,6 +696,7 @@ def failed_turn(row) -> dict:
 
 
 def route(out, cfg) -> list[dict]:
+    from hybrid import events as notifications
     state = db.read(out, "sitting")
     cursor = state["cursor"]
     messages = board.read_all(out)
@@ -677,6 +707,9 @@ def route(out, cfg) -> list[dict]:
         if i <= cursor:
             continue
         ctx = m.get("context") or {}
+        if ctx.get("listener") and ctx.get("request") and not notifications.can_wake(out,m,messages):
+            cursor = i
+            continue
         if ctx.get("opening") or ctx.get("participation") or ctx.get("wrap_up"):
             cursor = i
             continue
@@ -701,10 +734,11 @@ def route(out, cfg) -> list[dict]:
         if db.read(out, "cancelled/" + str(i)).get("only_wait") is False:
             cursor = i
             continue
-        for target in m["to"]:
+        recipients = m["to"] if guided else list(dict.fromkeys(map(board.hybrid_handle, m["to"])))
+        for target in recipients:
             if (
                 board.base_handle(target) not in allowed
-                or target == m["from"]
+                or target == (m["from"] if guided else board.hybrid_handle(m["from"]))
                 or not method_watch.allowed(cfg, target)
                 or ctx.get("methodology")
             ):
@@ -738,7 +772,6 @@ def route(out, cfg) -> list[dict]:
                     or ctx.get("director")
                     or ctx.get("urgent")
                     or ctx.get("request")
-                    or ctx.get("listener")
                     or m["type"] in board.ESCALATION_TYPES
                 ):
                     wake(out, dict(message=m, delivery=delivery, urgent=bool(ctx.get("director") or ctx.get("urgent"))))
@@ -808,7 +841,9 @@ def resume(out, cfg, rows, messages) -> None:
             if db.read(out, "cancelled/" + str(i)) or not original:
                 answers.append(dict(id=i, reason="Cancelled or missing"))
                 continue
-            for recipient in original["to"]:
+            for recipient in dict.fromkeys(original["to"]):
+                if db.read(out, "sitting").get("mode", "hybrid") == "hybrid":
+                    recipient = board.hybrid_handle(recipient)
                 if recipient == "network":
                     recipient = db.read(out, "forward/" + str(i)).get("to", recipient)
                 if recipient == "human":
@@ -818,7 +853,8 @@ def resume(out, cfg, rows, messages) -> None:
                         m
                         for m in messages
                         if m.get("reply_to") == i
-                        and (m["from"] == recipient or board.base_handle(m["from"]) == recipient)
+                        and (m["from"] == recipient or board.base_handle(m["from"]) == recipient
+                             or recipient == "synthesizer" and board.hybrid_handle(m["from"]) == recipient)
                         and not m["context"].get("progress")
                     ),
                     None,
@@ -879,6 +915,9 @@ def ready(out, cfg, messages, running):
     wait = state.get("waiting")
     hybrid = state.get("mode", "hybrid") == "hybrid"
     events = [r for r in db.rows(out, "wake") if not r.get("delivered")] if hybrid else []
+    from hybrid import events as notifications
+    events = [e for e in events if not isinstance(e["event"].get("message"),dict)
+              or notifications.can_wake(out,e["event"]["message"],messages)]
     urgent = any(e["event"].get("urgent") for e in events)
     matched = (
         not wait

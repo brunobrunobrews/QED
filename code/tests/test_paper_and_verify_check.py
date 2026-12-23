@@ -17,6 +17,7 @@ if str(CODE) not in sys.path:
 
 from hybrid import actions, commands, review
 from hybrid import paper_reader
+from shared import lemma_bank as bank
 from store import jobs as db
 
 
@@ -167,6 +168,105 @@ class ExecutableVerifyCheckTests(unittest.TestCase):
                 passed_evidence = referee.await_args.args[4]
                 self.assertIn("HARNESS-EXECUTED PYTHON CHECK — PASSED IN ISOLATED SANDBOX", passed_evidence)
                 self.assertIn("K4_OK 6", passed_evidence)
+
+
+class ConflictingLemmasTests(unittest.TestCase):
+    """Two verified results that cannot both be right go back to blind Referees."""
+
+    def setUp(self):
+        self.out = self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
+        self.wrong = self.lemma("The witness blocks y.")
+        self.right = self.lemma("The witness extends with y=1.")
+        self.child = self.lemma("So the route is closed.", self.wrong)
+
+    def lemma(self, statement, *depends):
+        item = bank.add(self.out, "referee", statement, 0, 0, 0, scope="general", depends=list(depends))
+        deps = {d: bank.get(self.out, d)["statement"] for d in depends}
+        self.assertTrue(bank.independent_result(self.out, item, "VERIFIED", "ok", "Argument: " + statement, deps))
+        return item["id"]
+
+    def status(self, *ids):
+        return [bank.get(self.out, i)["status"] for i in ids]
+
+    def reread(self, verdicts, ids=None, during=lambda: None):
+        async def check(out, cfg, tracker, statement, evidence, deps):
+            during()
+            return verdicts.get(statement, ("VERIFIED", "It holds."))
+
+        _, data = commands.parse("verify %s --against %s" % (ids or (self.wrong, self.right)))
+        with patch("shared.private_review.check_claim", new=AsyncMock(side_effect=check)) as referee:
+            return asyncio.run(review.verify_claim(self.out, _cfg(), None, data)), referee
+
+    def test_the_faulty_one_falls_with_what_rests_on_it(self):
+        fault = {"The witness blocks y.": ("INSUFFICIENT", "One repeated colour leaves two free.")}
+        result, referee = self.reread(fault)
+        self.assertEqual(self.status(self.wrong, self.right, self.child), ["proposed", "verified", "proposed"])
+        self.assertIn("leaves two free", bank.get(self.out, self.wrong)["note"])
+        self.assertEqual(result["status"], {self.wrong: "proposed", self.right: "verified"})
+        read = {c.args[3]: c.args[4] for c in referee.await_args_list}
+        self.assertIn("Argument: The witness extends", read["The witness blocks y."])
+        self.assertIn("Argument: The witness blocks", read["The witness extends with y=1."])
+
+    def test_a_disproof_refutes(self):
+        self.reread({"The witness blocks y.": ("REFUTED", "y=1 works.")})
+        self.assertEqual(self.status(self.wrong, self.right), ["refuted", "verified"])
+
+    def test_reworded_witness_gets_its_own_review_and_reopens_question(self):
+        from store import questions
+        alias = self.lemma("No colour remains at the final vertex.")
+        unrelated = self.lemma("Another witness blocks only green.")
+        child = self.lemma("The alternative is impossible.", alias)
+        questions.add(self.out, "researcher_j1", "Can we extend?")
+        questions.curate(self.out, "synthesizer", "synthesizer", "Q1", "resolved", alias, "Obstruction.")
+        with patch("shared.private_review.ask", new=AsyncMock(return_value={"matches":[alias, unrelated]})) as match:
+            result, referee = self.reread({"The witness blocks y.": ("INSUFFICIENT","The witness extends."),
+                "No colour remains at the final vertex.": ("INSUFFICIENT","Two choices survive.")})
+        self.assertEqual(set(match.await_args.args[-1]["witness_candidates"]), {alias, unrelated, child})
+        self.assertEqual(referee.await_count,4)
+        self.assertEqual(self.status(alias, unrelated, child), ["proposed","verified","proposed"])
+        self.assertEqual(questions.all_questions(self.out)[0]["status"], "reopened")
+        self.assertEqual(result["status"][alias], "proposed")
+
+    def test_screening_packet_has_no_authority_and_isolated_reviewer_can_abstain(self):
+        from shared import agent_runner
+        alias = self.lemma("The last vertex is blocked.")
+        def reply(call):
+            prompt = call["prompt"]
+            if "witness_candidates" in prompt:
+                return '{"matches":["' + alias + '"],"verdict":"REFUTED"}'
+            if '"statement": "The last vertex is blocked."' in prompt:
+                self.assertNotIn("unique screening clue", prompt)
+                return '{"reason":"Cannot tell."}'
+            if '"statement": "The witness blocks y."' in prompt:
+                return '{"verdict":"INSUFFICIENT","reason":"unique screening clue"}'
+            return '{"verdict":"VERIFIED","reason":"Extends."}'
+        runner = agent_runner.Scripted({"private_lemma": reply})
+        with agent_runner.use(runner):
+            result = asyncio.run(review.reexamine(self.out, _cfg(), None, [self.wrong, self.right]))
+        self.assertEqual(len(runner.calls), 4)
+        self.assertEqual(result["pending_review"], [alias])
+        self.assertEqual(self.status(alias, self.wrong), ["verified", "proposed"])
+
+    def test_two_results_that_both_hold_are_read_once(self):
+        self.assertEqual(self.reread({})[1].await_count, 2)
+        result, referee = self.reread({}, (self.right, self.wrong))
+        referee.assert_not_awaited()
+        self.assertIn("Nothing has changed", result["notice"])
+        self.assertEqual(self.status(self.wrong, self.right, self.child), ["verified"] * 3)
+
+    def test_a_silent_referee_or_a_changed_result_moves_nothing(self):
+        silent = {"The witness blocks y.": ("INSUFFICIENT", "No usable verdict.")}
+        self.assertEqual(self.reread(silent)[0]["verdict"], "UNRESOLVED")
+        self.assertEqual(self.status(self.wrong, self.right), ["verified"] * 2)
+        moved = lambda: bank.set_status(self.out, self.right, "refuted")
+        self.assertEqual(self.reread({"The witness blocks y.": ("REFUTED", "x")}, during=moved)[0]["verdict"], "UNRESOLVED")
+        self.assertEqual(self.status(self.wrong), ["verified"])
+
+    def test_only_two_verified_results_can_conflict(self):
+        open_claim = bank.add(self.out, "referee", "An unchecked objection.", 0, 0, 0, scope="general")["id"]
+        for ids in ((self.wrong, open_claim), (self.wrong, self.wrong), (self.wrong, "L99")):
+            with self.assertRaisesRegex(ValueError, "two different verified"):
+                self.reread({}, ids)
 
 
 if __name__ == "__main__":

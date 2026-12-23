@@ -253,10 +253,122 @@ async def verify_source(out, cfg, tracker, source: str):
     return result
 
 
+def disputed(data):
+    return [v.strip().upper() for v in [*data["args"][:1], data["against"]]]
+
+
+def conflict(out, ids):
+    """The two verified results named, and where the outcome of rereading them as they stand is kept."""
+    pair = [bank.get(out, i) for i in ids]
+    if len(set(ids)) != 2 or any(
+        not v or v["status"] != "verified" or v["kind"] == "failed_approach" or not (v.get("independent") or {}).get("evidence")
+        for v in pair
+    ):
+        raise ValueError("Name two different verified lemmas: verify L5 --against L9.")
+    return pair, "conflicts/" + db.key(sorted(evidence.revision(v) for v in pair))
+
+
+async def _related_witnesses(out, cfg, tracker, pair, answers):
+    """Screen unlinked arguments only after an actual failed review. Never vote on truth."""
+    failures = [item for item, (v, _) in zip(pair, answers) if v != "VERIFIED"]
+    if not failures:
+        return [], []
+    entries = bank.load(out)
+    # Declared descendants already lose their support transitively.
+    for item in failures:
+        bank._demote_dependents(entries, item["id"])
+    candidates = {v["id"]: v for v in entries if v["id"] not in {p["id"] for p in pair}
+                  and v["status"] == "verified" and v["kind"] != "failed_approach"
+                  and (v.get("independent") or {}).get("evidence")}
+    matches, pending = [], []
+    batches = []
+    size = 0
+    for lid, v in candidates.items():
+        proof = v["independent"]["evidence"]
+        length = len(proof) + len(v["statement"])
+        if not batches or size + length > 32000:
+            batches.append({})
+            size = 0
+        batches[-1][lid] = dict(statement=v["statement"], evidence=proof)
+        size += length
+    for batch in batches:
+        answer = await private_review.ask(out, cfg, tracker, "lemma", prompt_text.load("roles/witness_review"),
+            dict(disputed=[dict(statement=v["statement"], evidence=v["independent"]["evidence"], reason=reason)
+                           for v, (status, reason) in zip(pair, answers) if status != "VERIFIED"],
+                 witness_candidates=batch))
+        ids = answer.get("matches")
+        if not isinstance(ids, list) or not all(isinstance(k,str) and k in batch for k in ids):
+            pending.extend(batch)
+            continue
+        matches.extend(candidates[k] for k in dict.fromkeys(ids))
+    return matches, pending
+
+
+async def reexamine(out, cfg, tracker, ids):
+    """Two verified results conflict: a blind Referee rereads each argument beside the other."""
+    pair, name = conflict(out, ids)
+    if db.read(out, name):
+        return dict(db.read(out, name), notice="Already reread as they stand. Nothing has changed since.")
+
+    async def reread(item, *others):
+        own = item["independent"]
+        return await private_review.check_claim(
+            out, cfg, tracker, item["statement"],
+            own["evidence"]
+            + "".join("\n\n---\n[ANOTHER RESULT, REPORTED TO CONFLICT WITH THIS ONE]\nStatement: " + other["statement"]
+                      + "\nArgument: " + other["independent"]["evidence"] for other in others)
+            + "\n[Note to blind Referee: Either may be wrong, or both may hold. Judge only the claim above and its own argument, "
+            "checking each step the other result disputes.]",
+            own.get("dependencies") or {},
+        )
+
+    answers = await asyncio.gather(reread(*pair), reread(*pair[::-1]))
+    if any(reason == "No usable verdict." for _, reason in answers):
+        return dict(verdict="UNRESOLVED", reason="The Referee gave no usable verdict. Both results stand as they were.")
+    related, pending = await _related_witnesses(out, cfg, tracker, pair, answers)
+    assessed = list(zip(pair, answers))
+    for item in related:
+        answer = await reread(item, *pair)
+        if answer[1] == "No usable verdict.":
+            pending.append(item["id"])
+        else:
+            assessed.append((item, answer))
+    with bank._lock(out):
+        entries = bank.load(out)
+        if any(v not in entries for v in pair):
+            return dict(verdict="UNRESOLVED", reason="A result changed during review. Inspect the current Bank.")
+        reviewed = {}
+        changed = []
+        for item, (verdict, reason) in assessed:
+            if item not in entries:
+                pending.append(item["id"])
+                continue
+            reviewed[item["id"]] = reason
+            if verdict == "VERIFIED":
+                continue
+            entry = next(e for e in entries if e["id"] == item["id"])
+            evidence.archive(out, entry)
+            entry.update(status="refuted" if verdict == "REFUTED" else "proposed", note="Reread beside a conflicting result: " + reason)
+            if verdict == "REFUTED":
+                entry["independent"] = dict(entry["independent"], reason=reason)
+            changed.append(entry["id"])
+        for lid in changed:
+            bank._demote_dependents(entries, lid)
+        bank._save(out, entries)
+    from store import questions
+    questions.sync(out)
+    status = {lid: bank.get(out, lid)["status"] for lid in reviewed}
+    result = dict(verdict="REEXAMINED", status=status, reasons=reviewed, pending_review=pending)
+    db.write(out, name, result)
+    return result
+
+
 async def verify_claim(out, cfg, tracker, data):
     """Verify a self-contained claim + proof, a local Bank ID, or a visible family Bank ID."""
     if not settings.bank(cfg)["enabled"] or not settings.bank(cfg)["independent_verify"]:
         return {"error": "Independent verification is disabled."}
+    if data.get("against"):
+        return await reexamine(out, cfg, tracker, disputed(data))
     if data.get("args"):
         source = data["args"][0]
         if "/" not in source:

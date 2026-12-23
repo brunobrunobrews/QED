@@ -71,7 +71,9 @@ def assignment(actor, data):
         "proposer": ("decomposer", "Proposing a resolution"),
         "chair": ("strategist", "Reviewing progress and resource allocation"),
     }[actor]
-    if actor == "chair" and data.get("event_review"):
+    if actor == "lemma" and "witness_candidates" in data:
+        label = "Locating arguments that reuse a disputed witness"
+    elif actor == "chair" and data.get("event_review"):
         mode, label = "hybrid", "Reviewing a live research event"
     elif actor == "teacher" and data.get("continuity") is True:
         label = "Updating the family research overview"
@@ -230,6 +232,8 @@ async def ask(out, config, tracker, actor, task, data):
     method_observations.record(origin, job["handle"], result.pop("observation", None), key)
     if blind:
         fields = ("verdict","reason") if actor == "lemma" else ("outcome","evidence","limitations")
+        if actor == "lemma" and "witness_candidates" in data:
+            fields = ("matches",)
         result = {k: result[k] for k in fields if k in result}
     if event_review:
         result = {k:result[k] for k in ("advice","reason") if k in result}
@@ -292,8 +296,8 @@ async def check_claim(out, config, tracker, statement, evidence, dependencies):
         hybrid_evidence.record_review(out,statement,evidence,dependencies,
              verdict if verdict in ("VERIFIED","REFUTED") and isinstance(reason,str) and reason.strip()
              else "UNRESOLVED", reason or "Insufficient evidence.")
-    if verdict not in ("VERIFIED", "REFUTED") or not isinstance(reason, str) or not reason.strip():
-        return "INSUFFICIENT", reason.strip() if isinstance(reason, str) else "No usable verdict."
+    if verdict not in ("VERIFIED", "REFUTED", "INSUFFICIENT") or not isinstance(reason, str) or not reason.strip():
+        return "INSUFFICIENT", "No usable verdict."
     return verdict, reason.strip()
 
 

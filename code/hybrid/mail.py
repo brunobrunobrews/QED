@@ -3,7 +3,7 @@ import json
 import shlex
 from shared import agent_runner
 from shared import board
-from hybrid import commands
+from hybrid import commands, events
 from store import jobs as db
 from store import jobs as dispatch
 from shared import prompt_text
@@ -27,6 +27,8 @@ async def respond(out,cfg,tracker,row):
         request=dict(question=data["question"],claims={k:c["text"] for k,c in network.graph(out)["claims"].items()},
                      recipients=sorted(set(dialogue.eligible(cfg,out)) | set(method_watch.seats(cfg)) |
                      {r["address"] for r in db.rows(out,"roster") if method_watch.allowed(cfg,r["address"])}))
+        if db.read(out,"sitting").get("mode","hybrid")=="hybrid":
+            request["recipients"] = sorted(set(map(board.hybrid_handle, request["recipients"])))
         message=next(m for m in board.read_all(out) if m["id"]==i)
         if message.get("reply_to"):
             thread=commands.lookup(out,cfg,sender,"board",["thread",str(message["reply_to"])])
@@ -67,8 +69,9 @@ async def respond(out,cfg,tracker,row):
             verb,d=commands.parse(str(obj["query"]))
             if verb in network.QUERIES:
                 result=network.query(out,verb,d["args"],d.get("exploratory",False),d.get("all-active-succeed",False))
-            elif verb=="listen" and not d.get("wake") and not d.get("repeat"):
-                result=network.record(out,dict(target=sender),"listen",d,row["id"])
+            elif (verb=="listen" and d["args"][:1] in (["reply"],["claim"],["finding"],["at"])
+                  and not any(d.get(k) for k in ("wake","repeat","recruit","replaces","history"))):
+                result=events.record(out,dict(target=sender),"listen",d,row["id"])
             else:
                 raise ValueError("Only map queries and passive personal notices are available.")
             text=json.dumps(result,ensure_ascii=False,indent=2)+"\n\nEquivalent command · "+shlex.join(shlex.split(obj["query"].splitlines()[0]))

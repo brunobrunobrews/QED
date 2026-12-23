@@ -88,6 +88,8 @@ def target_revision(kind: str, obj: dict) -> str:
             obj.get("leverage"),
             obj.get("bridge"),
             obj.get("bridge_status"),
+            # A new mathematical obligation merits a fresh probe. Copy edits do not.
+            track_store.step_at(obj),
         )
     return db.key(
         "claim",
@@ -493,6 +495,8 @@ def force_probe(out, target_id: str, *, actor: str = "human") -> dict:
         if rec.get("revision") != rev:
             rec = dict(revision=rev, stage=0, anergic=False, apc_reopens=0, presentations=[])
         rec["anergic"] = False
+        if not rec.get("manual_probe"):
+            rec["manual_requests"] = int(rec.get("manual_requests", 0)) + 1
         rec["manual_probe"] = True
         rec["requested_by"] = actor
         state["targets"][key] = rec
@@ -585,8 +589,8 @@ def danger_scan(
         ops = [op for op in state["opsonizations"] if op.get("active", True) and op.get("target") == key]
 
         next_stage = 0
-        if manual and stage < 2:
-            next_stage = max(stage, 1)
+        if manual:
+            next_stage = 1
         elif mature_req and stage < 2:
             next_stage = 2
         elif not anergic and stage == 0 and danger >= threshold:
@@ -606,6 +610,7 @@ def danger_scan(
                 threshold=threshold,
                 stage=stage,
                 next_stage=next_stage,
+                generation=(rec.get("apc_reopens", 0), rec.get("manual_requests", 0)),
                 anergic=anergic,
                 mature_requested=mature_req,
                 manual_probe=manual,
@@ -652,12 +657,15 @@ def danger_scan(
             j for j in worker_jobs
             if (j.get("data") or {}).get("track") == tid and float(j.get("created") or 0) >= since
         ]
-        # An honest attempt at the missing step is healthy, proved or not. A run of side results without one is drift.
-        done = [j for j in turns if j.get("state") == "done" and not j.get("declined") and float(j.get("finished") or 0) > since]
-        touched = max((float(j["finished"]) for j in done if tid in track_store.step_tracks(j)), default=since)
-        aside = [j for j in done if tid not in track_store.step_tracks(j)]
-        fruitful = sum(1 for j in aside if _produced_verified_claim(j) and float(j["finished"]) > touched)
-        stalled = sum(1 for j in aside if not _produced_verified_claim(j)) + max(0, fruitful - track_store.STEP_HALF)
+        # Drift is measured against actual frontier movement (plan/bridge/target change), not entry-ticket labels.
+        # A flanking Q# breakthrough that moves the plan resets drift; repeated fruitless attempts or >STEP_HALF
+        # verified side-lemmas on an unchanged plan raise immune danger.
+        moved_at = max(since, track_store.frontier_moved_at(t))
+        done = [j for j in turns if j.get("state") == "done" and not j.get("declined") and float(j.get("finished") or 0) > moved_at]
+        fruitful = sum(1 for j in done if _produced_verified_claim(j))
+        unfruitful_aside = sum(1 for j in done if not _produced_verified_claim(j) and tid not in track_store.step_tracks(j))
+        unfruitful_step = sum(1 for j in done if not _produced_verified_claim(j) and tid in track_store.step_tracks(j))
+        stalled = unfruitful_aside + max(0, unfruitful_step - 1) + max(0, fruitful - track_store.STEP_HALF)
         # Also factor cumulative track stalls & deepen baseline load:
         # Fresh probe tracks keep full Immune Privilege (0 baseline); promoted deepen tracks are already load-bearing.
         recorded_stalls = int(t.get("stall_count") or 0)

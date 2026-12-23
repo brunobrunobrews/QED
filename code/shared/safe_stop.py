@@ -293,14 +293,34 @@ def anomaly(out,actor,reason,source):
                    context=dict(derived=True,anomaly=True,chair_dispatch="anomaly/"+source))
 
 
+def record_fault(root, run, error, stage):
+    """Keep the latest stack for this launch and stage. Diagnostics must not prevent stopping."""
+    import traceback
+    fault = dict(run=run, pid=os.getpid(), ts=time.time(), stage=stage,
+                 reason=f"{type(error).__name__}: {str(error)[:300]}",
+                 errno=getattr(error, "errno", None), winerror=getattr(error, "winerror", None),
+                 traceback="".join(traceback.format_exception(error))[-12000:])
+    try:
+        folder = Path(root, "research", "diagnostics")
+        folder.mkdir(parents=True, exist_ok=True)
+        name = hashlib.sha256(str(run).encode()).hexdigest()[:16]
+        _write(folder / f"{name}-{stage}.json", json.dumps(fault))
+    except OSError:
+        print(f"[{stage}] {fault['traceback']}", flush=True)
+    return fault
+
+
 def crash_stop(error):
     """Stop taking new work while other calls reach their save points."""
     from shared import model_runner
     root, run = model_runner.run_dir(), model_runner.run_id()
     if not root or not run:
         return
-    _write(Path(root, ".qed-crash.json"), json.dumps({
-        "run": run, "reason": f"{type(error).__name__}: {str(error)[:300]}"}))
+    fault = record_fault(root, run, error, "crash")
+    try:
+        _write(Path(root, ".qed-crash.json"), json.dumps(fault))
+    except OSError:
+        print(f"[Crash] {fault['reason']}", flush=True)
     token = request(root, run)
     if token:
         commit(root, run, token)

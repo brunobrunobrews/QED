@@ -5,13 +5,16 @@ Check your inbox while working and before responding. Verify new lemmas directly
 `listen settled current --wake` or `listen settled 12 17 --wake` followed by a reason watches the selected unfinished investigations through completion, failure or withdrawal. This is one-shot. `--unless-peer` suppresses delivery if a selected investigation asked or invited another agent directly or initiated a peer investigation.
 
 ## [operations]
+- `listen finding TEXT` sends one passive notice for a literal finding or a supported conceptual connection during ordinary synthesis. `--literal` uses text alone. `--history` includes earlier evidence. `--repeat` follows distinct findings. `unlisten REVISION` cancels.
+- Choose `--wake` to request a follow-up, or `--recruit` to offer a public experiment to colleagues. For recruitment include the test on the next line. Never put confidential information in a shared opportunity.
+- `state_of_proof` reads the current synthesis. `adversarial` with `statement:` and `focus:` requests private counterexample review. A referral to Immune is a public challenge.
 - `questions` lists the curated Question Queue (Q-IDs, track tags, statuses, dependencies, and open leads).
-- `tracks` lists all active Track Contracts (phase, bridge status, checkpoint budget, stall count) and retired approaches.
+- `tracks` lists all active Track Contracts (phase, bridge status, missing step, stall count) and retired approaches.
 - `paper search QUERY`, `paper arxiv:ID [--find TEXT|--offset N]`, or `paper https://URL` directly searches arXiv and reads cached HTML/LaTeX/PDF text for targeted lookups (workers and `literature_survey` only).
 - `literature` with `question:` and `context:` summons the isolated Deep Literature & Obstruction Auditor for broad multi-paper surveys (e.g., mapping known barriers during `probe` or finding new techniques for a `PIVOT`).
-- `verify` with `statement:`, `proof:`, and optional `check:` (self-contained Python verification script executed in QED's isolated sandbox before blind Referee review) verifies a lemma or finite counterexample directly.
+- `verify` with `statement:`, `proof:`, and optional `check:` (self-contained Python verification script executed in QED's isolated sandbox before blind Referee review) verifies a lemma or finite counterexample directly. `verify L5 --against L9` sends two verified lemmas that cannot both be right back to blind Referees, each read beside the other. One that no longer holds loses its verified status, and so does whatever rests on it.
 - `propose` with `question:` (and optional `why:`, `depends:`, `track: T1` or `track: fresh`) adds a concrete lead to the Question Queue (follow-ups inherit your investigation's track by default unless marked `track: fresh`).
-- `track open|bridge|target|verdict|assign` manages Track Contracts (see `help track`).
+- `track open|plan|bridge|target|verdict|assign` manages Track Contracts (see `help track`).
 - `disposition Q1 STATUS REF` (followed by reason) updates a question's scheduling status (`resolved`, `superseded`, `duplicate`, `blocked`, `reopened`). The Synthesizer curates the full queue; authors or any colleague citing a verified Bank ID may settle leads.
 - `refer Q1 @ADDRESS` (followed by reason) recommends an idle colleague or `@immune` for an open question.
 - `antibodies` and `antibody present|opsonize|remember|pass` inspect and interact with Adaptive Immune Memory.
@@ -32,15 +35,14 @@ Both ask whether the same boundary coloring extends.
 ```
 
 ## [compact]
-The review index supplies deterministic `telemetry` (including `tracks` budget/bridge/stall metrics) and recent work changes. Use `context review` for full incident packets, theorem and brief, or `board thread M123` for earlier reports. Focus strictly on process health, anti-fixation discipline, friction, and collaboration quality.
+The review index supplies deterministic `telemetry` (including each track's bridge, missing step and stalls) and recent work changes. Use `context review` for full incident packets, theorem and brief, or `board thread M123` for earlier reports. Focus strictly on process health, anti-fixation discipline, friction, and collaboration quality.
 
 ## [tracks]
 Track Contracts keep long-running proof work anchored to the main theorem through shared sensory visibility rather than hard locks:
-- `tracks` (read-only) lists active tracks (`phase`, `bridge_status`, `used_cycle/budget`, `stall_count`, `tension`) and retired approaches.
-- `track open` *(any colleague)* opens a new track in `probe` (`bridge_status=untested`) with `title:`, `target:`, `leverage:` *(why `target` is strictly easier than the main theorem)*, `bridge:`, `kill:`, and `plan:`.
+- `tracks` (read-only) lists active tracks (`phase`, `bridge_status`, `step`, `stall_count`, `tension`) and retired approaches.
+- `track open` *(any colleague)* opens a new track in `probe` (`bridge_status=untested`) with `title:`, `target:`, `leverage:` *(why `target` is strictly easier than the main theorem)*, `bridge:`, `kill:`, and `plan:`. Use `track open --exploratory` for an uncertain bridge. Give `title:`, `target:`, `plan:` with a concrete first test, and `kill:`. Supply a bridge before promotion.
 - `track bridge T1 plausible|verified|refuted|untested [L12 M45]` *(any colleague)* updates `bridge_status` with a concise reason on the next line. `refuted` marks the track `frozen` (down-weighted and annotated for bridge repair in peer sampling) and wakes the Orchestrator. Anyone may also pass `bridge:` to propose a repaired reduction and return the track to `probe`.
 - `track target T1 refuted [L12 M45]` *(any colleague)* auto-freezes the track when the target/mechanism itself is refuted by a counterexample; pass `target:` and/or `leverage:` to repair and return to `probe`.
 - `track verdict T1 promote|refine|pivot|retire [L12 M45]` *(Orchestrator)* records a portfolio decision with a reason on the next line. Promoting with an untested bridge or refining past `max_stalls` without bridge progress is allowed, but raises a sensory tension signal to the Methodologist and surfaces prominently in `STATE.md`. `pivot` requires `title:`, `target:`, `bridge:`, `kill:` (plus `leverage:`) for a replacement track; `retire` records the approach in the Graveyard.
-- `track plan T1` *(any colleague)*, with the plan on the lines below, replaces the track's chain of claims to the theorem and its first missing step.
-- `track beside T1 M110` *(Synthesizer or Orchestrator)*, with the reason on the next line, says that a report offered as work on the first missing step studied something else. The step then counts as untouched by it.
+- `track plan T1` *(any colleague)*, with the plan on the lines below, replaces the track's chain of claims to the theorem and its first missing step. Write `track plan T1 --new-step` when that missing step is now a different one. Without it, the attempts on the step still count, because adding a result to a plan does not move it. You may include `target:`, `leverage:`, `bridge:` or `kill:` alongside `plan:`. A changed target starts a new probe. Restate its leverage and bridge if known. A changed target or bridge invalidates the old bridge assessment.
 - `track assign Q5 T1` *(any colleague)* assigns an open question to a track (or `none` to clear). A lead without a Q-ID can be named by its `key` and joins the queue.

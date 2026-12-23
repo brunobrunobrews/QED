@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 from contextvars import ContextVar
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -247,6 +248,8 @@ async def answer(out, cfg, row, params, text, name, slow, *, ask_fn=None):
     verb, data = cmd.parse(text)
     if row.get("role") == "strategist" and verb == "verify" and not row.get("guided"):
         raise ValueError("Researchers verify individual lemmas. Use submit for a complete proof or start investigation.")
+    if row.get("role") == "immune" and verb == "verify" and not data.get("against"):
+        raise ValueError("Self-tolerance: only Blind Referees certify lemmas. Use verify L5 --against L9 for two verified results that conflict.")
     if row.get("role") == "methodologist" and verb not in cmd.READS | {"reply", "ack", "post", "listen", "unlisten"}:
         raise ValueError("The Methodologist advises colleagues. Use a reply or post.")
     if row.get("watch") == "methodologist" and verb not in cmd.READS | {"listen", "unlisten"}:
@@ -311,7 +314,12 @@ async def call(out, cfg, row, params, runner, since=None, *, ask_fn=None):
             mailbox=mailbox_dir,
             database=database(params, cfg),
         )
-        if str((params.get("agent_role_cfg") or {}).get("provider", "")).lower() in ("codex", "gemini"):
+        provider = str((params.get("agent_role_cfg") or {}).get("provider", "")).lower()
+        if provider == "codex" and os.name == "nt":
+            script = Path(__file__).with_name("qed.ps1").read_text("utf8")
+            (path / "qed.ps1").write_text(script.replace("<<mailbox>>", mailbox_dir.replace("'", "''")), "utf8")
+            params["prompt"] += "\n" + prompt_text.load("hybrid/help#powershell", mailbox=mailbox_dir)
+        elif provider in ("codex", "gemini"):
             params["prompt"] += "\n" + prompt_text.load(
                 "hybrid/help#shell", python=sys.executable, tool=_TOOL_SCRIPT, mailbox=mailbox_dir
             )
@@ -350,7 +358,7 @@ async def call(out, cfg, row, params, runner, since=None, *, ask_fn=None):
                     if key in answers or request.is_symlink() or not NAME.fullmatch(key):
                         continue
                     try:
-                        text = request.read_text("utf8")
+                        text = request.read_text("utf-8-sig")  # Windows PowerShell marks its UTF-8 files
                         asked[key] = text
                         flow_events.command(out, row["target"], text, "requested", params.get("call_name", ""))
                         answers[key] = await answer(out, cfg, row, params, text, key, slow, ask_fn=ask_fn)

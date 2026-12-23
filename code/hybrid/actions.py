@@ -25,10 +25,12 @@ from shared import settings
 from shared import subprojects as sp
 
 
+
 def targets(out,cfg,names, *, broadcast=True):
     roster = db.rows(out,"roster")
     known = {r["seat"]:r["address"] for r in roster}
     allowed = set(dialogue.eligible(cfg,out)) | {"human","network"}
+    hybrid = settings.research_mode(cfg) == "hybrid"
     addresses = []
     for name in names:
         requested = name.lstrip("@")
@@ -36,6 +38,8 @@ def targets(out,cfg,names, *, broadcast=True):
         if not found:
             raise ValueError(f"Unknown address {name}. See who.")
         for handle in found:
+            if hybrid:
+                handle = board.hybrid_handle(handle)
             if handle == "all":
                 addresses.extend(r["address"] for r in roster if not r.get("historical") and method_watch.allowed(cfg,r["address"]))
             elif board.base_handle(handle) not in allowed or not method_watch.allowed(cfg,handle):
@@ -43,7 +47,7 @@ def targets(out,cfg,names, *, broadcast=True):
             else:
                 active = [r["address"] for r in roster if r["role"]==handle and not r.get("historical") and method_watch.allowed(cfg,r["address"])]
                 addresses.extend((active or [handle]) if broadcast else [handle])
-    return list(dict.fromkeys(addresses))
+    return list(dict.fromkeys(board.hybrid_handle(a) if hybrid else a for a in addresses))
 
 
 def mid(token):
@@ -182,7 +186,8 @@ def conversation(out,cfg,row,verb,d,source):
         **({"thread":args[1]} if verb=="thread" and args[0]=="open" else {})))
     if verb=="reply":
         acknowledge(out,row,reply)
-        dispatch.advance(out,dispatch.receipt(reply,sender),"answered")
+        if not d.get("progress"):
+            dispatch.advance(out,dispatch.receipt(reply,sender),"answered",reply=m["id"])
     if d.get("wait"):
         row.setdefault("wait",[]).append(m["id"])
     return "M"+str(m["id"])
@@ -238,7 +243,7 @@ def _execute_track(out, cfg, row, d, source):
     actor = row["target"]
     role = row["role"]
     if not args:
-        raise ValueError("Use track open, track plan, track beside, track bridge, track target, track verdict, or track assign.")
+        raise ValueError("Use track open, track plan, track bridge, track target, track verdict, or track assign.")
     sub = args[0].lower()
     if sub == "open":
         from shared import provider_sessions
@@ -254,17 +259,18 @@ def _execute_track(out, cfg, row, d, source):
             bridge=d.get("bridge", ""),
             kill_condition=d.get("kill", ""),
             plan=d.get("plan", ""),
+            exploratory=bool(d.get("exploratory")),
             cfg=cfg,
             source=source,
         )
     if sub == "plan":
         if len(args) != 2:
             raise ValueError("Use track plan T1 with the plan on the lines below.")
-        return track_store.update_plan(out, actor, role, args[1], d.get("plan") or d.get("body", ""))
-    if sub == "beside":
-        if len(args) != 3:
-            raise ValueError("Use track beside T1 M110, with the reason on the next line.")
-        return track_store.mark_beside(out, role, args[1], args[2], _leading_reason(d))
+        contract = {key: d[key] for key in ("target", "bridge", "leverage", "kill") if key in d}
+        if contract and not d.get("plan"):
+            raise ValueError("Include plan: with the new contract fields.")
+        return track_store.update_plan(out, actor, role, args[1], d.get("plan") or d.get("body", ""),
+                                       new_step=bool(d.get("new-step")), **contract)
     if sub == "bridge":
         if len(args) < 2:
             raise ValueError("Use track bridge T1 <untested|plausible|verified|refuted> [REF...] or supply bridge:.")
@@ -399,14 +405,23 @@ async def execute(out,cfg,row,verb,d,source):
         raise ValueError("The selected pipeline or lead prover controls this project. Send advice on the Board.")
     if row["role"]=="strategist" and verb=="verify" and not row.get("guided"):
         raise ValueError("Researchers verify individual lemmas. Use submit for a complete proof or start investigation.")
-    if row["role"]=="immune" and verb=="verify":
+    if row["role"]=="immune" and verb=="verify" and not d.get("against"):
         raise ValueError("Self-tolerance: @immune falsifies and opsonizes; only Blind Referees certify verified lemmas.")
+    curator = verb=="verify" and row.get("watch") in ("synthesizer","teacher")
+    if curator:
+        from hybrid import review
+        if not d.get("against"):
+            raise ValueError("Explorers verify lemmas. Use verify L5 --against L9 for two verified results that conflict.")
+        ids=review.disputed(d)
+        if db.read(out,review.conflict(out,ids)[1]):
+            raise ValueError(f"Referees have already reread {ids[0]} beside {ids[1]}, and neither has changed since.")
+        if any(j["kind"]=="verify" and j["state"] not in db.FINAL and j["data"].get("against")
+               and set(review.disputed(j["data"]))==set(ids) for j in db.rows(out)):
+            raise ValueError(f"Referees are already rereading {ids[0]} beside {ids[1]}.")
+    if verb=="connect":
+        return _events.connect(out,row,d),False
     if verb=="track":
         return _execute_track(out, cfg, row, d, source), False
-    if verb=="continue":
-        if row.get("kind")!="investigation" or not body:
-            raise ValueError("Use continue during an investigation, with your next move on the line below.")
-        return dict(next=body), True
     if verb=="antibody":
         return _execute_antibody(out, cfg, row, d, source), False
     if verb=="propose":
@@ -478,6 +493,8 @@ async def execute(out,cfg,row,verb,d,source):
         if len(args)!=2 or not body:
             raise ValueError("Use refer SOURCE @ADDRESS followed by the connection.")
         target=args[1].lstrip("@")
+        if settings.research_mode(cfg)=="hybrid":
+            target=board.hybrid_handle(target)
         if target in ("immune", "adversarial"):
             target = "immune"
         elif not any(x["address"]==target for x in db.rows(out,"roster")):
@@ -532,6 +549,7 @@ async def execute(out,cfg,row,verb,d,source):
                 question_queue.flag_state_stale(out, actor, body)
         else:
             if verb=="checkpoint":
+                d["checkpoint"] = knowledge.remember_checkpoint(out, actor, d, source, d.get("track") or row.get("data",{}).get("track",""))
                 pages=[p for p in db.rows(out,"pages") if p["seat"]==row["seat"]]
                 last=max((p["created"] for p in pages if "index" in p["data"]),default=0)
                 d["index"]=[dict(id=p["id"],revision=p["revision"]) for p in pages if p["created"]>last]
@@ -621,6 +639,8 @@ async def execute(out,cfg,row,verb,d,source):
                 raise ValueError("Only current verified prerequisites can support acceptance.")
             deps[ref]=hybrid_evidence.revision(item)
         d["support"]=deps
+    if verb=="adversarial" and not settings.research(cfg,out)["adversarial"]:
+        raise ValueError("Private adversarial review is disabled.")
     if verb=="submit" and d.get("proof"):
         d["support"]=network.pin_support(out,d["proof"],d.get("support",{}))
     if verb=="submit" and not d.get("proof"):
@@ -640,10 +660,11 @@ async def execute(out,cfg,row,verb,d,source):
         address=recipients[0]
     if verb in cmd.PRIVATE or verb=="prove":
         row["continuation"]=d.pop("resume","")
-    result=db.enqueue(out,source,verb,actor,d,parent=row if verb in cmd.PRIVATE else None,target=address,
+    result=db.enqueue(out,source,verb,actor,d,parent=row if verb in cmd.PRIVATE and not curator else None,target=address,
                       rank=1 if verb in cmd.PRIVATE else 3,
                       gated=verb in db.GATED and family_chair.human_review(out,cfg))
-    if verb in cmd.PRIVATE or verb=="prove" and d.get("wait"):
+    # The Synthesizer's brief is already written. A lemma that falls wakes it.
+    if verb in cmd.PRIVATE and not curator or verb=="prove" and d.get("wait"):
         row.setdefault("pending",[]).append(result["id"])
     if row["role"]!="strategist" and (verb in ("project","prove","pipeline") or result["state"]=="approval"):
         dispatch.wake(out,dict(requested=verb,execution=result["id"],by=actor,state=result["state"]))

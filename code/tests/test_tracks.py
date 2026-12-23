@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 import sys
+import json
 import tempfile
 import time
 import unittest
@@ -31,8 +32,6 @@ def _setup_project(tmp: str) -> tuple[Path, dict]:
             "parallel": {"max_concurrent_agents": 4},
         },
         "network": {
-            "track_probe_budget": 3,
-            "track_deepen_budget": 8,
             "track_max_stalls": 2,
         },
     }
@@ -167,10 +166,9 @@ class TrackContractTests(unittest.TestCase):
             self.assertIn("Retired Tracks (Graveyard", md)
             self.assertIn("T1 · Local Kempe", md)
 
-    def test_budget_checkpoint_annotates_and_only_retired_is_excluded(self):
+    def test_a_hard_track_has_no_allowance_and_only_retired_is_excluded(self):
         with tempfile.TemporaryDirectory() as tmp:
             out, cfg = _setup_project(tmp)
-            cfg["network"]["track_probe_budget"] = 2
             t1 = track_store.open_track(
                 out, "strategist", title="Track 1", target="A", bridge="A => B", kill_condition="Fail", cfg=cfg
             )
@@ -182,28 +180,23 @@ class TrackContractTests(unittest.TestCase):
             q_retired = question_queue.add(out, "researcher", "Question inside retired T2?", track=t2["id"])
             q_fresh = question_queue.add(out, "researcher", "Untagged horizontal question?")
 
-            # 2 completed investigations hit probe budget (2/2)
-            base_ts = t1["cycle_start"] + 10
-            _fake_done_investigation(out, 1, track="T1", finished=base_ts)
-            _fake_done_investigation(out, 2, track="T1", finished=base_ts + 1)
+            # A run saved before this change still carries its allowance. Nobody is shown it.
+            db.write(out, "tracks/T1", dict(t1, probe_budget=3, deepen_budget=8))
+            for n in range(12):
+                _fake_done_investigation(out, n, track="T1", finished=t1["cycle_start"] + 10 + n)
 
             views = {v["id"]: v for v in track_store.views(out, cfg=cfg)}
-            self.assertEqual(views["T1"]["used_cycle"], 2)
-            self.assertTrue(views["T1"]["over_budget"])
+            self.assertEqual(views["T1"]["used_total"], 12)
             self.assertFalse(views["T1"]["sampling_blocked"])
             self.assertEqual(views["T1"]["sampling_weight"], 1.0)     # hard is no reason to look away
-            self.assertEqual(views["T1"]["tension"], "checkpoint_due")
+            self.assertEqual(views["T1"]["tension"], "")
+            health = {t["id"]: t for t in track_store.telemetry(out, cfg=cfg)}
+            self.assertEqual(health["T1"]["missing_step"], "missing step; 12 other investigations of T1 finished since anyone worked on it")
+            shown = json.dumps([views["T1"], health]) + track_store.render_markdown(out, cfg=cfg)
+            self.assertNotRegex(shown.lower(), r"budget|checkpoint|12/")
             self.assertTrue(views[t2["id"]]["sampling_blocked"])
 
-            # Checkpoints emit exactly one wake across repeated scans
-            first = track_store.check_checkpoints(out, cfg=cfg)
-            second = track_store.check_checkpoints(out, cfg=cfg)
-            self.assertEqual(len(first), 1)
-            self.assertEqual(len(second), 0)
-            wakes_rows = [w for w in db.rows(out, "wake") if w["event"].get("event") == "track_checkpoint"]
-            self.assertEqual(len(wakes_rows), 1)
-
-            # Retired T2 is never on offer. Over-budget T1 and the fresh Q still are, and a T1 draw carries its tension.
+            # Retired T2 is never on offer. T1 and the fresh Q still are.
             jobs = db.current_jobs(out, cfg)
             on_offer = {q.get("qid") for q in initiative.offer_pool(out, cfg, [], jobs)}
             self.assertEqual(on_offer, {q_track["id"], q_fresh["id"], None})     # None is the missing step and the theorem
@@ -211,7 +204,7 @@ class TrackContractTests(unittest.TestCase):
             with patch.object(initiative, "one_track", lambda pool, rng: [q for q in pool if q.get("qid") and q.get("track") == "T1"]):
                 offered = initiative.offer(out, cfg, [], jobs, [], free=1)
             self.assertEqual([q["qid"] for q in offered["data"]["sample"]], [q_track["id"]])
-            self.assertIn("T1 · probe checkpoint reached", offered["data"]["question"])
+            self.assertIn("[T1]", offered["data"]["question"])
 
     def test_command_parsing_execution_and_auto_inheritance(self):
         with tempfile.TemporaryDirectory() as tmp:

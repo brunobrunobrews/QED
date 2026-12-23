@@ -21,4 +21,5 @@ Core actions:
 - **Checks:** `verify`, `adversarial`, `literature`, `decompose`, `strategize`
 - **Records & Queue:** `finding` (supports `open_question:`), `propose`, `checkpoint`, `note`, `observe`
 - **Coordination:** `ask @address [--wait]`, `reply M1`, `post [@address]`, `invite @address`, `start investigation`, `start project`, `summon`, `volunteer --thread M1`, `listen`, `unlisten`
-- **Lookups:** `questions`, `knowledge [search words | history L1]`, `who`, `board [search words | thread M1]`, `graph`, `projects`, `history`, `mail`, `context`, `status`, `help VERB`
+- **Discovery:** `listen finding TOPIC` for passive mail, `--wake` for your own follow-up or `--recruit` with a public test for volunteers. Shared checkpoints can include `resume_when:`. The Synthesizer can use `connect` for the comparisons presented during a reading.
+- **Lookups:** `state_of_proof`, `questions`, `knowledge [search words | history L1]`, `who`, `board [search words | thread M1]`, `graph`, `projects`, `history`, `mail`, `context`, `status`, `help VERB`

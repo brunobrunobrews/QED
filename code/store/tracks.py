@@ -1,4 +1,4 @@
-"""Track Contracts, Bridge Status, Checkpoint Budgets, and Stall Guardrails.
+"""Track Contracts, Bridge Status, Missing Steps, and Stall Signals.
 
 Layer 0 (store): pure on-disk state and deterministic usage projections (zero model calls).
 """
@@ -14,8 +14,6 @@ PHASES = frozenset({"probe", "deepen", "frozen", "retired"})
 BRIDGE_STATUSES = frozenset({"untested", "plausible", "verified", "refuted"})
 VERDICTS = frozenset({"promote", "refine", "pivot", "retire"})
 
-DEFAULT_PROBE_BUDGET = 3
-DEFAULT_DEEPEN_BUDGET = 8
 DEFAULT_MAX_STALLS = 2
 
 _TRACK_RE = re.compile(r"^T[1-9]\d*$")
@@ -30,16 +28,9 @@ def _base(out):
     return out if knowledge.independent(out) else db.root(out)
 
 
-def budgets(cfg=None) -> dict[str, int]:
-    net = {**((cfg or {}).get("network") or {}), **((cfg or {}).get("hybrid") or {})}
-    def _pos(key: str, default: int) -> int:
-        val = net.get(key, default)
-        return val if type(val) is int and val > 0 else default
-    return dict(
-        probe=_pos("track_probe_budget", DEFAULT_PROBE_BUDGET),
-        deepen=_pos("track_deepen_budget", DEFAULT_DEEPEN_BUDGET),
-        max_stalls=_pos("track_max_stalls", DEFAULT_MAX_STALLS),
-    )
+def stall_limit(cfg=None) -> int:
+    val = {**((cfg or {}).get("network") or {}), **((cfg or {}).get("hybrid") or {})}.get("track_max_stalls")
+    return val if type(val) is int and val > 0 else DEFAULT_MAX_STALLS
 
 
 def clean_tid(value: str | None) -> str:
@@ -94,9 +85,8 @@ def _open_track_unlocked(
     bridge: str,
     kill_condition: str,
     plan: str = "",
+    exploratory: bool = False,
     cfg=None,
-    probe_budget: int | None = None,
-    deepen_budget: int | None = None,
     source: str = "",
 ) -> dict:
     """Create and write a new track entry. Caller MUST hold db.lock(base)."""
@@ -105,9 +95,10 @@ def _open_track_unlocked(
     t_leverage = norm(leverage)
     t_bridge = norm(bridge)
     t_kill = norm(kill_condition)
-    if not (t_title and t_target and t_bridge and t_kill):
+    if exploratory and not norm(plan):
+        raise ValueError("An exploratory probe needs a plan: for a concrete first test.")
+    if not (t_title and t_target and (t_bridge or exploratory) and t_kill):
         raise ValueError("track open requires title:, target:, bridge:, and kill: (plus leverage: explaining why target is easier than the theorem).")
-    defaults = budgets(cfg)
     now = time.time()
     tid = _next_tid(db.rows(base, "tracks"))
     entry = dict(
@@ -124,8 +115,7 @@ def _open_track_unlocked(
         kill_condition=t_kill,
         plan=str(plan or "").strip(),
         phase="probe",
-        probe_budget=int(probe_budget or defaults["probe"]),
-        deepen_budget=int(deepen_budget or defaults["deepen"]),
+        exploratory=exploratory,
         cycle_start=now,
         stall_count=0,
         author=actor,
@@ -151,9 +141,8 @@ def open_track(
     bridge: str,
     kill_condition: str,
     plan: str = "",
+    exploratory: bool = False,
     cfg=None,
-    probe_budget: int | None = None,
-    deepen_budget: int | None = None,
     source: str = "",
 ) -> dict:
     """Open a new research track in probe phase with Target, Leverage, Bridge, and Kill Condition."""
@@ -168,15 +157,23 @@ def open_track(
             bridge=bridge,
             kill_condition=kill_condition,
             plan=plan,
+            exploratory=exploratory,
             cfg=cfg,
-            probe_budget=probe_budget,
-            deepen_budget=deepen_budget,
             source=source,
         )
 
 
-def update_plan(out, actor: str, role: str, tid: str, plan: str) -> dict:
-    """Replace a track's proof plan: its chain of claims to the theorem and the first one missing."""
+def step_at(track: dict) -> float:
+    """When the plan's first missing step last became a different one."""
+    return float(track.get("step_at", track.get("plan_at")) or 0)
+
+
+def update_plan(out, actor: str, role: str, tid: str, plan: str, new_step: bool = False,
+                *, target="", bridge="", leverage="", kill="") -> dict:
+    """Replace a track's proof plan: its chain of claims to the theorem and the first one missing.
+
+    Whether that missing step is now a different one is a reading of the mathematics, so the author says so.
+    """
     from shared import provider_sessions
 
     if role in provider_sessions.INDEPENDENT:
@@ -189,7 +186,30 @@ def update_plan(out, actor: str, role: str, tid: str, plan: str) -> dict:
         if not str(plan or "").strip():
             raise ValueError("Write the plan under the command: the chain of claims to the theorem, and the first one missing.")
         now = time.time()
-        track.update(plan=str(plan).strip(), plan_by=actor, plan_at=now)
+        changes = {k: norm(v) for k, v in dict(target=target, bridge=bridge, leverage=leverage,
+                                               kill_condition=kill).items() if norm(v) and norm(v) != track.get(k)}
+        if not changes and str(plan).strip() == track.get("plan"):
+            return track
+        if changes and track["phase"] == "frozen":
+            raise ValueError("Repair the refuted target or bridge before revising the contract.")
+        if changes or new_step:
+            track.setdefault("history", []).append(dict(
+                ts=now, actor=actor, op="revise_plan", phase=track["phase"],
+                previous={k: track.get(k) for k in ("target","bridge","leverage","kill_condition","plan","bridge_status","bridge_refs")},
+                note=changes.get("target") or str(plan).strip()[:240]))
+            track["history"] = track["history"][-30:]
+        if "target" in changes or "bridge" in changes:
+            new_step = True
+            track.update(bridge_status="untested", bridge_refs=[], bridge_note="", bridge_updated=0,
+                         stall_count=0, target_refs=[], target_note="")
+        if "target" in changes:
+            track.update(target_updated=now, leverage=norm(leverage), bridge=norm(bridge),
+                         exploratory=not bool(norm(bridge)), phase="probe", cycle_start=now)
+        if changes.get("bridge"):
+            track["exploratory"] = False
+        track.update(changes)
+        since = now if new_step or not str(track.get("plan") or "").strip() else step_at(track)
+        track.update(plan=str(plan).strip(), plan_by=actor, plan_at=now, step_at=since)
         if role not in ("synthesizer", "teacher"):  # The Synthesizer need not reread its own edit.
             track["updated"] = now
         db.write(base, "tracks/" + track["id"], track)
@@ -235,9 +255,12 @@ def update_bridge(
             raise ValueError(f"Unknown track {tid}. Use tracks to list active tracks.")
         if track.get("phase") == "retired":
             raise ValueError(f"Track {key} is retired. Open a new track instead.")
+        if new_status in ("plausible", "verified") and not (new_bridge or track.get("bridge")):
+            raise ValueError("Supply a bridge: before assessing its support.")
         updated = dict(track)
         history = list(track.get("history") or [])
         if new_bridge:
+            updated["exploratory"] = False
             updated["bridge"] = new_bridge
             updated["bridge_status"] = new_status or "untested"
             updated["bridge_refs"] = parsed_refs
@@ -362,6 +385,8 @@ def update_target(
             )
         else:
             if new_target:
+                if new_target != updated["target"] and updated["bridge_status"] in ("plausible", "verified"):
+                    updated.update(bridge_status="untested", bridge_refs=[], bridge_note="", bridge_updated=0)
                 updated["target"] = new_target
             if new_leverage:
                 updated["leverage"] = new_leverage
@@ -369,6 +394,7 @@ def update_target(
                 updated["target_note"] = note
             if parsed_refs:
                 updated["target_refs"] = parsed_refs
+            updated["target_updated"] = now
             updated["stall_count"] = 0
             if updated.get("freeze_reason") == "target_refuted" and updated.get("bridge_status") == "refuted":
                 updated["freeze_reason"] = "bridge_refuted"
@@ -436,7 +462,7 @@ def verdict(
     if not note:
         raise ValueError(f"Provide a reason for track verdict {key} {op}.")
     parsed_refs = clean_refs(refs)
-    limits = budgets(cfg)
+    max_stalls = stall_limit(cfg)
     base = _base(out)
     now = time.time()
 
@@ -453,6 +479,8 @@ def verdict(
         history = list(track.get("history") or [])
 
         if op == "promote":
+            if track.get("exploratory") and not track.get("bridge"):
+                raise ValueError("Supply a candidate bridge with track bridge before promoting an exploratory probe.")
             if phase != "probe":
                 raise ValueError(f"Only a track in probe phase can be promoted (track {key} is {phase}).")
             bridge_st = track.get("bridge_status", "untested")
@@ -499,7 +527,7 @@ def verdict(
             next_stall = 0 if bridge_progressed else int(track.get("stall_count") or 0) + 1
             updated["stall_count"] = next_stall
             updated["cycle_start"] = now
-            if next_stall >= limits["max_stalls"]:
+            if next_stall >= max_stalls:
                 advisory = (
                     f"Sensory advisory: {key} has now refined {next_stall} consecutive deepen cycles "
                     "without bridge progress. Raised peer-immunity tension for Methodologist / independent review."
@@ -510,7 +538,7 @@ def verdict(
                     track=key,
                     title=updated["title"],
                     stall_count=next_stall,
-                    max_stalls=limits["max_stalls"],
+                    max_stalls=max_stalls,
                     bridge_status=updated.get("bridge_status", "untested"),
                     actor=actor,
                     reason=note,
@@ -604,26 +632,37 @@ def disposition(job,item):
 STEP_HALF = 3
 
 
+def frontier_moved_at(track: dict) -> float:
+    """Latest timestamp when a track's missing step, bridge, target/leverage, or cycle meaningfully advanced."""
+    return max(
+        float(track.get("cycle_start") or 0.0),
+        step_at(track),
+        float(track.get("bridge_updated") or 0.0),
+        float(track.get("target_updated") or 0.0),
+    )
+
+
 def step_tracks(job) -> set[str]:
-    """Tracks whose missing step this investigation took up, unless the Synthesizer found it studied something else."""
+    """Tracks whose standing missing step (or --missing-step lead) this investigation took up."""
     data = job.get("data") or {}
     found = {x["track"] for x in data.get("sample") or () if x.get("standing") and x.get("track")
              and disposition(job, x) in ("open", "resolved")}
     if data.get("missing-step") and data.get("track") and disposition(job, dict(key="")) in ("open", "resolved"):
         found.add(data["track"])
-    return found - set(job.get("beside") or ())
+    return found
 
 
 def step_state(track: dict, jobs) -> dict:
-    """Plain facts about a track's first missing step: who worked on it, and how much finished beside it since."""
+    """Plain facts about a track's first missing step: attempts since it became the step, and work beside it since."""
     tid = track["id"]
     done = [j for j in jobs if j["kind"] == "investigation" and j["state"] == "done" and not j.get("declined")
             and j.get("target") != "immune" and not j["data"].get("opening_peer")]
     when = lambda j: float(j.get("finished") or 0)
+    plan_since = max(float(track.get("cycle_start") or 0), step_at(track))
     tries = sorted((j for j in done if tid in step_tracks(j)), key=when)
-    since = when(tries[-1]) if tries else 0.0
+    since = max(plan_since, when(tries[-1]) if tries else 0.0)
     beside = [j for j in done if when(j) > since and tid not in step_tracks(j) and tid in _job_tracks(j, {}, {})]
-    return dict(attempts=sum(when(j) > float(track.get("cycle_start") or 0) for j in tries), beside=len(beside),
+    return dict(attempts=sum(when(j) > plan_since for j in tries), beside=len(beside),
                 last=since, reports=[j["report_ref"] for j in tries if j.get("report_ref")][-5:])
 
 
@@ -634,21 +673,6 @@ def step_note(state: dict, tid: str) -> str:
     if state["beside"]:
         note += f"; {state['beside']} other investigation{'s' if state['beside'] > 1 else ''} of {tid} finished since anyone worked on it"
     return note
-
-
-def mark_beside(out, role: str, tid: str, ref: str, reason: str) -> dict:
-    """The Synthesizer read a report that claimed a missing step and found it studied something else."""
-    if role not in ("synthesizer", "teacher", "strategist"):
-        raise ValueError("Only the Synthesizer or the Orchestrator can say a report missed the step.")
-    key = clean_tid(tid)
-    if not key or not norm(reason):
-        raise ValueError("Use track beside T1 M110, with the reason on the next line.")
-    with db.lock(out):
-        job = next((j for j in db.rows(out) if j.get("report_ref") == str(ref).upper() and key in step_tracks(j)), None)
-        if not job:
-            raise ValueError(f"{ref} is not a report on the missing step of {key}.")
-        db.save(out, dict(job, beside=[*(job.get("beside") or ()), key], beside_reason=norm(reason)))
-    return dict(track=key, report=job["report_ref"], beside=True)
 
 
 def _job_tracks(job: dict, q_by_id: dict[str, str], q_by_key: dict[str, str]) -> set[str]:
@@ -700,25 +724,19 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
         and not (j.get("data") or {}).get("opening_peer")
     ]
     inv_map = [(j, _job_tracks(j, q_by_id, q_by_key)) for j in completed]
-    max_stalls = budgets(cfg)["max_stalls"]
+    max_stalls = stall_limit(cfg)
 
     result = []
     for t in tracks:
         tid = t["id"]
         phase = t.get("phase", "probe")
-        cycle_start = float(t.get("cycle_start") or 0)
         used_total = sum(1 for _, tids in inv_map if tid in tids)
-        used_cycle = sum(1 for j, tids in inv_map if tid in tids and float(j.get("finished") or 0) > cycle_start)
-        budget = int(t.get("probe_budget") or DEFAULT_PROBE_BUDGET) if phase == "probe" else (
-            int(t.get("deepen_budget") or DEFAULT_DEEPEN_BUDGET) if phase == "deepen" else 0
-        )
-        over_budget = phase in ("probe", "deepen") and budget > 0 and used_cycle >= budget
         stalled = int(t.get("stall_count") or 0) >= max_stalls and phase == "deepen"
         untested_deepen = phase == "deepen" and t.get("bridge_status", "untested") not in ("plausible", "verified")
         sampling_blocked = phase == "retired"
         tension = ""
         tension_note = ""
-        # A hard stretch is no reason to look away, so a checkpoint or a stall never lowers this.
+        # A hard stretch is no reason to look away, so a stall never lowers this.
         sampling_weight = 0.6 if untested_deepen else 1.0
         if phase == "retired":
             tension = "retired"
@@ -733,9 +751,6 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
                 else "bridge refuted — open for bridge repair"
             )
             sampling_weight = 0.2
-        elif over_budget:
-            tension = "checkpoint_due"
-            tension_note = f"{phase} checkpoint reached ({used_cycle}/{budget}, bridge={t.get('bridge_status', 'untested')})"
         elif stalled:
             tension = "stalled"
             tension_note = f"stalled ({t.get('stall_count')}/{max_stalls} deepen cycles without bridge movement)"
@@ -744,12 +759,10 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
             tension_note = f"deepening while bridge is {t.get('bridge_status', 'untested')}"
         result.append(
             dict(
-                t,
-                used_cycle=used_cycle,
+                {k: v for k, v in t.items() if k not in ("probe_budget", "deepen_budget", "history")},
+                history=[{k: v for k, v in edit.items() if k != "previous"} for edit in t.get("history", [])],
                 used_total=used_total,
-                budget=budget,
                 max_stalls=max_stalls,
-                over_budget=over_budget,
                 stalled=stalled,
                 sampling_blocked=sampling_blocked,
                 block_reason=tension_note,
@@ -782,42 +795,6 @@ def sampling_advisories(out, cfg=None, jobs=None, questions=None) -> dict[str, d
     }
 
 
-def check_checkpoints(out, cfg=None, jobs=None, questions=None) -> list[dict]:
-    """Emit at most one Orchestrator wake per track whenever a probe/deepen budget checkpoint is hit."""
-    base = _base(out)
-    triggered = []
-    for v in views(out, cfg=cfg, jobs=jobs, questions=questions):
-        if not v["over_budget"]:
-            continue
-        ck = f"{v['id']}/{v['phase']}/{int(v.get('cycle_start') or 0)}/{v['budget']}"
-        marker = "track-checkpoints/" + db.key(ck)
-        if db.read(base, marker):
-            continue
-        db.write(base, marker, dict(track=v["id"], phase=v["phase"], used=v["used_cycle"], budget=v["budget"], ts=time.time()))
-        db.wake(
-            base,
-            dict(
-                urgent=True,
-                event="track_checkpoint",
-                track=v["id"],
-                title=v["title"],
-                phase=v["phase"],
-                used=v["used_cycle"],
-                budget=v["budget"],
-                stall_count=v.get("stall_count", 0),
-                bridge_status=v.get("bridge_status", "untested"),
-                change=(
-                    f"Track {v['id']} ({v['title']}) reached its {v['phase']} sensory checkpoint "
-                    f"({v['used_cycle']}/{v['budget']}, bridge={v.get('bridge_status')}, stalls={v.get('stall_count', 0)}). "
-                    "Peers still see its missing step first. Consider reviewing bridge health "
-                    "or issuing a track verdict (promote, refine, pivot, or retire)."
-                ),
-            ),
-        )
-        triggered.append(v)
-    return triggered
-
-
 def telemetry(out, cfg=None, jobs=None, questions=None) -> list[dict]:
     """Compact deterministic track health summary for Methodologist process telemetry."""
     return [
@@ -826,11 +803,9 @@ def telemetry(out, cfg=None, jobs=None, questions=None) -> list[dict]:
             title=v["title"],
             phase=v["phase"],
             bridge_status=v["bridge_status"],
-            used_cycle=v["used_cycle"],
-            budget=v["budget"],
             used_total=v["used_total"],
+            **({"missing_step": step_note(v["step"], v["id"])} if v.get("step") else {}),
             stall_count=v.get("stall_count", 0),
-            over_budget=v["over_budget"],
             stalled=v.get("stalled", False),
             tension=v.get("tension", ""),
             tension_note=v.get("tension_note", ""),
@@ -858,29 +833,29 @@ def render_markdown(out, cfg=None, jobs=None, questions=None) -> str:
                     flags.append("TARGET/MECHANISM REFUTED — needs target/leverage repair, pivot, or retirement")
                 else:
                     flags.append("BRIDGE REFUTED — needs bridge repair or retirement")
-            elif v["over_budget"]:
-                flags.append(f"CHECKPOINT {v['used_cycle']}/{v['budget']}")
             if v.get("tension") == "untested_bridge_deepening":
                 flags.append(f"UNTESTED BRIDGE IN DEEPEN ({v['bridge_status']})")
-            if not norm(v.get("leverage")):
+            if v.get("exploratory"):
+                flags.append("EXPLORATORY PROBE")
+            elif not norm(v.get("leverage")):
                 flags.append("LEVERAGE UNSPECIFIED")
             if v.get("stall_count"):
                 flags.append(f"stalls {v['stall_count']}/{v['max_stalls']}")
             badge = f" [{' · '.join(flags)}]" if flags else ""
             refs = f" ({', '.join(v['bridge_refs'])})" if v.get("bridge_refs") else ""
-            budget_str = f"{v['used_cycle']}/{v['budget']}" if v["budget"] else "paused"
             lines.append(
                 f"- **{v['id']} · {v['title']}** — phase: `{v['phase']}` · bridge: `{v['bridge_status']}`{refs} · "
-                f"budget: `{budget_str}` · open Qs: {v['open_questions']}{badge}"
+                f"open Qs: {v['open_questions']}{badge}"
             )
             lines.append(f"  - Target: {v['target']}")
             lev = norm(v.get("leverage"))
             lines.append(
                 f"  - Leverage (why easier than theorem): {lev}"
                 if lev
+                else "  - Leverage: *(under investigation)*" if v.get("exploratory")
                 else "  - Leverage (why easier than theorem): *(unspecified — audit whether target is just the theorem in disguise)*"
             )
-            lines.append(f"  - Bridge ⇒ Main Theorem: {v['bridge']}" + (f" — *{v['bridge_note']}*" if v.get("bridge_note") else ""))
+            lines.append(f"  - Bridge ⇒ Main Theorem: {v['bridge'] or 'unknown'}" + (f" — *{v['bridge_note']}*" if v.get("bridge_note") else ""))
             lines.append(f"  - Kill condition: {v['kill_condition']}")
             if v.get("step"):
                 lines.append(f"  - {step_note(v['step'], v['id']).capitalize()}")

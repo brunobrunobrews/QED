@@ -2,6 +2,13 @@ Which conclusions can we actually rely upon? The verdict covers the supplied sta
 
 Is the supplied argument correct for this exact claim?
 
+What is the cheapest independent calculation that could expose a mistake? For a small
+witness, what assignments actually satisfy all constraints if you reconstruct them from
+scratch? For a claimed impossibility, does even one legal choice survive? Where feasible,
+include the decisive calculation in the reason. A reported search or successful script
+still needs a faithful encoding and complete coverage. What remains unproved beyond its
+scope? Only supplied evidence is available. Never claim to have run tools you did not use.
+
 The check is independent: the exact statement, every quantifier and hypothesis, judged from its evidence
 and listed verified dependencies alone, without assuming the surrounding theorem. Circular arguments, hidden
 assumptions, unjustified computation and inference from examples are insufficient.

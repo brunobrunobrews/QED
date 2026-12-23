@@ -121,13 +121,8 @@ def collect(out, actor, reply, route=""):
                 for k in ("artifacts", "resume_when"):
                     if isinstance(data.get(k), (str, list)):
                         note[k] = data[k]
-                path = knowledge.folder(out) / ("checkpoint-" + hashlib.sha256(
-                    json.dumps([actor, route, data], sort_keys=True).encode()).hexdigest() + ".json")
-                if not path.exists():
-                    sp.write(path, note)
-                    knowledge.save_note(out, actor, dict(claim=note["established"],
-                        conditions=route or "Research checkpoint, provisional",
-                        evidence=note["obstruction"], next=note["next"]))
+                source = hashlib.sha256(json.dumps([actor, route, data], sort_keys=True).encode()).hexdigest()
+                knowledge.remember_checkpoint(out, actor, note, source, route)
         except ValueError:
             pass
         return ""
