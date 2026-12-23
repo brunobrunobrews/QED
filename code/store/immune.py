@@ -646,6 +646,9 @@ def danger_scan(
         return bool(banked & verified_ids)
 
     # 1. Eligible Active Tracks (untested/plausible bridges attack BOTH links; verified bridges still expose stalling/APC-matched target mechanisms!)
+    q_by_id = {str(q.get("id") or "").upper(): track_store.clean_tid(q.get("track")) for q in all_qs if q.get("track")}
+    q_by_key = {str(q.get("key") or ""): track_store.clean_tid(q.get("track")) for q in all_qs if q.get("track")}
+    job_track_map = [(j, track_store.job_tracks(j, q_by_id, q_by_key)) for j in worker_jobs]
     for t in all_tracks:
         b_status = t.get("bridge_status", "untested")
         if t.get("phase") not in ("probe", "deepen") or b_status == "refuted":
@@ -653,10 +656,8 @@ def danger_scan(
         tid = t["id"]
         since = float(t.get("cycle_start") or t.get("created") or 0.0)
         q_on = [q for q in open_qs if q.get("track") == tid]
-        turns = [
-            j for j in worker_jobs
-            if (j.get("data") or {}).get("track") == tid and float(j.get("created") or 0) >= since
-        ]
+        all_on_track = [j for j, tids in job_track_map if tid in tids]
+        turns = [j for j in all_on_track if float(j.get("created") or 0) >= since]
         # Drift is measured against actual frontier movement (plan/bridge/target change), not entry-ticket labels.
         # A flanking Q# breakthrough that moves the plan resets drift; repeated fruitless attempts or >STEP_HALF
         # verified side-lemmas on an unchanged plan raise immune danger.
@@ -670,7 +671,7 @@ def danger_scan(
         # Fresh probe tracks keep full Immune Privilege (0 baseline); promoted deepen tracks are already load-bearing.
         recorded_stalls = int(t.get("stall_count") or 0)
         effective_stalls = max(stalled, recorded_stalls)
-        effective_turns = max(len(turns), len([j for j in worker_jobs if (j.get("data") or {}).get("track") == tid]))
+        effective_turns = max(len(turns), len(all_on_track))
         verified_bridge = b_status == "verified"
         deepen_base = (
             0.0 if verified_bridge else (2.0 if b_status == "untested" else 1.5)

@@ -645,18 +645,49 @@ def frontier_moved_at(track: dict) -> float:
 def step_tracks(job) -> set[str]:
     """Tracks whose standing missing step (or --missing-step lead) this investigation took up."""
     data = job.get("data") or {}
-    found = {x["track"] for x in data.get("sample") or () if x.get("standing") and x.get("track")
+    found = {x["track"] for x in data.get("sample") or () if x.get("standing") and x.get("track") and not x.get("mutate")
              and disposition(job, x) in ("open", "resolved")}
     if data.get("missing-step") and data.get("track") and disposition(job, dict(key="")) in ("open", "resolved"):
         found.add(data["track"])
     return found
 
 
+_TRACK_HEADER_RE = re.compile(r"\btrack\s*:\s*(T[1-9]\d*)\b", re.I)
+_NON_WORKER_TARGETS = frozenset({"strategist", "synthesizer", "teacher", "methodologist", "immune", "network"})
+
+
+def infer_track(out, text: str | None) -> str:
+    """Return an existing track ID only from an explicit 'Track: T#' header (never guess from prose mentions)."""
+    raw = str(text or "")
+    if not raw.strip():
+        return ""
+    m = _TRACK_HEADER_RE.search(raw)
+    if not m:
+        return ""
+    tid = m.group(1).upper()
+    return tid if get(out, tid) else ""
+
+
+def _is_track_work(job: dict) -> bool:
+    """True for completed research work (investigations or tracked colleague turns), excluding coordinators."""
+    if job.get("state") != "done" or job.get("declined"):
+        return False
+    data = job.get("data") or {}
+    if data.get("opening_peer") or job.get("watch"):
+        return False
+    target = str(job.get("target") or "")
+    if target in _NON_WORKER_TARGETS:
+        return False
+    kind = job.get("kind")
+    if kind == "investigation":
+        return True
+    return kind == "turn" and bool(clean_tid(data.get("track")))
+
+
 def step_state(track: dict, jobs) -> dict:
     """Plain facts about a track's first missing step: attempts since it became the step, and work beside it since."""
     tid = track["id"]
-    done = [j for j in jobs if j["kind"] == "investigation" and j["state"] == "done" and not j.get("declined")
-            and j.get("target") != "immune" and not j["data"].get("opening_peer")]
+    done = [j for j in jobs if _is_track_work(j)]
     when = lambda j: float(j.get("finished") or 0)
     plan_since = max(float(track.get("cycle_start") or 0), step_at(track))
     tries = sorted((j for j in done if tid in step_tracks(j)), key=when)
@@ -699,6 +730,9 @@ def _job_tracks(job: dict, q_by_id: dict[str, str], q_by_key: dict[str, str]) ->
     return found
 
 
+job_tracks = _job_tracks
+
+
 def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
     """Return enriched read-only Track Contract views with deterministic usage and gate state."""
     base = _base(out)
@@ -715,14 +749,7 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
             open_q_counts[tid] = open_q_counts.get(tid, 0) + 1
 
     all_jobs = db.current_jobs(out, cfg) if (jobs is None and cfg is not None) else (db.rows(out) if jobs is None else jobs)
-    completed = [
-        j
-        for j in all_jobs
-        if j.get("kind") == "investigation"
-        and j.get("state") == "done"
-        and not j.get("declined")
-        and not (j.get("data") or {}).get("opening_peer")
-    ]
+    completed = [j for j in all_jobs if _is_track_work(j)]
     inv_map = [(j, _job_tracks(j, q_by_id, q_by_key)) for j in completed]
     max_stalls = stall_limit(cfg)
 

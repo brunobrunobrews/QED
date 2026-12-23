@@ -168,6 +168,20 @@ URGENT_LINE = re.compile(
 )
 
 
+_EMPTY_HEADING_RE = re.compile(r"(?m)^#{1,6}[ \t]+[^\n]+\n+(?=(?:#{1,6}[ \t]+|\Z))")
+
+
+def _strip_empty_headings(prose: str) -> str:
+    """Drop empty markdown sections left behind when fenced qed blocks are stripped from STATE.md."""
+    cleaned = str(prose or "")
+    for _ in range(4):
+        nxt = _EMPTY_HEADING_RE.sub("", cleaned)
+        if nxt == cleaned:
+            break
+        cleaned = nxt
+    return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+
+
 def publish(out, row, text, *, recovered=False):
     role = row.get("watch")
     if migrate.finish_import(out, row, text or ""):
@@ -226,6 +240,7 @@ def publish(out, row, text, *, recovered=False):
         record.update(recovered=True, routed=True, created=row.get("served") or row["created"])
     if role in ("synthesizer", "teacher"):
         prose, edges = _extract_graph_edges(text)
+        prose = _strip_empty_headings(prose)
         if edges:
             sp.write(knowledge.folder(out) / ("graph-" + row["id"] + ".json"), dict(edges=evidence.pin_edges(out, edges, row.get("graph_snapshot")), sources=sources))
         # Quota-leak guard #6: Routine synthesis silently updates STATE.md & graph edges;
@@ -670,11 +685,12 @@ def asked_by_orchestrator(out, message) -> bool:
 
 
 def wake_on_answer(out, message, asked) -> None:
-    """The first final answer from each colleague returns to the Orchestrator once."""
+    """The first final answer from each colleague returns to the Orchestrator once (tagged with sibling batch)."""
     mark = "answer-wakes/" + db.key(asked["id"], message["from"])
     if message["from"] in ("human", "strategist") or not asked_by_orchestrator(out, asked) or db.read(out, mark):
         return
-    wake(out, dict(answers="M" + str(asked["id"]), message=message))
+    ask_exec = (asked.get("context") or {}).get("execution") or ""
+    wake(out, dict(answers="M" + str(asked["id"]), message=message, **({"ask_execution": ask_exec} if ask_exec else {})))
     db.write(out, mark, dict(answer=message["id"]))
 
 
@@ -795,12 +811,18 @@ def route(out, cfg) -> list[dict]:
                 or ctx.get("contribute")
                 or m["type"] in board.ESCALATION_TYPES
             ):
+                inferred_track = ""
+                if not guided and target not in ("strategist", "synthesizer", "teacher", "methodologist", "immune", "network"):
+                    inferred_track = track_store.infer_track(out, m["text"])
+                turn_data = dict(question=m["text"], message=i, delivery=[delivery], message_from=m["from"])
+                if inferred_track:
+                    turn_data["track"] = inferred_track
                 db.enqueue(
                     out,
                     delivery,
                     "turn",
                     m["from"],
-                    dict(question=m["text"], message=i, delivery=[delivery], message_from=m["from"]),
+                    turn_data,
                     target=target,
                     parent={"id": ctx.get("execution"), "line": ctx["line"]} if ctx.get("line") else None,
                     rank=0 if ctx.get("director") else 1 if ctx.get("request") else 3,
@@ -939,7 +961,24 @@ def ready(out, cfg, messages, running):
             return
         jobs_list = db.current_jobs(out, cfg)
     if hybrid and (not state["serial"] or (matched and events)):
-        if sitting(
+        # Synaptic summation: if the only pending wake events are non-urgent answer-wakes from a
+        # multi-ask sitting that still has sibling colleague turns running/ready, wait briefly so
+        # sibling answers coalesce into one Orchestrator turn instead of ping-ponging per reply.
+        hold_for_siblings = False
+        if state["serial"] and events and not urgent and all(e["event"].get("answers") for e in events):
+            exec_ids = {e["event"].get("ask_execution") for e in events if e["event"].get("ask_execution")}
+            if exec_ids:
+                sibling_active = any(
+                    j["kind"] == "turn"
+                    and j["state"] not in db.FINAL
+                    and j["state"] != "parked"
+                    and j["target"] != "strategist"
+                    and j.get("parent") in exec_ids
+                    for j in jobs_list
+                )
+                if sibling_active:
+                    hold_for_siblings = True
+        if not hold_for_siblings and sitting(
             out,
             "Opening sitting" if not state["serial"] else "Programme update",
             events=[r["event"] for r in events],

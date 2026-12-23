@@ -15,6 +15,7 @@ from hybrid import commands as cmd
 from store import jobs as dispatch
 from store import immune as immune_store
 from store import jobs as db
+from store import petri as petri_store
 from store import questions as question_queue
 from store import tracks as track_store
 from shared import knowledge
@@ -159,6 +160,14 @@ def conversation(out,cfg,row,verb,d,source):
     if not text or (verb not in ("post","thread","reply") and not to):
         raise ValueError("Supply an address and a message body.")
     request = verb in ("ask","invite") or (verb=="thread" and not reply and bool(to))
+    if request:
+        from shared import provider_sessions
+        sealed_refs = [addr for addr in to if provider_sessions.independent(addr)]
+        if sealed_refs:
+            raise ValueError(
+                "Blind Referees are sealed and have no Board context. "
+                "Use verify (with statement: and proof:) or submit instead of ask."
+            )
     if "network" in to and (len(to)!=1 or verb!="ask"):
         raise ValueError("Use ask @network for a single Messenger request.")
     if to and verb!="reply" and not set(to)-{sender}:
@@ -368,7 +377,7 @@ def _execute_antibody(out, cfg, row, d, source):
             mature=bool(d.get("mature")),
         )
     if sub == "remember":
-        return immune_store.remember(
+        ab = immune_store.remember(
             out,
             actor,
             epitope=d.get("epitope") or "",
@@ -377,6 +386,21 @@ def _execute_antibody(out, cfg, row, d, source):
             witness=d.get("witness") or d.get("evidence") or d.get("body") or "",
             assay_path=d.get("assay") or "",
         )
+        assay_code = d.get("code") or petri_store.load_assay_file(out, d.get("assay") or "")
+        if assay_code:
+            try:
+                spec = petri_store.add(
+                    out,
+                    actor,
+                    title=ab.get("epitope") or f"Assay for {ab['id']}",
+                    code=assay_code,
+                    source=ab["id"],
+                    summary=ab.get("witness") or "",
+                )
+                ab = dict(ab, petri=spec["id"])
+            except ValueError:
+                pass
+        return ab
     if sub == "pass":
         if len(args) < 2:
             raise ValueError("Use antibody pass <T#|L#> with attempted:, why: (survived_probe|non_attackable), and reopen_if:.")
@@ -424,6 +448,20 @@ async def execute(out,cfg,row,verb,d,source):
         return _execute_track(out, cfg, row, d, source), False
     if verb=="antibody":
         return _execute_antibody(out, cfg, row, d, source), False
+    if verb=="petri" and args[:1]==["add"]:
+        from shared import provider_sessions
+        if row["role"] in provider_sessions.INDEPENDENT:
+            raise ValueError("Isolated referees cannot add Petri Dish specimens.")
+        code_text = d.get("code") or petri_store.load_assay_file(out, d.get("assay") or "")
+        return petri_store.add(
+            out,
+            actor,
+            title=d.get("title") or d.get("epitope") or "Counterexample specimen",
+            code=code_text,
+            source=d.get("source") or "",
+            summary=d.get("witness") or d.get("evidence") or d.get("body") or "",
+            track=_resolve_track(out, row, d),
+        ), False
     if verb=="propose":
         if not d.get("question"):
             raise ValueError("propose requires question: (and optionally why:, depends:, track:).")
@@ -652,8 +690,12 @@ async def execute(out,cfg,row,verb,d,source):
             if not tid or not track_store.get(out, tid):
                 raise ValueError(f"Unknown track {d['track']}. Use tracks to inspect active tracks.")
             d["track"] = tid
-        elif d.get("missing-step"):
-            raise ValueError("--missing-step needs --track.")
+        else:
+            inferred = track_store.infer_track(out, d.get("question") or "")
+            if inferred:
+                d["track"] = inferred
+            elif d.get("missing-step"):
+                raise ValueError("--missing-step needs --track.")
         recipients=targets(out,cfg,d.get("with",["researcher"]),broadcast=False)
         if len(recipients)!=1 or recipients[0] in ("human","strategist"):
             raise ValueError("Supply one available researcher. Use invite for the human.")

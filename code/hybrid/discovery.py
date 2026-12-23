@@ -5,7 +5,7 @@ import re
 import time
 
 from shared import board, knowledge, lemma_bank, subprojects as sp
-from store import jobs as db, records
+from store import jobs as db, records, tracks as track_store
 
 
 def public(m):
@@ -86,6 +86,43 @@ def _sources(out, messages=None):
     return result
 
 
+def _track_interest(track: dict) -> dict | None:
+    """Turn a live track's current missing step / target into an implicit cross-track interest."""
+    if not track or track.get("phase") not in ("probe", "deepen"):
+        return None
+    plan = str(track.get("plan") or "").strip()
+    target = str(track.get("target") or "").strip()
+    if not plan and not target:
+        return None
+    tid = track["id"]
+    step_ts = track_store.step_at(track)
+    rev = db.key("track-interest", tid, plan, target, step_ts)
+    condition = f"Advance {tid} ({track.get('title', '')}) past its current missing step: {(plan or target)[:320]}"
+    text = "\n".join(
+        part for part in (
+            f"track: {tid} ({track.get('title', '')})",
+            f"target: {target}" if target else "",
+            f"bridge: {track.get('bridge', '')}" if track.get("bridge") else "",
+            f"plan: {plan}" if plan else "",
+            f"kill: {track.get('kill_condition', '')}" if track.get("kill_condition") else "",
+        ) if part
+    )
+    return dict(
+        id="track/" + tid,
+        revision=rev,
+        author="harness",
+        target=condition,
+        text=text,
+        created=step_ts or float(track.get("created") or 0),
+        origin="",
+        recruit=True,
+        implicit=True,
+        history=True,
+        track=tid,
+        track_interest=True,
+    )
+
+
 def interests(out, subscriptions, sources):
     for sub in subscriptions:
         if sub.get("active") and sub.get("semantic"):
@@ -97,6 +134,10 @@ def interests(out, subscriptions, sources):
                        target=condition, text=src["text"], created=src["ts"],
                        origin="M"+str(src["mid"]) if src.get("mid") else "",
                        recruit=True, implicit=True, track=src.get("track"), cursor=src.get("cursor"))
+    for t in track_store.all_tracks(out):
+        ti = _track_interest(t)
+        if ti:
+            yield ti
 
 
 def pair_id(interest, source):
@@ -115,6 +156,8 @@ def packet(out, subscriptions, limit=24):
         pending = []
         for src in candidates:
             if sub["id"] == src["ref"] or (not sub.get("implicit") and src["author"] == sub["author"]):
+                continue
+            if sub.get("track_interest") and src.get("track") and src.get("track") == sub.get("track"):
                 continue
             if not sub.get("history"):
                 if src.get("mid") and sub.get("cursor") is not None:
@@ -170,7 +213,11 @@ def current(out, messages, subscriptions, *, reconcile=False):
         if item.get("stale"):
             continue
         src = sources.get(item["source"])
-        sub = sources.get(item["interest"]) if item["implicit"] else by_id.get(item["interest"])
+        if item["interest"].startswith("track/"):
+            t = track_store.get(out, item["interest"].split("/", 1)[1])
+            sub = _track_interest(t) if t else None
+        else:
+            sub = sources.get(item["interest"]) if item["implicit"] else by_id.get(item["interest"])
         if sub and src and sub["revision"] == item["subscription"] and src["revision"] == item["revision"]:
             yield item
         elif reconcile:

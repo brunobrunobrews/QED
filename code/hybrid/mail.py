@@ -9,7 +9,10 @@ from store import jobs as dispatch
 from shared import prompt_text
 from shared import provider_sessions
 from hybrid import opening as network
+from shared import model_runner
 from shared import roles
+from shared import settings
+from store import tracks as track_store
 
 
 lane = db.lane
@@ -84,3 +87,81 @@ async def respond(out,cfg,tracker,row):
                context=dict(progress=forwarded,derived=True,chair_dispatch=row["id"]))
     dispatch.advance(out,dispatch.receipt(i,"network"),"acknowledged" if forwarded else "answered")
     row.update(state="done",result=text)
+
+
+_SKIP_TRACK_CLASSIFY_ROLES = frozenset({"strategist", "synthesizer", "teacher", "methodologist", "immune", "network"})
+
+
+async def classify_track(out, cfg, tracker, row) -> str:
+    """When an investigation or worker turn has no explicit track tag, ask Messenger to classify it once."""
+    if settings.research_mode(cfg) != "hybrid":
+        return ""
+    if row.get("kind") not in ("investigation", "turn") or row.get("watch"):
+        return ""
+    if row.get("role") in _SKIP_TRACK_CLASSIFY_ROLES or row.get("target") in _SKIP_TRACK_CLASSIFY_ROLES:
+        return ""
+    data = row.get("data") or {}
+    if data.get("track") or data.get("track_classified") or data.get("sample") or data.get("opening_peer"):
+        return str(data.get("track") or "")
+    question = str(data.get("question") or "").strip()
+    if not question:
+        return ""
+    live_tracks = [t for t in track_store.all_tracks(out) if t.get("phase") in ("probe", "deepen", "frozen")]
+    if not live_tracks:
+        return ""
+    valid_ids = {t["id"] for t in live_tracks}
+    cache_key = "translations/track-" + db.key(row["id"])
+    cached = db.read(out, cache_key)
+    if not cached:
+        packet = dict(
+            question=question[:1500],
+            tracks=[
+                dict(
+                    id=t["id"],
+                    title=t.get("title", ""),
+                    target=str(t.get("target") or "")[:240],
+                    plan=str(t.get("plan") or "")[:280],
+                )
+                for t in live_tracks
+            ],
+        )
+        try:
+            with provider_sessions.restricted(out, "network", isolated=True) as scratch, agent_runner.activity(
+                handle="network", mode="messenger", task="Classify track for " + row["id"]
+            ):
+                reply = await agent_runner.current()(
+                    agent_role_cfg=dict(roles.model(cfg, "messenger"), tools=[], permission_mode="plan"),
+                    prompt=json.dumps(packet, ensure_ascii=False),
+                    config=cfg,
+                    working_dir=scratch,
+                    tracker=tracker,
+                    instructions=prompt_text.load("hybrid/messenger_track"),
+                    call_name="private_messenger_track_" + row["id"],
+                )
+            cached = dict(reply=reply if isinstance(reply, str) else "")
+            db.write(out, cache_key, cached)
+        except model_runner.UsageLimitError:
+            raise
+        except Exception:
+            data["track_classified"] = True
+            row["data"] = data
+            db.save(out, row)
+            return ""
+    raw = str(cached.get("reply") or "").strip()
+    if raw.startswith("```"):
+        raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+    tid = ""
+    try:
+        obj = json.loads(raw)
+        if isinstance(obj, dict) and obj.get("track"):
+            cand = track_store.clean_tid(str(obj["track"]))
+            if cand in valid_ids:
+                tid = cand
+    except (ValueError, TypeError):
+        tid = ""
+    if tid:
+        data["track"] = tid
+    data["track_classified"] = True
+    row["data"] = data
+    db.save(out, row)
+    return tid

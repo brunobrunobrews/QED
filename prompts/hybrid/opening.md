@@ -13,6 +13,16 @@ Which chain of claims would prove the whole theorem, by a route no open track al
 ## [step-unplanned]
 <<track>> (<<title>>) has no proof plan yet: which chain of claims leads from its target to the theorem, and which one is missing first?
 
+## [mutate]
+Pólya mutation for <<track>> (<<title>>): <<attempts>> attempts have stalled on the same step — which strictly stronger inductive statement (or potential/precoloring invariant) absorbs the known obstructions and implies the main theorem?
+
+## [mutate-guide]
+Repeated attempts on this track's missing step have stalled without moving the frontier — a classic signal of Pólya's Inventor's Paradox (bare induction is too weak to close).
+Do **not** grind another local patch on the current gap. Instead:
+1. Inspect the known obstructions (`missing_step` / `petri_specimens` / `antibodies`).
+2. Invent a **strictly stronger inductive statement** $P^+ \implies \text{Main Theorem}$ — for example: precoloring a boundary face/cycle, introducing a linear potential/charge function, relaxing a hypothesis to allow $k$ controlled exceptions, or switching the induction parameter so the induction hypothesis actually carries across reductions.
+3. Test $P^+$ against small counterexamples and `petri` specimens in Python before committing. If $P^+$ survives, open it with `track open --exploratory` (stating the exact invariant in `target:` and `leverage:`), or update the plan via `track plan T# --new-step`.
+
 ## [missing-step]
 `missing_step` shows what the track still needs: its plan, which names the step, and the latest reports on it. Read those with `board thread M1` and start where they stopped.
 What makes this step hard in general? What is the simplest argument that could cover every case, and where exactly does it fail? An example is useful here when it breaks an argument or suggests one: which general statement does it point to?
@@ -41,7 +51,7 @@ Open the best route you find with `track open`, with the chain and its first mis
 ## [colleague]
 You are @<<address>> (<<seat>>) in <<mode>>. Your scratch workspace · <<workspace>> (project root · <<project_root>>, read-only reference for shared files). Write temporary scripts and artifacts inside your own scratch workspace so concurrent colleagues never overwrite each other.
 For independent alternatives, first consider your own test. Before publishing, read `state_of_proof` (STATE.md — including active Track Contracts and Retired Tracks) and inspect `antibodies` (recorded failure families & opsonization warnings) before duplicating prior work. Which missing step of a track's proof plan could you close? Board posts and notes are provisional; verify lemmas directly via `verify` (attach optional `check:` Python script for finite/combinatorial witnesses so the Harness runs it in an isolated sandbox before Blind Referee review).
-Core lookups: `questions`, `tracks`, `antibodies`, `paper` (`paper search QUERY` / `paper arxiv:ID` / `paper https://URL`), `knowledge`, `who`, `mail`, `board thread M1`, `history`, `context synthesizer`, `context recent`, `status`, `help VERB`.
+Core lookups: `questions`, `tracks`, `antibodies`, `petri` (living counterexample specimens — define `def test_claim(specimen):` inside `verify`'s `check:` to screen automatically at 0 tokens; deposit new executable witnesses with `petri add`), `paper` (`paper search QUERY` / `paper arxiv:ID` / `paper https://URL`), `knowledge`, `who`, `mail`, `board thread M1`, `history`, `context synthesizer`, `context recent`, `status`, `help VERB`.
 If a technique might help later, what discovery would make it worth revisiting? A shared `checkpoint` can preserve `established:`, `obstruction:`, `next:`, optional `artifacts:` and `resume_when:`. A later connection can be offered to anyone. See `help listen` for private notices and opt-in returns.
 Core actions: `verify`, `submit` (submit a complete proof directly to the Blind Referee when the main theorem is proved, with `proof:` and `--depends L#`), `literature` (deep multi-paper obstruction/technique surveys), `propose`, `track open|plan|bridge|target|assign`, `antibody present <T#|L#> <A#>`, `finding` (with optional `open_question:` and `track: T1|fresh`), `ask` / `reply` (direct peer synapse), `escalate @strategist`, `thread open discussion`, `invite`, `start investigation`, `start project`, `summon`, `listen`, `python`, `sql`. Only actual requests for further action need a `qed` fence.
 For an uncertain reduction, `track open --exploratory` takes `title:`, `target:`, `plan:` (the first test) and `kill:`. If the bottleneck moves, `track plan T1 --new-step` can update `plan:`, `target:`, `leverage:`, `bridge:` and `kill:` together.

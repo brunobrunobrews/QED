@@ -20,10 +20,11 @@ WATCHER_AGENTS = {"research/synthesizer", "research/immune", "research/teacher",
 COORDINATOR_AGENTS = {"research/strategist", "research/synthesizer", "research/immune", "research/teacher",
                       "research/methodologist", "discussion/strategist", "discussion/synthesizer",
                       "discussion/immune", "discussion/teacher", "discussion/methodologist"}
-WATCHER_MAX_TURNS = 4
+WATCHER_MAX_TURNS = 2
 COORDINATOR_MAX_TURNS = 4
 WORKER_MAX_TURNS = 10
 DEFAULT_MAX_TURNS = 16
+WATCHER_MAX_CONTEXT_TOKENS = 48_000
 COORDINATOR_MAX_CONTEXT_TOKENS = 120_000
 WORKER_MAX_CONTEXT_TOKENS = 180_000
 DEFAULT_MAX_CONTEXT_TOKENS = 200_000
@@ -242,7 +243,9 @@ async def conversation(name, cwd, provider, model, options, progress=None, *, ma
         else:
             max_turns = DEFAULT_MAX_TURNS
     if max_context_tokens is None:
-        if agent in COORDINATOR_AGENTS or agent in WATCHER_AGENTS:
+        if agent in WATCHER_AGENTS:
+            max_context_tokens = WATCHER_MAX_CONTEXT_TOKENS
+        elif agent in COORDINATOR_AGENTS:
             max_context_tokens = COORDINATOR_MAX_CONTEXT_TOKENS
         elif agent.startswith("research/"):
             max_context_tokens = WORKER_MAX_CONTEXT_TOKENS

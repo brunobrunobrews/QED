@@ -20,6 +20,7 @@ from shared import roles
 from shared import settings
 from store import jobs as db
 from store import map as research_map
+from store import petri as petri_store
 from store import records as evidence
 from shared import strategist_panel
 from shared import subprojects as sp
@@ -405,6 +406,17 @@ async def verify_claim(out, cfg, tracker, data):
     check_res = None
     evidence_text = proof
     if check_code:
+        petri_res = await asyncio.to_thread(petri_store.screen, out, check_code, agent_workspace.run_check)
+        if not petri_res["ok"]:
+            return dict(
+                verdict="UNRESOLVED",
+                status="dissolved_by_petri",
+                reason=(
+                    f"Dissolved by Living Counterexample Petri Dish specimen {petri_res['specimen']} "
+                    f"({petri_res['title']}) before Referee review (0 tokens): {petri_res['detail']}"
+                ),
+                petri=petri_res,
+            )
         check_res = await asyncio.to_thread(agent_workspace.run_check, check_code)
         if not check_res["ok"]:
             return dict(
@@ -450,6 +462,20 @@ async def verify_claim(out, cfg, tracker, data):
                     bank._save(out, entries)
                     break
     current = bank.get(out, item["id"])
+    if verdict == "REFUTED":
+        harvested = check_code or petri_store.harvest_code(reason) or petri_store.harvest_code(proof)
+        if harvested:
+            try:
+                petri_store.add(
+                    out,
+                    "detailed_verifier",
+                    title=f"Counterexample from {item['id']}",
+                    code=harvested,
+                    source=item["id"],
+                    summary=reason[:300],
+                )
+            except ValueError:
+                pass
     result = dict(
         bank_id=item["id"],
         revision=evidence.archive(out, current),

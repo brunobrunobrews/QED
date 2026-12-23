@@ -24,13 +24,14 @@ from shared import roles
 from shared import settings
 from store import immune as immune_store
 from store import jobs as db
+from store import petri as petri_store
 from store import questions as question_queue
 from store import tracks as track_store
 from shared import subprojects as sp
 
 BLOCK = db.BLOCK
 FIELDS = re.compile(
-    r"^(question|open_question|statement|proof|check|context|focus|resume|why|success|stop_if|conditions|"
+    r"^(question|open_question|statement|proof|check|code|context|focus|resume|why|success|stop_if|conditions|"
     r"evidence|next|artifacts|obstruction|resume_when|claim|agenda|topic|sketch|facts|signal|"
     r"established|test|failure|specialty|title|target|leverage|bridge|kill|plan|track|"
     r"epitope|severity|witness|keywords|assay|attempted|reopen_if|source):[ \t]*",
@@ -47,7 +48,7 @@ OPTIONS = {
     "find", "offset", "against",
 }
 READS = network.QUERIES | {
-    "state_of_proof", "questions", "tracks", "antibodies", "mail", "context", "help", "who", "knowledge", "graph", "projects", "history", "board", "status",
+    "state_of_proof", "questions", "tracks", "antibodies", "petri", "mail", "context", "help", "who", "knowledge", "graph", "projects", "history", "board", "status",
 }
 PRIVATE = db.PRIVATE
 SUBMITTERS = {"strategist", "researcher", "key_prover", "detail_prover", "single_prover", "decomposer"}
@@ -231,6 +232,10 @@ def lookup(out, cfg, actor, verb, args):
                 for a in scan["assessments"][:12]
             ],
         )
+    if verb == "petri":
+        if args and petri_store.clean_id(args[0]):
+            return petri_store.get_specimen(out, args[0]) or {"error": f"Unknown specimen {args[0]}."}
+        return petri_store.all_specimens(out)
     if verb == "who":
         return dict(
             methodologists=method_watch.seats(cfg),
@@ -566,7 +571,7 @@ def prompt(out, cfg, row):
     if data.get("sample"):
         reference.append(prompt_text.load("hybrid/opening#initiative"))
     if row.get("kind") == "investigation":
-        steps = {q["track"] for q in data.get("sample") or () if q.get("standing") and q.get("track")}
+        steps = {q["track"] for q in data.get("sample") or () if q.get("standing") and q.get("track") and not q.get("mutate")}
         steps |= {data["track"]} if data.get("missing-step") else set()
         steps = [t for t in (track_store.get(out, tid) for tid in sorted(steps)) if t]
         if steps and not independent_start:
@@ -574,6 +579,12 @@ def prompt(out, cfg, row):
             inputs["missing_step"] = [dict(track=t["id"], target=t["target"], plan=t.get("plan") or "",
                                            reports=track_store.step_state(t, jobs_now)["reports"]) for t in steps]
             reference.append(prompt_text.load("hybrid/opening#missing-step"))
+        mutates = [q["track"] for q in data.get("sample") or () if q.get("mutate") and q.get("track")]
+        if mutates and not independent_start:
+            reference.append(prompt_text.load("hybrid/opening#mutate-guide"))
+        petri_digest = petri_store.digest(out)
+        if petri_digest and not independent_start:
+            inputs["petri_specimens"] = petri_digest
         if data.get("returning"):
             reference.append(prompt_text.load("hybrid/opening#returning", report=data["returning"]))
         if any(q.get("active_neighbors") for q in data.get("sample") or ()):

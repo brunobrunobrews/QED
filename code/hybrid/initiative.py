@@ -643,6 +643,24 @@ def standing_leads(out,advisories,jobs,now=None):
             note=track_store.step_note(step,t["id"]),reports=step["reports"],
             habituation=round(habituation,3),
             need=round(STEP_PULL_MAX*beside/(beside+STEP_HALF)*habituation,3)))
+        # Polya Epigenetic Mutation Reflex: when a track tires on an unchanged step (habituation <= 0.5),
+        # emit a standing mutation lead inviting a strictly stronger inductive statement P+ => Theorem.
+        if step["attempts"] >= STEP_HALF:
+            mkey = db.key("mutate", t["id"])
+            pressure = round(1.0 - habituation, 3)
+            leads.append(lead(
+                mkey,
+                revision=db.key(mkey, plan, track_store.step_at(t)),
+                source="mutate/" + t["id"],
+                group="mutate/" + t["id"],
+                track=t["id"],
+                mutate=True,
+                question=prompt_text.load("hybrid/opening#mutate", track=t["id"], title=t["title"], attempts=step["attempts"]),
+                note=f"Polya mutation reflex ({step['attempts']} attempts without moving the step)",
+                reports=step["reports"],
+                habituation=max(0.25, pressure),
+                need=round(1.8 * pressure, 3),
+            ))
     question=prompt_text.load("hybrid/opening#theorem")
     key=db.key("theorem",norm(question))
     need=max(THEOREM_SCENT_MIN,round(1.0-health,3))
