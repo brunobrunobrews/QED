@@ -6,7 +6,7 @@ import './cartographer.css';
 
 export function useCartography(project: any) {
   const id: string = project.meta.id;
-  const enabled = project.meta.harness_mode !== 'loose' && !!project.graph?.clusters?.length;
+  const enabled = project.meta.harness_mode !== 'loose' && !!project.graph?.clusters?.some((c: any) => !c.track);
   const [archive, setArchive] = useState<{ id: string; charts: Chart[] }>();
   const [choice, setChoice] = useState({ id: '', key: '' });
   useEffect(() => {

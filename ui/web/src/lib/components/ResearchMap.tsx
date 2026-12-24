@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { institutionalAction } from './Institution';
 import { MathText } from './MathText';
@@ -134,7 +134,7 @@ function dotClass(status: string): string {
   return 'other';
 }
 
-export function ResearchMap({ project }: { project: any }) {
+export function ResearchMap({ project, children }: { project: any; children?: ReactNode }) {
   const id = project.meta.id;
   const isHybrid = project.meta?.harness_mode === 'hybrid';
   const theoremTitle = project.meta?.name || 'Target Theorem';
@@ -218,7 +218,7 @@ export function ResearchMap({ project }: { project: any }) {
       text: String(c.text ?? ''),
       status: String(c.status ?? 'proposed'),
       revision: c.revision,
-      depends: Array.isArray(c.depends) ? c.depends : [],
+      depends: [...(c.depends ?? []), ...(c.given ?? [])],
       check_witness: c.check_witness && typeof c.check_witness === 'object' ? c.check_witness : undefined,
     }));
   }, [map?.claims]);
@@ -638,7 +638,7 @@ export function ResearchMap({ project }: { project: any }) {
                   </div>
                 )}
 
-                {/* Symbiotic Field Homeostasis Strip (STATE.md × Teacher) */}
+                {/* Symbiotic Field Homeostasis Strip (STATE.md × Field Synthesizer) */}
                 {isHybrid && fieldHomeostasis && (
                   <div className="rm-field-strip">
                     <div className="rm-field-meta">
@@ -732,6 +732,9 @@ export function ResearchMap({ project }: { project: any }) {
                   </div>
                 )}
               </div>
+
+              {/* The drawn proof is always the live one, so an earlier snapshot does not show it. */}
+              {!frame && children}
 
               {/* 5-Organ Living Colony Visualizer (ToggleLens) */}
               {isHybrid && (
@@ -855,7 +858,7 @@ export function ResearchMap({ project }: { project: any }) {
                     {inspectedLinks.length > 0 && (
                       <div>
                         <div className="rm-kicker" style={{ marginBottom: '0.3rem' }}>
-                          Synthesizer Advisory Links ({inspectedLinks.length})
+                          Field Synthesizer Advisory Links ({inspectedLinks.length})
                         </div>
                         <div className="rm-spine">
                           {inspectedLinks.slice(0, 6).map((l, i) => (

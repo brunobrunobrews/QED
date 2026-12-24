@@ -1191,19 +1191,6 @@ class DecompositionState:
         os.makedirs(self.get_revision_dir(), exist_ok=True)
         os.makedirs(self.get_proof_dir(), exist_ok=True)
 
-    def get_failure_history(self) -> str:
-        """Get formatted failure history for rewrite mode."""
-        if not self.attempt_history:
-            return "No previous attempts."
-
-        lines = ["# Previous Attempt Failures\n"]
-        for hist in self.attempt_history:
-            lines.append(f"## Attempt {hist['attempt']}\n")
-            lines.append(f"Revisions tried: {hist['revisions']}\n")
-            lines.append(f"Proofs in last revision: {hist['proofs']}\n")
-            lines.append("\n")
-        return "".join(lines)
-
     def get_revision_summary(self) -> str:
         """Get summary of proof attempts in current revision for regulator."""
         lines = []
@@ -1483,11 +1470,6 @@ def detect_decomposition_resume(output_dir: str, attempt: int | None = None, *, 
 # ---------------------------------------------------------------------------
 # Helper to get model for an agent
 # ---------------------------------------------------------------------------
-
-def get_agent_provider(role_cfg: dict) -> str:
-    """Convenience: extract the provider string from a role config dict."""
-    return role_cfg["provider"]
-
 
 def get_claude_opts_for_role(config: dict, role_cfg: dict) -> dict:
     """Build claude_opts for a per-agent role config when the provider is Claude.

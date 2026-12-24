@@ -261,7 +261,7 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
                 </div>
                 <div className="eh-sub">
                   {project.meta?.harness_mode === 'hybrid' && !quotaWaiting && stt!=='Failed' ? (
-                    <>Open Research for current questions, colleagues and the Teacher’s account. A strategy map is optional in Hybrid.</>
+                    <>Open Research for current questions, colleagues and the Field Synthesizer’s account. A strategy map is optional in Hybrid.</>
                   ) : quotaWaiting ? (
                     <>
                       Strategists are paused until <strong>{quota.until_hm || 'quota refills'}</strong> and will resume
@@ -350,8 +350,8 @@ export function OverviewView({ project, onOpenProof, onOpenMagi, onSteer }: Over
               <button
                 key={c.id}
                 type="button"
-                className={`leg-chip${selectedId === `S:${c.id}` ? ' on' : ''}`}
-                onClick={() => setSelectedId(`S:${c.id}`)}
+                className={`leg-chip${selectedId && selectedId === (c.track ? c.select : `S:${c.id}`) ? ' on' : ''}`}
+                onClick={() => setSelectedId(c.track ? c.select : `S:${c.id}`)}
                 title={`${c.label} (${c.status}) — click to inspect`}
               >
                 <i style={{ background: c.color }} />

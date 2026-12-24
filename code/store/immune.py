@@ -11,6 +11,7 @@ import time
 
 from shared import knowledge
 from shared import lemma_bank as bank
+from store import assumptions
 from store import jobs as db
 from store import questions as question_queue
 from store import tracks as track_store
@@ -69,6 +70,7 @@ def _load_state(base) -> dict:
     return dict(
         targets=dict(raw.get("targets") or {}),
         opsonizations=list(raw.get("opsonizations") or []),
+        patterns=dict(raw.get("patterns") or {}),
         unharvested_refutations=list(raw.get("unharvested_refutations") or []),
         last_wake_ts=float(raw.get("last_wake_ts") or 0.0),
     )
@@ -76,6 +78,15 @@ def _load_state(base) -> dict:
 
 def _save_state(base, state: dict) -> None:
     db.write(base, "immune", state)
+
+
+def _record(state: dict, key: str, rev: str, **fresh) -> dict:
+    """What is known about a target. A new revision starts over, except for when Immune last looked."""
+    rec = dict(state["targets"].get(key) or {})
+    if rec.get("revision") == rev:
+        return rec
+    return dict(dict(revision=rev, stage=0, anergic=False, apc_reopens=0, presentations=[],
+                     last_probed=rec.get("last_probed") or 0), **fresh)
 
 
 def target_revision(kind: str, obj: dict) -> str:
@@ -115,9 +126,10 @@ def resolve_target(out, target_id: str) -> tuple[str, dict]:
     return "claim", item
 
 
-def all_antibodies(out) -> list[dict]:
+def all_antibodies(out, forgotten: bool = False) -> list[dict]:
+    """The failure families still remembered. With `forgotten`, those whose refutation fell are listed too."""
     base = _base(out)
-    rows = db.rows(base, "antibodies")
+    rows = [a for a in db.rows(base, "antibodies") if forgotten or not a.get("forgotten")]
     rows.sort(
         key=lambda a: (
             int(a["id"][1:]) if _ANTIBODY_RE.fullmatch(str(a.get("id") or "")) else 0,
@@ -133,7 +145,7 @@ def get_antibody(out, aid: str) -> dict:
 
 
 def digest(out, limit: int = 15) -> list[dict]:
-    """Compact 1-line-per-antibody digest for Antigen-Presenting Cells (Orchestrator & Synthesizer)."""
+    """Compact 1-line-per-antibody digest for Antigen-Presenting Cells (Attention Allocator & Synthesizer)."""
     items = all_antibodies(out)
     return [
         {
@@ -148,18 +160,30 @@ def digest(out, limit: int = 15) -> list[dict]:
     ]
 
 
+TAG_FLOOR = 0.05  # Below this a tag no longer calls anyone.
+
+
 def all_opsonizations(out, target: str = "", active_only: bool = True) -> list[dict]:
-    base = _base(out)
-    state = _load_state(base)
+    """Weak-spot tags with what is left of their call. Like any scent it wears off. A tag ends when the step it marked
+    has moved, or when the claim it marked has changed.
+    """
     key = clean_target(target) if target else ""
-    out_rows = []
-    for op in state["opsonizations"]:
-        if active_only and not op.get("active", True):
-            continue
-        if key and op.get("target") != key:
-            continue
-        out_rows.append(op)
-    return out_rows
+    tags = [op for op in _load_state(_base(out))["opsonizations"] if not key or op.get("target") == key]
+    if not active_only or not tags:
+        return tags
+    now = time.time()
+    tracks = {t["id"]: t for t in track_store.all_tracks(out)}
+    claims = {c["id"]: c for c in bank.load(str(out))}
+    live = []
+    for op in tags:
+        ts = float(op.get("ts") or now)
+        track, claim = tracks.get(op["target"]), claims.get(op["target"])
+        standing = (track.get("phase") != "retired" and track_store.moved_at(track) <= ts if track else
+                    bool(claim) and target_revision("claim", claim) == op.get("revision"))
+        scent = 0.5 ** (max(0.0, now - ts) / track_store.PHEROMONE_HALF_LIFE_S)
+        if standing and scent >= TAG_FLOOR:
+            live.append(dict(op, scent=round(scent, 3)))
+    return live
 
 
 def _parse_keywords(raw) -> list[str]:
@@ -183,6 +207,7 @@ def remember(
     source_ref: str = "",
     witness: str = "",
     assay_path: str = "",
+    visit: str = "",
 ) -> dict:
     """Persist a Memory Antibody A# from a real refutation or structural failure family."""
     ep = norm(epitope)
@@ -198,7 +223,7 @@ def remember(
     base = _base(out)
     now = time.time()
     with db.lock(base):
-        existing = all_antibodies(base)
+        existing = all_antibodies(base, forgotten=True)
         for item in existing:
             if norm(item.get("epitope")).casefold() == ep.casefold():
                 updated = dict(
@@ -208,6 +233,8 @@ def remember(
                     assay_path=assay or item.get("assay_path", ""),
                     updated=now,
                 )
+                if updated.pop("forgotten", None):
+                    updated["visit"] = visit
                 db.write(base, "antibodies/" + item["id"], updated)
                 state = _load_state(base)
                 if src:
@@ -226,6 +253,7 @@ def remember(
             witness=wit,
             assay_path=assay,
             author=actor,
+            visit=visit,
             hits=0,
             created=now,
             updated=now,
@@ -240,6 +268,22 @@ def remember(
     return entry
 
 
+def forget(out, tid: str, visit: str, why: str) -> list[str]:
+    """A blind Referee did not confirm a refutation, so what was learned from it in the same visit goes too.
+
+    The record stays on disk. Learning the same family again, from something that holds, brings it back.
+    """
+    base = _base(out)
+    gone = []
+    with db.lock(base):
+        for ab in all_antibodies(base):
+            about = re.findall(r"[TL][1-9]\d*", ab.get("source_ref") or "")
+            if visit and ab.get("visit") == visit and (not about or tid in about):
+                db.write(base, "antibodies/" + ab["id"], dict(ab, forgotten=norm(why), updated=time.time()))
+                gone.append(ab["id"])
+    return gone
+
+
 # Failure families every project is born knowing. They carry no keywords, so only a colleague's
 # judgement (`antibody present`) binds one to a track. Matching words alone never wakes @immune.
 INHERITED = (
@@ -252,6 +296,9 @@ INHERITED = (
     ("Each result says more about what a counterexample looks like, and none brings a contradiction closer",
      "Every restriction is new and true, and the list of them can grow without end. The missing part is an argument that turns "
      "restrictions already proved into a contradiction, or a reason to expect that a particular next one would complete it."),
+    ("Attempts keep arriving at the same gap, and the missing step has not moved",
+     "Each report describes the gap again, renames it or accounts for it more finely. The missing part is a kind of fact that none of "
+     "the attempts was looking for."),
 )
 
 
@@ -259,7 +306,7 @@ def inherit(out) -> None:
     """Give a project each inherited antibody once, after any it already has."""
     base = _base(out)
     with db.lock(base):
-        existing = all_antibodies(base)
+        existing = all_antibodies(base, forgotten=True)
         known = {a.get("epitope") for a in existing if a.get("author") == "inherited"}
         last = max((int(a["id"][1:]) for a in existing if _ANTIBODY_RE.fullmatch(str(a.get("id") or ""))), default=0)
         now = time.time()
@@ -305,13 +352,10 @@ def opsonize(
             severity=sev,
             witness=wit,
             author=actor,
-            active=True,
             ts=now,
         )
         state["opsonizations"].append(op)
-        rec = dict(state["targets"].get(key) or {})
-        if rec.get("revision") != rev:
-            rec = dict(revision=rev, stage=1, anergic=False, apc_reopens=0, presentations=[])
+        rec = _record(state, key, rev, stage=1)
         current_stage = int(rec.get("stage") or 0)
         if mature and current_stage < 2:
             rec["stage"] = 1
@@ -328,6 +372,37 @@ def opsonize(
     return dict(op, mature_scheduled=bool(rec.get("mature_requested")))
 
 
+def matched_patterns(out) -> dict[str, list[dict]]:
+    """Live tracks and open assumed statements on which someone recognised an inherited failure pattern.
+
+    The innate response is on there: the pull tires as if by attempts.
+    A match is a reading of the mathematics, never a count. It ends when Immune looks and passes the track. A
+    rewording leaves it in place, but unless someone sees the pattern again it has faded after one half-life.
+    """
+    now = time.time()
+    base = _base(out)
+    born = {a["id"]: a for a in all_antibodies(base) if a.get("author") == "inherited"}
+    found = {}
+    for tid, marks in _load_state(base)["patterns"].items():
+        track = (track_store.get(out, tid) if tid.startswith("T") else bank.get(str(out), tid)) or {}
+        if track.get("phase") not in ("probe", "deepen") and not assumptions.is_open(track):
+            continue
+        live = [dict(id=aid, pattern=born[aid]["epitope"], needs=m.get("needs") or born[aid]["witness"], why=m["why"], by=m["by"])
+                for aid, m in marks.items() if aid in born and not m.get("lifted") and m.get("said", "") == track.get("statement", "") and track_store.remembers(track, m["ts"], now) > 0.5]
+        if live:
+            found[tid] = live
+    return found
+
+
+def _match_pattern(state: dict, track: dict, aid: str, actor: str, why: str, needs: str, now: float) -> None:
+    """Remember a match. Once Immune has ruled on it, only Immune can match the same pattern to the same wording again."""
+    marks = state["patterns"].setdefault(track["id"], {})
+    old = marks.get(aid) or {}
+    if old and old["ts"] >= track_store.step_at(track) and actor != "immune" and (old.get("lifted") or old["by"] == "immune"):
+        return
+    marks[aid] = dict(by=actor, why=why, needs=needs, ts=now, **({"said": track["statement"]} if track.get("statement") else {}))
+
+
 def record_pass(
     out,
     actor: str,
@@ -336,8 +411,12 @@ def record_pass(
     attempted: str,
     why: str,
     reopen_if: str,
+    moved: str = "",
 ) -> dict:
-    """Explicit binding failure (Apoptosis + Conditional Anergy) requiring an epistemic receipt."""
+    """Explicit binding failure (Apoptosis + Conditional Anergy) requiring an epistemic receipt.
+
+    With `moved`, Immune found less left to prove than at its last look, and the step's memory ends with the visit.
+    """
     kind, obj = resolve_target(out, target_id)
     key = obj["id"]
     att = norm(attempted)
@@ -349,31 +428,37 @@ def record_pass(
         raise ValueError("antibody pass requires why: survived_probe or non_attackable.")
     if not reopen:
         raise ValueError("antibody pass requires reopen_if: (what mutation would warrant re-probing).")
+    if norm(moved) and (kind != "track" or actor != "immune"):
+        raise ValueError("moved: is Immune's judgment on a track's missing step.")
     rev = target_revision(kind, obj)
     base = _base(out)
     now = time.time()
     receipt = dict(actor=actor, attempted=att, why=reason, reopen_if=reopen, ts=now)
     with db.lock(base):
         state = _load_state(base)
-        rec = dict(state["targets"].get(key) or {})
-        if rec.get("revision") != rev:
-            rec = dict(revision=rev, stage=1, apc_reopens=0, presentations=[])
+        rec = _record(state, key, rev, stage=1)
         rec["stage"] = max(int(rec.get("stage") or 0), 1)
         rec["anergic"] = True
         rec["mature_requested"] = False
         rec["manual_probe"] = False
         rec["last_probed"] = now
         rec["pass_receipt"] = receipt
+        if actor == "immune":
+            for mark in state["patterns"].get(key, {}).values():
+                mark["lifted"] = now
         state["targets"][key] = rec
         _save_state(base, state)
+    if norm(moved):
+        track_store.confirm_move(out, actor, key, moved)
     return dict(target=key, revision=rev, anergic=True, receipt=receipt)
 
 
-def present(out, actor: str, target_id: str, antibody_id: str, *, why: str = "") -> dict:
+def present(out, actor: str, target_id: str, antibody_id: str, *, why: str = "", needs: str = "") -> dict:
     """Antigen Presentation (APC): bind an existing Memory Antibody A# to a target via semantic analogy.
 
     Quota-leak guard #4: never enqueues a job directly; deduped by (revision, antibody_id);
-    clears anergy at most once per (target, revision).
+    clears anergy at most once per (target, revision). An inherited pattern also redirects work at once, on a track or an assumed statement.
+    Coming from Immune, it is the verdict of a visit and wakes nobody.
     """
     kind, obj = resolve_target(out, target_id)
     key = obj["id"]
@@ -381,6 +466,8 @@ def present(out, actor: str, target_id: str, antibody_id: str, *, why: str = "")
     ab = get_antibody(out, aid)
     if not ab:
         raise ValueError(f"Unknown Memory Antibody {antibody_id}. Use antibodies to list recorded IDs.")
+    if ab.get("forgotten"):
+        raise ValueError(f"{aid} is no longer remembered. {ab['forgotten']}")
     note = norm(why)
     if not note:
         raise ValueError("antibody present requires why: explaining the structural analogy.")
@@ -390,12 +477,18 @@ def present(out, actor: str, target_id: str, antibody_id: str, *, why: str = "")
     reopened = False
     with db.lock(base):
         state = _load_state(base)
-        rec = dict(state["targets"].get(key) or {})
-        if rec.get("revision") != rev:
-            rec = dict(revision=rev, stage=0, anergic=False, apc_reopens=0, presentations=[])
+        rec = _record(state, key, rev)
         pres = list(rec.get("presentations") or [])
         already = any(p.get("antibody_id") == aid and p.get("revision") == rev for p in pres)
-        if not already:
+        matches = ab.get("author") == "inherited" and (kind == "track" or assumptions.is_open(obj))
+        if matches:
+            _match_pattern(state, obj, aid, actor, note, norm(needs), now)
+        if actor == "immune":
+            rec.update(stage=max(int(rec.get("stage") or 0), 1), anergic=True, mature_requested=False, manual_probe=False, last_probed=now)
+            state["targets"][key] = rec
+        if matches or actor == "immune":
+            _save_state(base, state)
+        if not already and actor != "immune":
             pres.append(dict(antibody_id=aid, by=actor, why=note, revision=rev, ts=now))
             rec["presentations"] = pres[-12:]
             # Clear anergy at most once per revision on a brand-new APC presentation
@@ -409,6 +502,26 @@ def present(out, actor: str, target_id: str, antibody_id: str, *, why: str = "")
             _save_state(base, state)
             db.write(base, "antibodies/" + aid, dict(ab, hits=int(ab.get("hits") or 0) + 1, updated=now))
     return dict(target=key, antibody=aid, already_presented=already, reopened_anergy=reopened)
+
+
+def challenge(out, actor: str, target_id: str, witness: str) -> dict:
+    """The assumed statement a counterexample is aimed at. Sending it is a verdict of the visit, so nobody asks for another."""
+    kind, claim = resolve_target(out, target_id)
+    if not assumptions.is_open(claim):
+        raise ValueError("Name an assumed statement that is still open, such as L7. For a track, use track target T1 refuted.")
+    if not norm(witness):
+        raise ValueError("antibody challenge requires witness: the counterexample, with the check that it meets every hypothesis.")
+    base = _base(out)
+    now = time.time()
+    with db.lock(base):
+        state = _load_state(base)
+        rec = _record(state, claim["id"], target_revision(kind, claim))
+        rec["challenged"] = now
+        if actor == "immune":
+            rec.update(stage=max(int(rec.get("stage") or 0), 1), anergic=True, mature_requested=False, manual_probe=False, last_probed=now)
+        state["targets"][claim["id"]] = rec
+        _save_state(base, state)
+    return claim
 
 
 def record_refutation(out, ref_id: str, *, kind: str, summary: str, actor: str = "") -> None:
@@ -441,9 +554,7 @@ def mark_wake_issued(out, target_revs: list[tuple[str, str, int]]) -> None:
         state = _load_state(base)
         state["last_wake_ts"] = now
         for key, rev, stage in target_revs:
-            rec = dict(state["targets"].get(key) or {})
-            if rec.get("revision") != rev:
-                rec = dict(revision=rev, stage=0, anergic=False, apc_reopens=0, presentations=[])
+            rec = _record(state, key, rev)
             rec["stage"] = max(int(rec.get("stage") or 0), int(stage))
             rec["manual_probe"] = False
             if stage >= 2:
@@ -467,6 +578,8 @@ def unjudged(out, row: dict) -> list[str]:
         passed = float(((state["targets"].get(key) or {}).get("pass_receipt") or {}).get("ts") or 0) >= since
         track = track_store.get(out, key) if key.startswith("T") else {}
         ruled = any(h.get("actor") == "immune" and float(h.get("ts") or 0) >= since for h in (track or {}).get("history") or ())
+        ruled = ruled or float((state["targets"].get(key) or {}).get("challenged") or 0) >= since
+        ruled = ruled or any(m["by"] == "immune" and m["ts"] >= since for m in state["patterns"].get(key, {}).values())
         if key in untested:
             left.append(f"{key}: its bridge is still untested")
         elif not passed and not ruled and (track or {}).get("phase") != "retired":
@@ -474,9 +587,11 @@ def unjudged(out, row: dict) -> list[str]:
     return left
 
 
-def mark_auto_apoptosis(out, batch_targets: list[dict]) -> None:
+def mark_auto_apoptosis(out, batch_targets: list[dict], looked: float = 0.0) -> None:
     """Quota-leak guard #2: any target probed by @immune that did NOT explicitly request
-    Stage-2 affinity maturation is automatically stamped anergic on its current revision."""
+    Stage-2 affinity maturation is automatically stamped anergic on its current revision.
+
+    `looked` is when the visit began. What happened while Immune was reading is still unseen."""
     if not batch_targets:
         return
     base = _base(out)
@@ -493,13 +608,11 @@ def mark_auto_apoptosis(out, batch_targets: list[dict]) -> None:
             if track and (track.get("history") or [{}])[-1].get("actor") == "immune":
                 # Its own bridge update made this revision, so it has already examined it.
                 rev = target_revision("track", track)
-            rec = dict(state["targets"].get(key) or {})
-            if rec.get("revision") != rev:
-                rec = dict(revision=rev, stage=int(item.get("stage") or 1), anergic=True, apc_reopens=0, presentations=[])
+            rec = _record(state, key, rev, stage=int(item.get("stage") or 1), anergic=True)
             if not rec.get("mature_requested"):
                 rec["anergic"] = True
                 rec["stage"] = max(int(rec.get("stage") or 0), int(item.get("stage") or 1))
-                rec["last_probed"] = now
+                rec["last_probed"] = looked or now
                 rec["manual_probe"] = False
                 state["targets"][key] = rec
                 changed = True
@@ -515,9 +628,7 @@ def force_probe(out, target_id: str, *, actor: str = "human") -> dict:
     base = _base(out)
     with db.lock(base):
         state = _load_state(base)
-        rec = dict(state["targets"].get(key) or {})
-        if rec.get("revision") != rev:
-            rec = dict(revision=rev, stage=0, anergic=False, apc_reopens=0, presentations=[])
+        rec = _record(state, key, rev)
         rec["anergic"] = False
         if not rec.get("manual_probe"):
             rec["manual_requests"] = int(rec.get("manual_requests", 0)) + 1
@@ -554,6 +665,8 @@ def danger_scan(
     limits = config_limits(cfg)
     state = _load_state(base)
     ab_list = all_antibodies(base)
+    remembered = {a["id"] for a in ab_list}
+    tags = all_opsonizations(out)
     all_jobs = db.rows(out) if jobs is None else list(jobs)
     all_claims = bank.load(str(out)) if claims is None else list(claims)
     all_qs = question_queue.all_questions(out) if questions is None else list(questions)
@@ -585,20 +698,17 @@ def danger_scan(
         *,
         attack_surface: str = "",
         verified_bridge: bool = False,
-        work: list[dict] = (),
         attempts: list[dict] = (),
+        reworded: float = 0.0,
     ):
         key = obj["id"]
         rev = target_revision(kind, obj)
-        rec = state["targets"].get(key) or {}
-        if rec.get("revision") != rev:
-            # Mutation clears anergy and resets stage to 0
-            rec = dict(revision=rev, stage=0, anergic=False, apc_reopens=0, presentations=[])
+        rec = _record(state, key, rev)  # Mutation clears anergy and resets stage to 0
         stage = int(rec.get("stage") or 0)
         anergic = bool(rec.get("anergic"))
         mature_req = bool(rec.get("mature_requested"))
         manual = bool(rec.get("manual_probe"))
-        presentations = [p for p in (rec.get("presentations") or []) if p.get("revision") == rev]
+        presentations = [p for p in (rec.get("presentations") or []) if p.get("revision") == rev and p.get("antibody_id") in remembered]
         kw_matches = _keyword_matches(text_blob, ab_list)
         has_memory_match = bool(presentations or kw_matches)
         threshold = limits["secondary_threshold"] if has_memory_match else limits["primary_threshold"]
@@ -613,28 +723,26 @@ def danger_scan(
         else:
             danger = round(phase_mult * (1.0 * turns_on + 1.5 * q_deps + 2.0 * child_claims + 2.5 * stalled), 2)
         if anergic:
-            # The probe answered for the work before it. Only what has started since still counts.
-            probed = float(rec.get("last_probed") or 0)
-            danger = round(phase_mult * sum(float(j.get("created") or 0) > probed for j in work), 2)
-        # Dormancy ends when attempts keep coming and the step stays put. Looking at them starts the count again.
+            danger = 0.0  # The probe answered for the work before it.
+        # Going in circles is a danger of its own, dormant or not. Every attempt since the last look that left the step
+        # where it was brings the threshold closer, and STEP_HALF of them reach it. Looking starts the count again.
+        # A step reworded since then asks for a look by what it still remembers: has it moved, or only its name?
         since_probe = [j for j in attempts if float(j.get("finished") or 0) > float(rec.get("last_probed") or 0)]
+        weight = max(len(since_probe), min(reworded, track_store.STEP_HALF))
+        danger = max(danger, round(threshold * weight / track_store.STEP_HALF, 2))
         circling = {}
-        if len(since_probe) >= track_store.STEP_HALF:
+        if weight >= track_store.STEP_HALF:
             circling = dict(attempts=len(since_probe), since=int(float(rec.get("last_probed") or 0)),
-                            work=[j["id"] for j in since_probe][-5:])
-        ops = [op for op in state["opsonizations"] if op.get("active", True) and op.get("target") == key]
+                            work=[j["id"] for j in since_probe or attempts][-5:])
+        ops = [op for op in tags if op["target"] == key]
 
         next_stage = 0
         if manual:
             next_stage = 1
         elif mature_req and stage < 2:
             next_stage = 2
-        elif not anergic and stage == 0 and danger >= threshold:
-            next_stage = 1
-        elif not anergic and stage == 1 and presentations and danger >= threshold:
-            # APC reopen (already capped by MAX_APC_REOPENS_PER_REVISION)
-            next_stage = 1
-        elif circling:
+        elif danger >= threshold and (circling or not anergic and (stage == 0 or stage == 1 and presentations)):
+            # Dormant targets carry only circling danger. APC reopens are already capped by MAX_APC_REOPENS_PER_REVISION.
             next_stage = 1
 
         assessments.append(
@@ -666,6 +774,7 @@ def danger_scan(
                     stalled_turns=stalled,
                     open_questions=q_deps,
                     dependent_claims=child_claims,
+                    attempts_since_look=len(since_probe),
                 ),
             )
         )
@@ -689,29 +798,31 @@ def danger_scan(
     q_by_id = {str(q.get("id") or "").upper(): track_store.clean_tid(q.get("track")) for q in all_qs if q.get("track")}
     q_by_key = {str(q.get("key") or ""): track_store.clean_tid(q.get("track")) for q in all_qs if q.get("track")}
     job_track_map = [(j, track_store.job_tracks(j, q_by_id, q_by_key)) for j in worker_jobs]
+    matched = matched_patterns(out)
     for t in all_tracks:
         b_status = t.get("bridge_status", "untested")
         if t.get("phase") not in ("probe", "deepen") or b_status == "refuted":
             continue
         tid = t["id"]
-        since = float(t.get("cycle_start") or t.get("created") or 0.0)
+        # Danger is work Immune has not seen. New words for the contract do not make old work unseen.
+        looked = float((state["targets"].get(tid) or {}).get("last_probed") or 0)
         q_on = [q for q in open_qs if q.get("track") == tid]
         all_on_track = [j for j, tids in job_track_map if tid in tids]
-        turns = [j for j in all_on_track if float(j.get("created") or 0) >= since]
-        # Drift is measured against actual frontier movement (plan/bridge/target change), not entry-ticket labels.
-        # A flanking Q# breakthrough that moves the plan resets drift; repeated fruitless attempts or >STEP_HALF
-        # verified side-lemmas on an unchanged plan raise immune danger.
-        moved_at = max(since, track_store.frontier_moved_at(t))
-        done = [j for j in turns if j.get("state") == "done" and not j.get("declined") and float(j.get("finished") or 0) > moved_at]
+        turns = [j for j in all_on_track if float(j.get("finished") or now) > looked]
+        # Drift is measured against a step that really moved, not entry-ticket labels. Repeated fruitless attempts or
+        # >STEP_HALF verified side-lemmas since then raise immune danger.
+        finished = [j for j in all_on_track if j.get("state") == "done" and not j.get("declined")
+                    and float(j.get("finished") or 0) > track_store.moved_at(t)]
+        done = [j for j in finished if j["finished"] > looked]
         fruitful = sum(1 for j in done if _produced_verified_claim(j))
         unfruitful_aside = sum(1 for j in done if not _produced_verified_claim(j) and tid not in track_store.step_tracks(j))
         unfruitful_step = sum(1 for j in done if not _produced_verified_claim(j) and tid in track_store.step_tracks(j))
         stalled = unfruitful_aside + max(0, unfruitful_step - 1) + max(0, fruitful - track_store.STEP_HALF)
         # Also factor cumulative track stalls & deepen baseline load:
         # Fresh probe tracks keep full Immune Privilege (0 baseline); promoted deepen tracks are already load-bearing.
-        recorded_stalls = int(t.get("stall_count") or 0)
+        recorded_stalls = int(t.get("stall_count") or 0) if float(t.get("cycle_start") or 0) > looked else 0
         effective_stalls = max(stalled, recorded_stalls)
-        effective_turns = max(len(turns), len(all_on_track))
+        effective_turns = len(turns)
         verified_bridge = b_status == "verified"
         deepen_base = (
             0.0 if verified_bridge else (2.0 if b_status == "untested" else 1.5)
@@ -731,8 +842,9 @@ def danger_scan(
             0,
             attack_surface="target_mechanism" if verified_bridge else "bridge_and_target",
             verified_bridge=verified_bridge,
-            work=all_on_track,
-            attempts=sorted((j for j in done if tid in track_store.step_tracks(j)), key=lambda j: j["finished"]),
+            attempts=sorted((j for j in finished if tid in track_store.step_tracks(j) | track_store.approach_tracks(j)), key=lambda j: j["finished"]),
+            reworded=0.0 if track_store.step_at(t) <= looked else
+            track_store.step_state(t, all_jobs)["tired"] + (track_store.STEP_HALF if tid in matched else 0),
         )
 
     # 2. Eligible Bank Claims (proposed/provisional, or verified neo-antigens only)
@@ -752,10 +864,10 @@ def danger_scan(
             j for j in worker_jobs
             if pat.search(str((j.get("data") or {}).get("question") or ""))
         ]
-        child_claims = sum(1 for other in all_claims if other.get("id") != cid and cid in (other.get("depends") or ()))
+        child_claims = sum(1 for other in all_claims if other.get("id") != cid and cid in (*(other.get("depends") or ()), *(other.get("given") or ())))
         phase_mult = 2.0 if cid in neo else 1.0
         blob = f"{c.get('statement', '')} {c.get('conditions', '')}"
-        _assess("claim", c, blob, phase_mult, len(turns), 0, len(q_on), child_claims, work=turns)
+        _assess("claim", c, blob, phase_mult, len(turns), 0, len(q_on), child_claims)
 
     assessments.sort(key=lambda a: (not a["wake_ready"], -a["danger"], a["target"]))
     wake_candidates = [a for a in assessments if a["wake_ready"]]
@@ -766,6 +878,6 @@ def danger_scan(
         cooldown_remaining=round(cooldown_rem, 1),
         thresholds=limits,
         antibodies=ab_list,
-        opsonizations=[op for op in state["opsonizations"] if op.get("active", True)],
+        opsonizations=tags,
         unharvested_refutations=list(state["unharvested_refutations"]),
     )

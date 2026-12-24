@@ -259,6 +259,18 @@ class Research(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.act("methodologist","listen settled current --wake\nEmpty selection")
 
+    async def test_a_finished_number_does_not_stop_the_rest_from_being_followed(self):
+        a,b=self.investigation(12),self.investigation(17)
+        db.save(self.out,dict(a,state="done"))
+        for text in ("12 17","12 current"):
+            r=await self.act("methodologist",f"listen settled {text} --wake\nReview")
+            self.assertEqual((r["jobs"],r["skipped"]),([b["id"]],"Not running, so not followed: #12"))
+        with self.assertRaisesRegex(ValueError,"Running now: #17"):
+            await self.act("methodologist","listen settled 12 --wake\nReview")
+        db.save(self.out,dict(b,state="done"))
+        with self.assertRaisesRegex(ValueError,"Nothing is running"):
+            await self.act("methodologist","listen settled current --wake\nReview")
+
     async def test_followup_distinguishes_peer_requests_from_central_dispatch(self):
         a,b=self.investigation(14),self.investigation(15)
         for job,to in [(a,b["target"]),(b,"strategist")]:

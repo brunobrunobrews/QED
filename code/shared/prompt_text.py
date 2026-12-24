@@ -1,4 +1,5 @@
 """Editable agent instructions. Read on use so edits affect the next assignment."""
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 import re
@@ -72,6 +73,22 @@ def _resolve_path(name: str) -> Path:
     return path
 
 
+# Shared and role texts are written with the names Tight and Loose use. A Hybrid run names each agent after its organ.
+# Settings and saved records keep their lowercase ids.
+organ_names = ContextVar("organ_names", default=False)
+_ORGANS = {"Orchestrator": "Attention Allocator", "Strategist": "Opening Reader", "Loose Researcher": "Explorer",
+           "Researcher": "Explorer", "Teacher": "Field Synthesizer", "Cartographer": "Field Synthesizer",
+           "Connector": "Field Synthesizer", "Extractor": "Field Synthesizer", "Adversarial Reviewer": "Immune System"}
+_FORMER = re.compile(r"\b([Aa] )?(" + "|".join(sorted(_ORGANS, key=len, reverse=True)) + r")(s?)\b")
+
+
+def _named_after_organs(text: str) -> str:
+    def name(m):
+        new = _ORGANS[m[2]]
+        return (m[1][0] + ("n " if new[0] in "AEIO" else " ") if m[1] else "") + new + m[3]
+    return _FORMER.sub(name, text).replace("@orchestrator", "@allocator")
+
+
 def load(key: str, **values) -> str:
     """Load a document or one named section. Insert data once, never as template code."""
     name, _, section = key.partition("#")
@@ -84,6 +101,8 @@ def load(key: str, **values) -> str:
         if len(matches) != 1:
             raise ValueError(f"{path}: expected exactly one section [{section}]")
         text = matches[0]
+    if organ_names.get() and name.startswith(("shared/", "roles/")):
+        text = _named_after_organs(text)
     return fill(key, text, values)
 
 

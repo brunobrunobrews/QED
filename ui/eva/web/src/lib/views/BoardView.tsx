@@ -46,7 +46,7 @@ const HANDLE_TO_ROLE: Record<string, string> = {
 };
 
 const QUICK_TARGETS = [
-  { handle: 'strategist', label: '@orchestrator', desc: 'Orchestrator / route planner' },
+  { handle: 'strategist', label: '@orchestrator', desc: 'Directs research' },
   { handle: 'strategist_1', label: '@strategist_1', desc: 'MELCHIOR-1 (Structural & Algebraic)' },
   { handle: 'strategist_2', label: '@strategist_2', desc: 'BALTHASAR-2 (Analytic & Combinatorial)' },
   { handle: 'strategist_3', label: '@strategist_3', desc: 'CASPER-3 (Obstruction & Duality)' },

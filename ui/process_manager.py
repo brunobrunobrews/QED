@@ -3,7 +3,6 @@
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -110,36 +109,6 @@ def start_pipeline(
             stdin=run_config, stdout=log, stderr=subprocess.STDOUT,
             start_new_session=True, cwd=PROJECT_ROOT, env=env,
         )
-
-
-def kill_pipeline(proc: subprocess.Popen | None) -> None:
-    """Kill the pipeline and its entire process tree."""
-    if proc is None or proc.poll() is not None:
-        return
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                       capture_output=True)
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
-        return
-    try:
-        pgid = os.getpgid(proc.pid)
-        os.killpg(pgid, signal.SIGTERM)
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            os.killpg(pgid, signal.SIGKILL)
-            proc.wait(timeout=3)
-    except (ProcessLookupError, OSError):
-        pass
-
-
-def is_alive(proc: subprocess.Popen | None) -> bool:
-    if proc is None:
-        return False
-    return proc.poll() is None
 
 
 # ---------------------------------------------------------------------------

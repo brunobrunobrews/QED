@@ -90,25 +90,6 @@ class ModelRunnerError(Exception):
                 or any(tag in message for tag in ("usage policy", "content policy", "invalid_prompt",
                                                   "prompt was flagged", "content_policy_violation")))
 
-    def full_details(self) -> str:
-        """Return full error details for logging to file."""
-        lines = [
-            f"# Model Runner Error",
-            f"",
-            f"**Provider:** {self.provider}",
-            f"**Error Type:** {self.error_type}",
-            f"**Message:** {self.args[0]}",
-        ]
-        if self.exit_code is not None:
-            lines.append(f"**Exit Code:** {self.exit_code}")
-        if self.stderr:
-            lines.extend(["", "## Stderr", "```", self.stderr, "```"])
-        if self.stdout:
-            lines.extend(["", "## Stdout (first 2000 chars)", "```", self.stdout[:2000], "```"])
-        return "\n".join(lines)
-
-
-
 class UsageLimitError(ModelRunnerError):
     """The provider's usage limit or quota is spent; the run should stop, not retry."""
 

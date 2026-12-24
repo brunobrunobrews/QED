@@ -265,3 +265,26 @@ class CallNames(unittest.TestCase):
         for role in ("key_prover_j1_b1_1", "detail_prover_j2_1", "strategist_3", "teacher_4"):
             self.assertEqual(qed_mailbox.covers("turn_" + role), qed_mailbox.covers("hybrid_" + role), role)
         self.assertTrue(qed_mailbox.covers("investigation_key_prover_Q" + "a" * 20 + "_0"))
+
+    def test_hybrid_reads_shared_texts_with_its_organ_names_and_tight_does_not(self):
+        import contextvars
+        import re
+        from shared import board, prompt_text
+        former = re.compile(r"\b(Orchestrator|Strategist|Researcher|Teacher|Cartographer|Connector|Extractor|Adversarial Reviewer)s?\b")
+        keys = [(f"{folder}/{path.stem}", path) for folder in ("shared", "roles") for path in (prompt_text.ROOT / folder).glob("*.md")]
+        tight = {key: prompt_text.load(key, **dict.fromkeys(prompt_text.FIELD.findall(path.read_text("utf8")), "a Teacher")) for key, path in keys}
+
+        def hybrid():
+            prompt_text.organ_names.set(True)
+            return {key: prompt_text.load(key, **dict.fromkeys(prompt_text.FIELD.findall(path.read_text("utf8")), "inserted")) for key, path in keys}
+        for key, text in contextvars.copy_context().run(hybrid).items():
+            self.assertIsNone(former.search(text), key)
+            self.assertNotRegex(text, r"\ba (Attention|Opening|Explorer|Immune)")
+        self.assertIn("the Orchestrator (@orchestrator)", tight["shared/messages"])
+        self.assertEqual(prompt_text._named_after_organs("A Strategist asks a Researcher, @teacher and the Family Orchestrator (@orchestrator)."),
+                         "An Opening Reader asks an Explorer, @teacher and the Family Attention Allocator (@allocator).")
+        self.assertEqual(board.public_handle("strategist"), "orchestrator")
+        for path in (prompt_text.ROOT / "hybrid").glob("*.md"):
+            self.assertIsNone(former.search(path.read_text("utf8")), path.name)
+        self.assertEqual(board.resolve_handles(["@allocator", "@explorer_j3", "@explorer", "@field_synthesizer", "@immune_system"]),
+                         ["strategist", "researcher_j3", "researcher", "synthesizer", "immune"])

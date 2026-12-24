@@ -47,7 +47,7 @@ WORKING = (
 )
 NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SENDS = {
-    "thread", "start", "propose", "volunteer", "ask", "invite", "post", "reply",
+    "thread", "start", "propose", "assume", "volunteer", "ask", "invite", "post", "reply",
     "ack", "note", "finding", "observe", "checkpoint", "python", "sql", "paper", "milestone",
 }
 RECORDS = {"finding", "checkpoint", "observe", "start"}
@@ -149,6 +149,8 @@ def equip(runner):
 async def check(out, cfg, row, params, verb, data, *, ask_fn=None):
     """A slow request. A Hybrid turn uses the institution's checks, a pipeline stage its private ones."""
     tracker = params.get("tracker")
+    if verb == "verify" and (row.get("data") or {}).get("track"):
+        data = {"track": row["data"]["track"], **data}
     if verb == "literature" or (not row.get("guided") and not (verb == "verify" and data.get("draft"))):
         loop_mod = sys.modules.get("hybrid.loop")
         if loop_mod is not None and hasattr(loop_mod, "private"):
@@ -248,9 +250,9 @@ async def answer(out, cfg, row, params, text, name, slow, *, ask_fn=None):
 
     verb, data = cmd.parse(text)
     if row.get("role") == "strategist" and verb == "verify" and not row.get("guided"):
-        raise ValueError("Researchers verify individual lemmas. Use submit for a complete proof or start investigation.")
+        raise ValueError("Explorers verify individual lemmas. Use submit for a complete proof or start investigation.")
     if row.get("role") == "immune" and verb == "verify" and not data.get("against"):
-        raise ValueError("Self-tolerance: only Blind Referees certify lemmas. Use verify L5 --against L9 for two verified results that conflict.")
+        raise ValueError("Self-tolerance: only Blind Referees certify lemmas. Use verify L5 --against L9 for two verified results that conflict, or antibody challenge L7 for a counterexample to an assumed statement.")
     if row.get("role") == "methodologist" and verb not in cmd.READS | {"reply", "ack", "post", "listen", "unlisten"}:
         raise ValueError("The Methodologist advises colleagues. Use a reply or post.")
     if row.get("watch") == "methodologist" and verb not in cmd.READS | {"listen", "unlisten"}:
@@ -341,7 +343,8 @@ async def call(out, cfg, row, params, runner, since=None, *, ask_fn=None):
             if context != previous:
                 sp.write(
                     path / "inbox.json",
-                    json.loads(family_chair.without_meters(json.dumps(context, ensure_ascii=False, default=str))),
+                    json.loads(family_chair.without_meters(json.dumps(
+                        {**context, **{k: [cmd.signed(m) for m in inbox[k]] for k in ("mail", "new")}}, ensure_ascii=False, default=str))),
                 )
                 for m in inbox["mail"] + inbox["new"]:
                     if m.get("id") and row["target"] in m.get("to", []):

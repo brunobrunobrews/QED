@@ -21,15 +21,6 @@ from modes.tight import strategies
 from utils import parse_token_usage, read_file
 
 
-def fmt_tokens(n: int | float) -> str:
-    n = int(n or 0)
-    if n >= 1_000_000:
-        return f"{n / 1_000_000:.2f}M"
-    if n >= 1_000:
-        return f"{n / 1_000:.1f}k" if n < 100_000 else f"{n // 1_000}k"
-    return str(n)
-
-
 def fmt_duration(seconds: float | None) -> str:
     s = int(max(0, seconds or 0))
     if s < 60:

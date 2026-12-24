@@ -31,7 +31,7 @@ class AgentMapTest(unittest.TestCase):
         self.assertIn("decomposer", st2)
         self.assertEqual(st2["decomposer"]["attempts"], [2])
         self.assertEqual([a["handle"] for a in m["routes"]["ST1"]], ["strategy_judge"])
-        self.assertEqual({a["handle"] for a in m["family"]}, {"strategist_1", "teacher"})
+        self.assertEqual({a["handle"] for a in m["family"]}, {"strategist_1", "synthesizer"})
 
     def test_proposers_plan_their_routes(self):
         plan = {"strategies": [{"id": "ST1", "proposed_by": "Strategist 2 and Strategist 3"}]}

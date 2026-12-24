@@ -166,7 +166,7 @@ def validate_turn_output(raw_text: str, plain: str, blocks: list, row: dict) -> 
 
 
 # Commands that only file something. Their refusal is told next time, so it never holds back a finished report.
-FILING = commands.RECORD | {"track", "disposition", "antibody", "connect", "thread", "invite", "post", "listen", "unlisten"}
+FILING = commands.RECORD | {"assume", "track", "disposition", "antibody", "connect", "thread", "invite", "post", "listen", "unlisten"}
 
 
 def refusal_needs_reply(row, curator, plain, block) -> bool:
@@ -179,7 +179,7 @@ def refusal_needs_reply(row, curator, plain, block) -> bool:
 
 
 def retry_or_pause(out, cfg, row) -> None:
-    """A failed Orchestrator turn gets a fresh one. Pause the project only when several fail in a row."""
+    """A failed Attention Allocator turn gets a fresh one. Pause the project only when several fail in a row."""
     if row["role"] != "strategist":
         return
     limit = circuit_breaker_limit(cfg) or DEFAULT_CIRCUIT_BREAKER_FAILURES
@@ -224,7 +224,7 @@ def record_circuit_outcome(out, cfg, row) -> dict:
     if tripped:
         msg = (
             f"Circuit breaker tripped for {seat} after {entry['failures']} consecutive failures. "
-            f"Autonomous offers to this seat are paused until resolved. Last error: {entry['last_error']}"
+            f"This seat gets no new offers for a while, then another try. Last error: {entry['last_error']}"
         )
         board.post(
             out,
@@ -469,7 +469,7 @@ async def turn(out, cfg, tracker, row):
                 row["target"],
                 plain,
                 source,
-                execution=row["id"], track=data.get("track"),
+                execution=row["id"], track=data.get("track"), from_lead=bool(data.get("sample")),
                 research=row["role"] != "methodologist",
                 derived=row["role"] == "methodologist",
             )
@@ -979,6 +979,7 @@ def accepted_before_upgrade(out, folder, n, row):
 
 
 async def run(out, cfg, tracker, prompts, opts, survey, pipeline):
+    prompt_text.organ_names.set(True)
     family_chair.authority(out)
     folder = db.folder(out)
     folder.mkdir(parents=True, exist_ok=True)

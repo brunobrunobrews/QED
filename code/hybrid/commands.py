@@ -22,6 +22,7 @@ from hybrid import events as network_events
 from shared import prompt_text
 from shared import roles
 from shared import settings
+from store import assumptions
 from store import immune as immune_store
 from store import jobs as db
 from store import petri as petri_store
@@ -34,13 +35,13 @@ FIELDS = re.compile(
     r"^(question|open_question|statement|proof|check|code|context|focus|resume|why|success|stop_if|conditions|"
     r"evidence|next|artifacts|obstruction|resume_when|claim|agenda|topic|sketch|facts|signal|"
     r"established|test|failure|specialty|title|target|leverage|bridge|kill|plan|track|"
-    r"epitope|severity|witness|keywords|assay|attempted|reopen_if|source):[ \t]*",
+    r"epitope|severity|witness|keywords|assay|attempted|reopen_if|needs|moved|source):[ \t]*",
     re.M,
 )
 FLAGS = {
     "public", "unless-peer", "literal", "now", "repeat", "wake", "exploratory",
     "all-active-succeed", "decision", "wait", "independent", "progress", "wait-only", "all", "any",
-    "mature", "missing-step", "new-step", "recruit", "history",
+    "mature", "missing-step", "new-step", "recruit", "history", "theorem",
 }
 OPTIONS = {
     "confidence", "objective", "replaces", "panel", "n", "seat", "depends", "refs",
@@ -51,6 +52,7 @@ READS = network.QUERIES | {
     "state_of_proof", "questions", "tracks", "antibodies", "petri", "mail", "context", "help", "who", "knowledge", "graph", "projects", "history", "board", "status",
 }
 PRIVATE = db.PRIVATE
+NEW_REPORTS = 12  # In full, so that a backlog cannot fill the Synthesizer's turn. Older ones are named.
 SUBMITTERS = {"strategist", "researcher", "key_prover", "detail_prover", "single_prover", "decomposer"}
 RECORD = {"finding", "note", "checkpoint", "observe"}
 PUBLIC = {"post", "ask", "invite", "reply", "escalate", "cannot-follow", "cancel", "wait", "thread"}
@@ -61,7 +63,7 @@ VERBS = (
     | RECORD
     | PUBLIC
     | db.CONTROL
-    | {"connect", "start", "propose", "track", "antibody", "paper", "volunteer", "park", "resume", "python", "sql", "pipeline", "prove", "milestone", "anomaly-stop"}
+    | {"connect", "start", "propose", "assume", "state", "track", "antibody", "paper", "volunteer", "park", "resume", "python", "sql", "pipeline", "prove", "milestone", "anomaly-stop"}
 )
 
 
@@ -93,12 +95,50 @@ def split_message(head, body):
     return head, body
 
 
+_PLAN = re.compile(r"(track[ \t]+plan[ \t]+T\d+)\b:?((?:[ \t]+--new-step)?)[ \t]+(?!--)(\S.*?)((?:[ \t]+--new-step)?)[ \t]*", re.I)
+_CONTRACT = re.compile(r"^(?:target|bridge|leverage|kill):", re.M)
+
+
+def plan_below(head, body):
+    """A plan written beside its command is the same plan as one written below it."""
+    m = _PLAN.fullmatch(head)
+    if not m or re.search(r"^plan:", body, re.M):
+        return head, body
+    plan = m[3]
+    if _CONTRACT.search(body) and not FIELDS.match(plan):
+        plan = "plan: " + plan
+    return m[1] + (m[2] or m[4]), plan + ("\n" + body if body.strip() else "")
+
+
+def split_cases(body):
+    """The cases of a whole proof. Each has a statement or a Bank ID, and optionally uses: and proof:."""
+    first, *parts = re.split(r"^case:[ \t]*", body, flags=re.M)
+    cases = []
+    for part in parts:
+        statement, _, proof = re.sub(r"^proof:[ \t]*", "\0", part, count=1, flags=re.M).partition("\0")
+        uses = re.search(r"^uses:[ \t]*(.*)$", statement, re.M)
+        cases.append(dict(statement=re.sub(r"^uses:.*$", "", statement, flags=re.M).strip(), proof=proof.strip(),
+                          depends=",".join(re.findall(r"\bL[1-9]\d*\b", uses[1])) if uses else ""))
+    return first, cases
+
+
 def parse(text):
     head, _, body = text.strip().partition("\n")
+    if m := re.fullmatch(r"state\b:?[ \t]*(.*)", head, re.I):
+        head, body = "state", (m[1] + "\n" + body).strip() if body.strip() else ""
+    elif m := re.fullmatch(r"challenge\s+@?(L\d+)\b:?\s*(.*)", head, re.I):
+        head, body = "antibody challenge " + m[1], (m[2] + "\n" + body).strip()
+    if m := re.fullmatch(r"track\s+(T\d+)\s+(plan|bridge|target|verdict|close)\b(:?)\s*(.*)", head, re.I):
+        # The track named first. "target:" and "bridge:" say that what follows is the new text.
+        named = m[3] and m[2].lower() in ("target", "bridge")
+        head = f"track {m[2]} {m[1]}" + ("" if named else " " + m[4])
+        body = f"{m[2].lower()}: {m[4]}\n{body}" if named else body
+    head, body = reason_below(*plan_below(head, body))
     head, body = split_start(*split_message(head, body))
     words = shlex.split(head, comments=False)
     if not words or words[0] not in VERBS:
-        raise ValueError("Unknown command. Use help.")
+        raise ValueError(f"{words[0]!r} is not a command; help lists them. A plain reply such as PASS or A RESOLVED belongs "
+                         "outside the qed block." if words else "This command is empty. Use help.")
     verb = words.pop(0)
     opts, args = {}, []
     while words:
@@ -119,21 +159,46 @@ def parse(text):
         else:
             raise ValueError("Unknown option or missing value: " + token)
     fields = {}
-    if verb not in ("python", "sql", "note", "post", "reply", "ask", "invite", "observe", "milestone"):
+    if verb == "verify" and opts.get("theorem"):
+        rest, cases = split_cases(body)
+        if cases:
+            body, opts["cases"] = rest, cases
+    if verb not in ("python", "sql", "state", "note", "post", "reply", "ask", "invite", "observe", "milestone"):
         markers = list(FIELDS.finditer(body))
         for i, m in enumerate(markers):
             if m[1] in fields or m[1] in opts:
-                raise ValueError("Repeated field " + m[1])
+                raise ValueError(f"{m[1]}: appears twice. Put everything for it under one {m[1]}:.")
             fields[m[1]] = body[m.end() : markers[i + 1].start() if i + 1 < len(markers) else None].strip()
     return verb, dict(args=args, body=body.strip(), **fields, **opts)
 
 
 _DECISION = re.compile(
-    r"^(?=track[ \t]+(?:plan|assign|bridge|target|verdict)[ \t]+\S|antibody[ \t]+(?:present|opsonize|remember|pass)\b"
+    r"^(?=track[ \t]+open\b|track[ \t]+(?:plan|assign|bridge|target|verdict|close)[ \t]+\S|antibody[ \t]+(?:present|opsonize|remember|pass|challenge)\b|state[ \t]*:?[ \t]*$"
     r"|disposition[ \t]+\S+[ \t]+(?:open|resolved|superseded|duplicate|blocked|reopened)\b"
     r"|verify[ \t]+L\d+[ \t]+--against\b)",
     re.M,
 )
+
+
+_JUDGED = re.compile(
+    r"(track[ \t]+(?:close[ \t]+T\d+[:,]?[ \t]+duplicate(?:[ \t]+of)?[ \t]+T\d+"
+    r"|(?:bridge|target|verdict)[ \t]+T\d+(?:[:,]?[ \t]+(?:untested|plausible|verified|refuted|promote|refine|pivot|retire))?))"
+    r"\b[:,.]?(?=\s|$)(.*)", re.I)
+
+
+def reason_below(head, body):
+    """A reason written beside a track decision is the same reason as one written below it."""
+    m = _JUDGED.fullmatch(head)
+    if not m or m[2].strip().startswith("--"):
+        return head, body
+    command = re.sub(r"[:,]|(?<=duplicate)[ \t]+of\b", "", m[1], flags=re.I)
+    beside = m[2].strip()
+    cited = re.match(r"(?:[\s,\[]*[LMQ]\d+\b\]?)*", beside, re.I)[0]
+    rest = beside[len(cited):]
+    # Unbracketed references may open the sentence: "retire M89 and L27 show..."
+    said = rest.lstrip(" \t:;,.\u2014\u2013-") if not cited or cited.startswith("[") or rest[:1] in ":;." else beside
+    head = " ".join([command, *re.findall(r"[LMQ]\d+", cited, re.I)])
+    return head, "\n".join(x for x in (said if rest.strip() else "", body) if x.strip())
 
 
 def separate(block):
@@ -158,7 +223,7 @@ _CITED = re.compile(r"(?:[\s,`\u2013-]|and\b|[LMQT]\d+\b|[0-9a-f]{24}\b)*", re.I
 
 def curation(plain, blocks):
     """The Synthesizer's queue decisions count wherever it writes them, several to a block or outside one."""
-    fenced = re.compile(r"^```\w*[ \t]*\n((?:track[ \t]+(?:plan|assign|bridge|target)|verify[ \t]+L\d+[ \t]+--against)\b.*?)\n```[ \t]*$", re.M | re.S)
+    fenced = re.compile(r"^```\w*[ \t]*\n((?:track[ \t]+(?:open|plan|assign|bridge|target|close)|verify[ \t]+L\d+[ \t]+--against)\b.*?)\n```[ \t]*$", re.M | re.S)
     found = [part for m in fenced.finditer(plain) for part in separate(m[1].strip())]
     plain = fenced.sub("", plain)
 
@@ -192,7 +257,7 @@ def guide(verb):
         return prompt_text.load("hybrid/network#operations")
     if verb in ("mail", "context"):
         return prompt_text.load("hybrid/help#lookups")
-    if verb == "orchestrator":
+    if verb in ("allocator", "orchestrator"):
         return prompt_text.load("hybrid/orchestrator")
     topic = {
         "verify": "verify",
@@ -205,6 +270,7 @@ def guide(verb):
         "start": "start",
         "milestone": "records",
         "propose": "records",
+        "assume": "assume",
     }
     section = topic.get(verb, "consult" if verb in PRIVATE else "records" if verb in RECORD else "board")
     return prompt_text.load("hybrid/help#" + section) if verb else prompt_text.load("hybrid/handbook")
@@ -307,10 +373,10 @@ def lookup(out, cfg, actor, verb, args):
         for m in posts:
             if m["reply_to"] in ids:
                 ids.add(m["id"])
-        return [m for m in posts if m["id"] in ids]
+        return [signed(m) for m in posts if m["id"] in ids]
     if args[:1] == ["search"]:
-        return [m for m in posts if " ".join(args[1:]).casefold() in m["text"].casefold()]
-    return posts[-40:]
+        return [signed(m) for m in posts if " ".join(args[1:]).casefold() in m["text"].casefold()]
+    return [signed(m) for m in posts[-40:]]
 
 
 # Compact turns and retries find these markers; edit the prompt files freely, not these.
@@ -327,9 +393,9 @@ UNUSED_REPORTS = 6
 
 
 def unused_reports(out, state_brief):
-    """Researchers' reports that the last synthesis could have used and nothing has cited, newest last."""
+    """Explorers' reports that the last synthesis could have used and nothing has cited, newest last."""
     from shared import lemma_bank, provider_sessions
-    read = float(db.read(out, "account").get("created") or 0)
+    read = question_queue.last_read(db.read(out, "account"))
     messages = board.read_all(out)
     texts = [state_brief or "", json.dumps(lemma_bank.load(out), default=str)]
     texts += [str(t.get("plan") or "") for t in track_store.all_tracks(out)]
@@ -401,6 +467,21 @@ def settings_view(out, cfg):
             if r["state"] not in db.FINAL
         ],
     )
+
+
+def sender(handle):
+    """Who wrote this. An agent's message must never read as the human director's word."""
+    if handle == "human":
+        return "the human director"
+    if handle in ("orchestrator", "harness"):
+        return "the Harness, an automatic notice"
+    return f"@{board.public_handle(handle)}, a fellow agent and not the human director"
+
+
+def signed(m):
+    """A message as agents read it: who sent it in words, and the addresses they can use."""
+    return dict(m, **({"from": sender(m["from"])} if m.get("from") else {}),
+                **({"to": [board.public_handle(h) for h in m["to"]]} if m.get("to") else {}))
 
 
 def mailbox(out, row, args=(), since=None):
@@ -557,10 +638,12 @@ def prompt(out, cfg, row):
     elif state_brief and role not in ("synthesizer", "teacher"):
         material["state_of_proof"] = state_brief
         question_queue.record_state_read(out, row["target"])
-    if not row.get("watch") and role != "strategist" and not row.get("conversation"):
+    if (not row.get("watch") or role in track_store.CURATORS) and role != "strategist" and not row.get("conversation"):
         before = [r for r in db.rows(out) if r.get("target") == row["target"] and r["id"] != row["id"] and r.get("conversation")]
-        if before and (missed := refusals(max(before, key=lambda r: r["created"])["conversation"][-1])):
+        if before and (missed := refusals(max(before, key=lambda r: r.get("started") or r["created"])["conversation"][-1])):
             material["refused_last_time"] = missed
+    if not independent_start and (needed := assumptions.digest(out)):
+        material["assumed_not_proved"] = needed
     if inbox["mail"]:
         material["mail"] = dict(latest=inbox["mail"][-1]["id"], count=len(inbox["mail"]) + inbox["earlier"])
     human = next(
@@ -599,30 +682,52 @@ def prompt(out, cfg, row):
         reference.append(prompt_text.load("hybrid/opening#alternative"))
     if data.get("sample"):
         reference.append(prompt_text.load("hybrid/opening#initiative"))
+    if is_worker and not row.get("watch") and not independent_start:
+        near = {data.get("track")} | {q.get("track") for q in data.get("sample") or ()}
+        if stuck := {tid: found for tid, found in immune_store.matched_patterns(out).items() if tid in near}:
+            inputs["failure_patterns"] = stuck
+            reference.append(prompt_text.load("hybrid/opening#failure-pattern"))
     if row.get("kind") == "investigation":
-        steps = {q["track"] for q in data.get("sample") or () if q.get("standing") and q.get("track") and not q.get("mutate")}
+        steps = {q["track"] for q in data.get("sample") or () if q.get("standing") and q.get("track") and not q.get("mutate") and not q.get("apart")}
         steps |= {data["track"]} if data.get("missing-step") else set()
-        steps = [t for t in (track_store.get(out, tid) for tid in sorted(steps)) if t]
+        mutates = {q["track"] for q in data.get("sample") or () if q.get("mutate") and q.get("track")}
+        taken_up = steps
+        steps = [t for t in (track_store.get(out, tid) for tid in sorted(steps | mutates)) if t]
         if steps and not independent_start:
             jobs_now = db.rows(out)
+            all_tracks = track_store.all_tracks(out)
             inputs["missing_step"] = [dict(track=t["id"], target=t["target"], plan=t.get("plan") or "",
+                                           **({"fuller_plan": kept} if (kept := track_store.fuller_plan(t, all_tracks)) else {}),
                                            reports=track_store.step_state(t, jobs_now)["reports"]) for t in steps]
-            reference.append(prompt_text.load("hybrid/opening#missing-step"))
-        mutates = [q["track"] for q in data.get("sample") or () if q.get("mutate") and q.get("track")]
+            if taken_up:
+                reference.append(prompt_text.load("hybrid/opening#missing-step"))
         if mutates and not independent_start:
+            if tried := [a for t in steps if t["id"] in mutates for a in track_store.approaches_tried(t, db.rows(out))]:
+                inputs["approaches_tried"] = tried
             reference.append(prompt_text.load("hybrid/opening#mutate-guide"))
+        if any(q.get("apart") for q in data.get("sample") or ()) and not independent_start:
+            reference.append(prompt_text.load("hybrid/opening#assumed"))
+        if any(q.get("whole") for q in data.get("sample") or ()) and not independent_start:
+            from shared import lemma_bank
+            inputs["verified"] = {c["id"]: c["statement"] for c in lemma_bank.load(out) if c["status"] == "verified"}
+            if so_far := assumptions.drafts_markdown(out):
+                inputs["whole_proof_so_far"] = so_far
+        if data.get("founding") and not independent_start:
+            reference.append(prompt_text.load("hybrid/opening#founding", track=data["track"]))
         petri_digest = petri_store.digest(out)
         if petri_digest and not independent_start:
             inputs["petri_specimens"] = petri_digest
-        if data.get("returning"):
+        if data.get("returning") and not data.get("founding"):
             reference.append(prompt_text.load("hybrid/opening#returning", report=data["returning"]))
-        if any(q.get("active_neighbors") for q in data.get("sample") or ()):
+        if data.get("daughter") and not independent_start:
+            reference.append(prompt_text.load("hybrid/opening#daughter", parent=data["daughter"]))
+        elif any(q.get("active_neighbors") for q in data.get("sample") or ()):
             reference.append(prompt_text.load("hybrid/opening#beside"))
     if row.get("kind") == "investigation" and mode == "hybrid" and role != "immune" and not data.get("track") and not data.get("opening_peer") and not knowledge.independent(out):
         seeking = any(q.get("theorem") for q in data.get("sample") or ())
         if seeking:
             reference.append(prompt_text.load("hybrid/opening#route"))
-        elif not any(q.get("connection") for q in data.get("sample",[])):
+        elif not any(q.get("connection") or q.get("whole") or q.get("assumed") for q in data.get("sample",[])):
             reference.append(prompt_text.load("hybrid/opening#unattached"))
     if any(q.get("connection") for q in data.get("sample",[])):
         reference.append(prompt_text.load("hybrid/opening#revisit"))
@@ -656,6 +761,8 @@ def prompt(out, cfg, row):
         track_views = track_store.views(out, cfg=cfg)
         if track_views:
             material["tracks"] = track_views
+            from hybrid import initiative
+            material["attention"] = initiative.attention(out, db.rows(out))
         ab_digest = immune_store.digest(out)
         if ab_digest:
             material["memory_antibodies"] = ab_digest
@@ -682,11 +789,18 @@ def prompt(out, cfg, row):
                         for t in e.get("targets") or () if t.get("circling")}
             if circling:
                 work = {j["id"]: j for j in db.rows(out)}
-                material["circling"] = [dict(track=tid, attempts=c["attempts"],
+                def before(tid, since):
+                    """What the step was called when Immune last looked, if someone has reworded it since."""
+                    was = next((h["previous"] for h in (track_store.get(out, tid) or {}).get("history") or ()
+                                if h.get("previous") and h["ts"] > since), None)
+                    return {"before": {k: was[k] for k in ("target", "plan") if was.get(k)}} if was else {}
+                material["circling"] = [dict(track=tid, attempts=c["attempts"], **before(tid, c["since"]),
                                              reports=[dict(report=work[i].get("report_ref", ""), author=work[i]["target"],
                                                            text=str(work[i].get("result"))[:4000]) for i in c["work"] if i in work])
                                         for tid, c in circling.items()]
                 material["unused_reports"] = unused_reports(out, state_brief)
+            if matched := immune_store.matched_patterns(out):
+                material["failure_patterns"] = matched
             material["tracks"] = track_store.views(out, cfg=cfg)
         else:
             section = "synthesizer" if watch_kind in ("synthesizer", "teacher", "connector", "cartographer", "extractor") else watch_kind
@@ -694,9 +808,6 @@ def prompt(out, cfg, row):
                 reference.append(prompt_text.load("hybrid/watch#" + section))
             except (KeyError, ValueError):
                 reference.append(prompt_text.load("hybrid/watch#synthesizer"))
-        if watch_kind in ("synthesizer", "teacher", "connector", "cartographer"):
-            from hybrid import initiative
-            material.update(initiative.recommendation_context(out, cfg, "synthesizer"))
         if watch_kind == "methodologist":
             method_watch.compact_review(out, cfg, row, material)
             reference.append(prompt_text.load("hybrid/network#compact"))
@@ -707,47 +818,52 @@ def prompt(out, cfg, row):
             ]
             reference.append(prompt_text.load("hybrid/watch#follow-up"))
         if watch_kind in ("synthesizer", "teacher"):
-            earlier = [r for r in db.rows(out) if r.get("watch") == watch_kind and r["id"] != row["id"] and r.get("conversation")]
-            if earlier:
-                last = max(earlier, key=lambda r: r["created"])["conversation"][-1]
-                material["refused_last_time"] = refusals(last)
             if untested := track_store.untested_bridges(out):
                 material["untested_bridges"] = untested
-            absorbed = db.read(out, "account")
-            last_read = max(float(absorbed.get("created") or 0), float(absorbed.get("reviewed") or 0))
-            attempts = [dict(report=j["report_ref"], tracks=sorted(track_store.step_tracks(j)), text=str(j.get("result"))[:4000])
-                        for j in db.rows(out) if j.get("report_ref") and float(j.get("finished") or 0) > last_read and track_store.step_tracks(j)]
-            if attempts:
-                material["step_attempts"] = attempts[-6:]
-            base = out if knowledge.independent(out) else db.root(out)
-            material["previous_state"] = state_brief or db.read(base, "account")
-            from shared import lemma_bank
-            # Curators can reconcile a Board result even when its Bank ID never appeared in the prose.
-            current = lemma_bank.load(base)
-            cited = set(re.findall(r"\bL[1-9]\d*\b", question_queue._strip_tracks_block(state_brief)))
-            account = db.read(base, "account")
-            seen = {lid: status for status in ("verified", "refuted")
-                    for lid in account.get(status + "_snapshot", ())}
-            recent = {c["id"] for c in current[-6:]}
-            material["bank_reconciliation"] = [
-                {k: c[k] for k in ("id","statement","status","depends") if c.get(k)}
-                for c in current if (c["id"] in cited or
-                    seen.get(c["id"], "pending") != (c["status"] if c["status"] in ("verified","refuted") else "pending") or
-                    c["id"] in recent)
-            ]
-            track_views = track_store.views(out, cfg=cfg)
-            if track_views:
-                material["tracks"] = track_views
-            ab_digest = immune_store.digest(out)
-            if ab_digest:
-                material["memory_antibodies"] = ab_digest
+            last_read = question_queue.last_read(db.read(out, "account"))
+            # Everything finished since it last read, not only what was labelled as an attempt on a missing step.
+            finished = sorted((j for j in db.rows(out) if j.get("report_ref") and not j.get("watch") and not j.get("declined")
+                               and float(j.get("finished") or 0) > last_read), key=lambda j: j["finished"])
+            material["new_reports"] = [dict(report=j["report_ref"], by=j["target"], text=str(j.get("result"))[:4000],
+                                            **({"attempt_on_step_of": tried} if (tried := sorted(track_store.step_tracks(j))) else {}))
+                                       for j in finished[-NEW_REPORTS:]]
+            material["earlier_new_reports"] = [j["report_ref"] for j in finished[:-NEW_REPORTS]]
+    if role in ("synthesizer", "teacher"):
+        # It has no tools, so it needs the field in front of it whenever it works, also when a colleague asks something.
+        from hybrid import initiative
+        from shared import lemma_bank
+        material.update(initiative.recommendation_context(out, cfg, "synthesizer"))
+        if matched := immune_store.matched_patterns(out):
+            material["failure_patterns"] = matched
+        base = out if knowledge.independent(out) else db.root(out)
+        account = db.read(base, "account")
+        material["previous_state"] = state_brief or account
+        material["notes_since_account"] = [n for n in question_queue.notes(out, account) if n != account.get("latest")]
+        if account.get("summary") and question_queue.last_read(account) <= account["summary_at"]:
+            material["left_out"] = account.get("left_out")  # Shown once, right after the rewrite.
+        # Curators can reconcile a Board result even when its Bank ID never appeared in the prose.
+        current = lemma_bank.load(base)
+        cited = set(re.findall(r"\bL[1-9]\d*\b", question_queue._strip_tracks_block(state_brief) + "\n" + question))
+        seen = {lid: status for status in ("verified", "refuted")
+                for lid in account.get(status + "_snapshot", ())}
+        recent = {c["id"] for c in current[-6:]}
+        material["bank_reconciliation"] = [
+            {k: c[k] for k in ("id","statement","status","depends") if c.get(k)}
+            for c in current if (c["id"] in cited or
+                seen.get(c["id"], "pending") != (c["status"] if c["status"] in ("verified","refuted") else "pending") or
+                c["id"] in recent)
+        ]
+        material["tracks"] = track_store.views(out, cfg=cfg)
+        material["memory_antibodies"] = immune_store.digest(out)
     if role in ("strategist", "methodologist"):
         reference.append(prompt_text.load("hybrid/watch#anomaly"))
     if role == "methodologist" and not row.get("watch"):
         material["review_history"] = method_watch.review_context(out, cfg, db.current_jobs(out, cfg), viewer=row["target"])
     asker = None
     if data.get("message_from") and data.get("message"):
-        asker = f"@{board.public_handle(data['message_from'])} asks (M{data['message']})"
+        asker = f"From {sender(data['message_from'])} (M{data['message']})"
+    elif row.get("kind") == "investigation" and row.get("actor") not in (None, "", "harness", "orchestrator", row.get("target")):
+        asker = f"From {sender(row['actor'])}"
     return assemble(
         role_key(role),
         question if question != theorem else "",
@@ -766,7 +882,7 @@ def previous_sitting(out, row):
 
 
 def changes(out, row, limit=12):
-    """One line per new result, question waiting on the Orchestrator and @human message since its last sitting."""
+    """One line per new result, question waiting on the Attention Allocator and @human message since its last sitting."""
     last = previous_sitting(out, row)
     posts = [m for m in board.read_all(out) if datetime.strptime(m["ts"], "%Y-%m-%d %H:%M:%S").timestamp() >= last and m["type"] != "event"]
     answered = {m.get("reply_to") for m in board.read_all(out) if m["from"] == "strategist"}
@@ -787,7 +903,7 @@ def changes(out, row, limit=12):
 
 
 def teacher_change(out, row):
-    """The Teacher's account only when it changed since the previous sitting or may be stale."""
+    """The Field Synthesizer's account only when it changed since the previous sitting or may be stale."""
     account = db.read(out if knowledge.independent(out) else db.root(out), "account")
     last = previous_sitting(out, row)
     if not account or (not account.get("stale") and account.get("created", 0) <= last):

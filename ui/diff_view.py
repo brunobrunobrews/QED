@@ -9,7 +9,6 @@ responses.
 from __future__ import annotations
 
 import difflib
-import html as html_lib
 import os
 import re
 
@@ -131,20 +130,3 @@ def section_diffs(old_md: str, new_md: str) -> list[dict]:
             results.append({"title": title, "step_id": step_id(title), "status": "removed",
                             "added": 0, "removed": len(lines), "lines": lines})
     return results
-
-
-def _render_hunk_html(lines: list[str]) -> str:
-    rows = []
-    for ln in lines:
-        esc = html_lib.escape(ln) or " "
-        if ln.startswith("@@"):
-            cls = "hunk"
-        elif ln.startswith("+"):
-            cls = "add"
-        elif ln.startswith("-"):
-            cls = "del"
-        else:
-            cls = "ctx"
-        rows.append(f'<div class="qed-dl {cls}">{esc}</div>')
-    return '<div class="qed-diff-code">' + "".join(rows) + "</div>"
-

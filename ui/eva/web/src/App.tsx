@@ -802,11 +802,11 @@ export default function App({session}: {session: HarnessSession}) {
                                 setLens('board');
                                 setChannel('strategist');
                                 setTarget('strategist');
-                                composerRef.current?.focusWith('@orchestrator ');
+                                composerRef.current?.focusWith(`@${publicHandle('strategist')} `);
                               }}
-                              title="Queue a request for @orchestrator when you continue"
+                              title={`Queue a request for @${publicHandle('strategist')} when you continue`}
                             >
-                              Prompt @orchestrator
+                              Prompt @{publicHandle('strategist')}
                             </button>
                             <button
                               type="button"

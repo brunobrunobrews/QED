@@ -51,9 +51,14 @@ def record(out, row, verb, d, source):
                 mode = db.read(out, "sitting").get("mode", "hybrid")
                 jobs = {str(j["number"]): j for j in db.rows(out) if j["kind"] == "investigation"
                         and j.get("number") and j.get("mode", "hybrid") == mode and j["state"] not in db.FINAL}
-                numbers = list(jobs) if target == "current" else list(dict.fromkeys(a.lstrip("#") for a in args[1:]))
-                if not numbers or any(n not in jobs for n in numbers):
-                    raise ValueError("Choose current or unfinished investigation numbers from status.")
+                asked = list(dict.fromkeys(a.strip("#,") for a in args[1:]))
+                numbers = list(jobs) if "current" in asked else [n for n in asked if n in jobs]
+                if not numbers:
+                    raise ValueError("None of these is an investigation that is still running. " + (
+                        "Running now: " + ", ".join("#" + n for n in jobs) + "." if jobs else "Nothing is running now, so there is nothing to wait for."))
+                # What has already ended needs no wait. It must not stop the rest from being followed.
+                if skipped := [n for n in asked if n != "current" and n not in jobs]:
+                    entry["skipped"] = "Not running, so not followed: " + ", ".join("#" + n for n in skipped)
                 entry.update(jobs=[jobs[n]["id"] for n in numbers], mode=mode,
                              unless_peer=bool(d.get("unless-peer")))
                 target = " ".join("#" + n for n in numbers)
@@ -150,12 +155,13 @@ def connect(out, row, d):
         raise ValueError("Use connect PAIR with why: and test: during synthesis.")
     item = next((x for x in row.get("comparisons", []) if x["id"] == d["args"][0]), None)
     if not item:
-        raise ValueError("Unknown comparison.")
+        raise ValueError("That pair is not in this packet. It holds: " + (", ".join(x["id"] for x in row.get("comparisons", [])) or "none") + ".")
     key = item["id"]
     if not db.read(out,"connections/"+key):
         pair = discovery.resolve(out, records(out), item)
         if not pair:
-            raise ValueError("The source or subscription changed.")
+            raise ValueError("This pair is out of date: the finding or the interest changed after your packet was made. "
+                             "Leave it. If they still match, the new pair comes in a later packet.")
         sub, src = pair
         if sub.get("implicit"):
             discovery.save(out, sub, src, d["why"], d["test"], row["id"])

@@ -159,6 +159,7 @@ def graph(out) -> dict:
             status=r["status"],
             revision=evidence.revision(r),
             depends=r.get("depends") or [],
+            **({"given": r["given"]} if r.get("given") else {}),
             **({"check_witness": w} if (w := _extract_check_witness(r)) else {}),
         )
         for r in bank.load(str(out))
@@ -222,7 +223,7 @@ def topology(out, view=None) -> dict:
     all_jobs = db.rows(out)
     circuits_raw = db.read(out, "circuit") or {}
     circuits = {
-        seat: entry
+        seat: dict(entry, open=db.circuit_open(out, seat))
         for seat, entry in circuits_raw.items()
         if isinstance(entry, dict) and (entry.get("open") or int(entry.get("failures") or 0) > 0)
     }
@@ -426,6 +427,9 @@ def query(out, verb, args, exploratory=False, active=False) -> dict:
     return dict(
         links=relevant,
         conditional=sorted((support - grounded) & focus),
+        # What was checked under an assumption, once this scenario supplies all of it.
+        follows=[dict(id=i, given=c["given"], text=c["text"]) for i, c in claims.items()
+                 if verb == "what-if" and c["status"] == "verified" and c.get("given") and set(c["given"]) <= support],
         revision=view["revision"],
         scenario=verb,
         exploratory=exploratory,

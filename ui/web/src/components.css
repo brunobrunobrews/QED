@@ -328,6 +328,13 @@
 .leg-ring { width: 0.5rem; height: 0.5rem; border-radius: 50%; border: 1.8px solid var(--text-muted); display: inline-block; }
 .leg-ring.ok { border-color: var(--ok); }
 .leg-ring.bad { border-color: var(--bad); }
+.leg-dash { width: 0.95rem; border-top: 1.5px dashed var(--text-muted); display: inline-block; }
+.leg-dash.warn { border-color: var(--warn); }
+.still-missing { flex: none; display: flex; flex-direction: column; gap: 0.3rem; padding: 0.7rem 0.9rem; border-top: 1px solid var(--border-subtle); font-size: 0.82rem; }
+.still-missing button { display: flex; gap: 0.6rem; padding: 0.15rem 0; text-align: left; background: none; border: 0; color: var(--text); }
+.still-missing button:hover { color: var(--accent-text); }
+.still-missing button .mono { flex: none; min-width: 2.6rem; color: var(--warn); }
+.still-missing p { margin: 0.15rem 0 0; font-size: 0.74rem; color: var(--text-muted); }
 .leg-sq { width: 0.46rem; height: 0.46rem; border-radius: 2px; background: var(--text-muted); display: inline-block; }
 .empty-hint { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; text-align: center; padding: 1.5rem 2rem 2.2rem; }
 .empty-hint-card {

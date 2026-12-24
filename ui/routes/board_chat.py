@@ -372,6 +372,7 @@ async def _run_board_chat(out_dir: str, target: str, msg_id: int, question_text:
         from shared import model_runner as mr
         from shared import dialogue
         cfg = _s().projects.config(out_dir)
+        prompt_text.organ_names.set(settings.research_mode(cfg) == "hybrid")
         conversation = dialogue.command(question_text)
         if conversation:
             kind, payload = conversation

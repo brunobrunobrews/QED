@@ -27,7 +27,7 @@ All modes use the same dispatcher, Board, notebooks, family Knowledge Bank, call
 | Mode | Who leads | What happens after a failed check |
 | --- | --- | --- |
 | Tight | The saved pipeline runs survey, strategy selection, decomposition, proving and verification. | The Regulator decides which step needs repair. |
-| Hybrid | The Orchestrator coordinates open investigations and can call the pipeline. | The Orchestrator receives the saved check and chooses how to proceed. |
+| Hybrid | The Attention Allocator coordinates open investigations and can call the pipeline. | The Attention Allocator receives the saved check and chooses how to proceed. |
 | Loose | One Key Prover runs a continuing session with tools and optional consultations. | The independent referee gives feedback to the same lead for revision. |
 
 A switch while stopped preserves the research history. Unfinished work from another mode stays parked until you return. Older parallel Loose runs resume the main session or the first branch (b1). Other drafts stay on disk. Parallel strategy slots apply to Tight work. The family call limit applies to all modes.
@@ -49,7 +49,7 @@ A model or provider change, a different tool boundary, a manual rewind, a fork o
 
 [Map and migration guide](research-network.md) · [Network diagram](network-map.svg)
 
-In Overview, expand Research Map to explore the six lenses or preview a family upgrade.
+In Overview, expand Research Map to explore the six lenses or preview a family upgrade. In Hybrid the proof so far is drawn under the Proof Readiness Brief: as a tree, with the theorem on top and what implies it below. Each arrow into the theorem is a route of its own: a track's target, or a whole proof. Lines that meet in a point are needed together. A hollow point is not proved yet and its line is dashed; an amber arrow means that the bridge to the theorem is not verified. What each track still misses is a point in the tree and a line in the list under it, in the words of the track's plan. Lemmas that nothing uses are only counted. Click a point to read it.
 The Research and quota settings control independent openings and separate communication
 slots. Apply profile replaces saved model choices for every role and current panel seat.
 The optional Messenger accepts a Board question addressed to `@network`.
@@ -58,7 +58,9 @@ The optional Messenger accepts a Board question addressed to `@network`.
 
 [Architecture](hybrid.html) · [Flowchart](hybrid-map.svg) · [Design notebook](hybrid-institution.md) · [Editable prompts](../prompts/hybrid)
 
-Choose Hybrid before starting or while stopped. The original theorem and Brief open the Board. The local Orchestrator chooses how to begin. A colleague can invite another, revisit an old discussion, start an investigation, open a Seminar or start a subproject in any supported mode. In Auto the action waits only for applicable runtime conditions and capacity. Hybrid has no internal grants or per-investigation budgets.
+Hybrid names its agents after organs: the **Attention Allocator** leads (`@allocator`; `@orchestrator` still works), **Explorers** research (`@researcher_j…` or `@explorer_j…`), the **Field Synthesizer** keeps the shared account (`@synthesizer`), **Blind Referees** verify and the **Immune System** looks for faults (`@immune`). Tight and Loose keep Orchestrator, Strategist, Researcher and Teacher. Saved settings and files use the same ids in every mode.
+
+Choose Hybrid before starting or while stopped. The original theorem and Brief open the Board. The local Attention Allocator chooses how to begin. A colleague can invite another, revisit an old discussion, start an investigation, open a Seminar or start a subproject in any supported mode. In Auto the action waits only for applicable runtime conditions and capacity. Hybrid has no internal grants or per-investigation budgets.
 
 ### Human decisions and contributions
 
@@ -76,11 +78,11 @@ In HITL you begin as director. **Join as researcher** adds your interests and cu
 
 ### Work, waiting and recovery
 
-A family shares provider slots. Waiting for an answer, approval or a child frees capacity. Independent projects keep their own goals. The Family Orchestrator can prioritize competing investigations, request a checkpoint or park and resume work. Ordinary researchers can park their own work. Voluntary side interests yield to requested work. A pause announces why progress stopped and saves an interim report.
+A family shares provider slots. Waiting for an answer, approval or a child frees capacity. Independent projects keep their own goals. The Family Attention Allocator can prioritize competing investigations, request a checkpoint or park and resume work. Ordinary Explorers can park their own work. Voluntary side interests yield to requested work. A pause announces why progress stopped and saves an interim report.
 
-The Board keeps persistent questions. The Teacher synthesizes changes, the Connector looks for transfers, and the Cartographer maps directed dependencies. A private reading sees admissible mathematics. Its verdict applies only to the reviewed scope. The full theorem requires structural and detailed verification, applicable escalation and configured confirmations.
+The Board keeps persistent questions. The Field Synthesizer digests changes, looks for transfers and maps directed dependencies. A private reading sees admissible mathematics. Its verdict applies only to the reviewed scope. The full theorem requires structural and detailed verification, applicable escalation and configured confirmations.
 
-Execution records are under `research/hybrid/`. Jobs, delivery receipts, versions, waiting conversations, notes and approvals survive Continue. An older run's numbered journal is kept. On the first Continue, a proof accepted under it still ends the run, and an unfinished old action is retired with a note; the Orchestrator can ask for it again. Verified work closes with a Teacher report in `research/final-report.md`. Reuse the accepted proof as evidence when starting a generalization.
+Execution records are under `research/hybrid/`. Jobs, delivery receipts, versions, waiting conversations, notes and approvals survive Continue. An older run's numbered journal is kept. On the first Continue, a proof accepted under it still ends the run, and an unfinished old action is retired with a note; the Attention Allocator can ask for it again. Verified work closes with a Field Synthesizer report in `research/final-report.md`. Reuse the accepted proof as evidence when starting a generalization.
 
 A joined researcher can reply to an invitation on the Board. A request to wait takes effect at the next checkpoint of that conversation. Answer, release the wait or go away to free it. A Seminar can invite `@human` to share a presentation, question or Coffee contribution on the Board. Each later turn sees the contributions available at that point. The Seminar never waits for an optional speaker.
 
@@ -94,7 +96,7 @@ For a stopped project, `python code/migrate_hybrid.py "path/to/project"` preview
 
 A Hybrid turn can contain several `qed` fences. `help` lists capabilities, `who` shows the roster and `board thread M41` recovers a discussion. `ask @teacher --wait` releases the caller until a reply arrives. `start investigation --with @key_prover` and `start project --mode hybrid` take a question and supporting context. `thread open seminar` takes an agenda. `strategize --independent` requests a fresh reading. `verify` checks a supplied statement and proof or an existing Bank entry. Independent acceptance remains separate from a Board reply.
 
-Tight retains its structured workflow and Loose its continuous prover. In a Hybrid project the Orchestrator can enter Tight for the original problem. Any researcher can use `prove` for a distinct Tight child. A child reports evidence or a scoped result to the parent. The human controls consequential decisions in HITL.
+Tight retains its structured workflow and Loose its continuous prover. In a Hybrid project the Attention Allocator can enter Tight for the original problem. Any Explorer can use `prove` for a distinct Tight child. A child reports evidence or a scoped result to the parent. The human controls consequential decisions in HITL.
 
 ### Standalone Loose research
 
@@ -630,7 +632,7 @@ Use the Board to ask the Orchestrator to investigate a Q ID, pause it or reassig
 
 ### Methodologist follow-ups
 
-The Methodologist can attach a one-time listener to its advice or PASS. For example, `listen settled 12 17 --wake` with a question on the next line requests another review once both investigations have ended. `current` selects the numbered unfinished investigations at registration. Pauses and restarts preserve the selection. Adding `--unless-peer` skips the review if the selected work initiated a direct peer request, invitation or investigation. A listener schedules advice only. It cannot assign work or change the research plan.
+The Methodologist can attach a one-time listener to its advice or PASS. For example, `listen settled 12 17 --wake` with a question on the next line requests another review once both investigations have ended. `current`, alone or beside numbers, selects the numbered unfinished investigations at registration. Pauses and restarts preserve the selection. Adding `--unless-peer` skips the review if the selected work initiated a direct peer request, invitation or investigation. A listener schedules advice only. It cannot assign work or change the research plan.
 
 ### Three ways to stop
 
@@ -642,4 +644,4 @@ A configured weekly brake requests **Safe Stop Now** across the family. The auto
 
 ## Independent Hybrid investigations
 
-Opening researchers sets the starting population. To be considered later, an idle colleague can declare an interest with `specialize` and a topic on the next line. The Teacher and Connector can recommend colleagues. The scheduler uses [open questions](research-network.md#open-questions) to fill available capacity, creating a researcher only if there is no eligible match. An investigation listing several questions is one invitation to choose a line of inquiry. Its recipient may decline. HITL asks for approval first.
+Opening Explorers sets the starting population. To be considered later, an idle colleague can declare an interest with `specialize` and a topic on the next line. The Field Synthesizer can recommend colleagues. The scheduler uses [open questions](research-network.md#open-questions) to fill available capacity, creating an Explorer only if there is no eligible match. An investigation listing several questions is one invitation to choose a line of inquiry. Its recipient may decline. HITL asks for approval first.

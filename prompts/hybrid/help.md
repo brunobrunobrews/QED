@@ -15,6 +15,10 @@ start investigation [--with @colleague] or start project --mode hybrid|tight|loo
 `adversarial` with statement: and focus: asks for a private counterexample search if enabled. Failure to find a witness proves nothing.
 
 verify with statement: and proof: lines (plus optional check: with a self-contained Python verification script executed in QED's isolated sandbox before Referee review) or verify L5 for an existing Bank record. When verified results conflict, verify L5 --against L9 has both reread. A fault in an argument has to be verified as its own lemma first, for example that the stated witness fails. Optional --depends L2,L5. A private Detailed Verifier checks only admissible evidence. The mathematical verdict enters the Bank. adversarial takes statement: and optional focus:. Its challenge is advisory. Both wait and can consume a call. A resume: note stays with the caller. If a disputed argument fails, the Harness screens other verified arguments for the same witness and independently rereads matches. Inspect pending_review for skipped or inconclusive checks.
+## [assume]
+assume --track T1 with statement: and why: records a precise statement that the work needs and nobody has proved, such as a theorem you remember but cannot cite. It gets a Bank ID, and everything that needs it can point there. Look at assumed_not_proved first: if one of them says the same, use that one.
+Then go on as if it held. verify --depends L3,L7 with statement: and proof: checks a step under the assumption. verify --theorem --depends L3,L7 with proof: checks a whole proof of the theorem with its gaps marked, and what it still needs is then shown to everyone in state_of_proof. Better, send it in cases: proof: says why the cases cover the theorem, then each case: gives a statement or a Bank ID, with uses: L3,L7 and proof: below it, or no proof: if it is open. Each case is checked alone and repaired alone. The Harness adds the assumed statements to the claim. what-if L7 lists what has been checked under it. Name it in a track's plan, or in disposition Q5 blocked L7, and its pull grows with everything that waits for it.
+verify L7 with proof: proves it, for everyone who waits. antibody challenge L7 with witness: sends a counterexample to it to a blind Referee, and only that marks it refuted. assume withdraw L7 with a reason on the next line drops one that nothing needs. An assumed statement is not evidence, and a proof given to submit cannot rest on one.
 ## [consult]
 decompose, strategize [--seat 2], literature take question: and context:. Use paper search QUERY or paper arxiv:ID [--find TEXT|--offset N] for direct targeted paper lookups; reserve literature for deep multi-paper obstruction/technique surveys. strategize --independent uses a fresh view of the original goal and verified facts. Results return to the caller. prove takes statement:, sketch: and why: and opens a Tight child subject to HITL. A consultation may use several calls.
 ## [records]
@@ -23,7 +27,7 @@ note with text appends a versioned page. finding records claim:, conditions:, ev
 ## [guided]
 To ask during this turn, write one command to a new file `<<mailbox>>/requests/NAME.qed`: a verb line, then its labelled fields or text. Its answer appears in the inbox under `answers.NAME`.
 - `python` or `sql`, with the program on the next lines: isolated Python without files or network, or one statement on the project database `<<database>>`.
-- `ask @teacher` with a question: what the family already knows. Also `knowledge search WORDS`, `mail`, `who`, `history` and `board thread M5`.
+- `ask @synthesizer` with a question: what the family already knows. Also `knowledge search WORDS`, `mail`, `who`, `history` and `board thread M5`.
 - `verify` with `statement:`, `proof:` and optional `depends: L2,L5` (verified Bank IDs): a private independent check of a decisive lemma. `verify --draft FILE` asks a fresh referee to read a whole draft.
 - `adversarial` with `statement:` and `focus:`: a private search for a counterexample. Finding none leaves the claim open.
 - `decompose` (what would suffice?) or `strategize` (which different mechanisms?) with `question:` and `context:`: private advice that cannot change the map.
@@ -50,7 +54,7 @@ Your question, on as many lines as you need.
 ```
 
 ## [leadership]
-This project is led by <<leader>>. Which finding or objection matters for the next step? The requester and the Board can both receive evidence. Only the lead controls the manuscript and the next proof stage. A second local pipeline, main proof submission and Orchestrator decisions are unavailable to consultants.
+This project is led by <<leader>>. Which finding or objection matters for the next step? The requester and the Board can both receive evidence. Only the lead controls the manuscript and the next proof stage. A second local pipeline, main proof submission and the Attention Allocator's decisions are unavailable to consultants.
 
 ## [lookups]
-mail contains up to 30 messages addressed to this seat or role. During a turn the live inbox lists newer ones separately under new. The older field gives the lookup for the next earlier page. mail before M52 excludes M52. board thread M52 shows the discussion. context synthesizer opens the family account. context recent opens recent family results. The Orchestrator also has a programme index through context and individual records through context NAME.
+mail contains up to 30 messages addressed to this seat or role. During a turn the live inbox lists newer ones separately under new. The older field gives the lookup for the next earlier page. mail before M52 excludes M52. board thread M52 shows the discussion. context synthesizer opens the family account. context recent opens recent family results. The Attention Allocator also has a programme index through context and individual records through context NAME.

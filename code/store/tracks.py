@@ -9,12 +9,15 @@ import time
 
 from shared import knowledge
 from store import jobs as db
+from store.jobs import PHEROMONE_HALF_LIFE_S
 
 PHASES = frozenset({"probe", "deepen", "frozen", "retired"})
 BRIDGE_STATUSES = frozenset({"untested", "plausible", "verified", "refuted"})
 VERDICTS = frozenset({"promote", "refine", "pivot", "retire"})
 
 DEFAULT_MAX_STALLS = 2
+# The Synthesizer need not reread its own edits, so they do not count as news for it.
+CURATORS = ("synthesizer", "teacher")
 
 _TRACK_RE = re.compile(r"^T[1-9]\d*$")
 _REF_RE = re.compile(r"^[MLQTR][1-9]\d*$")
@@ -98,7 +101,9 @@ def _open_track_unlocked(
     if exploratory and not norm(plan):
         raise ValueError("An exploratory probe needs a plan: for a concrete first test.")
     if not (t_title and t_target and (t_bridge or exploratory) and t_kill):
-        raise ValueError("track open requires title:, target:, bridge:, and kill: (plus leverage: explaining why target is easier than the theorem).")
+        missing = [k for k, v in (("title:", t_title), ("target:", t_target), ("bridge:", t_bridge or exploratory), ("kill:", t_kill)) if not v]
+        raise ValueError("track open opens a new track and still needs " + ", ".join(missing) + " on the lines below (plus leverage:, why the "
+                         "target is easier than the theorem). To change an existing track, use track plan T1.")
     now = time.time()
     tid = _next_tid(db.rows(base, "tracks"))
     entry = dict(
@@ -124,7 +129,7 @@ def _open_track_unlocked(
         kill_refs=[],
         superseded_by="",
         created=now,
-        updated=now,
+        updated=0.0 if actor in CURATORS else now,
         history=[dict(ts=now, actor=actor, op="open", phase="probe", note=t_title)],
     )
     db.write(base, "tracks/" + tid, entry)
@@ -164,15 +169,52 @@ def open_track(
 
 
 def step_at(track: dict) -> float:
-    """When the plan's first missing step last became a different one."""
+    """When someone last wrote the plan's first missing step as a different one. Saying so does not make it so."""
     return float(track.get("step_at", track.get("plan_at")) or 0)
 
 
+def moved_at(track: dict) -> float:
+    """When less was last found left to prove: a first plan names the step, and Immune confirms each move after that."""
+    return float(track.get("moved_at") or 0)
+
+
+def reword(track: dict, now: float) -> None:
+    """A step in new words descends from the old one. What was learned there carries over and starts to fade."""
+    track.update(step_at=now, reworded=[*(track.get("reworded") or []), now][-30:])
+
+
+def remembers(track: dict, ts: float, now: float) -> float:
+    """How much of something that happened at ts still counts for this step: all of it, until the step is reworded."""
+    if ts <= moved_at(track):
+        return 0.0
+    since = next((r for r in track.get("reworded") or [step_at(track)] if r > ts), None)
+    return 1.0 if since is None else 0.5 ** (max(0.0, now - since) / PHEROMONE_HALF_LIFE_S)
+
+
+def confirm_move(out, actor: str, tid: str, note: str) -> dict:
+    """Immune found less left to prove. The step's memory ends here."""
+    base = _base(out)
+    now = time.time()
+    with db.lock(base):
+        track = get(out, tid)
+        history = [*(track.get("history") or []), dict(ts=now, actor=actor, op="moved", phase=track["phase"], note=norm(note))]
+        track.update(moved_at=now, history=history[-30:], updated=now)
+        db.write(base, "tracks/" + track["id"], track)
+    db.wake(base, dict(event="step_moved", track=track["id"], title=track["title"], moved=norm(note),
+                       change=f"Immune found less left to prove on {track['id']}: {norm(note)} "
+                              "Check whether the theorem is ready to submit or work should shift."))
+    return track
+
+
 def update_plan(out, actor: str, role: str, tid: str, plan: str, new_step: bool = False,
-                *, target="", bridge="", leverage="", kill="") -> dict:
+                *, target="", bridge="", leverage="", kill="", why="") -> dict:
     """Replace a track's proof plan: its chain of claims to the theorem and the first one missing.
 
-    Whether that missing step is now a different one is a reading of the mathematics, so the author says so.
+    A plan that names fewer missing steps than the one it replaces may have lost a route, or the chain itself. The
+    fuller plan then stays beside it. `why` says what became of the difference, and lets the old plan go.
+
+    Whether that missing step is now a different one is a reading of the mathematics. The author proposes it, and
+    Immune judges it on its next visit. Until then the step keeps the memory of the one it came from.
     """
     from shared import provider_sessions
 
@@ -203,16 +245,71 @@ def update_plan(out, actor: str, role: str, tid: str, plan: str, new_step: bool 
             track.update(bridge_status="untested", bridge_refs=[], bridge_note="", bridge_updated=0,
                          stall_count=0, target_refs=[], target_note="")
         if "target" in changes:
+            track.pop("target_doubts", None)
             track.update(target_updated=now, leverage=norm(leverage), bridge=norm(bridge),
                          exploratory=not bool(norm(bridge)), phase="probe", cycle_start=now)
         if changes.get("bridge"):
             track["exploratory"] = False
         track.update(changes)
-        since = now if new_step or not str(track.get("plan") or "").strip() else step_at(track)
-        track.update(plan=str(plan).strip(), plan_by=actor, plan_at=now, step_at=since)
-        if role not in ("synthesizer", "teacher"):  # The Synthesizer need not reread its own edit.
+        if not str(track.get("plan") or "").strip():
+            track.update(step_at=now, moved_at=now)
+        elif new_step:
+            reword(track, now)
+        else:
+            track["step_at"] = step_at(track)
+        fuller = track.get("fuller_plan") or dict(plan=str(track.get("plan") or ""), by=track.get("plan_by") or track.get("author"),
+                                                  at=track.get("plan_at") or track.get("created") or now)
+        track.pop("fuller_plan", None)
+        if not norm(why) and routes(plan) < routes(fuller["plan"]):
+            track["fuller_plan"] = fuller
+        track.update(plan=str(plan).strip(), plan_by=actor, plan_at=now)
+        if role not in CURATORS:
             track["updated"] = now
         db.write(base, "tracks/" + track["id"], track)
+    return track
+
+
+def bridge_check(track: dict) -> str:
+    """Names the Referee's check of "suppose the target holds, then the theorem follows", for this wording of both.
+
+    Empty when there is nothing to check. New words, or a fresh claim that it is proved, make it a new check.
+    """
+    if track.get("phase") not in ("probe", "deepen") or not norm(track.get("bridge")):
+        return ""
+    return "bridge/" + db.key(track["id"], track["target"], track["bridge"], track.get("bridge_claimed") or 0)
+
+
+def bridge_proof(track: dict) -> str:
+    """The Bank entry in which a Referee confirmed this bridge, while target and bridge still read the same."""
+    proof = track.get("bridge_proof") or {}
+    same = all(proof.get(k) == track.get(k) for k in ("target", "bridge"))
+    return proof["id"] if proof and same and track.get("bridge_status") == "verified" else ""
+
+
+def settle_bridge(out, track: dict, check: dict) -> dict:
+    """The Referee answered. A bridge is verified only when the theorem was proved from its target."""
+    result = check.get("result") if isinstance(check.get("result"), dict) else {}
+    verdict = result.get("verdict")
+    why = norm(result.get("reason") or result.get("error") or str(check.get("result") or "") or "The check did not finish.")
+    base = _base(out)
+    now = time.time()
+    with db.lock(base):
+        track = get(out, track["id"])
+        if "I" + db.key(bridge_check(track)) != check["id"] or track.get("bridge_checked") == check["id"]:
+            return track
+        track["bridge_checked"] = check["id"]
+        if verdict == "VERIFIED" and result.get("bank_id"):
+            track.update(bridge_status="verified", bridge_refs=[result["bank_id"]], bridge_note=why, bridge_updated=now, stall_count=0,
+                         bridge_proof=dict(id=result["bank_id"], target=track["target"], bridge=track["bridge"]))
+        elif verdict != "REFUTED":
+            if track.get("bridge_status") == "verified":
+                track["bridge_status"] = "plausible"
+            track["bridge_note"] = "A blind Referee did not accept this bridge yet: " + why
+        track["history"] = [*(track.get("history") or []), dict(ts=now, actor="detailed_verifier", op="bridge_checked", phase=track["phase"],
+                                                                bridge_status=track["bridge_status"], refs=[], note=why[:240])][-30:]
+        db.write(base, "tracks/" + track["id"], track)
+    if verdict == "REFUTED":
+        return update_bridge(out, "detailed_verifier", "", track["id"], status="refuted", reason=why)
     return track
 
 
@@ -222,6 +319,7 @@ def update_bridge(
     role: str,
     tid: str,
     *,
+    claimed: bool = False,
     status: str = "",
     refs=(),
     bridge_text: str = "",
@@ -241,12 +339,14 @@ def update_bridge(
     new_bridge = norm(bridge_text)
     note = norm(reason)
     parsed_refs = clean_refs(refs)
-    if not new_status and not new_bridge:
+    if not new_status and not new_bridge and not note:
         raise ValueError("Specify bridge status (untested, plausible, verified, refuted) or a repaired bridge:.")
     if new_status and new_status not in BRIDGE_STATUSES:
         raise ValueError("Bridge status must be untested, plausible, verified, or refuted.")
+    if new_status in ("plausible", "verified"):
+        note = note or new_bridge  # Stating the reduction is the reason.
     if new_status in ("plausible", "verified", "refuted") and not note:
-        raise ValueError("Provide a concise reason citing evidence for the bridge status.")
+        raise ValueError(f"Write on the line below why the target of {key} gives the theorem, citing the evidence (for example L27).")
 
     woke_freeze = False
     with db.lock(base):
@@ -255,12 +355,21 @@ def update_bridge(
             raise ValueError(f"Unknown track {tid}. Use tracks to list active tracks.")
         if track.get("phase") == "retired":
             raise ValueError(f"Track {key} is retired. Open a new track instead.")
-        if new_status in ("plausible", "verified") and not (new_bridge or track.get("bridge")):
-            raise ValueError("Supply a bridge: before assessing its support.")
+        if new_status in ("", "plausible") and not track.get("bridge"):
+            new_bridge = new_bridge or note  # Nobody had said how the target gives the theorem. This does.
+        if not new_status and not new_bridge:
+            raise ValueError("Write the new bridge after bridge:, or name a status: untested, plausible, verified or refuted.")
+        if new_status == "verified" and not (new_bridge or track.get("bridge")):
+            raise ValueError("This track has no bridge yet. Write how its target gives the theorem after bridge:.")
         updated = dict(track)
+        if claimed and new_status == "verified":
+            new_status = "plausible"  # A colleague's word. A blind Referee settles it.
+            updated["bridge_claimed"] = now
         history = list(track.get("history") or [])
         if new_bridge:
             updated["exploratory"] = False
+            if new_bridge != track.get("bridge"):
+                reword(updated, now)
             updated["bridge"] = new_bridge
             updated["bridge_status"] = new_status or "untested"
             updated["bridge_refs"] = parsed_refs
@@ -307,7 +416,8 @@ def update_bridge(
                 )
             )
         updated["history"] = history[-30:]
-        updated["updated"] = now
+        if role not in CURATORS:
+            updated["updated"] = now
         db.write(base, "tracks/" + key, updated)
 
     if woke_freeze:
@@ -327,6 +437,55 @@ def update_bridge(
     return updated
 
 
+def doubt_target(out, actor: str, role: str, tid: str, reason: str, refs=(), check: str = "", visit: str = "") -> dict:
+    """Someone says the target is false. Like a lemma, that waits for a blind Referee, and work goes on meanwhile.
+
+    Each counterexample gets its own answer, so a second one never cancels the check of the first.
+    """
+    from shared import provider_sessions
+
+    if role in provider_sessions.INDEPENDENT:
+        raise ValueError("Isolated reviewers cannot mutate track target state.")
+    if not norm(reason):
+        raise ValueError("Provide a concise counterexample or obstruction reason when refuting a track target.")
+    base = _base(out)
+    now = time.time()
+    with db.lock(base):
+        track = get(out, tid)
+        if not track or track.get("phase") == "retired":
+            raise ValueError(f"No open track {tid}. Use tracks to list them.")
+        doubt = dict(by=actor, target=track["target"], note=norm(reason), refs=clean_refs(refs), check=check, visit=visit, ts=now)
+        standing = [d for d in track.get("target_doubts") or () if (d["check"], d["note"]) != (check, doubt["note"])]
+        history = [*(track.get("history") or []), dict(ts=now, actor=actor, op="target_doubted", phase=track["phase"],
+                                                       refs=doubt["refs"], note=doubt["note"])]
+        track.update(target_doubts=[*standing, doubt], history=history[-30:])
+        if role not in CURATORS:
+            track["updated"] = now
+        db.write(base, "tracks/" + track["id"], track)
+    return track
+
+
+def settle_doubt(out, track: dict, doubt: dict, check: dict) -> dict:
+    """The Referee answered. Only a confirmed refutation of the target as it still stands freezes the track."""
+    result = check.get("result") if isinstance(check.get("result"), dict) else {}
+    if result.get("verdict") == "VERIFIED" and doubt["target"] == track["target"]:
+        return update_target(out, doubt["by"], "", track["id"], refuted=True, reason=doubt["note"],
+                             refs=[*filter(None, [result.get("bank_id")]), *doubt["refs"]])
+    why = norm(result.get("reason") or result.get("error") or str(check.get("result") or "") or "The check did not finish.")
+    base = _base(out)
+    with db.lock(base):
+        track = get(out, track["id"])
+        doubts = track.get("target_doubts") or []
+        if doubt not in doubts:
+            return track
+        track["target_doubts"] = [d for d in doubts if d != doubt]
+        track["target_note"] = f"@{doubt['by']} called this target false. A blind Referee did not confirm it: {why[:600]}"
+        track["history"] = [*(track.get("history") or []), dict(ts=time.time(), actor="detailed_verifier", op="doubt_dropped",
+                                                                phase=track["phase"], refs=doubt["refs"], note=why[:240])][-30:]
+        db.write(base, "tracks/" + track["id"], track)
+    return track
+
+
 def update_target(
     out,
     actor: str,
@@ -339,7 +498,7 @@ def update_target(
     refs=(),
     reason: str = "",
 ) -> dict:
-    """Refute a track's target/mechanism (auto-freezing the track) or update/repair its target & leverage."""
+    """Record a confirmed refutation of a track's target, which freezes it, or update/repair its target & leverage."""
     from shared import provider_sessions
 
     if role in provider_sessions.INDEPENDENT:
@@ -368,6 +527,7 @@ def update_target(
         updated = dict(track)
         history = list(track.get("history") or [])
         if refuted:
+            updated.pop("target_doubts", None)
             updated["phase"] = "frozen"
             updated["freeze_reason"] = "target_refuted"
             updated["target_note"] = note
@@ -387,6 +547,9 @@ def update_target(
             if new_target:
                 if new_target != updated["target"] and updated["bridge_status"] in ("plausible", "verified"):
                     updated.update(bridge_status="untested", bridge_refs=[], bridge_note="", bridge_updated=0)
+                if new_target != updated["target"]:
+                    updated.pop("target_doubts", None)
+                    reword(updated, now)
                 updated["target"] = new_target
             if new_leverage:
                 updated["leverage"] = new_leverage
@@ -407,13 +570,15 @@ def update_target(
                     ts=now,
                     actor=actor,
                     op="target_repair",
+                    previous=dict(target=track["target"], plan=track.get("plan")),
                     phase=updated["phase"],
                     refs=parsed_refs,
                     note=note or "Target/leverage updated.",
                 )
             )
         updated["history"] = history[-30:]
-        updated["updated"] = now
+        if role not in CURATORS:
+            updated["updated"] = now
         db.write(base, "tracks/" + key, updated)
 
     if woke_freeze:
@@ -449,9 +614,9 @@ def verdict(
     new_bridge: str = "",
     new_kill: str = "",
 ) -> dict:
-    """Orchestrator lifecycle decision: promote, refine, pivot, or retire."""
+    """Attention Allocator lifecycle decision: promote, refine, pivot, or retire."""
     if role != "strategist":
-        raise ValueError("Only the Orchestrator can issue track verdicts.")
+        raise ValueError("Only the Attention Allocator can issue track verdicts.")
     key = clean_tid(tid)
     if not key:
         raise ValueError("Supply a valid track ID such as T1.")
@@ -524,13 +689,14 @@ def verdict(
                 float(track.get("bridge_updated") or 0) > float(track.get("cycle_start") or 0)
                 and track.get("bridge_status") in ("plausible", "verified")
             )
-            next_stall = 0 if bridge_progressed else int(track.get("stall_count") or 0) + 1
+            step_progressed = moved_at(track) > float(track.get("cycle_start") or 0)
+            next_stall = 0 if bridge_progressed or step_progressed else int(track.get("stall_count") or 0) + 1
             updated["stall_count"] = next_stall
             updated["cycle_start"] = now
             if next_stall >= max_stalls:
                 advisory = (
                     f"Sensory advisory: {key} has now refined {next_stall} consecutive deepen cycles "
-                    "without bridge progress. Raised peer-immunity tension for Methodologist / independent review."
+                    "without its bridge or its missing step moving. Raised peer-immunity tension for Methodologist / independent review."
                 )
                 tension_event = dict(
                     event="track_tension",
@@ -612,6 +778,28 @@ def verdict(
     return dict(updated, **({"advisory": advisory} if advisory else {}))
 
 
+def merge(out, actor: str, role: str, tid: str, into: str, why: str) -> dict:
+    """Close a track that asks the same as another. The work goes on in the one that stays."""
+    if role != "strategist" and role not in CURATORS:
+        raise ValueError("Ask @synthesizer or @strategist to close a duplicate track.")
+    key, kept = clean_tid(tid), clean_tid(into)
+    if not norm(why):
+        raise ValueError("Say on the next line why both tracks need the same missing step.")
+    base = _base(out)
+    now = time.time()
+    with db.lock(base):
+        track, other = (get(base, key) if key else {}), (get(base, kept) if kept else {})
+        if not track or not other or key == kept:
+            raise ValueError("Name two different tracks, for example track close T4 duplicate T3.")
+        if "retired" in (track.get("phase"), other.get("phase")):
+            raise ValueError("One of these tracks is already retired. Use tracks to list them.")
+        track.update(phase="retired", superseded_by=kept, kill_reason=f"Duplicate of {kept}: {norm(why)}", updated=now,
+                     history=[*(track.get("history") or ()), dict(ts=now, actor=actor, op="merge", phase="retired",
+                                                                 superseded_by=kept, note=norm(why))][-30:])
+        db.write(base, "tracks/" + key, track)
+    return track
+
+
 def disposition(job,item):
     if job["state"]=="rejected":
         return "rejected"
@@ -632,14 +820,17 @@ def disposition(job,item):
 STEP_HALF = 3
 
 
-def frontier_moved_at(track: dict) -> float:
-    """Latest timestamp when a track's missing step, bridge, target/leverage, or cycle meaningfully advanced."""
-    return max(
-        float(track.get("cycle_start") or 0.0),
-        step_at(track),
-        float(track.get("bridge_updated") or 0.0),
-        float(track.get("target_updated") or 0.0),
-    )
+def approach_tracks(job) -> set[str]:
+    """Tracks for which this job looked for another way in (the Pólya reflex)."""
+    return {x["track"] for x in (job.get("data") or {}).get("sample") or () if x.get("mutate") and x.get("track")
+            and disposition(job, x) in ("open", "resolved")}
+
+
+def approaches_tried(track: dict, jobs) -> list[dict]:
+    """Reports that looked for another way into the current step, oldest first, so the next one can choose differently."""
+    found = sorted((j for j in jobs if j.get("state") == "done" and j.get("report_ref") and track["id"] in approach_tracks(j)
+                    and float(j.get("finished") or 0) > moved_at(track)), key=lambda j: float(j["finished"]))
+    return [dict(track=track["id"], report=j["report_ref"], text=str(j.get("result") or "")[:800]) for j in found[-5:]]
 
 
 def untested_bridges(out) -> list[dict]:
@@ -649,12 +840,12 @@ def untested_bridges(out) -> list[dict]:
 
 
 def step_tracks(job) -> set[str]:
-    """Tracks whose missing step this job took up: a standing lead, --missing-step, or a question from the Orchestrator.
+    """Tracks whose missing step this job took up: a standing lead, --missing-step, or a question from the Attention Allocator.
 
     An attempt tires a step whoever assigned it. Otherwise assigned work could circle a step unnoticed.
     """
     data = job.get("data") or {}
-    found = {x["track"] for x in data.get("sample") or () if x.get("standing") and x.get("track") and not x.get("mutate")
+    found = {x["track"] for x in data.get("sample") or () if x.get("standing") and x.get("track") and not x.get("mutate") and not x.get("apart")
              and disposition(job, x) in ("open", "resolved")}
     assigned = data.get("missing-step") or job.get("kind") == "turn" and job.get("actor") == "strategist"
     if assigned and data.get("track") and disposition(job, dict(key="")) in ("open", "resolved"):
@@ -695,15 +886,19 @@ def _is_track_work(job: dict) -> bool:
 
 
 def step_state(track: dict, jobs) -> dict:
-    """Plain facts about a track's first missing step: attempts since it became the step, and work beside it since."""
+    """Plain facts about a track's first missing step: attempts since it last really moved, and work beside it since.
+
+    `tired` is what those attempts still weigh. A rewording leaves the count alone and lets the weight fade.
+    """
     tid = track["id"]
     done = [j for j in jobs if _is_track_work(j)]
     when = lambda j: float(j.get("finished") or 0)
-    plan_since = max(float(track.get("cycle_start") or 0), step_at(track))
+    moved, now = moved_at(track), time.time()
     tries = sorted((j for j in done if tid in step_tracks(j)), key=when)
-    since = max(plan_since, when(tries[-1]) if tries else 0.0)
+    since = max(moved, when(tries[-1]) if tries else 0.0)
     beside = [j for j in done if when(j) > since and tid not in step_tracks(j) and tid in _job_tracks(j, {}, {})]
-    return dict(attempts=sum(when(j) > plan_since for j in tries), beside=len(beside),
+    return dict(attempts=sum(when(j) > moved for j in tries), beside=len(beside),
+                tired=round(sum(remembers(track, when(j), now) for j in tries), 3),
                 last=since, reports=[j["report_ref"] for j in tries if j.get("report_ref")][-5:])
 
 
@@ -741,6 +936,38 @@ def _job_tracks(job: dict, q_by_id: dict[str, str], q_by_key: dict[str, str]) ->
 
 
 job_tracks = _job_tracks
+
+
+def routes(plan) -> int:
+    """How many first missing steps a plan names, one for each chain to the theorem it holds."""
+    return len(re.findall(r"\bfirst missing\b", str(plan or ""), re.I))
+
+
+def fuller_plan(track: dict, tracks) -> dict:
+    """The plan a later one replaced without all its missing steps, until each is back in a plan or on a new track.
+
+    shortcut: a rewrite that swaps one route for another, naming one step each time, is not noticed.
+    """
+    kept = track.get("fuller_plan")
+    if not kept or track.get("phase") not in ("probe", "deepen"):
+        return {}
+    opened = sum(float(t.get("created") or 0) > kept["at"] for t in tracks)
+    if routes(track.get("plan")) >= max(1, routes(kept["plan"]) - opened):
+        return {}
+    return dict(kept, note="The current plan names fewer first missing steps than this earlier one. Did a route, or the chain "
+                "itself, get lost? Put the chain back in `plan:`, give a second route its own `track open`, or say in `why:` "
+                "beside `plan:` what closed it.")
+
+
+def two_routes(track: dict) -> str:
+    """A plan that names two first missing steps may hold two routes, which then share one pull and one danger.
+
+    shortcut: this reads the words a plan is asked to use. Whether the routes really differ is a colleague's reading.
+    """
+    if track.get("phase") not in ("probe", "deepen") or routes(track.get("plan")) < 2:
+        return ""
+    return ("This plan names more than one first missing step. If they belong to different chains to the theorem, each chain is a "
+            "route of its own: open the other one with `track open` and keep only this route here.")
 
 
 def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
@@ -790,13 +1017,13 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
             sampling_weight = 0.2
         elif stalled:
             tension = "stalled"
-            tension_note = f"stalled ({t.get('stall_count')}/{max_stalls} deepen cycles without bridge movement)"
+            tension_note = f"stalled ({t.get('stall_count')}/{max_stalls} deepen cycles without its bridge or step moving)"
         elif untested_deepen:
             tension = "untested_bridge_deepening"
             tension_note = f"deepening while bridge is {t.get('bridge_status', 'untested')}"
         result.append(
             dict(
-                {k: v for k, v in t.items() if k not in ("probe_budget", "deepen_budget", "history")},
+                {k: v for k, v in t.items() if k not in ("probe_budget", "deepen_budget", "history", "fuller_plan")},
                 history=[{k: v for k, v in edit.items() if k != "previous"} for edit in t.get("history", [])],
                 used_total=used_total,
                 max_stalls=max_stalls,
@@ -808,6 +1035,8 @@ def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
                 sampling_weight=sampling_weight,
                 open_questions=open_q_counts.get(tid, 0),
                 **({"step": step_state(t, completed)} if phase in ("probe", "deepen") else {}),
+                **({"two_routes": found} if (found := two_routes(t)) else {}),
+                **({"fuller_plan": kept} if (kept := fuller_plan(t, tracks)) else {}),
             )
         )
     return result
@@ -872,6 +1101,8 @@ def render_markdown(out, cfg=None, jobs=None, questions=None) -> str:
                     flags.append("BRIDGE REFUTED — needs bridge repair or retirement")
             if v.get("tension") == "untested_bridge_deepening":
                 flags.append(f"UNTESTED BRIDGE IN DEEPEN ({v['bridge_status']})")
+            for doubt in v.get("target_doubts") or ():
+                flags.append(f"TARGET CLAIMED FALSE by @{doubt['by']}, not confirmed")
             if v.get("exploratory"):
                 flags.append("EXPLORATORY PROBE")
             elif not norm(v.get("leverage")):
@@ -884,7 +1115,9 @@ def render_markdown(out, cfg=None, jobs=None, questions=None) -> str:
                 f"- **{v['id']} · {v['title']}** — phase: `{v['phase']}` · bridge: `{v['bridge_status'] if norm(v.get('bridge')) else 'none yet'}`{refs} · "
                 f"open Qs: {v['open_questions']}{badge}"
             )
-            lines.append(f"  - Target: {v['target']}")
+            lines.append(f"  - Target: {v['target']}" + (f" — *{v['target_note']}*" if v.get("target_note") else ""))
+            for doubt in v.get("target_doubts") or ():
+                lines.append(f"  - Claimed counterexample: {doubt['note']}")
             lev = norm(v.get("leverage"))
             lines.append(
                 f"  - Leverage (why easier than theorem): {lev}"
@@ -898,14 +1131,16 @@ def render_markdown(out, cfg=None, jobs=None, questions=None) -> str:
                 lines.append(f"  - {step_note(v['step'], v['id']).capitalize()}")
             plan = str(v.get("plan") or "").strip()
             lines.append("  - Proof plan: " + (plan.replace("\n", "\n    ") if plan else "*(none — which claims lead from the target to the theorem, and which is missing first?)*"))
+            if kept := v.get("fuller_plan"):
+                lines.append(f"  - Fuller plan it replaced, by @{kept['by']}: " + kept["plan"].replace("\n", "\n    ") + f"\n    *{kept['note']}*")
     else:
-        lines.append("- None active. Orchestrator should open a track via `track open` with a concrete bridge.")
+        lines.append("- None active. Attention Allocator should open a track via `track open` with a concrete bridge.")
     if retired:
         lines.append("")
         lines.append("### Retired Tracks (Graveyard — do not resurrect without a structurally new mechanism)")
         for v in retired:
             refs = f" ({', '.join(v['kill_refs'])})" if v.get("kill_refs") else ""
-            sup = f" → pivoted to {v['superseded_by']}" if v.get("superseded_by") else ""
+            sup = f" → continues in {v['superseded_by']}" if v.get("superseded_by") else ""
             reason = v.get("kill_reason") or v.get("bridge_note") or "retired"
             lines.append(f"- **{v['id']} · {v['title']}** — {reason}{refs}{sup}")
     return "\n".join(lines)

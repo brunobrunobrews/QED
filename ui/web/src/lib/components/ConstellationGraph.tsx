@@ -11,6 +11,7 @@ import {
   type View,
   fitView,
   layoutGraph,
+  layoutTree,
   nodeRadius,
   placeLabels,
   toScreen,
@@ -60,6 +61,9 @@ const LOOKS = {
     crosshair: true,
   },
 };
+
+/** Hybrid's graph comes in implication order. */
+const isTree = (graph: any) => !!graph?.nodes?.some((n: any) => n.level !== undefined);
 
 export function ConstellationGraph({
   projectId,
@@ -133,7 +137,8 @@ export function ConstellationGraph({
    *  hidden part would put nodes below the fold. */
   const hiddenBy = () => {
     const wrap = wrapRef.current;
-    if (!wrap) return { top: 0, bottom: 0 };
+    // The proof tree sits in a page that scrolls past it, so it uses its whole canvas.
+    if (!wrap || isTree(graphRef.current)) return { top: 0, bottom: 0 };
     const c = wrap.getBoundingClientRect();
     let top = 0;
     let bottom = 0;
@@ -184,7 +189,7 @@ export function ConstellationGraph({
       const st = n.status;
       if (st === 'verified' || st === 'succeeded') return okCol;
       if (st === 'failing' || st === 'refuted' || st === 'failed') return badCol;
-      if (st === 'blocked') return warnCol;
+      if (st === 'blocked' || st === 'assumed') return warnCol;
       if (n.kind === 'theorem') return brightCol;
       return null;
     };
@@ -228,7 +233,7 @@ export function ConstellationGraph({
     for (const [a, b, edge] of links) {
       const on = lit && hit.has(a) && hit.has(b) && (!focus || a === focus || b === focus);
       const dim = q && !(matches(a) && matches(b));
-      ctx.strokeStyle = on ? brightCol : dim ? L.edgeDim : L.edge;
+      ctx.strokeStyle = on ? brightCol : dim ? L.edgeDim : a.level !== undefined ? muteCol : L.edge;
       ctx.lineWidth = on ? 1.7 : 1;
       const pa = scr(a);
       const pb = scr(b);
@@ -236,11 +241,28 @@ export function ConstellationGraph({
         cartoLinks.push([a, b, edge, pa, pb]);
         continue;
       }
+      ctx.setLineDash(a.open ? [4, 4] : []); // It starts at something not proved yet.
+      if (a.unbridged && !dim) ctx.strokeStyle = warnCol;
       ctx.beginPath();
       ctx.moveTo(pa.x, pa.y);
       ctx.lineTo(pb.x, pb.y);
+      ctx.globalAlpha = a.cross?.includes(b.id) && !on ? 0.35 : 1;
       ctx.stroke();
+      if (a.level !== undefined && b.kind !== 'and') {
+        // Premises meet without arrowheads. One arrow leaves for the conclusion.
+        const len = Math.hypot(pb.x - pa.x, pb.y - pa.y) || 1, ux = (pb.x - pa.x) / len, uy = (pb.y - pa.y) / len;
+        const reach = nodeRadius(b, v.k) + 5, tx = pb.x - ux * reach, ty = pb.y - uy * reach;
+        ctx.setLineDash([]);
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(tx - ux * 6 - uy * 3.2, ty - uy * 6 + ux * 3.2);
+        ctx.lineTo(tx - ux * 6 + uy * 3.2, ty - uy * 6 - ux * 3.2);
+        ctx.fill();
+      }
     }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
 
     const hubs: { x: number; y: number; r: number; node: any }[] = [];
     for (const n of nodes) {
@@ -263,7 +285,15 @@ export function ConstellationGraph({
       } else {
         ctx.arc(x, y, r, 0, Math.PI * 2);
       }
-      ctx.fill();
+      if (n.open && n.kind !== 'and') {
+        // Not proved: an outline.
+        const ink = n.kind === 'missing step' ? warnCol : ctx.fillStyle;
+        ctx.fillStyle = surfaceCol;
+        ctx.fill();
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else ctx.fill();
       const rg = ringColor(n);
       if (rg) {
         ctx.strokeStyle = rg;
@@ -368,8 +398,8 @@ export function ConstellationGraph({
     };
     const pinned = (n: any) => n.kind === 'theorem' || n === focus || marked.includes(n);
     const rank = (n: any) =>
-      pinned(n) ? 0 : q && matches(n) ? 1 : n.kind === 'strategy' && ringColor(n) ? 2 : n.kind === 'strategy' ? 3 : 4;
-    const labelled = nodes.filter((n) => n.kind === 'theorem' || n.kind === 'strategy' || n === focus || marked.includes(n));
+      pinned(n) ? 0 : q && matches(n) ? 1 : n.kind === 'strategy' && ringColor(n) ? 2 : n.kind === 'strategy' ? 3 : n.open ? 4 : 5;
+    const labelled = nodes.filter((n) => n.kind === 'theorem' || n.kind === 'strategy' || n.tag || n === focus || marked.includes(n));
     labelled.sort((a, b) => rank(a) - rank(b));
     const reqs: LabelRequest[] = labelled.map((n) => {
       const { x, y } = scr(n);
@@ -378,7 +408,7 @@ export function ConstellationGraph({
       else if (n.kind === 'strategy') {
         const id = n.cluster || String(n.id).replace(/^S:/, '');
         texts = [`${id} · ${truncate(String(n.label || ''), 30)}`, id];
-      } else texts = [truncate(String(n.label || n.id), 36)];
+      } else texts = n.tag ? [n.tag] : [truncate(String(n.label || n.id), 36)];
       return {
         node: n,
         ax: x,
@@ -434,7 +464,7 @@ export function ConstellationGraph({
     const ins = insets();
     const aspect = (sizeRef.current.w - ins.left - ins.right) / Math.max(1, sizeRef.current.h - ins.top - ins.bottom);
     aspectRef.current = aspect;
-    layoutRef.current = layoutGraph(graphRef.current, aspect);
+    layoutRef.current = isTree(graphRef.current) ? layoutTree(graphRef.current, aspect) : layoutGraph(graphRef.current, aspect);
   };
 
   const zoomBy = (factor: number, ox?: number, oy?: number) => {
@@ -518,6 +548,7 @@ export function ConstellationGraph({
     let best: any = null;
     let bd = 14;
     for (const n of layoutRef.current.nodes) {
+      if (n.kind === 'and') continue;
       const p = scr(n);
       const d = Math.hypot(p.x - px, p.y - py) - nodeRadius(n, viewRef.current.k);
       if (d < bd) {

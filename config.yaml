@@ -107,7 +107,6 @@ subagents:
 
 hybrid:
   max_concurrent_agents: 4       # Family-wide parallel worker slot cap
-  verified_wave_wake: 5          # Coalesced Allocator wake every N newly verified Bank lemmas (0 = off)
   opening_readings: true         # Independent opening survey + perspectives on fresh runs
   opening_peers: 2               # Initial Explorers launched on fresh runs (0..5)
   communication_capacity: true   # Reserve separate non-blocking slots for Messenger & direct replies

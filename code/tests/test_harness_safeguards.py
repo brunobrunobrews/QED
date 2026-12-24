@@ -1,5 +1,6 @@
 """Tests for operational harness safeguards: per-worker workspaces, result validation + circuit breaker, and subproject depth cap."""
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -132,6 +133,15 @@ class HarnessSafeguardsTests(unittest.IsolatedAsyncioTestCase):
                 for w in db.rows(self.out, "wake")
             )
         )
+
+        # It rests, then gets another try. Failing again rests it again.
+        rested = time.time() + db.PHEROMONE_HALF_LIFE_S + 1
+        with patch("store.jobs.time.time", return_value=rested):
+            self.assertFalse(db.circuit_open(self.out, seat))
+            self.assertTrue(any(r["address"] == addr for r in initiative.idle_people(self.out, self.cfg, [])))
+        with patch("hybrid.loop.time.time", return_value=rested), patch("store.jobs.time.time", return_value=rested):
+            engine.record_circuit_outcome(self.out, self.cfg, dict(row3, id="f3"))
+            self.assertTrue(db.circuit_open(self.out, seat))
 
         # A subsequent successful turn resets the breaker
         ok_row = dict(id="ok1", kind="turn", role="researcher", target=addr, seat=seat, state="done", result="Solved!")

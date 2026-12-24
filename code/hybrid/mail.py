@@ -56,7 +56,7 @@ async def respond(out,cfg,tracker,row):
                 raise ValueError("Choose one other researcher.")
             dest=addresses[0]
             if dest=="strategist" and db.read(out,"sitting").get("mode")!="hybrid":
-                raise ValueError("This project has no Hybrid Orchestrator.")
+                raise ValueError("This project has no Hybrid Attention Allocator.")
             ident=dispatch.receipt(i,dest)
             db.write(out,"forward/"+str(i),dict(to=dest))
             if not db.read(out,ident):

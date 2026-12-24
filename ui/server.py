@@ -131,7 +131,7 @@ MENTION_HANDLES = [
 # Hybrid offers its organs and helpers, by the names shown everywhere else.
 HYBRID_KEPT = {"all", "network", "methodologist", "literature_survey", "proof_writeup", "proof_summary", "harness"}
 HYBRID_MENTIONS = [
-    {"name": "orchestrator", "kind": "role", "desc": "Attention Allocator: sets priorities and commissions research"},
+    {"name": "allocator", "kind": "role", "desc": "Attention Allocator: sets priorities and commissions research"},
     {"name": "researcher", "kind": "role", "desc": "Explorer: investigates open questions and reports findings"},
     {"name": "synthesizer", "kind": "role", "desc": "Field Synthesizer: keeps the shared picture current"},
     {"name": "immune", "kind": "role", "desc": "Immune System: hunts for counterexamples and hidden assumptions"},

@@ -101,35 +101,6 @@ export function RunLimits({ controls, meta, refresh, query }: {
 
           {isHybrid && showNetwork && (
             <>
-              {quick.verified_wave_wake != null && (
-                <div className="sw-row sub">
-                  <div>
-                    <strong>Progress-wave wake (verified lemmas)</strong>
-                    <div className="fhelp">
-                      Coalesced Attention Allocator check-in after every N newly verified Bank lemmas (0 disables). Keeps medium and long runs steered without per-lemma wake spam.
-                    </div>
-                  </div>
-                  <input
-                    key={quick.verified_wave_wake}
-                    type="number"
-                    min={0}
-                    max={50}
-                    step={1}
-                    className="btn-pill"
-                    style={{ width: '5.5em' }}
-                    aria-label="Progress-wave wake verified lemma count"
-                    defaultValue={quick.verified_wave_wake}
-                    disabled={busy}
-                    onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                    onBlur={e => {
-                      const n = e.currentTarget.valueAsNumber;
-                      e.currentTarget.value = String(quick.verified_wave_wake);
-                      if (!Number.isSafeInteger(n) || n < 0 || n > 50) toast.error('Enter a whole number from 0 to 50.');
-                      else if (n !== quick.verified_wave_wake) update({ verified_wave_wake: n });
-                    }}
-                  />
-                </div>
-              )}
               <div className="sw-row sub">
                 <div>
                   <strong>Independent opening perspectives</strong>

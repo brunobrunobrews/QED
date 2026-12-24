@@ -12,6 +12,7 @@ import time
 from shared import board
 from shared import knowledge
 from shared import lemma_bank as bank
+from store import assumptions
 from store import jobs as db
 from store import records as evidence
 from store import tracks as track_store
@@ -32,7 +33,7 @@ def _strip_tracks_block(text: str) -> str:
 
 def _compose_state(out, body: str, claims=None) -> str:
     clean_body = _strip_tracks_block(body)
-    header = track_store.render_markdown(out)
+    header = "\n\n".join(filter(None, [assumptions.render_markdown(out), track_store.render_markdown(out)]))
     parts = [f"{_TRACKS_START}\n{header}\n{_TRACKS_END}"] if header else []
     if claims is None:
         claims = bank.load(out)
@@ -91,6 +92,49 @@ def read_state(out) -> str:
     return _compose_state(base, body)
 
 
+def _latest(account: dict) -> str:
+    """The Synthesizer's newest note. An older record holds nothing else."""
+    return str(account.get("latest", _strip_tracks_block(str(account.get("statement") or ""))) or "")
+
+
+def _state_body(account: dict) -> str:
+    """The lasting account, and below it the newest note the account does not contain yet."""
+    summary, latest = account.get("summary") or "", _latest(account)
+    if not summary:
+        return latest
+    fresh = latest and float(account.get("latest_at") or 0) > float(account.get("summary_at") or 0)
+    return "## The account so far\n" + summary + ("\n\n## Latest note\n" + latest if fresh else "")
+
+
+def notes(out, account: dict) -> list[str]:
+    """Every note the Synthesizer wrote since it last rewrote the account, oldest first. None is lost on the way."""
+    since = float(account.get("summary_at") or 0)
+    rows = [r for r in db.rows(out, "insights") if r.get("role") in ("synthesizer", "teacher") and float(r.get("created") or 0) > since]
+    return [str(r.get("statement") or "").strip() for r in sorted(rows, key=lambda r: r["created"])]
+
+
+def write_summary(out, text: str, *, seen_at: float) -> dict:
+    """The Synthesizer rewrote its lasting account. Only this replaces it, never a reply about what is new.
+
+    `seen_at` is when the writer started reading. Notes up to then are in the new account, or were left out of it.
+    """
+    text = str(text or "").strip()
+    if not text:
+        raise ValueError("Put the whole account on the lines below `state`. The one you have stays as it is.")
+    base = _field_base(out)
+    with db.lock(base):
+        account = db.read(base, "account")
+        said = "\n".join([str(account.get("summary") or ""), *notes(out, account)])
+        gone = set(_ID_TOKEN_RE.findall(said)) - set(_ID_TOKEN_RE.findall(text))
+        account.update(summary=text, summary_at=seen_at, created=time.time(), reviewed=account.get("reviewed") or seen_at,
+                       role="synthesizer", status="advisory", latest=_latest(account),
+                       left_out=list(dict.fromkeys(ln.strip() for ln in said.splitlines() if gone & set(_ID_TOKEN_RE.findall(ln)))))
+        account["statement"] = _compose_state(base, _state_body(account))
+        state_path(base).write_text(account["statement"] + "\n", "utf8")
+        db.write(base, "account", account)
+    return dict(saved=True, no_longer_named=sorted(gone, key=lambda i: (i[0], int(i[1:]))))
+
+
 DEFAULT_HOMEOSTASIS_THRESHOLD = 6.0
 _ID_TOKEN_RE = re.compile(r"\b([LQT][1-9]\d*)\b")
 
@@ -127,33 +171,58 @@ def flag_state_stale(out, actor: str, reason: str = "") -> dict:
     return field
 
 
-def write_state(out, text: str, *, sources=(), author="synthesizer", decision_needed=False, seen_verdicts=None) -> dict:
-    """Persist STATE.md (with live Track Contracts header), mirror to account.json, and reset field homeostasis."""
+def write_state(out, text: str, *, sources=(), author="synthesizer", decision_needed=False, seen_verdicts=None, seen_at=0.0) -> dict:
+    """Persist STATE.md (with live Track Contracts header) and mirror it to account.json.
+
+    `text` is a note on what is new. The lasting account above it stays until `write_summary` replaces it.
+    `seen_at` is when the writer started reading. Whatever arrived after that is still news.
+    """
     base = _field_base(out)
     claims = bank.load(base)
-    body = _compose_state(base, text, claims)
+    prior = db.read(base, "account")
     now = time.time()
+    kept = {k: prior[k] for k in ("summary", "summary_at", "left_out") if k in prior}
+    kept.update(latest=_strip_tracks_block(text) or _latest(prior), latest_at=now)
+    body = _compose_state(base, _state_body(kept), claims)
     p = state_path(base)
     p.write_text(body + ("\n" if body else ""), "utf8")
     snapshot = seen_verdicts if seen_verdicts is not None else {c["id"]: c["status"] for c in claims}
     verified_ids = sorted(k for k, status in snapshot.items() if status == "verified")
     refuted_ids = sorted(k for k, status in snapshot.items() if status == "refuted")
+    seen_at = seen_at or now
+    stale_at = float(db.read(base, "account").get("stale_at") or 0)
     record = dict(
+        **kept,
         statement=body,
         sources=list(sources),
         author=author,
         role="synthesizer",
         status="advisory",
         created=now,
-        stale=False,
+        reviewed=seen_at,
+        stale=stale_at > seen_at,
+        stale_at=stale_at,
         decision_needed=bool(decision_needed),
         verified_snapshot=verified_ids,
         refuted_snapshot=refuted_ids,
         question_count=len([q for q in all_questions(out) if q["status"] in ("open", "reopened")]),
     )
     db.write(base, "account", record)
-    db.write(base, "field", dict(reads_since_synthesis=0, readers=[], stale_flags=[], synthesized_at=now))
+    _field_read(base, seen_at, synthesized_at=now)
     return record
+
+
+def last_read(account: dict) -> float:
+    """Up to when the Synthesizer has seen everything."""
+    return float(account.get("reviewed") or account.get("created") or 0)
+
+
+def _field_read(base, seen_at: float, **extra) -> None:
+    with db.lock(base):
+        field = dict(db.read(base, "field") or {})
+        field.update(reads_since_synthesis=0, readers=[], **extra,
+                     stale_flags=[f for f in field.get("stale_flags") or [] if float(f.get("ts") or 0) > seen_at])
+        db.write(base, "field", field)
 
 
 def acknowledge_review(out, reviewed_at: float, deltas) -> None:
@@ -174,13 +243,7 @@ def acknowledge_review(out, reviewed_at: float, deltas) -> None:
             stale=bool(account.get("stale")) and float(account.get("stale_at") or 0) > reviewed_at,
         )
         db.write(base, "account", account)
-        field = dict(db.read(base, "field") or {})
-        field.update(
-            reads_since_synthesis=0,
-            readers=[],
-            stale_flags=[f for f in field.get("stale_flags") or [] if float(f.get("ts") or 0) > reviewed_at],
-        )
-        db.write(base, "field", field)
+    _field_read(base, reviewed_at)
 
 
 def _next_qid(existing: list[dict]) -> str:
@@ -210,7 +273,7 @@ def add(
     with db.lock(out):
         existing = db.read(out, "questions/" + key)
         if existing:
-            if tid and not existing.get("track"):
+            if tid and not existing.get("track") and not existing.get("track_assigned"):
                 existing = dict(existing, track=tid)
                 db.write(out, "questions/" + key, existing)
             return existing
@@ -295,8 +358,10 @@ def sync(out, messages=None) -> list[dict]:
         if ctx.get("thread") == "discussion" or m.get("type") == "question":
             text = norm(m.get("text"))
             if text:
-                add(out, m["from"], text, source=f"M{m['id']}")
-    verified = {c["id"]: evidence.revision(c) for c in bank.load(str(out)) if c.get("status") == "verified"}
+                add(out, m["from"], text, source=f"M{m['id']}", track=ctx.get("track") or "")
+    claims = bank.load(str(out))
+    verified = {c["id"]: evidence.revision(c) for c in claims if c.get("status") == "verified"}
+    fallen = {c["id"] for c in claims if c.get("status") in ("refuted", "archived")}
     rows = all_questions(out)
     updated = []
     for q in rows:
@@ -321,6 +386,9 @@ def sync(out, messages=None) -> list[dict]:
             if refs and all(r in verified for r in refs):
                 q = dict(q, status="reopened", reason=f"Prerequisite {ref} verified.", updated=time.time())
                 changed = True
+            elif gone := sorted(fallen.intersection(refs)):
+                q = dict(q, status="reopened", reason=f"{', '.join(gone)} fell, so this no longer waits for it.", updated=time.time())
+                changed = True
         elif status in ("resolved", "superseded") and q.get("support_revisions"):
             if any(verified.get(lid) != rev for lid, rev in q["support_revisions"].items()):
                 q = dict(q, status="reopened", reason="Cited Bank support changed or was refuted.", updated=time.time())
@@ -332,7 +400,7 @@ def sync(out, messages=None) -> list[dict]:
 
 
 def curate(out, actor: str, role: str, target: str, status: str, ref: str = "", reason: str = "") -> dict:
-    """Directly curate a question's disposition (Teacher/Orchestrator or uncontested author)."""
+    """Directly curate a question's disposition (Field Synthesizer/Attention Allocator or uncontested author)."""
     status = status.strip().lower()
     if status not in STATUSES:
         raise ValueError("Choose status: open, resolved, superseded, duplicate, blocked, or reopened.")
@@ -375,7 +443,7 @@ def curate(out, actor: str, role: str, target: str, status: str, ref: str = "", 
     authority = role in ("synthesizer", "teacher", "strategist") or actor == match.get("author") or verified_settlement
     if not authority:
         raise ValueError(
-            "Only the Synthesizer, Orchestrator, question author, or any colleague citing a verified Bank ID can set this disposition."
+            "Only the Field Synthesizer, Attention Allocator, question author, or any colleague citing a verified Bank ID can set this disposition."
         )
     updated = dict(
         match,
@@ -410,11 +478,10 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
     base = _field_base(out)
     account = db.read(base, "account")
     field = db.read(base, "field") or {}
-    last_ts = max(float(account.get("created") or 0), float(account.get("reviewed") or 0))
+    last_ts = last_read(account)
     prev_verified = set(account.get("verified_snapshot") or ())
     prev_refuted = set(account.get("refuted_snapshot") or ())
-    state_body = _strip_tracks_block(str(account.get("statement") or ""))
-    absorbed_ids = set(_ID_TOKEN_RE.findall(state_body))
+    absorbed_ids = set(_ID_TOKEN_RE.findall(_latest(account)))
 
     claims = bank.load(str(out))
     cur_verified = {c["id"] for c in claims if c.get("status") == "verified"}
@@ -425,7 +492,7 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
     lost_verified = sorted(prev_verified - cur_verified)
 
     queue = open_queue(out, messages)
-    uncurated_questions = [q for q in queue if float(q.get("created") or 0) > last_ts]
+    uncurated_questions = [q for q in queue if float(q.get("created") or 0) > last_ts and q.get("author") not in track_store.CURATORS]
     all_jobs = db.current_jobs(out, cfg) if jobs is None else jobs
     done_since = [
         j
@@ -442,21 +509,23 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
     refuted_bridges = [
         t["id"]
         for t in tracks
-        if t.get("bridge_status") == "refuted" and float(t.get("bridge_updated") or t.get("updated") or 0) > last_ts
+        if t["id"] in track_shifts and t.get("bridge_status") == "refuted" and float(t.get("bridge_updated") or t.get("updated") or 0) > last_ts
     ]
     stale_flags = list(field.get("stale_flags") or [])
 
     # Divergence (D): unabsorbed informational mass missing from the shared compressed field.
     # Newly verified claims advance the field with diminishing marginal sensitivity on an unchanged plan:
     # breakthroughs (from either a missing step or a flanking Q# lead) amplify with C, while repeated
-    # side-lemmas on a static plan saturate into linear `aside` mass instead of spamming wakes.
+    # side-lemmas on a static plan saturate into linear `aside` mass instead of spamming wakes. Rewording the step does
+    # not make them new: they fade from memory like its attempts, and only a step that really moved clears them.
     q_rows = db.rows(out, "questions")
     q_by_id = {str(q.get("id") or "").upper(): track_store.clean_tid(q.get("track")) for q in q_rows if q.get("track")}
     q_by_key = {str(q.get("key") or ""): track_store.clean_tid(q.get("track")) for q in q_rows if q.get("track")}
     tracks_by_id = {t["id"]: t for t in tracks}
     step_results: set[str] = set()
     claim_tracks: dict[str, set[str]] = {}
-    prior_verified_on_plan: dict[str, set[str]] = {tid: set() for tid in tracks_by_id}
+    remembered: dict[str, dict[str, float]] = {tid: {} for tid in tracks_by_id}
+    now = time.time()
     for j in all_jobs:
         if j.get("state") == "withdrawn" or not j.get("banked"):
             continue
@@ -471,12 +540,12 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
             if lid in cur_verified and lid not in new_verified:
                 for tid in j_tracks:
                     t_obj = tracks_by_id.get(tid)
-                    if t_obj and finished > track_store.frontier_moved_at(t_obj):
-                        prior_verified_on_plan.setdefault(tid, set()).add(lid)
+                    if t_obj:
+                        remembered[tid][lid] = max(remembered[tid].get(lid, 0.0), track_store.remembers(t_obj, finished, now))
 
     moving = 2.0 * len(track_shifts) + 3.0 * len(stale_flags)
     aside = 0.75 * len(done_since)
-    seen_new_on_track: dict[str, int] = {tid: len(lids) for tid, lids in prior_verified_on_plan.items()}
+    seen_new_on_track: dict[str, float] = {tid: sum(lids.values()) for tid, lids in remembered.items()}
     for lid in new_verified:
         if lid in absorbed_ids:
             aside += 0.25
@@ -497,12 +566,8 @@ def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
         min_seen = min(seen_new_on_track.get(tid, 0) for tid in tids)
         for tid in tids:
             seen_new_on_track[tid] = seen_new_on_track.get(tid, 0) + 1
-        if min_seen == 0:
-            moving += 2.0
-        elif min_seen == 1:
-            moving += 1.0
-        else:
-            aside += 0.75
+        moving += max(0.0, 2.0 - min_seen)
+        aside += 0.75 * min(1.0, max(0.0, min_seen - 1.0))
     for q in uncurated_questions:
         aside += 0.75 if q["id"] not in absorbed_ids else 0.25
     divergence = moving + aside

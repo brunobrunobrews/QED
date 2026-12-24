@@ -987,7 +987,7 @@
   <div class="callout">
     <span class="kicker">Cell Membrane · Hardcode Physics, Never Math</span>
     <b>Deterministic Structural Guarantees</b>
-    <p>Blind Referee isolation, per-worker scratch workspaces (<code>workspaces/&lt;seat&gt;/</code>), turn validation + per-seat failure circuit breakers (<code>circuit.json</code>), up to three shorter retries when a response runs out of room, subproject nesting cap (<code>max_depth: 2</code>), weekly quota brakes, Safe Stop, and HITL director authority.</p>
+    <p>Blind Referee isolation, per-worker scratch workspaces (<code>workspaces/&lt;seat&gt;/</code>), turn validation + per-seat failure circuit breakers (<code>circuit.json</code>) that rest a failing seat for 30 minutes and then let it try again, up to three shorter retries when a response runs out of room, subproject nesting cap (<code>max_depth: 2</code>), weekly quota brakes, Safe Stop, and HITL director authority.</p>
   </div>
   <div class="callout spore">
     <span class="kicker">Artificial Interoception · Sense, Don't Coerce</span>
@@ -997,7 +997,7 @@
   <div class="callout teal">
     <span class="kicker">Symbiotic Metabolism · D × C</span>
     <b>Extracellular Field Homeostasis</b>
-    <p><code>STATE.md</code> is the living stroma inhaled at every turn start. Organ 2 wakes only when unabsorbed frontier divergence multiplied by active reader consumption crosses threshold — with diminishing saturation on static plans so side-lemma churn cannot trigger wake storms.</p>
+    <p><code>STATE.md</code> is the living stroma inhaled at every turn start. Organ 2 wakes only when unabsorbed frontier divergence multiplied by active reader consumption crosses threshold — with diminishing saturation on static plans so side-lemma churn cannot trigger wake storms. Its memory consolidates like ours: each turn leaves a short note, and the lasting account above it changes only when Organ 2 rewrites it on purpose (<code>state</code>). Until then it sees every note it has not folded in yet.</p>
   </div>
   <div class="callout amber">
     <span class="kicker">Anti-Conway Principle · Differentiation</span>
@@ -1007,7 +1007,7 @@
 </div>
 
 <h2 id="hybrid-chemotaxis"><span class="sec-num">1.3</span>Chemotaxis, Standing Terrain &amp; Receptor Habituation</h2>
-<p>Rather than treating the theorem and track frontiers as disposable queue tickets that expire after two attempts, Hybrid mode models them as <b>permanent terrain gradients</b> in <code>code/hybrid/initiative.py</code>. Each offer first picks a track by weight, then up to four of its leads by continuous pheromone, crowding, and receptor habituation, so a long backlog cannot drown the other tracks.</p>
+<p>Rather than treating the theorem and track frontiers as disposable queue tickets that expire after two attempts, Hybrid mode models them as <b>permanent terrain gradients</b> in <code>code/hybrid/initiative.py</code>. Each offer first picks a track by weight, then up to four of its leads by continuous pheromone, crowding, and receptor habituation, so a long backlog cannot drown the other tracks. An ordinary lead tires with each attempt and recovers with time. It rests for 30 minutes after two calls that leave no report, and never disappears for good.</p>
 <p>A step lead carries its track's plan and the last five reports on it, so whoever works on it next starts where the last report stopped. Usually that is the same Explorer. A track without a plan asks for one first. Two calls that leave no report let a standing lead rest for 30 minutes. The Allocator can still assign a step directly with <code>--missing-step</code> or ask a colleague about the track. Both count as attempts like any other.</p>
 
 <div class="plate">
@@ -1118,17 +1118,27 @@
       <div class="chem-stat thm"><span>theorem Pull</span><strong id="out-thm">0.11</strong></div>
     </div>
   </div>
-  <div class="cap"><strong>Figure 1.2 · Chemotactic Landscape &amp; Push–Pull Receptor Habituation.</strong> Drag the sliders above to test the live formulas from <code>code/hybrid/initiative.py</code> (<code>STEP_HALF = 3</code>, <code>STEP_PULL_MAX = 3.0</code>). Both pulls are the final draw weight, shown for a project with one healthy track and no messages. A plan that names a different missing step (<code>track plan T1 --new-step</code>) resets <code>attempts</code> and <code>beside</code> to 0 and restores 100% sensitivity; adding results to a plan does not. Side questions do not habituate; they share the attention of three however many there are; meanwhile, messages citing already-verified lemmas stop pumping pheromone (<i>trouble attracts help; settled answers don't</i>).</div>
+  <div class="cap"><strong>Figure 1.2 · Chemotactic Landscape &amp; Push–Pull Receptor Habituation.</strong> Drag the sliders above to test the live formulas from <code>code/hybrid/initiative.py</code> (<code>STEP_HALF = 3</code>, <code>STEP_PULL_MAX = 3.0</code>). Both pulls are the final draw weight, shown for a project with one healthy track and no messages. Neither a new result nor new words for the step (<code>track plan T1 --new-step</code>) restores sensitivity: a reworded step inherits its attempts, which fade by half every 30 minutes from then on. When <code>@immune</code> finds less left to prove (<code>moved:</code>), sensitivity returns to 100% at once. Side questions do not habituate; they share the attention of three however many there are; meanwhile, messages citing already-verified lemmas stop pumping pheromone (<i>trouble attracts help; settled answers don't</i>). Repeated trouble attracts help elsewhere: the first report that stops at the step calls a colleague to it, and each further one calls less to the step (<code>3 / (2 + attempts)</code>) and more to <code>mutate/T#</code>.</div>
 </div>
 
 <div class="callout amber">
-  <span class="kicker">The Pólya Organ · Epigenetic Hypothesis Mutation</span>
-  <b>Escaping Bare-Induction Walls (<code>mutate/T#</code>)</b>
-  <p>In hard mathematics (such as Grötzsch's theorem or the Four Color Theorem), trying to prove a theorem directly by bare induction often hits a brick wall — a phenomenon known as <i>Pólya's Inventor's Paradox</i>, where a <b>stronger</b> theorem is actually easier to prove because its induction hypothesis carries more information. When a track accumulates 3 or more attempts on the same unchanged step (habituation &le; 50%), the terrain automatically emits a standing <code>mutate/T#</code> lead. Instead of grinding another local patch, an Explorer is invited to invent a strictly stronger inductive statement (for example, precoloring a boundary cycle, introducing a potential function, or allowing <i>k</i> controlled exceptions), test it against the Living Petri Dish in Python, and open it via <code>track open --exploratory</code>. Advancing the track with <code>track plan T# --new-step</code> clears the mutation lead automatically.</p>
+  <span class="kicker">The Pólya Organ · Another Way In</span>
+  <b>Asking a Different Question (<code>mutate/T#</code>)</b>
+  <p>When 3 or more attempts stop at the same unchanged step (habituation &le; 50%), the terrain emits a standing <code>mutate/T#</code> lead. It asks what those attempts all lacked or assumed. The Explorer then picks one of eight questions drawn from George Pólya's <i>How to Solve It</i>: work backwards, use every hypothesis, vary the conditions, try a stronger claim, add an auxiliary object, find a solved relative, restate the step, or combine partial results. The code never picks, and an Explorer can bring a better question.</p>
+  <p>The Explorer says beforehand what would be left to prove, and reports what is actually left. The next one sees which ways in were tried and what came of them. Such an attempt tires the search itself, which recovers by half every 30 minutes, but not the step. It does count when <code>@immune</code> asks whether the track is circling. Immune then looks for Pólya's <b>signs of progress</b>: an unused hypothesis now in use, a goal closer to something known, separate results that now fit together. The lead also appears as soon as a germline failure pattern is matched to the track. New words for the step do not clear it: a reworded step descends from the old one and inherits its attempts, tiredness and patterns, which then fade. Only Immune ends that memory, when it finds less left to prove (<code>antibody pass T#</code> with <code>moved:</code>).</p>
+</div>
+
+<div class="callout amber">
+  <span class="kicker">The Missing Piece · Building Around a Gap</span>
+  <b>What the Work Only Assumes (<code>assumed/L#</code>, <code>whole</code>)</b>
+  <p>Sometimes several tracks wait for one precise statement that nobody has proved. <code>assume --track T1</code> gives it a single Bank entry, still unproved. Every track, question and checked result that rests on it adds to the pull of one lead, so a throng can gather there instead of being split over several wordings. A colleague may also give it a project of its own.</p>
+  <p>Meanwhile the work goes on as if it held. <code>verify --depends L7</code> has a step checked as an implication (&ldquo;Assume L7. Then &hellip;&rdquo;), and <code>what-if L7</code> lists what follows. <code>verify --theorem --depends L3,L7</code> puts the pieces of every track together: a Referee checks the whole proof with its gaps stated as assumptions. When everything it assumed is verified, the lead says it is ready for <code>submit</code>, which never accepts an assumed statement.</p>
+  <p>None of this waits for somebody to notice. A blind Referee checks each track's <b>bridge</b> once: suppose the target is achieved, does the theorem follow? Only that makes a bridge <code>verified</code>, so every sound track is already a whole proof with one gap. When a result holds only &ldquo;provided&rdquo; some general statement, the Referee names it and the Harness records it as assumed. From these checks the code reads off what is still missing, and <code>STATE.md</code> starts with it.</p>
+  <p>Putting the pieces together is the <b>trunk</b> the tracks plug into, not a track. Its lead, <code>whole</code>, stands beside them. It is sent in <b>cases</b>: a Referee first checks that they cover the theorem, then each case alone, so a gap stops only its own case. An open case draws people like any other missing statement. The text is kept in <code>WHOLE_PROOF.md</code>, where the next writer picks it up. Verified results that no whole proof uses yet build its pull. An attempt uses that up, so the lead rests until there is more to put together.</p>
 </div>
 
 <h2 id="hybrid-throngs"><span class="sec-num">1.4</span>Quorum-Sensing Throngs (Self-Limiting Flocking)</h2>
-<p>Rigid single-cell locks prevent collaboration on genuine breakthroughs, while unconstrained parallel broadcasts cause stampedes. Hybrid mode replaces 1-cell exclusion with <b>Quorum-Sensing Throngs</b>: cold questions stay solo (<code>k = 0</code>), while hot chemokine loci (Thread replies, fresh reports on a missing step, opsonizations or a neglected missing step lifting pheromone to &ge; 1.8) naturally attract up to 2–3 complementary cells before quadratic crowding repulsion <code>pheromone / (1 + k²)</code> saturates.</p>
+<p>Rigid single-cell locks prevent collaboration on genuine breakthroughs, while unconstrained parallel broadcasts cause stampedes. Hybrid mode replaces 1-cell exclusion with <b>Quorum-Sensing Throngs</b>: cold questions stay solo (<code>k = 0</code>), while hot chemokine loci (Thread replies, fresh reports on a missing step, opsonizations or a neglected missing step lifting pheromone to &ge; 1.8) naturally attract up to 2–3 complementary cells before quadratic crowding repulsion <code>pheromone / (1 + k²)</code> saturates. The scent does not only wait for someone idle: it can make the Explorer already there <b>divide</b>, splitting off a fresh colleague to work beside them.</p>
 
 <div class="plate">
   <div class="plate-head">
@@ -1195,21 +1205,22 @@
     <!-- Branch A: Innate Immunity (Top Left) -->
     <rect x="24" y="28" width="290" height="148" rx="12" fill="#fffdf7" stroke="#a86c12" stroke-width="1.8"/>
     <text class="zt" x="40" y="50" style="fill:#a86c12">BRANCH A · INNATE IMMUNITY</text>
-    <text class="lbl serif" x="40" y="72">4 Germline Patterns (INHERITED)</text>
-    <text class="sm" x="40" y="92">• Finite cases standing in for every n</text>
-    <text class="sm" x="40" y="109">• Target restates the theorem (0 leverage)</text>
-    <text class="sm" x="40" y="126">• Track looping on settled work</text>
-    <text class="sm" x="40" y="143">• Describing a counterexample ever more finely</text>
-    <text class="mono" x="40" y="165" style="fill:#a86c12">Zero keywords · APC-bound only</text>
+    <text class="lbl serif" x="40" y="72">5 Germline Patterns (INHERITED)</text>
+    <text class="sm" x="40" y="89">• Finite cases standing in for every n</text>
+    <text class="sm" x="40" y="104">• Target restates the theorem (0 leverage)</text>
+    <text class="sm" x="40" y="119">• Track looping on settled work</text>
+    <text class="sm" x="40" y="134">• Describing a counterexample ever more finely</text>
+    <text class="sm" x="40" y="149">• Attempts circling the same gap</text>
+    <text class="mono" x="40" y="167" style="fill:#a86c12">A match turns work to mutate/T#</text>
 
     <!-- Branch B: Danger Sensing DAMPs (Bottom Left) -->
     <rect x="24" y="196" width="290" height="164" rx="12" fill="#fffdf7" stroke="#b23244" stroke-width="1.8"/>
     <text class="zt" x="40" y="218" style="fill:#b23244">BRANCH B · DANGER SENSING (DAMPs)</text>
     <text class="lbl serif" x="40" y="240">Zero-Token Frontier-Movement Scan</text>
-    <text class="sm" x="40" y="260">• Measures turns since frontier_moved_at</text>
+    <text class="sm" x="40" y="260">• Measures turns since Immune last looked</text>
     <text class="sm" x="40" y="277">• 1st failed step attempt = healthy (0)</text>
     <text class="sm" x="40" y="294">• &gt;3 lemmas on a static plan = drift</text>
-    <text class="sm" x="40" y="311">• 3 more attempts, same step = circling</text>
+    <text class="sm" x="40" y="311">• Each attempt on a still step = +⅓ θ</text>
     <text class="mono" x="40" y="340" style="fill:#b23244">Immune privilege for fresh probes</text>
 
     <!-- Arrows into Central @immune Macrophage -->
@@ -1242,7 +1253,7 @@
     <rect x="642" y="32" width="310" height="98" rx="12" fill="#fffdf7" stroke="#b23244" stroke-width="2"/>
     <text class="zt" x="658" y="54" style="fill:#b23244">EXIT 1 · REFUTATION + MEMORY</text>
     <text class="lbl serif" x="658" y="75">Freeze &amp; Distill Antibody (A#)</text>
-    <text class="sm" x="658" y="94">track bridge/target refuted (auto-freeze)</text>
+    <text class="sm" x="658" y="94">bridge refuted, or target + Referee: freeze</text>
     <text class="mono" x="658" y="114" style="fill:#b23244">antibody remember + assay script</text>
 
     <!-- Exit 2: Pure Opsonization -->
@@ -1259,7 +1270,7 @@
     <text class="sm" x="658" y="328">Sleeps until mutation, APC or circling</text>
     <text class="mono" x="658" y="346" style="fill:#186f73">track bridge T# plausible · antibody pass T#</text>
   </svg>
-  <div class="cap"><strong>Figure 1.4 · Innate + Adaptive Immune Architecture.</strong> Since the last plan, bridge or target change, a stall is each side investigation without a verified lemma, each failed step attempt after the first, and each fruitful investigation after the third. A question the Orchestrator asks about a track counts as an attempt too. After a probe the score counts only newer work, and three more attempts on an unmoved step end dormancy, so Immune can judge whether the track is circling. A visit is answered by a verdict on its target. If it leaves none, or leaves the bridge untested, it is asked once more and its report is kept. The Synthesizer is shown any bridge nobody has judged. Quota-leak guards are built into the physiology: Stage-2 maturation is capped at 1 per revision, APC anergy reopening is capped at 1 per revision, refutation harvesting piggybacks on existing wakes at zero extra turns, and <code>@immune</code> never mints duplicate queue questions on inherited patterns — pure opsonization already spikes chemotactic pull on <code>step/T#</code>.</div>
+  <div class="cap"><strong>Figure 1.4 · Innate + Adaptive Immune Architecture.</strong> Danger counts only what Immune has not seen yet. Since its last look, a stall is each side investigation without a verified lemma, each failed step attempt after the first, and each fruitful investigation after the third. A question the Attention Allocator asks about a track counts as an attempt too. Circling raises danger too: each attempt since Immune last looked that leaves the step where it was adds a third of the threshold, so three wake it even from dormancy. A reworded step that still remembers as much asks for one look: has it moved, or only its name? Matching a germline pattern to a track (<code>antibody present</code>) does not wait for that visit. Work turns at once from the step and its side questions towards <code>mutate/T#</code>, and Immune then confirms the match or lifts it. A visit is answered by a verdict on its target. If it leaves none, or leaves the bridge untested, it is asked once more and its report is kept. The Field Synthesizer is shown any bridge nobody has judged. Quota-leak guards are built into the physiology: Stage-2 maturation is capped at 1 per revision, APC anergy reopening is capped at 1 per revision, refutation harvesting piggybacks on existing wakes at zero extra turns, and <code>@immune</code> never mints duplicate queue questions on inherited patterns. Pure opsonization is for one weak step, and spikes the pull on <code>step/T#</code>. The spike halves every 30 minutes and ends when the step really moves. Calling a target false freezes nothing by itself: a Blind Referee checks each counterexample while work goes on. If it is not confirmed, the Memory Antibody learned from it in the same visit is forgotten too. In a proof by contradiction, a target that clashes with a lemma about the counterexample is the goal and is never refuted by it.</div>
 </div>
 
 <div class="callout crimson">
@@ -1311,7 +1322,7 @@
     <!-- Right Panel: returning to an open lead -->
     <rect x="570" y="10" width="400" height="270" rx="16" fill="#fcf9f0" stroke="#d8cdb8"/>
     <text class="zt" x="588" y="34" style="fill:#c0562b">SITE FIDELITY (RETURNING TO AN OPEN LEAD)</text>
-    <text class="sm" x="592" y="66">Chance of going back after each visit</text>
+    <text class="sm" x="592" y="66">Chance of going back, if no other track calls louder</text>
     <g transform="translate(592,72)">
       <rect x="0" y="26" width="76" height="58" rx="10" fill="#e5f1ea" stroke="#1f5c43" stroke-width="1.6"/>
       <text class="mono" x="38" y="50" text-anchor="middle" style="font-weight:700">100%</text>
@@ -1331,9 +1342,9 @@
     <rect x="592" y="184" width="356" height="76" rx="10" fill="#fffdf7" stroke="#d8cdb8"/>
     <text class="lbl serif" x="608" y="206">A Changed Step Refreshes, PASS Releases</text>
     <text class="sm" x="608" y="225">Each visit is posted, so others can use it and join in.</text>
-    <text class="sm" x="608" y="241">A weak track loosens the hold on everyone working it.</text>
+    <text class="sm" x="608" y="241">A crowded track calls less, so a neglected one can win.</text>
   </svg>
-  <div class="cap"><strong>Figure 1.5 · Dual Metabolic Regulation.</strong> Left: Organ 2 wakes on real frontier movement multiplied by reader consumption, with diminishing saturation after 2 verified claims on an unchanged plan. Lemmas from work on the missing step never saturate (2.0 each), and the next digest includes the newest step attempts. Right: An Explorer who leaves a lead open goes back to it by default. Each further visit makes that less likely (3/(3 + earlier visits)), and so does a weak track. A lemma does not clear the fatigue. Only a different missing step does (<code>--new-step</code>), and <code>PASS</code> ends the stay. In an ordinary draw nobody is barred: fresh researchers are likelier, tiredness has a 30-minute half-life, and a tired group makes a newcomer likelier.</div>
+  <div class="cap"><strong>Figure 1.5 · Dual Metabolic Regulation.</strong> Left: Organ 2 wakes on real frontier movement multiplied by reader consumption, with diminishing saturation after 2 verified claims on the same step. Rewording the step does not make old side lemmas news: they fade by half every 30 minutes from then on, and only a step that really moved clears them at once. Lemmas from work on the missing step never saturate (2.0 each), and the next digest includes the newest step attempts. Right: An Explorer who leaves a lead open goes back to it by default. Each further visit makes that less likely (3/(3 + earlier visits)), and so does a weak track. A lemma does not clear the fatigue. Only a missing step that really moved does, and Immune is the judge of that. <code>PASS</code> ends the stay. In an ordinary draw nobody is barred: fresh researchers are likelier, tiredness has a 30-minute half-life, and a tired group makes a newcomer likelier.</div>
 </div>
 
 <h2 id="hybrid-commands"><span class="sec-num">1.7</span>Biochemical Signaling Grammar (<code>qed</code> Commands)</h2>
@@ -1344,10 +1355,10 @@
   <thead><tr><th>Signaling Class</th><th>Commands</th><th>Biological Effect</th></tr></thead>
   <tbody>
     <tr><td><b>Interoception (Lookups)</b></td><td><code>questions</code> <code>tracks</code> <code>antibodies</code> <code>petri</code> <code>paper</code> <code>knowledge</code> <code>who</code> <code>mail</code> <code>board</code> <code>history</code> <code>status</code></td><td>Zero-colleague local reads (including living Petri Dish counterexamples and SSRF-safe cached arXiv/LaTeX/PDF fetches via <code>paper search|arxiv:ID|URL</code>).</td></tr>
-    <tr><td><b>Track Contracts &amp; Plans</b></td><td><code>track open</code> <code>track plan</code> <code>track bridge</code> <code>track target</code> <code>track verdict</code> <code>track assign</code></td><td>Any colleague can open tracks, revise a proof <code>plan:</code> (<code>--new-step</code> resets habituation &amp; immune drift), or repair a bridge/target; Organ 3 issues <code>promote|refine|pivot|retire</code>.</td></tr>
-    <tr><td><b>Immunology &amp; Petri Dish</b></td><td><code>antibody present</code> <code>antibody opsonize</code> <code>antibody remember</code> <code>antibody pass</code> <code>petri add</code></td><td>Organ 2/3 present inherited or memory antibodies (<code>A#</code>); <code>@immune</code> opsonizes weak seams (<code>OP#</code>, +1.8 scent), cultures counterexample assays into <code>petri/</code>, or exits cleanly via conditional anergy.</td></tr>
+    <tr><td><b>Track Contracts &amp; Plans</b></td><td><code>track open</code> <code>track plan</code> <code>track bridge</code> <code>track target</code> <code>track verdict</code> <code>track assign</code></td><td>Any colleague can open tracks, revise a proof <code>plan:</code> (<code>--new-step</code> proposes a new missing step, which Immune judges), or repair a bridge/target; Organ 3 issues <code>promote|refine|pivot|retire</code>.</td></tr>
+    <tr><td><b>Immunology &amp; Petri Dish</b></td><td><code>antibody present</code> <code>antibody opsonize</code> <code>antibody remember</code> <code>antibody pass</code> <code>antibody challenge</code> <code>petri add</code></td><td>Organ 2/3 present inherited or memory antibodies (<code>A#</code>); <code>@immune</code> opsonizes weak seams (<code>OP#</code>, +1.8 scent, fading), cultures counterexample assays into <code>petri/</code>, sends a counterexample to an assumed statement to a blind Referee, or exits cleanly via conditional anergy.</td></tr>
     <tr><td><b>Verification &amp; Submit</b></td><td><code>verify</code> (with optional <code>check:</code> Python witness), <code>submit</code></td><td>Explorers verify lemmas directly through the Blind Referee (screening <code>check:</code> against the Petri Dish and running it in the <code>Monty</code> sandbox first) and can call <code>submit</code> directly when the main theorem is settled. <code>verify L5 --against L9</code> sends two contradicting verified lemmas back to blind Referees; direct <code>ask</code> to sealed Referees is refused.</td></tr>
-    <tr><td><b>Throngs &amp; Synapses</b></td><td><code>propose</code> <code>disposition</code> <code>thread open discussion</code> <code>invite</code> <code>ask</code> <code>reply</code> <code>continue</code></td><td>Enqueue leads, curate duplicates/settled questions, open voluntary Quorum-Sensing Threads, message peers directly (with automatic track attribution so <code>ask</code> never blinds habituation or <code>@immune</code>), or continue a live argument up to 4 silent rounds.</td></tr>
+    <tr><td><b>Throngs &amp; Synapses</b></td><td><code>propose</code> <code>assume</code> <code>disposition</code> <code>thread open discussion</code> <code>invite</code> <code>ask</code> <code>reply</code> <code>continue</code></td><td>Enqueue leads, curate duplicates/settled questions, open voluntary Quorum-Sensing Threads, message peers directly (with automatic track attribution so <code>ask</code> never blinds habituation or <code>@immune</code>), or continue a live argument up to 4 silent rounds.</td></tr>
     <tr><td><b>Deep Surveys &amp; Children</b></td><td><code>literature</code> <code>start investigation --track T1 [--missing-step]</code> <code>start project</code> <code>pipeline</code> <code>prove</code> <code>pause</code></td><td>Summon isolated <code>literature</code> for multi-paper obstruction audits, spawn bounded child projects (<code>max_depth: 2</code>), or invoke Tight/Loose passes.</td></tr>
   </tbody>
 </table>
@@ -1357,7 +1368,7 @@
   <div class="callout">
     <span class="kicker">Completion &amp; Wake Discipline</span>
     <b>Coalesced Progress Waves &amp; Ready-to-Submit</b>
-    <p>Explorers can submit complete proofs directly via <code>submit</code>. When newly verified lemmas settle the main theorem, Organ 2 starts its report with <code>READY_TO_SUBMIT</code> (or <code>DECISION_NEEDED</code>) to wake Organ 3 immediately; routine breakthroughs also coalesce into a single Allocator wake every 5 newly verified Bank claims (<code>verified_wave_wake</code>).</p>
+    <p>Explorers can submit complete proofs directly via <code>submit</code>. When newly verified lemmas settle the main theorem, Organ 2 starts its report with <code>READY_TO_SUBMIT</code> (or <code>DECISION_NEEDED</code>) to wake Organ 3 immediately; Organ 3 also wakes when Organ 5 finds that a track’s missing step has really moved (<code>step_moved</code>). A pile of verified lemmas wakes nobody.</p>
   </div>
   <div class="callout teal">
     <span class="kicker">Synaptic Summation &amp; Resilient Membrane</span>
@@ -1735,11 +1746,15 @@
     <tr><td><b>Track Contract (<code>T1</code>, <code>T2</code>…)</b></td><td>A structured high-level proof approach declaring five fields: <b>Target</b> (the intermediate theorem to prove), <b>Leverage</b> (why the target is strictly easier than the main theorem), <b>Bridge</b> (how the target implies the main theorem), <b>Plan</b> (the chain of steps and the first missing step), and <b>Kill condition</b> (what counterexample would retire the approach).</td></tr>
     <tr><td><b>Retired Graveyard</b></td><td>The visible list of dead-end tracks (and why they died) injected into <code>STATE.md</code> so fresh agents do not waste time rediscovering known dead ends.</td></tr>
     <tr><td><b>Chemotaxis &amp; Pheromone</b></td><td>Instead of a rigid manager assigning every task, open leads carry a continuous priority score ("scent") that rises with active trouble or side-work and evaporates naturally over 30 minutes. Idle Explorers sample from the pool weighted by scent.</td></tr>
-    <tr><td><b>Receptor Habituation</b></td><td>Physical tiredness on a stuck step: each failed attempt on the same unchanged step weakens its pull (<code>3 / (3 + attempts)</code>) while strengthening the pull to look for a new route. Moving to a genuinely new step (<code>--new-step</code>) resets tiredness to 0.</td></tr>
-    <tr><td><b>Pólya Mutation Reflex (<code>mutate/T#</code>)</b></td><td>Named after George Pólya's <i>Inventor's Paradox</i> (a stronger theorem is often easier to prove by induction). After 3+ failed attempts on the same step, the organism invites an Explorer to propose a strictly stronger inductive statement instead of grinding local patches.</td></tr>
+    <tr><td><b>New branch (sprout)</b></td><td>A track with a stated bridge (an explanation of how its target gives the theorem counts, whoever writes it) that nobody has worked on calls its founder back for one investigation, or a colleague if the founder is busy, ahead of the Attention Allocator's new assignments. Its fresh scent (+1, halving every 30 minutes until the first attempt) lets a second colleague join. After that it lives by its scent like any other. One plan holds one route: a second chain to the theorem found inside a plan is marked <code>two_routes</code> and gets its own track, so it has its own scent, danger and memory. If a rewrite names fewer missing steps than the plan it replaces, the earlier plan stays beside it as <code>fuller_plan</code> until the steps are back, a new track has been opened for the extra route, or <code>why:</code> says what closed it.</td></tr>
+    <tr><td><b>Division</b></td><td>A strong scent acts on the Explorer already there: they may split off a fresh colleague to work beside them. The chance, <code>s / (1 + s)</code>, follows the lead's weight after crowding, so it fades with the scent and as others arrive. It takes the next free slot and never adds one.</td></tr>
+    <tr><td><b>Receptor Habituation</b></td><td>Physical tiredness on a stuck step: each failed attempt on the same unchanged step weakens its pull (<code>3 / (3 + attempts)</code>) while strengthening the pull to look for a new route. A reworded step inherits the tiredness, which fades. Only when Immune finds less left to prove does it drop to 0.</td></tr>
+    <tr><td><b>Pólya Reflex (<code>mutate/T#</code>)</b></td><td>After 3+ failed attempts on the same step, the organism asks an Explorer what they all lacked, and to choose a different way in. The questions come from George Pólya's <i>How to Solve It</i>. Proving a stronger statement is one of eight.</td></tr>
+    <tr><td><b>Assumed Statement (<code>assumed/L#</code>)</b></td><td>A precise statement the work needs and nobody has proved. It has one Bank entry, pulls harder with everything that rests on it, and is never treated as a fact. Its pull fades with attempts, and when it is matched to an innate failure pattern, such as the theorem in other words. Referees and colleagues can both record one.</td></tr>
+    <tr><td><b>Whole Proof (<code>whole</code>)</b></td><td>A checked proof of the theorem with its gaps named: assumed statements, or a track's target. The lead that asks for it belongs to no track, grows with verified results nobody has used, and rests after each attempt.</td></tr>
     <tr><td><b>Quorum-Sensing Throng</b></td><td>Automatic small-group flocking (up to 3 cells) on a genuinely hot problem or opsonized seam, bounded by <code>pheromone / (1 + k²)</code> so cold leads stay solo and hot leads never cause a stampede.</td></tr>
-    <tr><td><b>Adaptive Immune System (<code>@immune</code>)</b></td><td>An always-on falsification organ that challenges untested bridges and weak assumptions using Python/Monty, tags weak seams (<b>Opsonization <code>OP#</code></b>, raising scent by +1.8), distills reusable counterexample families (<b>Memory Antibodies <code>A#</code></b>), and goes dormant (<b>Conditional Anergy</b>) once a target survives probing. It looks again when attempts keep arriving and the missing step has not moved.</td></tr>
-    <tr><td><b>APC (Antigen Presentation)</b></td><td>When the Synthesizer or Allocator spots that a new track resembles an old failure family (<code>A#</code>) — or one of 3 built-in <b>Innate</b> failure patterns — it binds them via <code>antibody present</code> so <code>@immune</code> wakes early.</td></tr>
+    <tr><td><b>Adaptive Immune System (<code>@immune</code>)</b></td><td>An always-on falsification organ that challenges untested bridges and weak assumptions using Python/Monty, tags weak seams (<b>Opsonization <code>OP#</code></b>, raising scent by +1.8, which fades by half every 30 minutes), distills reusable counterexample families (<b>Memory Antibodies <code>A#</code></b>), and goes dormant (<b>Conditional Anergy</b>) once a target survives probing. A family learned from a counterexample that the Blind Referee does not confirm is forgotten. It looks again when attempts keep arriving and the missing step has not moved.</td></tr>
+    <tr><td><b>APC (Antigen Presentation)</b></td><td>When the Synthesizer or Allocator spots that a new track resembles an old failure family (<code>A#</code>) — or one of 5 built-in <b>Innate</b> failure patterns — it binds them via <code>antibody present</code> so <code>@immune</code> wakes early. An innate match also turns work on that track towards another way in at once.</td></tr>
     <tr><td><b>Living Petri Dish (<code>P1</code>, <code>P2</code>…)</b></td><td>A shared folder of executable Python counterexamples harvested automatically from refuted claims and immune assays. New conjectures with a <code>test_claim(specimen)</code> check are screened against every specimen without model calls.</td></tr>
     <tr><td><b><i>D × C</i> Homeostasis</b></td><td>The demand-driven wake rule for the Synthesizer: it wakes to refresh <code>STATE.md</code> only when unabsorbed mathematical change (<b>Divergence <i>D</i></b>) times how many live cells have read stale state (<b>Consumption <i>C</i></b>) crosses threshold — sleeping at 0 tokens when quiet.</td></tr>
     <tr><td><b>Synaptic Summation</b></td><td>When the Allocator sends several sibling <code>ask</code> messages in one sitting, their answers wait briefly to coalesce into one Allocator turn instead of waking it on every individual reply.</td></tr>
@@ -1851,7 +1866,7 @@
   <tbody>
     <tr><td><b>Knowledge Bank</b></td><td><code>lemmas/lemmas.json</code></td><td>Canonical local lemmas, counterexamples, and statuses. Only Blind Referees certify <code>verified</code>; refuting a lemma cascades demotion to dependents.</td></tr>
     <tr><td><b>Board Channels</b></td><td><code>board/</code></td><td>Persistent threaded discussion (<code>#general</code>, <code>#turn-logs</code>, direct mentions, and Throng Threads) with durable delivery receipts.</td></tr>
-    <tr><td><b>Shared Field</b></td><td><code>research/hybrid/STATE.md</code></td><td>Compressed living proof state, active Track Contracts, Retired Graveyard, and Memory Antibody warnings inhaled at turn start.</td></tr>
+    <tr><td><b>Shared Field</b></td><td><code>research/hybrid/STATE.md</code></td><td>The Synthesizer's lasting account with its latest note, active Track Contracts, Retired Graveyard, and Memory Antibody warnings inhaled at turn start.</td></tr>
     <tr><td><b>BM25 Search &amp; Brief Router</b></td><td>Pure Python (0 tokens, &lt;2ms)</td><td>Deterministic Bank retrieval and tagged guidance/verifier-rule routing out of <code>human_help/</code>.</td></tr>
   </tbody>
 </table>
@@ -1917,9 +1932,9 @@
 <table>
   <thead><tr><th>Package</th><th>Core Modules &amp; Responsibility</th></tr></thead>
   <tbody>
-    <tr><td><code>code/store/</code></td><td><code>records.py</code>, <code>jobs.py</code>, <code>questions.py</code> (Queue &amp; <i>D × C</i> diminishing-saturation homeostasis), <code>tracks.py</code> (Track Contracts, <code>infer_track</code>, <code>frontier_moved_at</code>, Graveyard), <code>immune.py</code> (Innate + Memory Antibodies, Danger scan, Opsonization, Anergy), <code>petri.py</code> (Living Counterexample Petri Dish &amp; 0-token screening), <code>map.py</code>.</td></tr>
+    <tr><td><code>code/store/</code></td><td><code>assumptions.py</code> (needed but unproved statements), <code>records.py</code>, <code>jobs.py</code>, <code>questions.py</code> (Queue &amp; <i>D × C</i> diminishing-saturation homeostasis), <code>tracks.py</code> (Track Contracts, <code>infer_track</code>, <code>remembers</code>, Graveyard), <code>immune.py</code> (Innate + Memory Antibodies, Danger scan, Opsonization, Anergy), <code>petri.py</code> (Living Counterexample Petri Dish &amp; 0-token screening), <code>map.py</code>.</td></tr>
     <tr><td><code>code/kernel/</code></td><td><code>runtime.py</code>, <code>invoke.py</code> (Organ capability profiles), <code>brakes.py</code> (quota wait/stop), <code>providers/{claude,codex,gemini}.py</code>.</td></tr>
-    <tr><td><code>code/hybrid/</code></td><td><code>loop.py</code> (author review of provider refusals), <code>opening.py</code>, <code>commands.py</code>, <code>actions.py</code> (direct <code>submit</code>, <code>petri add</code>, sealed referee guard), <code>initiative.py</code> (standing terrain, receptor habituation, Pólya mutation reflex, site fidelity, Quorum-Sensing Throngs), <code>discovery.py</code> (track-native Gene Transfer &amp; revision-pinned comparisons), <code>wakes.py</code> (synaptic summation &amp; clean <code>STATE.md</code> publishing), <code>events.py</code>, <code>mail.py</code>, <code>mailbox.py</code>, <code>review.py</code> (Blind Referee + Petri screening + <code>Monty</code>), <code>paper_reader.py</code>, <code>method_watch.py</code>.</td></tr>
+    <tr><td><code>code/hybrid/</code></td><td><code>loop.py</code> (author review of provider refusals), <code>opening.py</code>, <code>commands.py</code>, <code>actions.py</code> (direct <code>submit</code>, <code>petri add</code>, sealed referee guard), <code>initiative.py</code> (standing terrain, receptor habituation, Pólya reflex, site fidelity, Quorum-Sensing Throngs), <code>discovery.py</code> (track-native Gene Transfer &amp; revision-pinned comparisons), <code>wakes.py</code> (synaptic summation &amp; clean <code>STATE.md</code> publishing), <code>events.py</code>, <code>mail.py</code>, <code>mailbox.py</code>, <code>review.py</code> (Blind Referee + Petri screening + <code>Monty</code>), <code>paper_reader.py</code>, <code>method_watch.py</code>.</td></tr>
     <tr><td><code>code/modes/{tight,loose}/</code></td><td>Isolated Tight decomposition pipeline (<code>prover.py</code>, <code>strategies.py</code>, <code>branches.py</code>, <code>prechecks.py</code>) and Loose single-cell prover (<code>prover.py</code>, <code>research.py</code>).</td></tr>
     <tr><td><code>ui/ &amp; ui/web/</code></td><td>Starlette + Watchdog REST/WS server and React 19 SPA featuring <code>OrganismCanvas.tsx</code> (FairyRing 3D isometric visualizer), <code>ResearchMap.tsx</code>, Slack-style Board, Proof Diff, and mode-scoped Settings.</td></tr>
   </tbody>
@@ -2056,7 +2071,7 @@
     },
     2: {
       title: 'Organ 2 · Unified Field Synthesizer (Metabolic Vacuole)',
-      body: 'Tool-free homeostasis organ woken by P = D_moving · C + D_aside ≥ θ (with diminishing saturation on unchanged plans). Compresses STATE.md, updates track plan (a new missing step resets habituation and immune drift), curates duplicate/settled questions, maps dependency edges, and presents APC antibodies.',
+      body: 'Tool-free homeostasis organ woken by P = D_moving · C + D_aside ≥ θ (with diminishing saturation on unchanged plans). Compresses STATE.md, updates track plan (a reworded step keeps the memory of the old one until Immune finds it moved), gives a second route found in a plan its own track, curates duplicate/settled questions, maps dependency edges, and presents APC antibodies. It sees the Bank, plans and open questions on every turn, also when a colleague asks it something.',
       pill: 'Tool-Free · D × C Triggered'
     },
     3: {
@@ -2071,7 +2086,7 @@
     },
     5: {
       title: 'Organ 5 · Adaptive Immune System (@immune Macrophage)',
-      body: 'Intrinsic, non-toggleable organ with its own Python/Monty scratch workspace (no web search). Combines 4 germline Innate antibodies with Acquired Memory Antibodies (A#). Respects Self-Tolerance, attacks both bridges and target/leverage mechanisms, opsonizes weak seams (OP#, +1.8 scent), and exits cleanly via conditional anergy.',
+      body: 'Intrinsic, non-toggleable organ with its own Python/Monty scratch workspace (no web search). Combines 5 germline Innate antibodies with Acquired Memory Antibodies (A#). Respects Self-Tolerance, attacks both bridges and target/leverage mechanisms, opsonizes weak seams (OP#, +1.8 scent that fades), and exits cleanly via conditional anergy.',
       pill: 'Intrinsic Organ · Innate + Memory A#'
     }
   };

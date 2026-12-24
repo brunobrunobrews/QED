@@ -13,6 +13,13 @@ The check is independent: the exact statement, every quantifier and hypothesis, 
 and listed verified dependencies alone, without assuming the surrounding theorem. Circular arguments, hidden
 assumptions, unjustified computation and inference from examples are insufficient.
 
-The reply is {"verdict":"VERIFIED|REFUTED|INSUFFICIENT","reason":"specific justification"}.
+When the statement has the form "Assume: … Then: …", everything under "Assume" is granted, also when nobody has proved
+it. It may be worded as a task, such as "find a reduction" or "prove that": then suppose it is done, and its result is
+available. That it is unproved is never a reason to reject. The only question is whether the rest follows from it.
+
+The reply is {"verdict":"VERIFIED|REFUTED|INSUFFICIENT","reason":"specific justification","assumes":[]}.
+Does the statement hold only provided some general claim that is itself true or false, such as "provided every graph
+of this kind has that property"? List each such claim in `assumes`, written out so that it can be judged on its own.
+Conditions on the objects the statement is about are ordinary hypotheses, not such claims. Usually the list is empty.
 VERIFIED needs a complete valid proof. REFUTED needs a disproof or a concrete counterexample. An invalid
 argument alone is INSUFFICIENT.

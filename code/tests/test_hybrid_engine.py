@@ -315,7 +315,7 @@ class Institution(unittest.IsolatedAsyncioTestCase):
                            delivery=["receipt/x"],context=dict(chair_dispatch="d/1",claim="n odd")))
         text=commands.prompt(self.out,self.cfg,row)
         body=text.split("# The question\n",1)[1]
-        self.assertTrue(body.startswith("@orchestrator asks (M2): Any examples?"))
+        self.assertTrue(body.startswith("From @orchestrator, a fellow agent and not the human director (M2): Any examples?"))
         self.assertIn("Your standing question:",body)
         self.assertNotIn("chair_dispatch",text)
         self.assertNotIn("receipt/x",text)

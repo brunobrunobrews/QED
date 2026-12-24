@@ -77,7 +77,7 @@ export const lead = () => roleName('strategist');
 /** Stored Board ids predate the separation of the Orchestrator and the Harness. */
 export function publicHandle(id: string): string {
   return (id || '').replace(/^@?(strategist|chair|orchestrator)(?=@|$)/, (_, name) =>
-    name === 'orchestrator' ? 'harness' : 'orchestrator');
+    name === 'orchestrator' ? 'harness' : hybrid ? 'allocator' : 'orchestrator');
 }
 
 /** The name for a Board handle; unknown handles read as words ("foo_bar" -> "Foo bar"). */
@@ -93,7 +93,8 @@ export function roleName(handle: string | undefined | null, strategy?: string): 
 
 /** Readable mentions the Board also accepts, folded back to their handles. */
 const ALIASES: Record<string, string> = {
-  orchestrator: 'strategist', chair: 'strategist', judge: 'strategy_judge', harness: 'orchestrator', qed: 'orchestrator', manager: 'orchestrator',
+  orchestrator: 'strategist', chair: 'strategist', allocator: 'strategist', attention_allocator: 'strategist', explorer: 'researcher',
+  field_synthesizer: 'synthesizer', immune_system: 'immune', judge: 'strategy_judge', harness: 'orchestrator', qed: 'orchestrator', manager: 'orchestrator',
 };
 
 export function handleOf(name: string): string {

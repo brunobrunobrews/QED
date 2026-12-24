@@ -143,25 +143,6 @@ def init_db(run_dir: str, mode: str | None = None) -> str:
     return db_path(run_dir)
 
 
-def db_exec(run_dir: str, sql: str, params: tuple = ()) -> dict[str, Any]:
-    """Execute arbitrary SQL (DDL, DML, or SELECT) safely in WAL mode."""
-    init_db(run_dir)
-    with _connect(run_dir) as conn:
-        cur = conn.cursor()
-        # Allow multi-statement scripts when no params are bound and ';' splits statements
-        stripped = sql.strip()
-        if not params and ";" in stripped.rstrip(";"):
-            conn.executescript(stripped)
-            return {"ok": True, "rows": [], "rowcount": cur.rowcount}
-        cur.execute(stripped, params)
-        if cur.description:
-            cols = [d[0] for d in cur.description]
-            rows = [dict(zip(cols, r)) for r in cur.fetchall()]
-            return {"ok": True, "columns": cols, "rows": rows, "rowcount": len(rows)}
-        conn.commit()
-        return {"ok": True, "rows": [], "rowcount": cur.rowcount, "lastrowid": cur.lastrowid}
-
-
 def _db_stats(path: str) -> tuple[float, int]:
     """Return (latest_mtime, total_bytes) across workspace.db and its WAL sidecar."""
     mtime = 0.0

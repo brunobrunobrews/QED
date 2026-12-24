@@ -111,6 +111,16 @@ class TrackContractTests(unittest.TestCase):
             track_store.update_bridge(out, "teacher", "teacher", "T1", status="plausible", refs=["L1"], reason="Initial check.")
             track_store.verdict(out, "strategist", "strategist", "T1", "promote", reason="Promote.", cfg=cfg)
 
+            # A busy file is there. Reading it as empty would let the next track take its number.
+            busy = PermissionError("busy")
+            busy.winerror = 32
+            with patch.object(Path, "read_text", side_effect=busy), patch("shared.locks.time.sleep"):
+                for look in (lambda: track_store.all_tracks(out), lambda: db.read(out, "tracks/T1"),
+                             lambda: track_store.open_track(out, "strategist", title="N", target="N", bridge="N", kill_condition="N")):
+                    with self.assertRaises(PermissionError):
+                        look()
+            self.assertEqual([t["title"] for t in track_store.all_tracks(out)], ["Nine-label"])
+
             # 1st refine without bridge update -> stall_count becomes 1 (quiet grace cycle)
             t1 = track_store.verdict(out, "strategist", "strategist", "T1", "refine", reason="Need one more cycle.", cfg=cfg)
             self.assertEqual(t1["stall_count"], 1)
@@ -135,6 +145,14 @@ class TrackContractTests(unittest.TestCase):
             self.assertEqual(t1["stall_count"], 0)
             t1 = track_store.verdict(out, "strategist", "strategist", "T1", "refine", reason="Bridge verified.", cfg=cfg)
             self.assertEqual(t1["stall_count"], 0)
+
+            # With the bridge done, a step that really moved is progress too, and only that.
+            time.sleep(0.02)
+            track_store.confirm_move(out, "immune", "T1", "Only one case is left")
+            t1 = track_store.verdict(out, "strategist", "strategist", "T1", "refine", reason="It moves.", cfg=cfg)
+            self.assertEqual(t1["stall_count"], 0)
+            t1 = track_store.verdict(out, "strategist", "strategist", "T1", "refine", reason="Nothing new.", cfg=cfg)
+            self.assertEqual(t1["stall_count"], 1)
 
     def test_pivot_retires_old_track_and_opens_replacement_in_probe(self):
         with tempfile.TemporaryDirectory() as tmp:

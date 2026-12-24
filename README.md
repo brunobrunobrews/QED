@@ -40,20 +40,28 @@ New to QED? Here is what the core terms mean in plain English:
   harvested automatically from refuted checks and immune assays. New conjectures with a
   `test_claim(specimen)` check are screened in Monty without a model call.
   Only an explicit False blocks review. Incompatible specimens and runtime errors are inconclusive.
-- **Receptor Habituation & Pólya Mutation (`mutate/T#`):** Repeated failed attempts on the
-  same unchanged step naturally cool that step's pull and trigger a **Pólya Mutation** lead
-  inviting an Explorer to propose a *strictly stronger* inductive statement instead of
-  grinding local patches.
+- **Receptor Habituation & Pólya Reflex (`mutate/T#`):** Repeated failed attempts on the
+  same unchanged step naturally cool that step's pull and trigger a **Pólya** lead. It asks
+  what those attempts all lacked, and an Explorer chooses a different way in: work backwards,
+  use every hypothesis, vary the conditions, try a stronger claim and more. The search tires too,
+  and an Explorer moves on when a neglected track calls louder than its own.
+- **Assumed statements:** `assume` gives a statement that is needed but unproved one shared Bank entry.
+  Its pull grows with everything that waits for it, work can go on as if it held, and
+  `verify --theorem` checks the whole proof case by case, with its gaps marked. A blind Referee also checks that each track's
+  target would give the theorem, and `STATE.md` starts with what is still missing.
 - **Auto vs. HITL:** **Auto** runs unattended within quota brakes; **HITL** (Human-in-the-Loop)
   pauses gated actions in the header Inbox for your approval.
 
 ## What makes this fork different
 
 - **Anti-fixation & biological self-regulation in Hybrid.** Track Contracts (`probe` → `deepen`,
-  auto-freezing on refuted bridges/targets, and a **Retired Tracks Graveyard**) pair with
-  continuous chemotaxis, receptor habituation, **Pólya Mutation** leads (`mutate/T#`),
+  freezing on refuted bridges and on targets a blind Referee confirms false, and a **Retired Tracks Graveyard**) pair with
+  continuous chemotaxis, receptor habituation, **Pólya Reflex** leads (`mutate/T#`),
   **Track-Native Gene Transfer** (automatically cross-checking rival tracks' discoveries
-  against each other's missing steps), and an always-on **Adaptive Immune System** (`@immune`).
+  against each other's missing steps), new branches that call their founder back, researchers
+  that divide where the scent is strong, and an
+  always-on **Adaptive Immune System** (`@immune`) whose five inherited failure patterns turn
+  work towards another way in.
 - **Blind verification + Living Petri Dish + Monty sandbox.** Referees run in clean, tool-free,
   search-free contexts without seeing authorship or team persuasion. For finite
   counterexamples and combinatorial claims, `verify` accepts an optional Python `check:`

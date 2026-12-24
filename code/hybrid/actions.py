@@ -13,6 +13,7 @@ from hybrid import method_watch
 from shared import family_chair
 from hybrid import commands as cmd
 from store import jobs as dispatch
+from store import assumptions
 from store import immune as immune_store
 from store import jobs as db
 from store import petri as petri_store
@@ -37,7 +38,8 @@ def targets(out,cfg,names, *, broadcast=True):
         requested = name.lstrip("@")
         found = board.resolve_handles([known.get(requested,name)])
         if not found:
-            raise ValueError(f"Unknown address {name}. See who.")
+            raise ValueError(f"{name} is not an address; who lists them. The first line takes only addresses and the message "
+                             "goes on the lines below. To answer a message, use reply M12.")
         for handle in found:
             if hybrid:
                 handle = board.hybrid_handle(handle)
@@ -53,7 +55,7 @@ def targets(out,cfg,names, *, broadcast=True):
 
 def mid(token):
     if not re.fullmatch(r"#?[MT]?\d+",token):
-        raise ValueError("Expected message ID M… or thread #T…")
+        raise ValueError(f"{token} is not a message ID. Give only IDs such as M94 on this line and any reason on the lines below.")
     return int(token.lstrip("#MT"))
 
 
@@ -70,19 +72,21 @@ def control(out,row,verb,jid,reason):
         name, jid = jid.split("/",1)
         family = list(knowledge.visible(out))
         if row["role"]!="strategist" or family[0]!=root:
-            raise ValueError("Only the family Orchestrator can coordinate other projects.")
+            raise ValueError("Only the family Attention Allocator can coordinate other projects.")
         root = next((p for p in family if p.name==name),None)
         if root is None:
             raise ValueError("Project is not linked.")
     with db.lock(root):
         target = db.job(root,jid)
-        if not target or target["state"] in db.FINAL:
-            raise ValueError("Execution is absent or already finished.")
+        if not target:
+            raise ValueError(f"No work has the ID {jid}. status lists what is under way.")
+        if target["state"] in db.FINAL:
+            raise ValueError(f"{jid} has already ended ({target['state']}), so there is nothing to {verb}.")
         chair = row["role"]=="strategist"
         if not chair and (target.get("seat")!=row["seat"] or target.get("hold") or verb not in ("park","resume")):
-            raise ValueError("This action requires the Orchestrator.")
+            raise ValueError("This action requires the Attention Allocator.")
         if target.get("hold")=="family" and db.root(root)!=Path(out).resolve():
-            raise ValueError("The Family Orchestrator has parked this work.")
+            raise ValueError("The Family Attention Allocator has parked this work.")
         if verb=="resume":
             if target["state"]!="parked":
                 raise ValueError("Work is not parked.")
@@ -109,11 +113,13 @@ def conversation(out,cfg,row,verb,d,source):
     args, text, sender = d["args"],d["body"],row["target"]
     msgs = {m["id"]:m for m in board.read_all(out)}
     if verb in ("wait","cancel"):
-        ids = [mid(s) for s in args]
+        if verb=="wait":
+            args = [s for s in args if re.fullmatch(r"(?:#[MT]?|M)?\d+[.,;:]?",s)]  # "wait on reply M94" names M94.
+        ids = [mid(s.rstrip(".,;:")) for s in args]
         if not ids or any(i not in msgs for i in ids):
-            raise ValueError("Supply existing message IDs.")
+            raise ValueError(f"Name the question you asked, for example {verb} M94. To follow running work instead, use listen settled current.")
         if any(msgs[i]["from"]!=sender for i in ids):
-            raise ValueError("Only the sender can wait on or withdraw a request.")
+            raise ValueError(f"You can only {verb} a question you sent. To hear about a colleague's exchange, use listen reply M94.")
         if verb=="wait":
             if any(msgs[i]["type"]!="question" or not msgs[i]["to"] for i in ids):
                 raise ValueError("Wait on addressed questions only.")
@@ -180,7 +186,7 @@ def conversation(out,cfg,row,verb,d,source):
     if decision and not family_chair.human_review(out,cfg):
         raise ValueError("Auto cannot wait on a director decision. Record a proposal or pursue eligible work.")
     if decision and (to!=["human"] or row["role"]!="strategist"):
-        raise ValueError("Only an Orchestrator can ask the director for a decision.")
+        raise ValueError("Only an Attention Allocator can ask the director for a decision.")
     if request and not decision and "human" in to and not db.profile(out,cfg).get("available"):
         raise ValueError("The human is unavailable for research.")
     if request and d.get("wait") and "human" in to:
@@ -249,12 +255,45 @@ def _resolve_track(out, row, d) -> str:
     return next(iter(sample_tracks)) if len(sample_tracks) == 1 else ""
 
 
+def _doubt_target(out, cfg, row, tid, reason, refs):
+    """A false target ends a route, so the counterexample faces the same blind Referee as a lemma."""
+    actor, role, visit = row["target"], row["role"], row["id"]
+    if not settings.bank(cfg)["independent_verify"]:
+        return dict(track_store.doubt_target(out, actor, role, tid, reason, refs, visit=visit),
+                    advisory="Recorded as a claim. Nobody can confirm it here, so the track stays open.")
+    source = "refutation/" + db.key(tid.upper(), track_store.get(out, tid).get("target"), track_store.norm(reason))
+    track = track_store.doubt_target(out, actor, role, tid, reason, refs, "I" + db.key(source), visit)
+    doubt = track["target_doubts"][-1]
+    cited = " ".join(r for r in doubt["refs"] if r not in doubt["note"])
+    db.enqueue(
+        out,
+        source,
+        "verify",
+        actor,
+        dict(statement="The following statement is false.\n" + doubt["target"],
+             proof=doubt["note"] + ("\n\nCited: " + cited if cited else "")),
+        rank=1,
+    )
+    return dict(track, advisory="A blind Referee will check this. The track stays open until the counterexample is confirmed.")
+
+
+def _challenge(out, cfg, row, lid, witness, check=""):
+    """A counterexample to an assumed statement. Whoever found it certifies nothing: a blind Referee reads it."""
+    if not settings.bank(cfg)["independent_verify"]:
+        raise ValueError("No Referee can check a counterexample here. Post it to the colleagues who rely on the statement.")
+    claim = immune_store.challenge(out, row["target"], lid, witness)
+    job = db.enqueue(out, "challenge/" + db.key(claim["id"], track_store.norm(witness)), "verify", row["target"],
+                     dict(args=[claim["id"]], statement=claim["statement"], counterexample=witness.strip(), **({"check": check} if check else {})), rank=1)
+    return dict(target=claim["id"], execution=job["id"],
+                advisory="A blind Referee will check this. The statement stays assumed until the counterexample is confirmed.")
+
+
 def _execute_track(out, cfg, row, d, source):
     args = d["args"]
     actor = row["target"]
     role = row["role"]
     if not args:
-        raise ValueError("Use track open, track plan, track bridge, track target, track verdict, or track assign.")
+        raise ValueError("Use track open, track plan, track bridge, track target, track verdict, track close, or track assign.")
     sub = args[0].lower()
     if sub == "open":
         from shared import provider_sessions
@@ -280,8 +319,10 @@ def _execute_track(out, cfg, row, d, source):
         contract = {key: d[key] for key in ("target", "bridge", "leverage", "kill") if key in d}
         if contract and not d.get("plan"):
             raise ValueError("Include plan: with the new contract fields.")
-        return track_store.update_plan(out, actor, role, args[1], d.get("plan") or d.get("body", ""),
-                                       new_step=bool(d.get("new-step")), **contract)
+        track = track_store.update_plan(out, actor, role, args[1], d.get("plan") or d.get("body", ""),
+                                        new_step=bool(d.get("new-step")), why=d.get("why", ""), **contract)
+        kept = track_store.fuller_plan(track, track_store.all_tracks(out))
+        return dict(track, advisory=kept["note"]) if kept else track
     if sub == "bridge":
         if len(args) < 2:
             raise ValueError("Use track bridge T1 <untested|plausible|verified|refuted> [REF...] or supply bridge:.")
@@ -289,11 +330,19 @@ def _execute_track(out, cfg, row, d, source):
         status = args[2] if len(args) >= 3 and args[2].lower() in track_store.BRIDGE_STATUSES else ""
         ref_start = 3 if status else 2
         refs = list(args[ref_start:]) + ([d["refs"]] if d.get("refs") else [])
+        current = track_store.get(out, tid) or {}
+        proved = current and track_store.bridge_proof(current)
+        if proved and track_store.norm(d.get("bridge")) in ("", current["bridge"]):
+            if status.lower() == "refuted":
+                raise ValueError(f"A blind Referee confirmed this bridge in {proved}. Name what contradicts it: verify {proved} --against L#.")
+            return dict(current, advisory=f"A blind Referee has already confirmed this bridge in {proved}.")
+        claimed = status.lower() == "verified" and settings.bank(cfg)["enabled"] and settings.bank(cfg)["independent_verify"]
         res = track_store.update_bridge(
             out,
             actor,
             role,
             tid,
+            claimed=bool(claimed),
             status=status,
             refs=refs,
             bridge_text=d.get("bridge", ""),
@@ -301,7 +350,7 @@ def _execute_track(out, cfg, row, d, source):
         )
         if status.lower() == "refuted":
             immune_store.record_refutation(out, res["id"], kind="track_bridge", summary=res.get("bridge_note") or "", actor=actor)
-        return res
+        return dict(res, advisory="Plausible for now. A blind Referee checks whether the theorem follows from the target.") if claimed else res
     if sub == "target":
         if len(args) < 2:
             raise ValueError("Use track target T1 refuted [REF...] with reason, or supply target:/leverage: to repair.")
@@ -309,20 +358,32 @@ def _execute_track(out, cfg, row, d, source):
         is_refuted = len(args) >= 3 and args[2].lower() == "refuted"
         ref_start = 3 if is_refuted else 2
         refs = list(args[ref_start:]) + ([d["refs"]] if d.get("refs") else [])
-        res = track_store.update_target(
+        if is_refuted:
+            return _doubt_target(out, cfg, row, tid, _leading_reason(d), refs)
+        if d["body"] and not (d.get("target") or d.get("leverage")):
+            raise ValueError(f"Say which you mean. For a new target, write it after target: on the next line. "
+                             f"If the target is false, use track target {tid} refuted with the counterexample below.")
+        return track_store.update_target(
             out,
             actor,
             role,
             tid,
-            refuted=is_refuted,
             target_text=d.get("target", ""),
             leverage_text=d.get("leverage", ""),
             refs=refs,
             reason=_leading_reason(d),
         )
-        if is_refuted:
-            immune_store.record_refutation(out, res["id"], kind="track_target", summary=res.get("target_note") or "", actor=actor)
-        return res
+    if sub == "close":
+        if len(args) != 4 or args[2].lower() != "duplicate":
+            raise ValueError("Use track close T4 duplicate T3 with the reason on the next line. "
+                             "The Attention Allocator ends other tracks with track verdict T4 retire.")
+        closed = track_store.merge(out, actor, role, args[1], args[3], _leading_reason(d))
+        from store import questions as question_queue
+
+        for q in question_queue.all_questions(out):
+            if track_store.clean_tid(q.get("track")) == closed["id"] and q["status"] in ("open", "reopened"):
+                question_queue.assign_track(out, actor, role, q["id"], closed["superseded_by"])
+        return closed
     if sub == "verdict":
         if len(args) < 3:
             raise ValueError("Use track verdict T1 <promote|refine|pivot|retire> [REF...] followed by reason.")
@@ -350,8 +411,11 @@ def _execute_track(out, cfg, row, d, source):
         question, track = args[1:]
         if re.fullmatch(r"T[1-9]\d*", question, re.I) and not re.fullmatch(r"T[1-9]\d*", track, re.I):
             question, track = track, question  # Either order says the same thing.
+        if question.startswith("@"):
+            raise ValueError(f"track assign puts a question on a track: track assign Q5 {track}. To ask a colleague to work on it, "
+                             f"use start investigation --track {track} --with {question}.")
         return initiative.assign_track(out, actor, role, question, track)
-    raise ValueError("Unknown track subcommand. Use open, plan, bridge, target, verdict, or assign.")
+    raise ValueError("Unknown track subcommand. Use open, plan, bridge, target, verdict, close, or assign.")
 
 
 def _execute_antibody(out, cfg, row, d, source):
@@ -363,12 +427,12 @@ def _execute_antibody(out, cfg, row, d, source):
         raise ValueError("Isolated referees cannot mutate immune state.")
     args = d.get("args") or []
     if not args:
-        raise ValueError("Use antibody present <T#|L#> <A#>, antibody opsonize <T#|L#>, antibody remember, or antibody pass <T#|L#>.")
+        raise ValueError("Use antibody present <T#|L#> <A#>, antibody opsonize <T#|L#>, antibody challenge <L#>, antibody remember, or antibody pass <T#|L#>.")
     sub = args[0].lower()
     if sub == "present":
         if len(args) < 3:
             raise ValueError("Use antibody present <T#|L#> <A#> followed by why:.")
-        return immune_store.present(out, actor, args[1], args[2], why=d.get("why") or d.get("body") or "")
+        return immune_store.present(out, actor, args[1], args[2], why=d.get("why") or d.get("body") or "", needs=d.get("needs") or "")
     if sub == "opsonize":
         if len(args) < 2:
             raise ValueError("Use antibody opsonize <T#|L#> [--mature] with epitope: and witness:.")
@@ -381,6 +445,8 @@ def _execute_antibody(out, cfg, row, d, source):
             witness=d.get("witness") or d.get("evidence") or "",
             mature=bool(d.get("mature")),
         )
+    if sub == "challenge":
+        return _challenge(out, cfg, row, args[1] if len(args) > 1 else "", d.get("witness") or d.get("evidence") or d.get("body") or "", d.get("check") or "")
     if sub == "remember":
         ab = immune_store.remember(
             out,
@@ -390,6 +456,7 @@ def _execute_antibody(out, cfg, row, d, source):
             source_ref=d.get("source") or (args[1] if len(args) >= 2 else ""),
             witness=d.get("witness") or d.get("evidence") or d.get("body") or "",
             assay_path=d.get("assay") or "",
+            visit=row["id"],
         )
         assay_code = d.get("code") or petri_store.load_assay_file(out, d.get("assay") or "")
         if assay_code:
@@ -416,15 +483,16 @@ def _execute_antibody(out, cfg, row, d, source):
             attempted=d.get("attempted") or "",
             why=d.get("why") or "",
             reopen_if=d.get("reopen_if") or "",
+            moved=d.get("moved") or "",
         )
-    raise ValueError("Unknown antibody subcommand. Use present, opsonize, remember, or pass.")
+    raise ValueError("Unknown antibody subcommand. Use present, opsonize, challenge, remember, or pass.")
 
 
 async def execute(out,cfg,row,verb,d,source):
     args, body, actor = d["args"],d["body"],row["target"]
     if verb=="anomaly-stop":
         if row["role"] not in ("strategist","methodologist") or board.base_handle(actor)!=row["role"]:
-            raise ValueError("Only the Orchestrator and Methodologist can request an anomaly stop.")
+            raise ValueError("Only the Attention Allocator and Methodologist can request an anomaly stop.")
         if args or not body:
             raise ValueError("Put the anomaly, evidence and risk on lines below anomaly-stop.")
         from shared import safe_stop
@@ -433,9 +501,9 @@ async def execute(out,cfg,row,verb,d,source):
     if db.read(out,"sitting").get("mode","hybrid")!="hybrid" and verb in db.CONTROL|{"pipeline"}:
         raise ValueError("The selected pipeline or lead prover controls this project. Send advice on the Board.")
     if row["role"]=="strategist" and verb=="verify" and not row.get("guided"):
-        raise ValueError("Researchers verify individual lemmas. Use submit for a complete proof or start investigation.")
+        raise ValueError("Explorers verify individual lemmas. Use submit for a complete proof or start investigation.")
     if row["role"]=="immune" and verb=="verify" and not d.get("against"):
-        raise ValueError("Self-tolerance: @immune falsifies and opsonizes; only Blind Referees certify verified lemmas.")
+        raise ValueError("Self-tolerance: @immune falsifies and opsonizes; only Blind Referees certify verified lemmas. For a counterexample to an assumed statement use antibody challenge L7.")
     curator = verb=="verify" and row.get("watch") in ("synthesizer","teacher")
     if curator:
         from hybrid import review
@@ -451,6 +519,10 @@ async def execute(out,cfg,row,verb,d,source):
         return _events.connect(out,row,d),False
     if verb=="track":
         return _execute_track(out, cfg, row, d, source), False
+    if verb=="state":
+        if row["role"] not in ("synthesizer","teacher"):
+            raise ValueError("Only the Field Synthesizer rewrites the account. Record yours with finding or note.")
+        return question_queue.write_summary(out, body, seen_at=float(row.get("started") or time.time())), False
     if verb=="antibody":
         return _execute_antibody(out, cfg, row, d, source), False
     if verb=="petri" and args[:1]==["add"]:
@@ -482,9 +554,9 @@ async def execute(out,cfg,row,verb,d,source):
         if row["role"] not in cmd.SUBMITTERS and not row["role"].startswith("strategist_"):
             raise ValueError("Only Explorers or the Attention Allocator can submit a complete proof.")
         if any(r["kind"] == "submit" and r["state"] not in db.FINAL and r["origin"] != source for r in db.rows(out)):
-            raise ValueError("A proof submission is already in Blind Referee review. Finish your turn: its verdict wakes the Orchestrator.")
+            raise ValueError("A proof submission is already in Blind Referee review. Finish your turn: its verdict wakes the Attention Allocator.")
     elif verb in db.CONTROL and row["role"] != "strategist":
-        raise ValueError("Only the Orchestrator can issue that decision.")
+        raise ValueError("Only the Attention Allocator can issue that decision.")
     if verb=="disposition":
         if row.get("role")=="methodologist":
             raise ValueError("The Synthesizer curates question dispositions. The Methodologist audits research process.")
@@ -494,6 +566,16 @@ async def execute(out,cfg,row,verb,d,source):
         raise ValueError("The Methodologist advises colleagues. Use a reply or post.")
     if row.get("watch")=="methodologist" and verb not in cmd.READS|{"listen","unlisten"}:
         raise ValueError("During an efficiency review, return advice in plain text or PASS.")
+    if verb=="assume":
+        from shared import provider_sessions
+        if row["role"] in provider_sessions.INDEPENDENT:
+            raise ValueError("Isolated reviewers cannot record assumed statements.")
+        if args[:1]==["withdraw"]:
+            gone=assumptions.withdraw(out,actor,row["role"],args[1] if len(args)>1 else "",d.get("why") or body)
+            question_queue.sync(out)
+            return gone,False
+        return assumptions.record(out,actor,d.get("statement") or ("" if d.get("why") else body),
+                                  why=d.get("why",""),track=_resolve_track(out,row,d)),False
     if verb in network.QUERIES:
         return network.query(out,verb,args,d.get("exploratory",False),d.get("all-active-succeed",False)),True
     if d.get("now") and verb in {"start","summon","prove"}|cmd.PRIVATE:
@@ -555,7 +637,8 @@ async def execute(out,cfg,row,verb,d,source):
         # A watcher can leave advice and a listener in the same final answer.
         return receipt,not (row.get("watch") in ("methodologist","synthesizer","teacher","immune") and verb in ("listen","unlisten","disposition"))
     if verb=="mail":
-        return cmd.mailbox(out,row,args),True
+        box=cmd.mailbox(out,row,args)
+        return dict(box,mail=[cmd.signed(m) for m in box["mail"]]),True
     if verb=="context":
         return cmd.context(out,cfg,row,args),True
     if verb in cmd.READS:

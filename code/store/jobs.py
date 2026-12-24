@@ -14,11 +14,13 @@ import time
 from shared import board
 from shared import family_chair
 from shared import knowledge
-from shared.locks import FileLock
+from shared.locks import FileLock, read_json, retry_file_io, windows_file_busy
 from shared import settings
 from shared import subprojects as sp
 
 FINAL = {"done", "cancelled", "rejected", "withdrawn", "failed"}
+# How fast calls, tiredness and memory evaporate, and how long a failing seat rests.
+PHEROMONE_HALF_LIFE_S = 1800.0
 GATED = {"investigation", "project", "prove", "pipeline", "submit"}
 CONTROL = {"prioritize", "redirect", "pause", "submit", "report"}
 PRIVATE = {"verify", "adversarial", "decompose", "strategize", "literature"}
@@ -44,7 +46,15 @@ def root(out) -> Path:
 
 
 def read(out, name: str) -> dict:
-    return sp.read_object(folder(out) / (name + ".json"))
+    try:
+        value = read_json(folder(out) / (name + ".json"))
+    except ValueError:
+        return {}
+    except OSError as exc:
+        if windows_file_busy(exc):  # A busy record is there. Calling it empty would let the next write replace it.
+            raise
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 def write(out, name: str, data: dict) -> None:
@@ -111,7 +121,7 @@ def advance(out, ref: str, state: str, **fields) -> None:
 
 
 def wake(out, event: dict) -> None:
-    """Persist an idempotent wake event for the Orchestrator."""
+    """Persist an idempotent wake event for the Attention Allocator."""
     write(out, "wake/" + key(event), dict(event=event, created=time.time()))
 
 
@@ -148,19 +158,18 @@ def _read_row_fast(entry: os.DirEntry) -> dict:
     try:
         if entry.is_symlink() or not entry.is_file():
             return {}
-        st = entry.stat()
+        st = retry_file_io(entry.stat)
         cached = _ROW_TEXT_CACHE.get(entry.path)
         if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
             raw = cached[2]
         else:
-            with open(entry.path, encoding="utf-8") as f:
-                raw = f.read()
+            raw = retry_file_io(Path(entry.path).read_text, encoding="utf-8")
             if len(_ROW_TEXT_CACHE) >= _ROW_CACHE_MAX:
                 _ROW_TEXT_CACHE.clear()
             _ROW_TEXT_CACHE[entry.path] = (st.st_mtime_ns, st.st_size, raw)
         data = json.loads(raw)
         return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
         return {}
 
 
@@ -169,15 +178,12 @@ def rows(out, group="jobs") -> list[dict]:
     if not target.is_dir():
         return []
     out_rows = []
-    try:
-        with os.scandir(target) as it:
-            for entry in it:
-                if entry.name.endswith(".json"):
-                    r = _read_row_fast(entry)
-                    if r:
-                        out_rows.append(r)
-    except OSError:
-        return []
+    with retry_file_io(os.scandir, target) as it:
+        for entry in it:
+            if entry.name.endswith(".json"):
+                r = _read_row_fast(entry)
+                if r:
+                    out_rows.append(r)
     out_rows.sort(key=lambda r: r.get("created", 0))
     return out_rows
 
@@ -374,12 +380,13 @@ def worker_workspace(out, row, *, create: bool = True) -> Path:
 
 
 def circuit_open(out, seat: str) -> bool:
-    """Return True if the consecutive-failure circuit breaker is tripped for ``seat``."""
+    """Whether a seat that kept failing is still resting. Then it gets another try, and failing again rests it again."""
     if not seat:
         return False
     state = read(out, "circuit") or {}
     entry = state.get(seat)
-    return bool(isinstance(entry, dict) and entry.get("open"))
+    return bool(isinstance(entry, dict) and entry.get("open")
+                and time.time() - float(entry.get("updated") or 0) < PHEROMONE_HALF_LIFE_S)
 
 
 

@@ -231,7 +231,7 @@ async def ask(out, config, tracker, actor, task, data):
     from modes.tight import investigations
     method_observations.record(origin, job["handle"], result.pop("observation", None), key)
     if blind:
-        fields = ("verdict","reason") if actor == "lemma" else ("outcome","evidence","limitations")
+        fields = ("verdict","reason","assumes") if actor == "lemma" else ("outcome","evidence","limitations")
         if actor == "lemma" and "witness_candidates" in data:
             fields = ("matches",)
         result = {k: result[k] for k in fields if k in result}
@@ -285,7 +285,8 @@ def files_for(state):
             if (text := read(folder / name))}
 
 
-async def check_claim(out, config, tracker, statement, evidence, dependencies):
+async def check_claim(out, config, tracker, statement, evidence, dependencies, noticed=None):
+    """`noticed` collects the unproved general statements that the claim's own wording rests on."""
     reply = await ask(out, config, tracker, "lemma", prompt_text.load("roles/lemma_verifier"), dict(
         statement=statement, evidence=evidence, verified_dependencies=dependencies))
     verdict = reply.get("verdict")
@@ -298,6 +299,8 @@ async def check_claim(out, config, tracker, statement, evidence, dependencies):
              else "UNRESOLVED", reason or "Insufficient evidence.")
     if verdict not in ("VERIFIED", "REFUTED", "INSUFFICIENT") or not isinstance(reason, str) or not reason.strip():
         return "INSUFFICIENT", "No usable verdict."
+    if noticed is not None and isinstance(reply.get("assumes"), list):
+        noticed += [s.strip() for s in reply["assumes"] if isinstance(s, str) and s.strip()]
     return verdict, reason.strip()
 
 

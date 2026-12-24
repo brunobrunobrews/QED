@@ -261,7 +261,7 @@ def _methodologist_seats(cfg):
 def summon(out, cfg, row, d, source):
     preset = next(iter(d["args"]), "researcher").lower()
     if settings.research_mode(cfg) == "hybrid":
-        preset = board.hybrid_handle(preset)
+        preset = board.hybrid_handle(board.ALIASES.get(preset, preset))
     local = d.get("scope", "")
     if (board.base_handle(preset) in DESIGNATED or preset.startswith("strategist_")) and not local:
         role = board.base_handle(preset)

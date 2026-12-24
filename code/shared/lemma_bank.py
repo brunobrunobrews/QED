@@ -25,6 +25,7 @@ import json
 import math
 import os
 import re
+import time
 from datetime import datetime
 
 from modes.tight import attempt_store
@@ -37,9 +38,9 @@ JUDGMENT = re.compile(r"^[ \t#*`-]*lemma[ \t*`\[]*(?:bank:)?(L\d+)[ \t*`\]]*:[ \
 SCOPES = ("general", "strategy")
 HIDDEN = ("archived", "refuted")
 # What an entry records. Everything is cited the same way ([[bank:L3]]).
-KINDS = ("lemma", "partial", "counterexample", "failed_approach")
+KINDS = ("lemma", "partial", "counterexample", "failed_approach", "assumption")
 KIND_LABEL = {"lemma": "lemma", "partial": "partial result", "counterexample": "counterexample",
-              "failed_approach": "failed approach"}
+              "failed_approach": "failed approach", "assumption": "assumed, needs a proof"}
 
 
 def bank_dir(output_dir: str) -> str:
@@ -200,7 +201,7 @@ def prune_missing(output_dir: str) -> list[str]:
         return []
     with _lock(output_dir):
         lemmas = load(output_dir)
-        keep = [l for l in lemmas if exists(l["source"]["tag"]) or (l["source"]["attempt"] == 0 and l.get("independent"))]
+        keep = [l for l in lemmas if exists(l["source"]["tag"]) or (l["source"]["attempt"] == 0 and (l.get("independent") or l.get("kind") == "assumption"))]
         for l in keep:
             l["used_in_passing"] = [t for t in l["used_in_passing"] if exists(t)]
             l["used_in_failing"] = [t for t in l["used_in_failing"] if exists(t)]
@@ -210,6 +211,15 @@ def prune_missing(output_dir: str) -> list[str]:
         _write_json(_path(output_dir, "stats.json"), stats)
         _save(output_dir, keep)
     return [l["id"] for l in lemmas if l not in keep]
+
+
+def annotate(output_dir: str, lemma_id: str, **fields) -> dict:
+    with _lock(output_dir):
+        lemmas = load(output_dir)
+        entry = next(l for l in lemmas if l["id"] == lemma_id)
+        entry.update(fields)
+        _save(output_dir, lemmas)
+    return entry
 
 
 def _demote_dependents(lemmas, lemma_id):
@@ -291,9 +301,11 @@ def independent_result(out, candidate, verdict, reason, evidence, dependencies):
                or by_id[dep]["statement"] != dependencies.get(dep) for dep in entry["depends"]):
             return False
         entry.update(status=verdict.lower(), note="Independent lemma verification: " + reason,
-                     independent={"evidence": evidence, "reason": reason, "dependencies": dependencies})
+                     independent={"evidence": evidence, "reason": reason, "dependencies": dependencies, "at": time.time()})
         if verdict == "REFUTED":
             _demote_dependents(entries, entry["id"])
+        elif entry["kind"] == "assumption":
+            entry["kind"] = "lemma"
         _save(out, entries)
     return True
 

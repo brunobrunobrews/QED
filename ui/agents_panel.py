@@ -163,17 +163,6 @@ def assignment(entry, cfg):
     return dict(mode=mode.upper(), task=task, subject=job.get("subject") or "")
 
 
-def _ago(seconds: float | None) -> str:
-    if seconds is None:
-        return ""
-    s = int(max(0, seconds))
-    if s < 60:
-        return f"{s}s"
-    if s < 3600:
-        return f"{s // 60}m {s % 60:02d}s"
-    return f"{s // 3600}h {s % 3600 // 60:02d}m"
-
-
 def _ts(entry: dict) -> float:
     try:
         return time.mktime(time.strptime(entry["ts"], "%Y-%m-%d %H:%M:%S"))

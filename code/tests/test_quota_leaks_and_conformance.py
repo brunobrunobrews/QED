@@ -145,7 +145,7 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ref.lane, "referee")
         # Orchestrator is blocked from calling individual lemma verify.
         orch = dict(id="s1", role="strategist", target="strategist", seat="strategist#1", line="main", data={})
-        with self.assertRaisesRegex(ValueError, "Researchers verify"):
+        with self.assertRaisesRegex(ValueError, "Explorers verify"):
             await actions.execute(self.out, self.cfg, orch, *cmd.parse("verify\nstatement: X\nproof: Y"), "v1")
         # Worker threads are scoped per question line.
         with agent_runner.activity(handle="researcher", address="researcher_j1", question_scope="lineA"):
@@ -337,7 +337,7 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
             *cmd.parse("antibody remember\nepitope: Adjacent 3-faces break discharging sum\nkeywords: discharging, 3-face\nsource: T0\nwitness: G12 gives 11.4 < 12"),
             "ab1",
         )
-        self.assertEqual(ab["id"], "A5")     # A1 to A4 are inherited
+        self.assertEqual(ab["id"], "A6")     # A1 to A5 are inherited
         p1, _ = await actions.execute(
             self.out, cfg_imm, orch_row,
             *cmd.parse(f"antibody present {t1['id']} A4\nwhy: Same dual-graph obstruction"),
@@ -443,7 +443,7 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
             messages = board.read_all(self.out)
             draw = initiative.offer(self.out, self.cfg, messages, db.rows(self.out), [], 1)
             self.assertEqual(draw["data"]["sample"][0]["source"], "M" + str(post["id"]))
-            db.save(self.out, dict(draw, state="done", started=10.0 + n, finished=11.0 + n))
+            db.save(self.out, dict(draw, state="done", started=time.time() - 2, finished=time.time() - 1))
         self.assertIsNone(initiative.offer(self.out, self.cfg, board.read_all(self.out), db.rows(self.out), [], 1))
         turn, = self.quiet_turns()
         db.save(self.out, dict(turn, state="done", started=20.0, finished=21.0))
@@ -467,9 +467,13 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([work(n) for n in (2, 3, 4)], [0, 0, 0])       # up to STEP_HALF verified lemmas are healthy
         self.assertEqual(work(5), 1)                                    # 4th verified lemma on static plan = drift
         self.assertEqual(work(6, **{"missing-step": True}), 2)          # repeated fruitless step attempt also adds tension
-        # Advancing the plan (whether via a step or a flanking Q# breakthrough) resets drift cleanly.
+        # A first plan names the step. After that, writing a new one leaves the drift until Immune finds that it moved.
+        track_store.update_plan(self.out, "synthesizer", "synthesizer", tid, "First plan.")
+        t = dict(track_store.get(self.out, tid), moved_at=0)
+        db.write(self.out, "tracks/" + tid, t)
         t = track_store.update_plan(self.out, "synthesizer", "synthesizer", tid, "Updated plan after breakthrough.", new_step=True)
-        db.write(self.out, "tracks/" + tid, dict(t, step_at=time.time() + 10))
+        self.assertEqual(immune_store.danger_scan(self.out)["assessments"][0]["breakdown"]["stalled_turns"], 2)
+        db.write(self.out, "tracks/" + tid, dict(t, moved_at=time.time() + 10))
         self.assertEqual(immune_store.danger_scan(self.out)["assessments"][0]["breakdown"]["stalled_turns"], 0)
 
     async def test_researcher_is_credited_for_lemmas_its_turn_verified(self):
@@ -591,14 +595,58 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(a1["danger"], a1["threshold"])
         self.assertTrue(a1["wake_ready"])
 
-        # 4. @immune refutes the target/mechanism via `track target T1 refuted` -> auto-freezes track + wakes Orchestrator!
+        # 4. Calling the target false stops nothing by itself. A blind Referee checks the counterexample first.
+        async def referee(verdict, **more):
+            check = next(j for j in db.rows(self.out) if j["kind"] == "verify" and j["state"] == "ready" and not j["origin"].startswith("bridge/"))
+            self.assertIn("is false.\n" + track_store.get(self.out, t1["id"])["target"], check["data"]["statement"])
+            db.save(self.out, dict(check, state="done", started=1.0, finished=2.0, result=dict(verdict=verdict, **more)))
+            dispatch.scan(self.out, cfg)
+            return track_store.get(self.out, t1["id"])
+
+        claim, _ = await actions.execute(self.out, cfg, imm_row, *cmd.parse(f"track target {t1['id']} refuted\nIt fails on the cube"), "t_ref_wrong")
+        self.assertEqual(claim["phase"], "deepen")
+        self.assertIn("It fails on the cube", track_store.render_markdown(self.out))
+        kept = await referee("GAP", reason="The cube has a recombination.")
+        self.assertEqual(kept["phase"], "deepen")
+        self.assertFalse(kept["target_doubts"])
+        self.assertIn("The cube has a recombination.", kept["target_note"])
+        self.assertFalse(any(w["event"].get("freeze_reason") == "target_refuted" for w in db.rows(self.out, "wake")))
+
+        # What was learned from a counterexample stands or falls with it. Another visit's lesson stays.
+        async def visit(n, *sent):
+            for k, text in enumerate(sent):
+                await actions.execute(self.out, cfg, dict(imm_row, id=n), *cmd.parse(text), f"{n}/{k}")
+        lesson = "antibody remember\nsource: {}\nepitope: {}\nwitness: W\nkeywords: matching-cover, recombination"
+        remembered = lambda: {a["epitope"] for a in immune_store.all_antibodies(self.out) if a["author"] != "inherited"}
+        await visit("v0", lesson.format(t1["id"], "Overlaps matter"))
+        await visit("v1", lesson.format(t1["id"], "Prisms break it"), f"track target {t1['id']} refuted\nIt fails on the prism")
+        # A second counterexample waits for its own answer. It does not cancel the first check.
+        await visit("v2", f"track target {t1['id']} refuted\nIt fails on the wheel", lesson.format("L4", "Wheels are special"))
+        self.assertEqual([d["note"] for d in track_store.get(self.out, t1["id"])["target_doubts"]], ["It fails on the prism", "It fails on the wheel"])
+        self.assertEqual(remembered(), {"Overlaps matter", "Prisms break it", "Wheels are special"})
+        for note in ("prism", "wheel"):
+            check = next(j for j in db.rows(self.out) if j["kind"] == "verify" and j["state"] == "ready" and note in j["data"]["proof"])
+            db.save(self.out, dict(check, state="done", started=1.0, finished=2.0, result=dict(verdict="INSUFFICIENT", reason=f"The {note} works.")))
+            dispatch.scan(self.out, cfg)
+        self.assertEqual(track_store.get(self.out, t1["id"])["target_doubts"], [])
+        self.assertEqual(remembered(), {"Overlaps matter", "Wheels are special"})
+        gone = next(a for a in immune_store.all_antibodies(self.out, forgotten=True) if a.get("forgotten"))
+        self.assertNotIn(gone["id"], {a["id"] for t in immune_store.danger_scan(self.out, cfg)["assessments"] for a in t["matched_antibodies"]})
+        with self.assertRaisesRegex(ValueError, "The prism works"):
+            immune_store.present(self.out, "synthesizer", t1["id"], gone["id"], why="Same shape")
+        # Learned again from something that holds, it comes back under the same number.
+        self.assertEqual(immune_store.remember(self.out, "immune", epitope="Prisms break it", witness="L9", source_ref="L9")["id"], gone["id"])
+        self.assertIn("Prisms break it", remembered())
+
         ref_res, _ = await actions.execute(
             self.out, cfg, imm_row,
             *cmd.parse(f"track target {t1['id']} refuted\nCounterexample on 36-vertex cyclically 5-connected cubic graph"),
             "t_ref_target",
         )
-        self.assertEqual(ref_res["phase"], "frozen")
-        self.assertEqual(ref_res["freeze_reason"], "target_refuted")
+        self.assertEqual(ref_res["phase"], "deepen")
+        ref_res = await referee("VERIFIED", bank_id="L7")
+        self.assertEqual((ref_res["phase"], ref_res["freeze_reason"]), ("frozen", "target_refuted"))
+        self.assertIn("L7", ref_res["target_refs"])
         self.assertTrue(any(w["event"].get("freeze_reason") == "target_refuted" for w in db.rows(self.out, "wake")))
 
         # 5. Repairing target:/leverage: unfreezes back to probe and changes target_revision!
@@ -611,10 +659,10 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rep_res["freeze_reason"], "")
         self.assertNotEqual(immune_store.target_revision("track", t1), immune_store.target_revision("track", rep_res))
 
-    async def test_direct_explorer_submit_ready_to_submit_and_verified_wave_wake(self):
+    async def test_direct_explorer_submit_ready_to_submit_and_a_real_step_wake_the_lead(self):
         from hybrid import actions, commands as cmd, wakes as evidence
 
-        cfg = {**self.cfg, "network": {"verified_wave_wake": 3}}
+        cfg = self.cfg
         res_row = dict(id="r1", role="researcher", target="researcher_j1", seat="researcher#1", line="l1", data={})
         imm_row = dict(id="i1", role="immune", target="immune", seat="immune#1", line="l1", data={})
 
@@ -649,24 +697,20 @@ class QuotaLeakAndConformanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(w2), 1)
         self.assertTrue(w2[0]["event"].get("urgent"))
 
-        # 3. Coalesced progress-wave wake: 2 new verified -> 0 wave wakes; 3rd -> exactly 1 wave wake (no duplicate spin!)
-        # Establish sitting baseline at 1 verified lemma (l1)
-        sit = db.read(self.out, "sitting")
-        db.write(self.out, "sitting", dict(sit, serial=1, verified_at_sitting=1, last_wave_verified_count=1))
-        for idx in (2, 3):
+        # 3. A pile of verified lemmas wakes nobody. Immune finding less left to prove does.
+        for idx in range(2, 9):
             item = bank.add(self.out, "researcher_j1", f"Lemma {idx}", 1, 1, 1)
             bank.independent_result(self.out, item, "VERIFIED", "Checked", "ok", {})
+        before = db.rows(self.out, "wake")
         evidence.scan(self.out, cfg)
-        self.assertEqual([w for w in db.rows(self.out, "wake") if w["event"].get("event") == "verified_wave"], [])
-
-        item4 = bank.add(self.out, "researcher_j1", "Lemma 4", 1, 1, 1)
-        bank.independent_result(self.out, item4, "VERIFIED", "Checked", "ok", {})
-        evidence.scan(self.out, cfg)
-        waves = [w for w in db.rows(self.out, "wake") if w["event"].get("event") == "verified_wave"]
-        self.assertEqual(len(waves), 1)
-        # Re-scanning with no new verified lemmas MUST NOT re-fire!
-        evidence.scan(self.out, cfg)
-        self.assertEqual(len([w for w in db.rows(self.out, "wake") if w["event"].get("event") == "verified_wave"]), 1)
+        self.assertEqual(db.rows(self.out, "wake"), before)
+        from store import immune, tracks
+        tid = self.bridge()
+        tracks.update_plan(self.out, "synthesizer", "synthesizer", tid, "Missing: every cover lifts.")
+        immune.record_pass(self.out, "immune", tid, attempted="Compared both plans", why="survived_probe", reopen_if="New step",
+                           moved="Only even covers are left")
+        moved, = [w["event"] for w in db.rows(self.out, "wake") if w["event"].get("event") == "step_moved"]
+        self.assertIn("Only even covers are left", moved["change"])
 
 
 if __name__ == "__main__":

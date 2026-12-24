@@ -19,10 +19,12 @@ from shared import prompt_text
 from shared import proof_writeup
 from shared import roles
 from shared import settings
+from store import assumptions
 from store import jobs as db
 from store import map as research_map
 from store import petri as petri_store
 from store import records as evidence
+from store import tracks as track_store
 from shared import strategist_panel
 from shared import subprojects as sp
 
@@ -35,10 +37,10 @@ def accepted(report: str | None) -> bool:
 
 
 async def independent(out, cfg, tracker, number, seat):
-    """An independent reading uses a Harness-built packet, never an Orchestrator-written brief."""
+    """An independent reading uses a Harness-built packet, never an Attention Allocator-written brief."""
     lenses = strategist_panel.lenses_for_count(settings.strategist_count(out, cfg))
     if type(seat) is not int or not 1 <= seat <= len(lenses):
-        return {"error": f"Choose one enabled Strategist seat, 1 to {len(lenses)}."}
+        return {"error": f"Choose one enabled Opening Reader, 1 to {len(lenses)}."}
     lens, perspective = lenses[seat - 1]
     facts = []
     for entry in bank.load(str(out)):
@@ -266,7 +268,9 @@ def conflict(out, ids):
         not v or v["status"] != "verified" or v["kind"] == "failed_approach" or not (v.get("independent") or {}).get("evidence")
         for v in pair
     ):
-        raise ValueError("Name two different verified lemmas: verify L5 --against L9.")
+        unfit = next((i for i, v in zip(ids, pair) if not v or v["status"] != "verified"), "")
+        raise ValueError("Name two different verified lemmas with a recorded proof: verify L5 --against L9."
+                         + (f" {unfit} is not verified." if unfit else ""))
     return pair, "conflicts/" + db.key(sorted(evidence.revision(v) for v in pair))
 
 
@@ -365,6 +369,65 @@ async def reexamine(out, cfg, tracker, ids):
     return result
 
 
+def check_bridge(out, cfg, track):
+    """Have a blind Referee check once whether the theorem follows from a track's target. Returns the check when it is done."""
+    source, theorem = track_store.bridge_check(track), assumptions.theorem(out)
+    if (not source or track.get("bridge_checked") == "I" + db.key(source) or not (settings.bank(cfg)["enabled"] and settings.bank(cfg)["independent_verify"])
+            or not theorem or track_store.norm(theorem) == track["target"]):
+        return {}
+    said = "\n".join([track["bridge"], str(track.get("bridge_note") or ""), *(track.get("bridge_refs") or ())])
+    cited = [e["id"] for e in bank.load(out) if re.search(rf"(?<![\w/]){e['id']}\b", said + "\n" + track["target"])
+             and (e["status"] == "verified" and e.get("kind") != "failed_approach" or assumptions.is_open(e))]
+    # Reports are no evidence here. What they argue has to stand in the bridge.
+    proof = re.sub(r"(?<![\w/])M(?=[1-9]\d*\b)", "report ", track["bridge"] + "\n\n" + str(track.get("bridge_note") or "")).strip()
+    job = db.enqueue(out, source, "verify", track.get("author") or "harness",
+                     dict(supposing=track["target"], proof=proof, depends=",".join(cited), track=track["id"]), rank=1)
+    return job if job["state"] in db.FINAL else {}
+
+
+async def verify_cases(out, cfg, tracker, data):
+    """A whole proof in cases. One check asks whether the cases cover the theorem, then each case is checked by itself.
+
+    So a gap stops only its own case, and the others stand.
+    """
+    cases, track, cover = data["cases"], data.get("track") or "", data.get("proof")
+    if not cover:
+        raise ValueError("Say in proof:, above the first case, why these cases together give the theorem.")
+    before = {c["id"] for c in bank.load(out) if assumptions.is_open(c)}
+    ids = []
+    try:
+        for case in cases:
+            by_id = re.fullmatch(r"L[1-9]\d*", case["statement"], re.I)
+            named = bank.get(out, case["statement"].upper()) if by_id else None
+            if by_id and not (named and named["status"] == "verified" or assumptions.is_open(named)):
+                raise ValueError(f"{case['statement']} is neither verified nor recorded with assume.")
+            ids.append(named["id"] if named else assumptions.record(out, "detailed_verifier", case["statement"], why="A case of the whole proof.", track=track)["id"])
+        written = "\n\n".join([cover, *(f"Case {i}: {bank.get(out, i)['statement']}\n{c['proof'] or '(open)'}" for i, c in zip(ids, cases))])
+        ids = list(dict.fromkeys(ids))
+        used = [d for d in str(data.get("depends") or "").split(",") if d.strip()]
+        whole = await verify_claim(out, cfg, tracker, dict(theorem=True, proof=cover, depends=",".join([*used, *ids]), cases_of=ids, written=written))
+        covered = whole.get("verdict") == "VERIFIED"
+    except ValueError:
+        assumptions.drop(out, set(ids) - before, "its whole proof was not checked")
+        raise
+    if not covered:
+        assumptions.drop(out, set(ids) - before, "a Referee did not accept that its cases cover the theorem")
+        return dict(whole, cases="Not checked. First make the cases cover the theorem.")
+
+    async def one(lid, case):
+        if not case["proof"] or bank.get(out, lid)["status"] == "verified":
+            return dict(id=lid, status=bank.get(out, lid)["status"].replace("proposed", "open"))
+        try:
+            r = await verify_claim(out, cfg, tracker, dict(args=[lid], proof=case["proof"], depends=case["depends"], track=track))
+        except ValueError as exc:
+            r = dict(verdict="UNRESOLVED", reason=str(exc))
+        return dict(id=lid, status="verified" if bank.get(out, lid)["status"] == "verified" else "open", verdict=r.get("verdict"), reason=r.get("reason"))
+
+    checked = await asyncio.gather(*(one(i, c) for i, c in zip(ids, cases)))
+    assumptions.publish_draft(out)
+    return dict(whole, cases=checked, still_needs=next((p["needs"] for p in assumptions.whole_proofs(out) if p["id"] == whole["bank_id"]), []))
+
+
 def _review_material(out, data, claim, proof):
     """Resolve local citations before opening a sealed session. Don't expose private threads."""
     ids = [v.strip().upper() for v in data.get("depends", "").split(",") if v.strip()]
@@ -398,6 +461,22 @@ async def verify_claim(out, cfg, tracker, data, *, imported=False):
         return {"error": "Independent verification is disabled."}
     if data.get("against"):
         return await reexamine(out, cfg, tracker, disputed(data))
+    if data.get("cases"):
+        return await verify_cases(out, cfg, tracker, data)
+    doubted = data.get("counterexample")
+    if doubted:
+        assumed = bank.get(out, data["args"][0])
+        if not assumptions.is_open(assumed):
+            return {"verdict": "UNRESOLVED", "reason": f"{data['args'][0]} is no longer an open assumed statement."}
+        data = dict(data, args=[], statement=assumed["statement"], proof=(
+            "This is offered as a counterexample to the statement, not as a proof of it. The verdict is REFUTED if the example "
+            "exists, meets every hypothesis and breaks the conclusion.\n\n" + doubted))
+    if data.get("args") and data.get("proof"):
+        # A proof of a statement the work already assumes, named by its Bank ID.
+        assumed = bank.get(out, data["args"][0].upper())
+        if not assumptions.is_open(assumed):
+            raise ValueError("Only an assumed statement takes a proof by its ID. Otherwise give statement: and proof:.")
+        data = dict(data, args=[], statement=assumed["statement"])
     if data.get("args"):
         source = data["args"][0]
         if "/" not in source:
@@ -427,11 +506,25 @@ async def verify_claim(out, cfg, tracker, data, *, imported=False):
             if not entry or evidence.revision(entry) != version:
                 return {"error": "That revision is no longer current."}
         return await verify_source(out, cfg, tracker, base)
-    claim, proof = data.get("statement"), data.get("proof")
+    supposing = data.get("supposing") or ""
+    whole = bool(data.get("theorem") or supposing)
+    claim, proof = assumptions.theorem(out) if whole else data.get("statement"), data.get("proof")
     if not claim or not proof:
         raise ValueError("verify needs statement: and proof: or a Bank ID.")
     # Imported proofs already carry their own dependencies. Local L/M numbers may collide.
     ids, proof = ([], proof) if imported else _review_material(out, data, claim, proof)
+    # What rests on an unproved statement is checked as an implication, which holds whether or not the statement does.
+    given = [e for e in (bank.get(out, i) for i in ids) if assumptions.is_open(e)]
+    ids = [i for i in ids if i not in {g["id"] for g in given}]
+    if doubted:
+        given = []  # A counterexample that rests on something unproved refutes nothing.
+    if whole and not given and not supposing:
+        raise ValueError("Nothing is assumed, so this is a complete proof. Use submit.")
+    if any(g["statement"] == claim for g in given):
+        raise ValueError("The proof assumes what it proves.")
+    concluded = claim
+    if given or supposing:
+        claim = assumptions.conditional(claim, given, supposing)
     check_code = str(data.get("check") or "").strip()
     check_res = None
     evidence_text = proof
@@ -466,16 +559,21 @@ async def verify_claim(out, cfg, tracker, data, *, imported=False):
         )
     before = {d: bank.get(out, d) for d in ids}
     if any(not v or v["status"] != "verified" or v["kind"] == "failed_approach" for v in before.values()):
-        raise ValueError("Every prerequisite must be a verified Bank result.")
+        raise ValueError("Every prerequisite must be a verified Bank result, or a statement recorded with assume.")
     deps = {k: v["statement"] for k, v in before.items()}
-    verdict, reason = await private_review.check_claim(out, cfg, tracker, claim, evidence_text, deps)
+    noticed = []
+    verdict, reason = await private_review.check_claim(out, cfg, tracker, claim, evidence_text, deps, noticed=noticed)
+    if doubted and verdict == "VERIFIED":
+        verdict, reason = "INSUFFICIENT", "The Referee did not find the statement false. " + reason
+    if whole and not supposing:
+        assumptions.keep_draft(out, proof if verdict == "VERIFIED" else data.get("written") or proof, [g["id"] for g in given], ids, verdict, reason)
     if any(before[k] != bank.get(out, k) for k in ids):
         return {"verdict": "UNRESOLVED", "reason": "Prerequisite changed during review."}
     item = bank.add(out, "detailed_verifier", claim, 0, 0, 0, scope="general", depends=ids)
-    if (item["statement"] == claim and item["status"] == "proposed" and not item.get("depends")
-            and ids and item["id"] not in ids and item["author"] == "detailed_verifier"
+    if (item["statement"] == claim and item["status"] == "proposed" and item.get("depends") != ids
+            and item["id"] not in ids and (item["author"] == "detailed_verifier" or assumptions.is_open(item))
             and verdict in ("VERIFIED", "REFUTED")):
-        # A previous inconclusive submission may have omitted its prerequisites.
+        # An earlier inconclusive proof, or the assumed statement itself, named other prerequisites or none.
         with bank._lock(out):
             entries = bank.load(out)
             if item in entries and all(dep in entries for dep in before.values()):
@@ -484,6 +582,10 @@ async def verify_claim(out, cfg, tracker, data, *, imported=False):
                 bank._save(out, entries)
     if item["statement"] != claim or item.get("depends") != ids:
         return {"verdict": "UNRESOLVED", "reason": "A similar record has different assumptions."}
+    if (given or supposing) and "given" not in item:
+        gives = next((e["id"] for e in bank.load(out) if assumptions.is_open(e) and e["statement"] == concluded), "")
+        item = bank.annotate(out, item["id"], given=[g["id"] for g in given], **({"whole": True} if whole else {}),
+                             **({"supposing": supposing} if supposing else {}), **({"gives": gives} if gives else {}))
     if item["status"] == "proposed":
         bank.independent_result(out, item, verdict, reason, evidence_text, deps)
     elif verdict == "REFUTED" and item["status"] == "verified":
@@ -500,6 +602,14 @@ async def verify_claim(out, cfg, tracker, data, *, imported=False):
                     bank._demote_dependents(entries, old["id"])
                     bank._save(out, entries)
                     break
+    if verdict == "VERIFIED" and not given and not whole:
+        given = assumptions.notice(out, item["id"], noticed, data.get("track") or "")
+    if data.get("cases_of") and verdict == "VERIFIED":
+        bank.annotate(out, item["id"], cases=data["cases_of"])
+    if verdict == "INSUFFICIENT" and assumptions.is_open(bank.get(out, item["id"])):
+        bank.annotate(out, item["id"], note=f"A blind Referee did not accept the last {'counterexample' if doubted else 'proof'}: " + reason, tried=evidence_text)
+    if whole and not supposing:
+        assumptions.publish_draft(out)  # Now that the Bank holds the verdict, an accepted proof stands.
     current = bank.get(out, item["id"])
     if verdict == "REFUTED":
         harvested = petri_store.harvest_code(reason) or check_code or petri_store.harvest_code(proof)
@@ -521,6 +631,7 @@ async def verify_claim(out, cfg, tracker, data, *, imported=False):
         status=current["status"],
         verdict=verdict,
         reason=reason,
+        **({"assumes": [g["id"] for g in given]} if given else {}),
     )
     if check_res is not None:
         result["check"] = check_res

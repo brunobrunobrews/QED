@@ -67,6 +67,8 @@ ALIASES = {
     "harness": "orchestrator", "qed": "orchestrator", "judge": "strategy_judge",
     "user": "human", "usuario": "human", "chair": "strategist",
     "prover": "detail_prover", "verifier": "detailed_verifier",
+    "allocator": "strategist", "attention_allocator": "strategist", "explorer": "researcher",
+    "field_synthesizer": "synthesizer", "immune_system": "immune",
 }
 TYPES = ("info", "question", "answer", "escalation", "cannot_follow", "event")
 # Types the orchestrator acts on when an agent finishes.
@@ -140,7 +142,8 @@ def resolve_handles(names) -> list[str]:
     out: list[str] = []
     for raw in names or []:
         for name in str(raw).replace(",", " ").split():
-            h = ALIASES.get(name.lstrip("@").lower(), name.lstrip("@").lower())
+            h = name.lstrip("@").lower()
+            h = ALIASES.get(h, re.sub(r"^explorer(?=_j\d)", "researcher", h))
             if name.lower() == "@orchestrator":
                 h = "strategist"
             members = GROUPS.get(h, (h,)) if h != "all" else ("all",)
@@ -321,7 +324,8 @@ def escalations_since(output_dir: str, since_id: int, senders=None,
 
 def public_handle(handle):
     """Map stored ids to unambiguous public mentions without changing old journals."""
-    return {"strategist": "orchestrator", "orchestrator": "harness"}.get(handle, handle)
+    lead = "allocator" if prompt_text.organ_names.get() else "orchestrator"
+    return {"strategist": lead, "orchestrator": "harness"}.get(handle, handle)
 
 
 def format_messages(msgs: list[dict]) -> str:
@@ -340,7 +344,7 @@ def format_messages(msgs: list[dict]) -> str:
 def _render(output_dir: str, msgs: list[dict]) -> None:
     md = _paths(output_dir)[1]
     header = ("# Agent Board\n\nLive messages go to listening agents. Briefs reach future calls. "
-              "Use `@orchestrator` for research decisions and `@harness` for escalations.\n\n")
+              f"Use `@{public_handle('strategist')}` for research decisions and `@harness` for escalations.\n\n")
     tmp = f"{md}.tmp.{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(header + format_messages(msgs))

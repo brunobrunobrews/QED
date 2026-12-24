@@ -36,8 +36,8 @@ def model_role(handle):
         return "key_prover"
     if handle in ("teacher", "cartographer", "connector", "extractor"):
         return "synthesizer"
-    if handle in ("adversarial", "adversarial_reviewer"):
-        return "immune"
+    if handle == "adversarial":  # Its calls run on this setting, not on the Immune System's.
+        return "adversarial_reviewer"
     return handle
 
 
@@ -46,7 +46,7 @@ def activity_handle(model_key):
     if model_key == "messenger":
         return "network"
     if model_key == "adversarial_reviewer":
-        return "immune"
+        return "adversarial"
     return model_key
 
 

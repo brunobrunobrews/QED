@@ -39,17 +39,6 @@ def ui_scale() -> float:
         return 1.0
 
 
-def save_ui_scale(scale: float) -> None:
-    os.makedirs(ROOT, exist_ok=True)
-    try:
-        data = json.load(open(PREFS_PATH, encoding="utf-8"))
-        if not isinstance(data, dict):
-            data = {}
-    except (OSError, ValueError):
-        data = {}
-    data["ui_scale"] = max(0.8, min(1.3, round(float(scale), 2)))
-    json.dump(data, open(PREFS_PATH, "w", encoding="utf-8"), indent=1)
-
 # Model picker choices, newest first in each family (exact API ids).
 MODELS = {
     "Fable 5.2": "claude-fable-5-2",
@@ -771,7 +760,6 @@ def quick(cfg: dict) -> dict:
     out["method_review_every"]=network.get("method_review_every",10)
     out["methodologists"]=network.get("methodologists",1)
     out["opening_readings"]=network.get("opening","inherit") != 0
-    out["verified_wave_wake"]=int(network.get("verified_wave_wake", 5))
     out["lightbulb"] = settings.parallel(cfg)["lightbulb"]
     out.update(settings.plans(None, cfg))
     out["loose_verify_rounds"] = settings.clamp(
@@ -861,12 +849,6 @@ def apply_quick(
         cfg.setdefault("network",{})["communication_capacity"]=val
         if "hybrid" in cfg:
             cfg["hybrid"]["communication_capacity"]=val
-    if "verified_wave_wake" in chips:
-        wave = chips.pop("verified_wave_wake")
-        if type(wave) is not int or not 0 <= wave <= 50:
-            raise ValueError("Choose 0 to 50 for verified_wave_wake (0 disables).")
-        cfg.setdefault("hybrid", {})["verified_wave_wake"] = wave
-        cfg.setdefault("network", {})["verified_wave_wake"] = wave
     for key,minimum in (("opening_peers",0),("methodologists",1)):
         if key in chips:
             count=chips.pop(key)

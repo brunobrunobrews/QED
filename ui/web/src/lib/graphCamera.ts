@@ -129,6 +129,44 @@ export function layoutGraph(graph: { nodes?: any[]; links?: [string, string][]; 
   return { nodes, links: all, clusters, ringR };
 }
 
+/** A tree of what implies what: the theorem on top, below each conclusion what it needs. A result used in
+ *  several places hangs under the lowest of them, and its other lines are marked `cross`. */
+export function layoutTree(graph: Parameters<typeof layoutGraph>[0], aspect = 1): Layout {
+  const LEAF = 36, TRACK = 170, SPACE = 30;
+  const nodes: any[] = (graph.nodes || []).map((n: any) => ({
+    ...n, x: 0, y: 0, r: n.kind === 'theorem' ? 7 : n.kind === 'strategy' ? 5.5 : n.kind === 'missing step' ? 4.5 : n.kind === 'and' ? 0.8 : 3,
+  }));
+  const byId: Record<string, any> = Object.fromEntries(nodes.map((n) => [n.id, n]));
+  const links = (graph.links || []).map(([a, b]): [any, any] => [byId[a], byId[b]]).filter(([a, b]) => a && b);
+  const parent = new Map<any, any>();
+  for (const [a, b] of links) if (b.level < a.level && (parent.get(a)?.level ?? -1) < b.level) parent.set(a, b);
+  const under = new Map<any, any[]>();
+  for (const n of nodes) if (parent.has(n)) under.set(parent.get(n), [...(under.get(parent.get(n)) || []), n]);
+  const kids = (n: any) => under.get(n) || [];
+  const gap = (n: any) => (n.kind === 'theorem' ? SPACE : 0);
+  const width = (n: any): number => n.w ??= Math.max(n.kind === 'strategy' ? TRACK : LEAF,
+    kids(n).reduce((sum, k) => sum + width(k) + gap(n), -gap(n)));
+  const place = (n: any, left: number, y: number) => {
+    n.x = left + width(n) / 2;
+    n.y = y;
+    const below = kids(n);
+    let x = n.x - below.reduce((sum, k) => sum + width(k) + gap(n), -gap(n)) / 2;
+    below.forEach((k, i) => {
+      // Neighbouring leaves alternate in height, so that their names fit.
+      const drop = below.length > 2 && i % 2 && !kids(k).length ? 30 : 0;
+      place(k, x, y + (k.kind === 'and' ? 26 : n.kind === 'and' ? 62 : 88) + drop);
+      x += width(k) + gap(n);
+    });
+  };
+  if (byId.T) place(byId.T, -width(byId.T) / 2, 0);
+  // Use the height of the canvas, within reason: a shallow tree gets longer branches.
+  const tall = Math.max(1, ...nodes.map((n) => n.y));
+  const stretch = Math.max(1, Math.min(2, (byId.T ? width(byId.T) : 1) / aspect / tall * 0.85));
+  for (const n of nodes) n.y *= stretch;
+  for (const l of links) if (parent.get(l[0]) !== l[1]) l[0].cross = [...(l[0].cross || []), l[1].id];
+  return { nodes, links, clusters: Object.fromEntries((graph.clusters || []).map((c: any, i: number) => [c.id, { ...c, i }])), ringR: 0 };
+}
+
 export const toScreen = (v: View, s: Size, x: number, y: number) => ({
   x: (x + v.x) * v.k + s.w / 2,
   y: (y + v.y) * v.k + s.h / 2,

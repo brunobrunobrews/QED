@@ -9,9 +9,10 @@ import time
 
 from shared import board
 from shared import family_chair
+from store import assumptions
 from store import jobs as db
 from store import tracks as track_store
-from store.tracks import STEP_HALF, disposition
+from store.tracks import PHEROMONE_HALF_LIFE_S, STEP_HALF, disposition
 from hybrid import events as network_events, discovery
 from shared import prompt_text
 from shared import provider_sessions
@@ -51,6 +52,8 @@ def public_questions(messages):
         if ctx.get("thread")=="discussion" or m["type"]=="question":
             yield ref,m["text"],editions.get(m["id"]),m
         elif ctx.get("research") or ctx.get("verb") in ("post","reply") or m["from"]=="human":
+            if ctx.get("from_lead"):  # Someone thinking aloud about a lead is not raising a new one.
+                continue
             # Older runs contain plain-text next questions.
             for line in m["text"].splitlines():
                 line=line.strip().strip("*").strip()
@@ -88,7 +91,7 @@ def catalogue(out,messages):
             priority=qrec.get("priority") or 0,
             prior_attempt=previous.get(db.key(norm(qrec["question"]))))
     for ref,q,edition,m in public_questions(messages):
-        add(ref,q,m["from"],m["from"],edition,born=_msg_ts(m),thread=ref,reopened=bool(edition),
+        add(ref,q,m["from"],m["from"],edition,born=_msg_ts(m),thread=ref,reopened=bool(edition),track=m["context"].get("track") or "",
             prior_attempt=previous.get(db.key(norm(q))))
     root=Path(out,"research")
     for f in sorted(root.glob("note-*.json")):
@@ -148,7 +151,8 @@ def catalogue(out,messages):
         q.pop("proposals",None)
         status=event["status"]
         deps=[facts.get(ref,{}) for ref in event["refs"] if ref.startswith("L")]
-        if status=="blocked" and deps and all(d.get("status")=="verified" for d in deps):
+        if status=="blocked" and deps and (all(d.get("status")=="verified" for d in deps)
+                                           or any(d.get("status") in ("refuted","archived") for d in deps)):
             status="reopened"
         if status in ("resolved","superseded") and any(d.get("status")!="verified" for d in deps):
             status="reopened"
@@ -186,11 +190,12 @@ def decide(out,row,d,source):
     from store import questions as question_queue
     args=d["args"]
     if len(args)<3 or args[1] not in ("open","resolved","superseded","duplicate","blocked","reopened") or not d["body"]:
-        raise ValueError("Use disposition KEY STATUS REF, followed by the reason.")
+        raise ValueError("Use disposition Q7 resolved L70 with the reason on the lines below. "
+                         "The status is open, resolved, superseded, duplicate, blocked or reopened.")
     messages=board.read_all(out)
     matches=[q for q in catalogue(out,messages) if args[0] in (q["key"],q["source"],q.get("qid")) or args[0].upper()==q.get("qid")]
     if len(matches)!=1:
-        raise ValueError("Choose one current key or Q-ID from questions.")
+        raise ValueError(f"{args[0]} is not one current question. Take its key or Q-ID from questions.")
     q=matches[0]
     refs={"M"+str(m["id"]) for m in messages if not m["to"]}
     qids={item["id"] for item in question_queue.all_questions(out)} | {item["key"] for item in question_queue.all_questions(out)}
@@ -198,12 +203,20 @@ def decide(out,row,d,source):
     if args[1]=="duplicate":
         if len(args)<3 or (args[2].upper() not in qids and args[2] not in qids):
             raise ValueError("duplicate requires another question ID (e.g. Q3).")
-    elif any(ref not in refs and ref not in bank and ref.upper() not in qids for ref in args[2:]):
-        raise ValueError("Cite existing public messages, question IDs, or local Bank entries.")
-    if args[1] in ("resolved","superseded") and any(bank[r]["status"]!="verified" for r in args[2:] if r in bank):
-        raise ValueError("Use verified support or cite a public discussion for Teacher review.")
+    elif unknown:=[ref for ref in args[2:] if ref not in refs and ref not in bank and ref.upper() not in qids]:
+        private=[ref for ref in unknown if ref in {"M"+str(m["id"]) for m in messages}]
+        raise ValueError((f"{private[0]} was sent to a colleague, so it cannot serve as public evidence. " if private else
+                          f"{unknown[0]} is not a message, question or Bank ID. ") +
+                         "Cite existing public messages, question IDs or local Bank entries here, and write the reason on the lines below.")
+    if args[1] in ("resolved","superseded") and (weak:=[r for r in args[2:] if r in bank and bank[r]["status"]!="verified"]):
+        raise ValueError(f"{weak[0]} is {bank[weak[0]]['status']}, not verified. Cite a verified result, or a public discussion for the Field Synthesizer to review.")
+    settled=[r for r in args[2:] if r in bank and bank[r]["status"]=="verified"]
+    if args[1]=="blocked" and settled and len(settled)==len(args[2:]):
+        raise ValueError(f"{settled[0]} is already verified, so {args[0]} is not waiting for it. If it answers the question, use "
+                         f"disposition {args[0]} resolved {settled[0]}. If something else is missing, name that statement.")
     if args[1]=="blocked" and not any(r in bank and bank[r]["status"]!="verified" for r in args[2:]):
-        raise ValueError("Specify an unmet Bank prerequisite.")
+        raise ValueError("Name the unproved Bank statement it waits for. If the Bank has none, record it first: "
+                         "assume --track T1, with statement: on the next line.")
     confirmed=row["role"] in ("synthesizer","teacher","strategist") or (row["target"]==q["author"] and not q.get("disposition")
                                          and not q.get("proposals"))
     if confirmed and q.get("qid"):
@@ -211,6 +224,11 @@ def decide(out,row,d,source):
                               ref=",".join(args[2:]), reason=d["body"])
     return network_events.record(out,row,"disposition",dict(d,question_key=q["key"],
         edition_ref=q["base_revision"],confirmed=confirmed),source)
+
+
+def apart(x):
+    """A lead that counts its own attempts, not those on its track's missing step."""
+    return x.get("mutate") or x.get("apart")
 
 
 def match(text, interest):
@@ -246,11 +264,12 @@ def record_choice(row,plain):
 # Membrane safety cap for emergent Quorum-Sensing Throngs (natural 1/(1+k^2) repulsion saturates well before this).
 MAX_THRONG_CELLS = 3
 THRONG_PHEROMONE_MIN = 1.8
-PHEROMONE_HALF_LIFE_S = 1800.0  # 30 minutes natural evaporation
 # The theorem always smells a little of a route nobody has found, and fully when no track is healthy.
 THEOREM_SCENT_MIN = 0.1
 # A missing step pulls harder as work finishes beside it: up to this much, half of it after STEP_HALF investigations.
 STEP_PULL_MAX = 3.0
+# A track nobody has tried yet smells new. One half-life takes half of it, and the first attempt all of it.
+SPROUT_PULL = 1.0
 # A lead attached to no track starts faint and evaporates. Attaching it restores it.
 UNATTACHED_WEIGHT = 0.25
 SCENT_FLOOR = 0.05
@@ -269,9 +288,9 @@ def _msg_ts(msg: dict) -> float:
 
 
 @lru_cache(maxsize=8192)
-def _cited(text: str) -> tuple:
-    """Bank entries a post names. Every question reads every post, so each is parsed once."""
-    return tuple(re.findall(r"\bL[1-9]\d*\b", text))
+def _cited(text: str) -> frozenset:
+    """Bank entries and questions a post names. Every question reads every post, so each is parsed once."""
+    return frozenset(re.findall(r"\b[LQ][1-9]\d*\b", text))
 
 
 def _compute_pheromone(
@@ -295,34 +314,41 @@ def _compute_pheromone(
     # Lived Thread replies / chemokine mentions decay exponentially (natural evaporation)
     thread_ref = item.get("thread") or item.get("source") or ""
     thread_mid = int(thread_ref[1:]) if isinstance(thread_ref, str) and re.fullmatch(r"M\d+", thread_ref) else None
-    qid = item.get("qid") or ""
+    qid = item.get("qid") or item.get("assumed") or ""
     stuck = {int(r[1:]) for r in item.get("reports") or ()}
+    share = float(item.get("share", 1.0))
     if messages:
         for m in messages:
             if m.get("type") == "event":
                 continue
             # Trouble attracts help. A message resting on a verified lemma reports an answer, unless that lemma falls.
-            if m.get("id") not in stuck and not verified.isdisjoint(_cited(m.get("text") or "")):
+            # A question is never an answer, and neither is a word about a step that is still open.
+            named = _cited(m.get("text") or "")
+            asks = m.get("type")=="question" or (m.get("context") or {}).get("thread")=="discussion"
+            if not asks and stuck.isdisjoint((m.get("id"),m.get("reply_to"))) and not verified.isdisjoint(named):
                 continue
-            linked = False
-            # A missing step has no thread of its own. The reports that left it open are its thread.
+            linked = 0.0
+            # A missing step has no thread of its own. The reports that left it open are its thread. The first one calls
+            # help. Each further one calls less to the same step and more to another way in. Replies bring ideas to the step.
             if thread_mid is not None and (m.get("reply_to") == thread_mid or m.get("id") == thread_mid and m.get("to")):
-                linked = True
-            elif m.get("id") in stuck or m.get("reply_to") in stuck:
-                linked = True
-            elif qid and qid in (m.get("text") or ""):
-                linked = True
+                linked = 1.0
+            elif m.get("id") in stuck:
+                linked = share
+            elif m.get("reply_to") in stuck:
+                linked = 0.0 if item.get("mutate") else 1.0
+            elif qid and qid in named:
+                linked = 1.0
             if linked:
                 ts = _msg_ts(m)
                 age = max(0.0, now - ts) if ts > 0 else 0.0
-                score += 0.85 * (0.5 ** (age / PHEROMONE_HALF_LIFE_S))
+                score += 0.85 * linked * (0.5 ** (age / PHEROMONE_HALF_LIFE_S))
 
     # Active opsonizations (OP#) on the item's track or cited Bank claims raise chemotactic scent
     if opsonizations:
         tid = item.get("track") or ""
         refs = set(re.findall(r"\bL[1-9]\d*\b", item.get("question") or "")) | set(item.get("depends") or ())
-        if any(op.get("active", True) and (op.get("target") == tid or op.get("target") in refs) for op in opsonizations):
-            score += 1.8
+        # A weak seam calls people to it, and like any call it wears off where work keeps stopping.
+        score += 1.8 * share * max((op.get("scent", 1.0) for op in opsonizations if op["target"] == tid or op["target"] in refs), default=0.0)
     return round(score, 3)
 
 
@@ -337,6 +363,8 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,veri
     t_occupants=defaultdict(list)
     taken=set()
     refused=set()
+    tired=defaultdict(float)
+    silent=Counter()
 
     def _add_occ(bucket, key, job):
         if not key:
@@ -366,6 +394,12 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,veri
                 declined[item["revision"]].add(j["target"])
                 if status!="unused":
                     attempts[item["edition"]].append(j["id"])
+                    if j.get("started"):
+                        age=max(0.0,now_ts-float(j.get("finished") or j["started"]))
+                        # A search for another way in goes by the same key however often the plan is edited meanwhile.
+                        tired[item["key"] if apart(item) else item["edition"]]+=0.5**(age/PHEROMONE_HALF_LIFE_S)
+                        # Two calls that left no report are not evidence. The lead rests, then returns.
+                        silent[item["key"]]+=not j.get("report_ref") and age<PHEROMONE_HALF_LIFE_S
                 if status=="open" and j.get("report_ref"):
                     reports[item["revision"]].append(j["report_ref"])
         if j.get("started") and not d.get("sample"):
@@ -417,12 +451,27 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,veri
                        declined=sorted(declined[x["revision"]]),interested=sorted({i["author"] for i in interests} |
                        ({x["author"]} if x.get("interested_in") else set())),
                        shortlist=sorted({r["address"] for r in referrals}),recommendations=[r["text"] for r in referrals],
-                       pheromone=pheromone,quorum_weight=quorum_weight,
+                       pheromone=pheromone,quorum_weight=quorum_weight,resting=silent[x["key"]]>1,
+                       # A step weighs its own attempts. Any other lead tires the same way, the search for another way in too.
+                       freshness=1.0 if x.get("standing") and not apart(x)
+                           else round(STEP_HALF/(STEP_HALF+tired[x["key"] if apart(x) else edition]),3),
                        **({"active_neighbors": occupants} if occupants else {}))
 
 
 def _item_weight(item: dict) -> float:
-    return max(0.05, float(item.get("track_weight", 1.0)) * float(item.get("quorum_weight", 1.0)) * item.get("crowding", 1.0))
+    return max(0.05, float(item.get("track_weight", 1.0)) * float(item.get("quorum_weight", 1.0)) * item.get("crowding", 1.0) * item.get("freshness", 1.0))
+
+
+def call(q):
+    """How strongly a lead calls one more researcher to its track. Whoever is already there shares the pull.
+
+    What rests on an assumed statement reaches beyond its track, so it is heard in the choice between tracks too.
+    """
+    return q.get("track_weight",1.0)*(1+q.get("reach",0))*q.get("freshness",1.0)/(1+q.get("company",0))
+
+
+def side_of(q):
+    return "theorem" if q.get("theorem") else "whole" if q.get("whole") or q.get("assumed") and not q.get("track") else q.get("track") or ""
 
 
 def sample(options,rng,size=4):
@@ -545,29 +594,30 @@ def visits(jobs,address,q,since=0.0):
     """One researcher's finished work on a lead, newest first. Leads only shown to them do not count."""
     def took(j):
         return (any(x["key"]==q["key"] and disposition(j,x) in ("open","resolved","pass") for x in j["data"].get("sample") or ())
-                or bool(q.get("standing") and not q.get("mutate") and q.get("track") in track_store.step_tracks(j)))
+                or bool(q.get("standing") and not apart(q) and q.get("track") in track_store.step_tracks(j)))
     return sorted((j for j in jobs if j["kind"] in ("investigation","turn") and j.get("target")==address and j["state"]=="done"
                    and (j.get("finished") or 0)>since and (j.get("declined") or j.get("report_ref")) and took(j)),
                   key=lambda j:j["finished"],reverse=True)
 
 
 def step_moved(out):
-    """When each track's missing step last became a different one. Only this wakes tired researchers at once.
+    """When each track's missing step last really moved. Only this wakes tired researchers at once.
 
     Lemmas do not: whoever proved the smallest ones would then hold a step longest.
     """
-    return {t["id"]:track_store.step_at(t) for t in track_store.all_tracks(out)}
+    return {t["id"]:track_store.moved_at(t) for t in track_store.all_tracks(out)}
 
 
 def reusable_researcher(out,cfg,jobs,choices,rng):
     """Draw an idle researcher by how fresh they are to these leads. When the group is tired, a newcomer gets likelier.
 
-    Tiredness evaporates like any scent. PASS keeps someone away until the step changes.
+    Tiredness evaporates like any scent. PASS keeps someone away until the step is put differently.
     """
     now,moved=time.time(),step_moved(out)
+    worded={t["id"]:track_store.step_at(t) for t in track_store.all_tracks(out)}
     def fresh(address,q):
         past=visits(jobs,address,q,moved.get(q.get("track"),0.0))
-        if any(j.get("declined") for j in past):
+        if any(j.get("declined") and j["finished"]>worded.get(q.get("track"),0.0) for j in past):
             return 0.0
         tired=sum(0.5**(max(0.0,now-j["finished"])/PHEROMONE_HALF_LIFE_S) for j in past)
         return STEP_HALF/(STEP_HALF+tired)
@@ -582,7 +632,8 @@ def reusable_researcher(out,cfg,jobs,choices,rng):
 def trail(out,cfg,jobs,pool):
     """An idle researcher goes back to the lead it just left open, and tires of it visit by visit.
 
-    The first return is certain on a healthy track. A changed step clears the count. PASS ends the trail.
+    The first return is certain unless another track calls louder, and a neglected one does. A step that really moved
+    clears the count. PASS ends the trail.
     """
     moved=step_moved(out)
     for person in idle_people(out,cfg,jobs):
@@ -604,10 +655,13 @@ def trail(out,cfg,jobs,pool):
             if not visits([j],person["address"],lead,since):
                 break
             tired+=1
-        # The step's own habituation counts everyone's attempts; this counts only one's own.
+        # Whichever is more tired of the step, this researcher or the group, decides. The first to stop there returns.
+        stay=min(STEP_HALF/(STEP_HALF+max(0,tired-1)),1.0 if apart(lead) else lead.get("share",1.0))
         pull=min(1.0,lead.get("track_weight",1.0)/(lead.get("habituation") or 1.0))
-        # One decision per visit, so that asking again at the next free slot cannot change it.
-        if random.Random(last["id"]).random()<pull*STEP_HALF/(STEP_HALF+max(0,tired-1)):
+        louder=max((call(q) for q in pool if not q.get("resting") and side_of(q)!=side_of(lead)),default=0.0)
+        pull*=min(1.0,call(lead)/louder) if louder else 1.0
+        # One threshold per visit, so that asking again at the next free slot cannot change it. Only the calls can.
+        if random.Random(last["id"]).random()<pull*stay:
             return person["address"],lead,last["report_ref"]
 
 
@@ -616,20 +670,82 @@ def verified_ids(out):
     return {c["id"] for c in lemma_bank.load(out) if c.get("status")=="verified"}
 
 
+def tiredness(step,matched):
+    """How much of its pull a missing step keeps, and of each new call to it.
+
+    A matched failure pattern tires it like STEP_HALF more attempts. The first attempt that stops is news.
+    """
+    tired=step["tired"]+(STEP_HALF if matched else 0)
+    return STEP_HALF/(STEP_HALF+tired),STEP_HALF/(STEP_HALF+max(0.0,tired-1))
+
+
+def assumed_leads(out,advisories):
+    """What the work so far only assumes. Everything that rests on a statement pulls on that one lead, on the strongest track that needs it."""
+    from store import immune as immune_store
+    matched=immune_store.matched_patterns(out)
+    leads=[]
+    for a in assumptions.open_ones(out):
+        live=[t for t in a["tracks"] if advisories.get(t,{}).get("phase") in ("probe","deepen")]
+        if not live and not a["in_whole"]:
+            continue
+        rests=[*a["tracks"],*a["questions"],*a["results"]]
+        habituation,share=tiredness(dict(tired=0),a["id"] in matched)
+        need=round(habituation*STEP_PULL_MAX*(1 if a["completes"] else len(rests)/(len(rests)+STEP_HALF)),3)
+        note="assumed so far; resting on it: "+", ".join(rests)
+        if a["completes"]:
+            note+="; "+", ".join(a["completes"])+" proves the whole theorem from it alone"
+        for m in matched.get(a["id"],()):
+            note+=f"; it fits a known failure pattern: {m['pattern']}. What it lacks: {m['needs']}"
+        key,ref=db.key("assumed",a["id"]),"assumed/"+a["id"]
+        # It tires by its own attempts, and by a failure pattern matched to it. The weariness of its track does not reach it.
+        # A case of the whole proof may belong to no track. It then stands beside the tracks, as the whole proof does.
+        place=dict(track=max(live,key=lambda t:advisories[t]["weight"])) if live else dict(track_weight=round(habituation,3),track_tension=note)
+        leads.append(dict(key=key,revision=key,source=ref,group=ref,**place,apart=True,habituation=round(habituation,3),share=share,need=need,reach=need,note=note,assumed=a["id"],
+                          question=prompt_text.load("hybrid/opening#lead-assumed",ref=a["id"],statement=a["statement"])))
+    return leads
+
+
+def whole_leads(out,jobs):
+    """The whole proof: what every track has settled, put together. It belongs to no track, as the theorem does not.
+
+    Verified results that no whole proof uses yet build its pull. Trying to put them together uses it up, whatever came
+    of it, so it rests until there is more to put together. It calls loudly, but it is one person's writing, so it has
+    no scent of its own that could gather a throng.
+    """
+    from shared import lemma_bank
+    claims=lemma_bank.load(out)
+    proofs=assumptions.whole_proofs(out,claims)
+    def lead(source,strength,note,revision="",**values):
+        key=db.key(source)
+        return dict(key=key,revision=db.key(key,revision),source=source,group="whole",whole=True,apart=True,need=0.0,
+                    track_weight=round(strength,3),track_tension=note,question=prompt_text.load("hybrid/opening#lead-"+source.split("/")[0],**values))
+    done=[p for p in proofs if not p["needs"]]
+    if done:
+        return [lead("complete/"+done[-1]["id"],STEP_PULL_MAX,"everything it assumed is now verified",ref=done[-1]["id"])]
+    key=db.key("whole")
+    tried=[float(j.get("finished") or 0) for j in jobs if j["state"]=="done" and (j["kind"]=="verify" and j["data"].get("theorem")
+           or any(x["key"]==key and disposition(j,x) in ("open","resolved") for x in j["data"].get("sample") or ()))]
+    new=assumptions.unused(out,max(tried,default=0.0),claims,proofs)
+    if not new:
+        return []
+    note=f"{len(new)} verified result{'s' if len(new)>1 else ''} that no whole proof uses, since anyone last put them together"
+    if proofs:
+        note+="; still missing: "+", or ".join(" and ".join(p["needs"]) for p in proofs)
+    return [lead("whole",STEP_PULL_MAX*len(new)/(len(new)+STEP_HALF),note,"|".join(",".join(p["needs"]) for p in proofs))]
+
+
 def standing_leads(out,advisories,jobs,now=None):
     """What the theorem still lacks: the missing step of each live track, and a route when tracks fail.
 
     These are the terrain, not entries in the queue. No answer, attempt or refusal takes them away, only a proof,
-    a changed plan or a fallen track. A step pulls harder while work finishes beside it, and work on it eases that.
+    a step that really moved or a fallen track. A step pulls harder while work finishes beside it, and work on it eases that.
     Repeated work on a step makes the search for another route pull harder instead.
     """
     now=time.time() if now is None else now
     def lead(key,**fields):
-        # Two calls that left no report are not evidence. The lead rests, then returns.
-        silent=[j for j in jobs if j["kind"]=="investigation" and j["state"] in db.FINAL and j.get("started")
-                and not j.get("report_ref") and now-float(j.get("finished") or j["started"])<PHEROMONE_HALF_LIFE_S
-                and any(x["key"]==key and disposition(j,x)!="unused" for x in j["data"].get("sample") or ())]
-        return dict(key=key,author="harness",status="open",standing=True,resting=len(silent)>1,**fields)
+        return dict(key=key,author="harness",status="open",standing=True,**fields)
+    from store import immune as immune_store
+    matched=immune_store.matched_patterns(out)
     leads,health=[],0.0
     for t in track_store.all_tracks(out):
         info=advisories.get(t["id"]) or {}
@@ -639,17 +755,19 @@ def standing_leads(out,advisories,jobs,now=None):
         key=db.key("step",t["id"])
         step=track_store.step_state(t,jobs)
         beside=step["beside"]
-        habituation=STEP_HALF/(STEP_HALF+step["attempts"])
+        habituation,share=tiredness(step,t["id"] in matched)
         health=max(health,info["weight"]*habituation)
         plan=str(t.get("plan") or "").strip()
         leads.append(lead(key,revision=db.key(key,plan),source="step/"+t["id"],group="step/"+t["id"],track=t["id"],
             question=prompt_text.load("hybrid/opening#step" if plan else "hybrid/opening#step-unplanned",track=t["id"],title=t["title"]),
             note=track_store.step_note(step,t["id"]),reports=step["reports"],
-            habituation=round(habituation,3),
-            need=round(STEP_PULL_MAX*beside/(beside+STEP_HALF)*habituation,3)))
-        # Polya Epigenetic Mutation Reflex: when a track tires on an unchanged step (habituation <= 0.5),
-        # emit a standing mutation lead inviting a strictly stronger inductive statement P+ => Theorem.
-        if step["attempts"] >= STEP_HALF:
+            habituation=round(habituation,3),share=share,
+            need=round((STEP_PULL_MAX*beside/(beside+STEP_HALF)
+                        +(0 if step["attempts"] else SPROUT_PULL*0.5**(max(0.0,now-float(t.get("created") or 0))/PHEROMONE_HALF_LIFE_S)))
+                       *habituation,3)))
+        # Polya reflex: when a track tires on the same step (habituation <= 0.5), a standing lead asks what the
+        # attempts share and which other way in would change that. The colleague chooses the question, never the code.
+        if step["tired"] >= STEP_HALF or t["id"] in matched:
             mkey = db.key("mutate", t["id"])
             pressure = round(1.0 - habituation, 3)
             leads.append(lead(
@@ -659,12 +777,16 @@ def standing_leads(out,advisories,jobs,now=None):
                 group="mutate/" + t["id"],
                 track=t["id"],
                 mutate=True,
-                question=prompt_text.load("hybrid/opening#mutate", track=t["id"], title=t["title"], attempts=step["attempts"]),
-                note=f"Polya mutation reflex ({step['attempts']} attempts without moving the step)",
+                question=(prompt_text.load("hybrid/opening#mutate-pattern", track=t["id"], title=t["title"], pattern=matched[t["id"]][0]["pattern"])
+                          if t["id"] in matched else
+                          prompt_text.load("hybrid/opening#mutate", track=t["id"], title=t["title"], attempts=step["attempts"])),
+                note=f"Polya reflex ({step['attempts']} attempts without moving the step)",
                 reports=step["reports"],
                 habituation=max(0.25, pressure),
+                share=1.0-share,
                 need=round(1.8 * pressure, 3),
             ))
+    leads+=[lead(**q) for q in [*assumed_leads(out,advisories),*whole_leads(out,jobs)]]
     question=prompt_text.load("hybrid/opening#theorem")
     key=db.key("theorem",norm(question))
     need=max(THEOREM_SCENT_MIN,round(1.0-health,3))
@@ -678,23 +800,30 @@ def offer_pool(out,cfg,messages,jobs,now=None):
     advisories = track_store.sampling_advisories(out, cfg=cfg, jobs=jobs)
     retired_tracks = {tid for tid, info in advisories.items() if info["weight"] <= 0.0}
     opsonizations = immune_store.all_opsonizations(out)
-    pool=[]
+    pool,company=[],{}
+    # Where a failure pattern was matched, the step's tiredness reaches its side questions. Otherwise work only moves next door.
+    matched=immune_store.matched_patterns(out)
+    weary={t["id"]:tiredness(track_store.step_state(t,jobs),True) for t in track_store.all_tracks(out) if t["id"] in matched}
     verified = verified_ids(out)
-    leads = catalogue(out,messages)+standing_leads(out,advisories,jobs,now)
+    leads = [dict(q,share=weary[q["track"]][1]) if q.get("track") in weary else q for q in catalogue(out,messages)]
+    leads += standing_leads(out,advisories,jobs,now)
     for q in available(leads,jobs,network_events.records(out),messages=messages,opsonizations=opsonizations,now=now,verified=verified):
         tid = q.get("track") or ""
         if tid in retired_tracks:
             continue
-        if not tid and not q.get("connection") and not q.get("theorem") and q["author"]!="human" and not q["shortlist"]:
+        if not tid and not q.get("connection") and not q.get("standing") and q["author"]!="human" and not q["shortlist"]:
             weight = UNATTACHED_WEIGHT * 0.5 ** (max(0.0, now-(q.get("born") or now))/PHEROMONE_HALF_LIFE_S)
             if weight < SCENT_FLOOR:
                 continue
             q = dict(q, track_weight=weight)
         info = advisories.get(tid) if tid else None
         if info:
-            w = round(info["weight"] * float(q.get("habituation", 1.0)), 3)
+            tired = q.get("habituation", 1.0 if q["author"]=="human" else weary.get(tid, (1.0,))[0])
+            w = round(info["weight"] * float(tired), 3)
             q = dict(q, track_weight=w, track_tension=q.get("note") or (info["note"] if info["tension"] else ""))
-        pool.append(q)
+        if tid and tid not in company:
+            company[tid] = len(occupied(jobs, tid))
+        pool.append(dict(q, company=company[tid] if tid else len(q.get("active_neighbors") or ())))
     # A track feeds only so many side questions. More of them share the same attention instead of drawing more.
     side=lambda q: q.get("track") and not q.get("standing") and q["author"]!="human" and not q["shortlist"]
     crowd=Counter(q["track"] for q in pool if side(q))
@@ -709,9 +838,8 @@ def immune_leads(out,cfg,pool):
 
 
 def fresh_leads(out,cfg,jobs,pool,rng=RNG):
-    """After two attempts keep the question visible to peers, without buying more blind calls."""
-    return [q for q in pool if (not q["resting"] if q.get("standing") else len(q["attempts"])<2)
-            or participant(out,cfg,jobs,[q],rng)]
+    """Leads that are not resting, and resting ones that somebody idle cares about."""
+    return [q for q in pool if not q["resting"] or participant(out,cfg,jobs,[q],rng)]
 
 
 def exhausted(out,cfg,messages,jobs):
@@ -721,14 +849,115 @@ def exhausted(out,cfg,messages,jobs):
 
 
 def one_track(pool,rng):
-    """Pick a track by its weight, so a long backlog does not crowd out the others."""
+    """Pick a track by how strongly it calls, so neither a long backlog nor a crowd starves the others."""
     tracks=defaultdict(list)
     for q in pool:
-        tracks["theorem" if q.get("theorem") else q.get("track") or ""].append(q)
+        tracks[side_of(q)].append(q)
     if len(tracks)<2:
         return pool
-    weights=[max(q.get("track_weight",1.0) for q in leads) for leads in tracks.values()]
+    weights=[max(call(q) for q in leads) for leads in tracks.values()]
     return rng.choices(list(tracks.values()),weights)[0]
+
+
+def occupied(jobs,tid):
+    """Who has work on a track now, waiting or running."""
+    return sorted({j["target"] for j in jobs if j["state"] not in db.FINAL and j["kind"] in ("investigation","turn")
+                   and not j.get("watch") and j["target"]!="strategist"
+                   and tid in {j["data"].get("track")}|{q.get("track") for q in j["data"].get("sample") or ()}})
+
+
+def attention(out,jobs):
+    """Where people are, track by track, for whoever directs work. Plain facts; the reader decides."""
+    from store import immune as immune_store
+    matched=immune_store.matched_patterns(out)
+    return [dict(track=t["id"],title=t["title"],working_now=occupied(jobs,t["id"]),
+                 attempts=track_store.step_state(t,jobs)["attempts"],
+                 opened_by=t.get("author",""),
+                 **({"failure_patterns": matched[t["id"]]} if t["id"] in matched else {}))
+            for t in track_store.all_tracks(out) if t.get("phase") in ("probe","deepen")]
+
+
+def yields(j):
+    """New work the Attention Allocator hands to a colleague. It can wait for one turn while a new branch takes hold."""
+    return (j["actor"] in ("strategist","orchestrator") and j["target"]!="strategist" and j["kind"] in ("turn","investigation")
+            and not j.get("watch") and not j.get("started") and not j.get("approved") and not j.get("interventions"))
+
+
+def untouched(out,jobs):
+    """Branches with a stated bridge that nobody has worked on, whose founder is no longer at the desk they opened them from."""
+    found=[]
+    for t in track_store.all_tracks(out):
+        if t.get("phase")!="probe" or not t.get("bridge") or t.get("bridge_status")=="refuted":
+            continue
+        tid=t["id"]
+        seen=any(j["state"] not in ("withdrawn","cancelled") and not j.get("watch") and j["target"]!="strategist"
+                 and tid in {j["data"].get("track")}|{q.get("track") for q in j["data"].get("sample") or ()} for j in jobs)
+        founding=any(j["state"] not in db.FINAL and j["target"]==t.get("author") and j.get("started")
+                     and j["started"]<=t["created"] for j in jobs)
+        if not seen and not founding:
+            found.append(t)
+    return found
+
+
+def sprout(out,cfg,messages,jobs,candidates,free,rng=RNG):
+    """A new branch keeps its founder for one investigation, or calls a colleague when the founder is busy.
+
+    Once somebody has worked on it, it lives by its scent like any other.
+    """
+    if sum(not yields(j) and not idle_sitting(j) for j in candidates)>=free:
+        return
+    branches=untouched(out,jobs)
+    if not branches:
+        return
+    pool={q["source"]:q for q in offer_pool(out,cfg,messages,jobs) if not q.get("resting")}
+    for t in branches:
+        q=pool.get("step/"+t["id"])
+        if not q:
+            continue
+        # The founder's own waiting assignments stay queued behind this.
+        here={x["address"] for x in idle_people(out,cfg,[j for j in jobs if not yields(j)]) if x["role"]=="researcher"}
+        founder=t.get("author") if t.get("author") in here else ""
+        address=founder or participant(out,cfg,jobs,[q],rng) or reusable_researcher(out,cfg,jobs,[q],rng)
+        identity=db.key(Path(out).name,"sprout",q["edition"])
+        row=db.enqueue(out,"sprout/"+identity,"investigation","harness",
+            dict(sample=[q],question=description([q]),track=t["id"],voluntary=True,
+                 why="A new branch nobody has worked on yet",
+                 **({"founding": True} if founder else {}),**({} if address else {"identity": identity})),
+            target=address or "researcher_j"+str(int(identity[:14],16)+1),rank=3,gated=family_chair.human_review(out,cfg))
+        if row["state"] not in db.FINAL:
+            return row
+
+
+def divide(out,cfg,messages,jobs,candidates,free):
+    """A strong scent acts on the researcher already there: they split off a new colleague to work beside them.
+
+    The chance grows with the scent and shrinks with the crowd, so a throng settles by itself. A daughter takes a
+    slot from weaker work and never adds one. Each researcher divides at most once per investigation of a lead.
+    """
+    if sum(not yields(j) and not idle_sitting(j) for j in candidates)>=free:
+        return
+    parents={j["target"]:j for j in jobs if j["state"]=="running" and j["kind"]=="investigation" and not j.get("watch")
+             and not j["data"].get("daughter") and str(j["target"]).startswith("researcher")}
+    if not parents:
+        return
+    pool=[q for q in offer_pool(out,cfg,messages,jobs) if q.get("active_neighbors") and not q.get("resting")]
+    for q in sorted(pool,key=_item_weight,reverse=True):
+        scent=_item_weight(q)
+        for address in (n["address"] for n in q["active_neighbors"]):
+            parent=parents.get(address)
+            if not parent or not any(x["key"]==q["key"] for x in parent["data"].get("sample") or ()):
+                continue
+            # One threshold per researcher and lead, so that asking again cannot change the answer. Only the scent can.
+            if random.Random(parent["id"]+q["key"]).random()>=scent/(1.0+scent):
+                continue
+            identity=db.key(Path(out).name,"division",parent["id"],q["key"])
+            row=db.enqueue(out,"division/"+identity,"investigation","harness",
+                dict(sample=[q],question=description([q]),voluntary=True,daughter=address,identity=identity,perspective="complement",
+                     why="Split off from @"+address+", where the scent is strong",
+                     **({"track": q["track"]} if q.get("track") else {})),
+                target="researcher_j"+str(int(identity[:14],16)+1),rank=3,gated=family_chair.human_review(out,cfg))
+            if row["state"] not in db.FINAL:
+                return row
 
 
 def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
@@ -736,13 +965,17 @@ def offer(out,cfg,messages,jobs,candidates,free,rng=RNG):
     if (free<1 or settings.research_mode(cfg)!="hybrid" or db.read(out,"closure")
             or not db.read(out,"sitting").get("serial")):
         return
-    if any(j["state"] not in db.FINAL and (j["kind"]=="reading" or j["data"].get("opening_peer")
+    # The opening is over for everyone else once a track exists to join, however long one opener keeps thinking.
+    unopened=not any(t.get("phase") in ("probe","deepen") for t in track_store.all_tracks(out))
+    if any(j["state"] not in db.FINAL and (j["kind"]=="reading" or unopened and j["data"].get("opening_peer")
            or j["kind"] in ("submit","pipeline","tight","loose") or j.get("pause")) for j in jobs):
         return
     # Keep the proposal list bounded. A pending decision never occupies a provider slot.
     proposals = [j for j in jobs if j["state"]=="approval" and j["data"].get("sample")]
     if len(proposals) >= free:
         return
+    if growth:=sprout(out,cfg,messages,jobs,candidates,free,rng) or divide(out,cfg,messages,jobs,candidates,free):
+        return growth
     # Keep human work, replies, checks, continuations, explicit peer starts and
     # Watchers ahead. Only new centrally commissioned research competes by lot.
     eligible=[j for j in candidates if commission(j)]
@@ -823,11 +1056,18 @@ def schedule(out,cfg,messages,candidates,free,maintenance):
             break
         draws.append(row)
         jobs.append(row)
-    if draws:
+    growing=lambda j: j["origin"].startswith(("sprout/","division/"))
+    if draws or any(growing(j) for j in candidates):
         # A draw that wins the last slot precedes new central research, never
         # a continuation, foreground request, or a due maintenance job.
-        candidates[:]=[j for j in candidates if not commission(j) and not idle_sitting(j)]+draws+[
-            j for j in candidates if commission(j) or idle_sitting(j)]
+        # New branches and new cells also precede new assignments, and a founder's own ones wait their turn.
+        sprouts=[j for j in [*candidates,*draws] if growing(j)]
+        rest=[j for j in draws if not growing(j)]
+        taken={j["target"] for j in sprouts}
+        waiting=[j for j in candidates if j["target"] not in taken and not growing(j)]
+        candidates[:]=([j for j in waiting if not yields(j) and not idle_sitting(j)]+sprouts
+            +[j for j in waiting if yields(j) and not commission(j)]+rest
+            +[j for j in waiting if commission(j) or idle_sitting(j)])
 
 
 def idle_sitting(j):

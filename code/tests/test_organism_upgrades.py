@@ -2,7 +2,7 @@
 1. Track attribution on ask/start, blocking ask @verifier, synaptic wake summation, policy-refusal recovery, STATE.md heading cleanup.
 2. Track-native Horizontal Gene Transfer in discovery.py.
 3. Living Counterexample Petri Dish (harvesting + zero-token screening in review.py).
-4. Polya Epigenetic Mutation Reflex (mutate/T# standing lead in initiative.py).
+4. Polya reflex (mutate/T# standing lead in initiative.py).
 """
 from __future__ import annotations
 
@@ -29,7 +29,6 @@ def _cfg():
             "strategist": {"enabled": True, "count": 3},
             "research": {"chair_led": True, "adversarial": True},
         },
-        "hybrid": {"verified_wave_wake": 5},
     }
 
 
@@ -326,7 +325,7 @@ class OrganismUpgradesTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["outcome"],outcome)
         self.assertEqual(petri_store.get_specimen(self.out,"P1")["hits"],1)
 
-    def test_polya_mutation_reflex_fires_on_tired_track_and_clears_on_new_step(self):
+    def test_polya_reflex_fires_on_tired_track_and_clears_on_new_step(self):
         t1 = track_store.open_track(
             self.out, "researcher_j1",
             title="Bare pentagon induction", target="Reduce pentagon",
@@ -337,7 +336,7 @@ class OrganismUpgradesTests(unittest.IsolatedAsyncioTestCase):
         # Fresh track (0 attempts): no mutate/T1 lead yet.
         leads0 = initiative.standing_leads(self.out, advisories, [])
         self.assertFalse(any(l["source"] == "mutate/" + t1["id"] for l in leads0))
-        # After STEP_HALF (3) attempts on the unchanged step, Polya mutation reflex activates!
+        # After STEP_HALF (3) attempts on the unchanged step, the Polya reflex activates!
         step_lead = next(l for l in leads0 if l["source"] == "step/" + t1["id"])
         now = time.time()
         jobs = []
@@ -352,10 +351,29 @@ class OrganismUpgradesTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(mut["mutate"])
         self.assertEqual(initiative.visits(jobs,"researcher_j1",mut),[])
         self.assertGreater(mut["need"], 0.5)
-        self.assertIn("strictly stronger inductive statement", mut["question"])
-        # Moving to a new step clears the mutation reflex cleanly.
+        self.assertIn("What did they all lack or assume", mut["question"])
+        # Whoever takes it sees the plan, the attempts, and which other ways in were already tried.
+        def visit(n):
+            return db.enqueue(self.out, f"mu/{n}", "investigation", "harness", dict(question=mut["question"], sample=[mut]), target=f"researcher_j{n}")
+        def seat(row):
+            return cmd.prompt(self.out, self.cfg, dict(row, number=1, role="researcher", seat="researcher#1"))
+        first = visit(2)
+        text = seat(first)
+        self.assertIn("Prove bare pentagon reducible.", text)
+        self.assertIn("which hypothesis does the argument never use?", text)
+        self.assertNotIn("Reporting where the argument stops does not end your part", text)    # that guide is for the step itself
+        db.save(self.out, dict(first, state="done", started=now + 5, finished=now + 6, choices={mut["key"]: "open"},
+                               report_ref="M9", result="I worked backwards from the bound. Left to prove: one inequality."))
+        self.assertIn("I worked backwards from the bound.", seat(visit(3)))
+        # It looks elsewhere, so it does not tire the step. Immune still counts it when it asks about circling.
+        rows = db.rows(self.out)
+        self.assertEqual(track_store.step_state(track_store.get(self.out, t1["id"]), rows)["attempts"], 3)
+        seen = next(a for a in immune_store.danger_scan(self.out, self.cfg)["assessments"] if a["target"] == t1["id"])
+        self.assertEqual(seen["circling"]["attempts"], 4)
+        # New words for the step leave the reflex on. A step that Immune finds has moved clears it.
         t1_moved = track_store.update_plan(self.out, "synthesizer", "synthesizer", t1["id"], "Precolored 5-cycle induction.", new_step=True)
-        db.write(self.out, "tracks/" + t1["id"], dict(t1_moved, step_at=now + 10))
+        self.assertTrue(any(l["source"] == "mutate/" + t1["id"] for l in initiative.standing_leads(self.out, advisories, jobs)))
+        db.write(self.out, "tracks/" + t1["id"], dict(t1_moved, moved_at=now + 10))
         leads_after = initiative.standing_leads(self.out, advisories, jobs)
         self.assertFalse(any(l["source"] == "mutate/" + t1["id"] for l in leads_after))
 

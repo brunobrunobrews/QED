@@ -28,68 +28,14 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
   const looseDb: { exists?: boolean; tables?: { name: string; rows: number }[]; total_rows?: number } =
     project.loose?.db ?? { exists: false, tables: [], total_rows: 0 };
 
+  // Hybrid's drawn proof sits inside the Research Map, under its readiness brief.
+  const drawn = !!graph.clusters?.some((c: any) => c.track);
+
   const selected = selectedId ? (graph.nodes || []).find((n: any) => n.id === selectedId) ?? null : null;
 
-
-  return (
-    <div className="ov">
-      <StageBar project={project} onOpenProof={onOpenProof} />
-
-      <ResearchMap key={project.meta.id} project={project} />
-      <SubagentsPanel projectId={project.meta.id} running={!!project.meta.running} />
-
-      {!isLoose && looseDb.exists ? (
-        <div className="loose-panel card ldb-dock">
-          <LooseDbPanel projectId={project.meta.id} running={!!project.meta.running} dbSummary={looseDb} />
-        </div>
-      ) : null}
-
-      {isLoose ? (
-        <div className="loose-panel card">
-          <div className="loose-head">
-            <div>
-              <span className="badge accent">
-                <i />
-                Loose Mode — Unhobbled Session
-              </span>
-              <p className="set-muted" style={{ marginTop: '0.3rem' }}>
-                Direct proving tools (Bash/Python, WebSearch, SQLite workspace.db, qed_tool.py verify / ask-human / checkpoint) + independent referee gate.
-              </p>
-            </div>
-          </div>
-          <LooseDbPanel projectId={project.meta.id} running={!!project.meta.running} dbSummary={looseDb} />
-          {looseMilestones.length ? (
-            <div className="loose-feed">
-              {looseMilestones.map((m, idx) => (
-                <div key={idx} className={`lm-row ${m.kind || ''}`}>
-                  <span className="mono dim">{m.ts}</span>
-                  <span className="badge">{m.branch || 'main'}</span>
-                  <strong className="lm-title">{m.title}</strong>
-                  {m.detail ? <span className="lm-det">{m.detail}</span> : null}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="loose-empty">
-              {project.telemetry?.quota?.waiting ? (
-                <>Waiting for quota reset ({project.telemetry.quota.until_hm || 'auto-resume'}) — session will resume automatically.</>
-              ) : project.meta?.running ? (
-                <>Session running — milestones, self-verifications, and referee checks will stream here live.</>
-              ) : (
-                <>Press <strong>Start</strong> below — session milestones, self-verifications, and referee checks will stream here live.</>
-              )}
-            </div>
-          )}
-          {looseIdeas ? (
-            <div className="loose-ideas">
-              <div className="sub-cap">Brainstorming Inspiration (strategies/IDEAS.md)</div>
-              <MathText text={looseIdeas} block />
-            </div>
-          ) : null}
-        </div>
-      ) : project.meta?.harness_mode === 'hybrid' && !graph.clusters?.length ? null : (
+  const canvas = project.meta?.harness_mode === 'hybrid' && !graph.clusters?.length ? null : (
       <div className="canvas-shell card">
-      <div className="canvas-card">
+      <div className="canvas-card" style={drawn ? { minHeight: '36rem' } : undefined}>
         {graph.clusters?.length ? (
           <ConstellationGraph
             projectId={project.meta.id}
@@ -207,6 +153,20 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
         </AnimatePresence>
       </div>
 
+      {drawn ? (
+        <div className="still-missing">
+          <strong>Still missing</strong>
+          {(graph.nodes || []).filter((n: any) => n.brief).map((n: any) => (
+            <button key={n.id} type="button" onClick={() => setSelectedId(n.id)}>
+              <span className="mono">{n.id.slice(2)}</span>
+              <MathText text={n.brief} />
+            </button>
+          ))}
+          <p>Each arrow into the theorem is a route of its own. Lines that meet in a point are needed together.
+            {(graph as any).unused ? ` ${(graph as any).unused} more results are saved that no plan uses yet.` : ''}</p>
+        </div>
+      ) : null}
+
       {graph.clusters?.length ? (
         <div className="legend-bar">
           <div className="legend-chips">
@@ -214,12 +174,12 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
               <button
                 key={c.id}
                 type="button"
-                className={`leg-chip${selectedId === `S:${c.id}` ? ' on' : ''}`}
-                onClick={() => setSelectedId(`S:${c.id}`)}
+                className={`leg-chip${selectedId && selectedId === (c.track ? c.select : `S:${c.id}`) ? ' on' : ''}`}
+                onClick={() => setSelectedId(c.track ? c.select : `S:${c.id}`)}
                 title={`${c.label} (${c.status}) — click to inspect`}
               >
                 <i style={{ background: c.color }} />
-                <span className="leg-name">{c.label}</span>
+                <span className="leg-name">{c.track ? `${c.id} · ${c.label}` : c.label}</span>
                 <span className="leg-n">{c.status}</span>
               </button>
             ))}
@@ -231,17 +191,85 @@ export function OverviewView({ project, onOpenProof, onSteer }: OverviewViewProp
             </span>
             <span>
               <i className="leg-ring bad" />
-              failing
+              {drawn ? 'refuted' : 'failing'}
             </span>
             <span>
               <i className="leg-sq" />
               lemma
             </span>
+            {drawn && <>
+              <span title="Read upwards: each line goes from what is used to what uses it. A solid line starts at something proved.">
+                <i className="leg-dash" />
+                not proved yet
+              </span>
+              <span title="Nobody has verified that this track's target gives the theorem">
+                <i className="leg-dash warn" />
+                bridge not verified
+              </span>
+            </>}
           </div>
         </div>
       ) : null}
       </div>
-      )}
+  );
+
+  return (
+    <div className="ov">
+      <StageBar project={project} onOpenProof={onOpenProof} />
+
+      <ResearchMap key={project.meta.id} project={project}>{drawn ? canvas : null}</ResearchMap>
+      <SubagentsPanel projectId={project.meta.id} running={!!project.meta.running} />
+
+      {!isLoose && looseDb.exists ? (
+        <div className="loose-panel card ldb-dock">
+          <LooseDbPanel projectId={project.meta.id} running={!!project.meta.running} dbSummary={looseDb} />
+        </div>
+      ) : null}
+
+      {isLoose ? (
+        <div className="loose-panel card">
+          <div className="loose-head">
+            <div>
+              <span className="badge accent">
+                <i />
+                Loose Mode — Unhobbled Session
+              </span>
+              <p className="set-muted" style={{ marginTop: '0.3rem' }}>
+                Direct proving tools (Bash/Python, WebSearch, SQLite workspace.db, qed_tool.py verify / ask-human / checkpoint) + independent referee gate.
+              </p>
+            </div>
+          </div>
+          <LooseDbPanel projectId={project.meta.id} running={!!project.meta.running} dbSummary={looseDb} />
+          {looseMilestones.length ? (
+            <div className="loose-feed">
+              {looseMilestones.map((m, idx) => (
+                <div key={idx} className={`lm-row ${m.kind || ''}`}>
+                  <span className="mono dim">{m.ts}</span>
+                  <span className="badge">{m.branch || 'main'}</span>
+                  <strong className="lm-title">{m.title}</strong>
+                  {m.detail ? <span className="lm-det">{m.detail}</span> : null}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="loose-empty">
+              {project.telemetry?.quota?.waiting ? (
+                <>Waiting for quota reset ({project.telemetry.quota.until_hm || 'auto-resume'}) — session will resume automatically.</>
+              ) : project.meta?.running ? (
+                <>Session running — milestones, self-verifications, and referee checks will stream here live.</>
+              ) : (
+                <>Press <strong>Start</strong> below — session milestones, self-verifications, and referee checks will stream here live.</>
+              )}
+            </div>
+          )}
+          {looseIdeas ? (
+            <div className="loose-ideas">
+              <div className="sub-cap">Brainstorming Inspiration (strategies/IDEAS.md)</div>
+              <MathText text={looseIdeas} block />
+            </div>
+          ) : null}
+        </div>
+      ) : drawn ? null : canvas}
     </div>
   );
 }

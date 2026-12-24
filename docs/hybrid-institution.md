@@ -8,6 +8,10 @@ and [the legacy audit](#19-audit-of-the-transition-to-hybrid) distinguish decisi
 from what the current Harness actually does. These sections take precedence over
 older proposals about listeners, specialist identities and dormant work.
 
+**Names.** This record keeps the names of its day. In Hybrid today the Orchestrator is the
+Attention Allocator, Strategists are Opening Readers, Researchers are Explorers, and the
+Teacher, Cartographer, Connector and Extractor are one Field Synthesizer.
+
 **Reading the historical sections.** Earlier entries describe the releases
 and proposals of their day. In particular, the fixed track budgets below,
 separate Watcher names and meeting commands are historical. See the
@@ -287,6 +291,10 @@ family account is rendered into a living `research/hybrid/STATE.md` briefing
 when `curation_delta()` crosses threshold rather than via cascading watcher chains.
 Routine `STATE.md` updates do not wake the Orchestrator; an explicit `DECISION_NEEDED`
 signal or an urgent prerequisite refutation does.
+
+**A lasting account (24 December 2026).** The brief has two parts. A reply is only a note on what
+is new. The account above it stays as written until the Synthesizer replaces it with a `state`
+block. Notes it has not folded in yet are shown to it every turn.
 
 ### Evidence extraction and verification
 
@@ -754,6 +762,7 @@ Section 7 distinguishes a yield from a park and a project pause.
 |---|---|
 | `propose [--kind …] [--track T1]` | Enqueue an open hypothesis, lemma, counterexample or method into the unified Question Queue (`code/store/questions.py`). |
 | `disposition Q… <open\|answered\|duplicate\|obsolete>` | Curate and resolve a Question Queue item (Teacher / Orchestrator) without losing history. |
+| `assume --track T1` | Record a precise statement the work needs and nobody has proved, so that plans, questions and results share one Bank entry (`code/store/assumptions.py`). `verify --theorem` checks the whole proof around it, one `case:` at a time, and `WHOLE_PROOF.md` keeps the text. |
 | `track open` | Orchestrator opens a Track Contract (`T1`…) with `title:`, `target:`, `bridge:` (`A ⇒ Main Theorem`), and `kill:` condition in `probe` phase (`code/store/tracks.py`, [ADR 0005](adr/0005-track-contracts-and-anti-fixation.md)). |
 | `track bridge T1 <untested\|plausible\|verified\|refuted> [REF…]` | Record or update the bridge verdict connecting the track's target to the main theorem; required before deepening. |
 | `track verdict T1 <promote\|refine\|pivot\|retire> [REF…]` | Orchestrator checkpoint decision: promote `probe → deepen`, refine scope, pivot to a replacement track, or retire to the Retired Graveyard with a concrete obstruction. |

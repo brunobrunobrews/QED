@@ -750,7 +750,7 @@ export function OrganismCanvas({
       },
       {
         key: 'synthesizer',
-        label: '2. Synthesizer (D×C)',
+        label: '2. Field Synthesizer (D×C)',
         status: field
           ? `P=${field.pressure}/${field.threshold} · ${field.urgent ? 'urgent' : field.needs_curation ? 'refresh queued' : 'homeostasis'}`
           : 'STATE.md homeostasis',

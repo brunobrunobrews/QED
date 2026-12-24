@@ -192,7 +192,7 @@ class KnowledgeActivity(unittest.IsolatedAsyncioTestCase):
                              librarian="gpt-librarian", strategist="gpt-strategist")
         agents = {row["id"]: row for row in server._quick_controls(self.cfg)["agents"]}
         for actor, key in roles.PRIVATE.items():
-            if key not in roles.SPECIALISTS:
+            if key not in roles.SPECIALISTS or actor in ("synthesizer", "immune"):  # These two work in Hybrid seats.
                 continue
             with self.subTest(key=key):
                 tier = agents[key]["source"].lower()

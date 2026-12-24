@@ -109,21 +109,6 @@ choose = choose_effort
 # Evidence publishing, batching, recovery, and demand-driven scanning
 # ---------------------------------------------------------------------------
 
-_NO_SIGNAL = re.compile(
-    r"^(?:none|null|n/?a|pass|no(?:ne|thing| significant| new| active)?(?: (?:signal|change|blocker|issue|bottleneck|update|action)s?)?)[.\s!]*$",
-    re.I,
-)
-
-
-def _clean_signal(value):
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    if not text or _NO_SIGNAL.fullmatch(text):
-        return None
-    return text
-
-
 _GRAPH_FENCE = re.compile(r"```json\s*(\{.*?\})\s*```", re.S)
 
 
@@ -209,11 +194,11 @@ def publish(out, row, text, *, recovered=False):
             if isinstance(t, dict) and t.get("target") and t.get("revision")
         ]
         if not recovered and probed:
-            immune_store.mark_auto_apoptosis(out, probed)
+            immune_store.mark_auto_apoptosis(out, probed, float(row.get("started") or 0))
         if not text or re.match(r"^PASS(?:$|[.:\s-])", text.strip(), re.I):
             return
         sources = row["data"].get("sources", [])
-        # Quota-leak guard #7: @immune insights never directly wake Orchestrator (only track bridge refuted does).
+        # Quota-leak guard #7: @immune insights never directly wake Attention Allocator (only track bridge refuted does).
         record = dict(
             sources=sources,
             created=time.time(),
@@ -267,7 +252,7 @@ def publish(out, row, text, *, recovered=False):
         if not recovered or db.read(out, "account").get("created", 0) < record["created"]:
             saved_state = question_queue.write_state(
                 out, prose, sources=sources, author=row["target"], decision_needed=escalate,
-                seen_verdicts=row.get("seen_verdicts")
+                seen_verdicts=row.get("seen_verdicts"), seen_at=float(row.get("started") or 0)
             )
             record["created"] = saved_state["created"]
         sp.write(knowledge.folder(out) / ("teacher-" + row["id"] + ".json"), record)
@@ -364,7 +349,8 @@ def repair(out, cfg) -> dict:
             plain
             and blocks == ["end-sitting"]
             and len(effects) == 1
-            and effects[0].get("error") == "Only the Orchestrator can issue that decision."
+            # Runs from before the organ names saved the older sentence.
+            and re.fullmatch("Only the (Attention Allocator|Orchestrator) can issue that decision.", effects[0].get("error") or "")
         ):
             continue
         if db.read(out, "turns/" + db.key(row["id"] + "/" + str(len(history)))):
@@ -474,6 +460,19 @@ def scan(out, cfg) -> None:
         all_tracks = track_store.all_tracks(out)
         # Passively harvest refuted track bridges into Memory Antibody inbox (Quota-leak guard #3: 0 extra wakes)
         for tr in all_tracks:
+            # Someone called this target false. Only a blind Referee's word freezes the track.
+            for doubt in tr.get("target_doubts") or ():
+                check = db.job(out, doubt["check"]) if doubt["check"] else {}
+                if check.get("state") not in db.FINAL or doubt not in (tr.get("target_doubts") or ()):
+                    continue
+                tr = track_store.settle_doubt(out, tr, doubt, check)
+                if (check.get("result") or {}).get("verdict") in ("REFUTED", "INSUFFICIENT"):
+                    immune_store.forget(out, tr["id"], doubt["visit"], tr["target_note"])
+                if tr.get("freeze_reason") == "target_refuted":
+                    immune_store.record_refutation(out, tr["id"], kind="track_target", summary=tr["target_note"],
+                                                   actor=tr["history"][-1]["actor"])
+            if check := review_mod.check_bridge(out, cfg, tr):
+                tr = track_store.settle_bridge(out, tr, check)
             tname = "tracked-track/" + db.key(tr["id"])
             prev_tr = db.read(out, tname)
             b_status = tr.get("bridge_status", "untested")
@@ -488,31 +487,6 @@ def scan(out, cfg) -> None:
                         actor=str(last_hist.get("actor") or ""),
                     )
                 db.write(out, tname, dict(bridge_status=b_status, updated=tr.get("updated", 0)))
-        # Coalesced progress-wave wake: wake the Attention Allocator once per N newly verified Bank lemmas
-        # since its last sitting (default N=5; 0 disables) so medium/long runs stay steered without per-lemma spam.
-        hyb_net = {**((cfg or {}).get("network") or {}), **((cfg or {}).get("hybrid") or {})}
-        wave_n = int(hyb_net.get("verified_wave_wake", 5))
-        if wave_n > 0:
-            verified_ids = [c["id"] for c in claims if c.get("status") == "verified"]
-            sit = db.read(out, "sitting")
-            base_verified = int(sit.get("verified_at_sitting") or 0)
-            last_wave = int(sit.get("last_wave_verified_count") or 0)
-            if sit.get("serial") and len(verified_ids) - base_verified >= wave_n and len(verified_ids) > last_wave:
-                gained = len(verified_ids) - base_verified
-                recent = verified_ids[-wave_n:]
-                db.wake(
-                    out,
-                    dict(
-                        event="verified_wave",
-                        verified_count=len(verified_ids),
-                        recent_verified=recent,
-                        change=(
-                            f"{gained} new Bank lemma(s) verified since your last sitting ({', '.join(recent)}). "
-                            "Check whether the main theorem is ready to submit or whether tracks need re-allocation."
-                        ),
-                    ),
-                )
-                db.write(out, "sitting", dict(sit, last_wave_verified_count=len(verified_ids)))
         delta = question_queue.curation_delta(out, cfg, messages=messages, jobs=jobs_list)
         synth_busy = any(
             j["target"] in ("synthesizer", "teacher") and j["state"] not in db.FINAL for j in jobs_list
@@ -671,13 +645,10 @@ def sitting(out, reason, **context) -> bool:
         if r.get("mode", "hybrid") == state.get("mode", "hybrid")
     ):
         return False
-    verified_now = sum(1 for c in bank.load(out) if c.get("status") == "verified")
     state.update(
         serial=state["serial"] + 1,
         waiting="",
         idle=reason == "idle",
-        verified_at_sitting=verified_now,
-        last_wave_verified_count=verified_now,
     )
     row = db.enqueue(
         out,
@@ -694,7 +665,7 @@ def sitting(out, reason, **context) -> bool:
 
 
 def asked_by_orchestrator(out, message) -> bool:
-    """A question the Orchestrator put to a colleague. One sent with --wait resumes its own turn instead."""
+    """A question the Attention Allocator put to a colleague. One sent with --wait resumes its own turn instead."""
     ctx = message.get("context") or {}
     if message.get("from") != "strategist" or not ctx.get("request"):
         return False
@@ -705,7 +676,7 @@ def asked_by_orchestrator(out, message) -> bool:
 
 
 def wake_on_answer(out, message, asked) -> None:
-    """The first final answer from each colleague returns to the Orchestrator once (tagged with sibling batch)."""
+    """The first final answer from each colleague returns to the Attention Allocator once (tagged with sibling batch)."""
     mark = "answer-wakes/" + db.key(asked["id"], message["from"])
     if message["from"] in ("human", "strategist") or not asked_by_orchestrator(out, asked) or db.read(out, mark):
         return
@@ -715,7 +686,7 @@ def wake_on_answer(out, message, asked) -> None:
 
 
 def recover_failed_turn(out, rows) -> None:
-    """A stopped run may have ended on a failed Orchestrator turn. Give it a fresh one with the same events."""
+    """A stopped run may have ended on a failed Attention Allocator turn. Give it a fresh one with the same events."""
     turns = [r for r in rows if r["kind"] == "turn" and r["target"] == "strategist"]
     last = max(turns, key=lambda r: r["created"], default={})
     if last.get("state") == "failed" and not last.get("revision_request") and not db.read(out, "closure"):
@@ -990,7 +961,7 @@ def ready(out, cfg, messages, running):
     if hybrid and (not state["serial"] or (matched and events)):
         # Synaptic summation: if the only pending wake events are non-urgent answer-wakes from a
         # multi-ask sitting that still has sibling colleague turns running/ready, wait briefly so
-        # sibling answers coalesce into one Orchestrator turn instead of ping-ponging per reply.
+        # sibling answers coalesce into one Attention Allocator turn instead of ping-ponging per reply.
         hold_for_siblings = False
         if state["serial"] and events and not urgent and all(e["event"].get("answers") for e in events):
             exec_ids = {e["event"].get("ask_execution") for e in events if e["event"].get("ask_execution")}
@@ -1017,8 +988,8 @@ def ready(out, cfg, messages, running):
     current = [r for r in jobs_list if r["state"] not in db.FINAL and r["state"] != "parked"]
     # Quiescent wake (Bug #6 fix + Quota Guard #1):
     # When everything goes completely quiet (no active/ready jobs, no pending signals, no open lead that peers can still take),
-    # wake the Orchestrator ONCE per new non-strategist completion signature so Hybrid can never deadlock silently
-    # AND can never spin on idle if the Orchestrator chooses not to launch new work.
+    # wake the Attention Allocator ONCE per new non-strategist completion signature so Hybrid can never deadlock silently
+    # AND can never spin on idle if the Attention Allocator chooses not to launch new work.
     if hybrid and state.get("serial") and not current and not running and matched and not db.read(out, "closure"):
         pending_sigs = any(not s.get("issued") for s in db.rows(out, "signals"))
         if not pending_sigs:
