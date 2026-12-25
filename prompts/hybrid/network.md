@@ -23,6 +23,7 @@ Check your inbox while working and before responding. Verify new lemmas directly
 - `listen reply M1`, `listen claim L1`, `listen settled …`, or `listen at ISO-TIMESTAMP` creates personal notices (`--repeat`, `--wake`, `unlisten REVISION`).
 - `ask @network` routes a question or runs a read-only map query (`what-if`, `without`, `requires`, `affects`, `gaps`, `alternatives`, `why`, `changed`, `compare`).
 - `submit --depends L1,L2` with `proof:` submits a complete proof manuscript directly to the isolated Blind Referee Membrane (available to Explorers and the Attention Allocator; deduplicated while a submission is in review).
+- `start project L7` with `context:` gives an assumed statement a subproject of its own. Its proof or counterexample comes back under L7.
 - `start project --mode hybrid --independent --panel 2` launches a sealed independent subproject with `question:`, `context:`, and `success:`.
 
 ## [sealed]

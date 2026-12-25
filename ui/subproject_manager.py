@@ -809,6 +809,7 @@ def _return_result(root, row, start=None):
             row.update(state="parked",resume_when=row.get("reason"),reason=detail.get("reason") or str(status))
             if detail.get("report"):
                 row["report"]["finding"] = detail["reason"]
+                row["report"]["witness"] = detail.get("witness") or ""
             sp.save(root,row)
             notify(root,row,"Parked. Evidence retained for review. No theorem assumed.")
             return

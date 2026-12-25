@@ -7,7 +7,6 @@ from __future__ import annotations
 import re
 import time
 
-from shared import knowledge
 from store import jobs as db
 from store.jobs import PHEROMONE_HALF_LIFE_S
 
@@ -25,10 +24,6 @@ _REF_RE = re.compile(r"^[MLQTR][1-9]\d*$")
 
 def norm(text: str | None) -> str:
     return " ".join(str(text or "").split())
-
-
-def _base(out):
-    return out if knowledge.independent(out) else db.root(out)
 
 
 def stall_limit(cfg=None) -> int:
@@ -60,8 +55,7 @@ def _next_tid(existing: list[dict]) -> str:
 
 
 def all_tracks(out) -> list[dict]:
-    base = _base(out)
-    rows = db.rows(base, "tracks")
+    rows = db.rows(out, "tracks")
     rows.sort(
         key=lambda t: (
             int(t["id"][1:]) if _TRACK_RE.fullmatch(str(t.get("id") or "")) else 0,
@@ -75,11 +69,11 @@ def get(out, tid: str) -> dict:
     key = clean_tid(tid)
     if not key:
         return {}
-    return db.read(_base(out), "tracks/" + key)
+    return db.read(out, "tracks/" + key)
 
 
 def _open_track_unlocked(
-    base,
+    out,
     actor: str,
     *,
     title: str,
@@ -92,7 +86,7 @@ def _open_track_unlocked(
     cfg=None,
     source: str = "",
 ) -> dict:
-    """Create and write a new track entry. Caller MUST hold db.lock(base)."""
+    """Create and write a new track entry. Caller MUST hold db.lock(out)."""
     t_title = norm(title)
     t_target = norm(target)
     t_leverage = norm(leverage)
@@ -105,7 +99,7 @@ def _open_track_unlocked(
         raise ValueError("track open opens a new track and still needs " + ", ".join(missing) + " on the lines below (plus leverage:, why the "
                          "target is easier than the theorem). To change an existing track, use track plan T1.")
     now = time.time()
-    tid = _next_tid(db.rows(base, "tracks"))
+    tid = _next_tid(db.rows(out, "tracks"))
     entry = dict(
         id=tid,
         title=t_title,
@@ -132,7 +126,7 @@ def _open_track_unlocked(
         updated=0.0 if actor in CURATORS else now,
         history=[dict(ts=now, actor=actor, op="open", phase="probe", note=t_title)],
     )
-    db.write(base, "tracks/" + tid, entry)
+    db.write(out, "tracks/" + tid, entry)
     return entry
 
 
@@ -151,10 +145,9 @@ def open_track(
     source: str = "",
 ) -> dict:
     """Open a new research track in probe phase with Target, Leverage, Bridge, and Kill Condition."""
-    base = _base(out)
-    with db.lock(base):
+    with db.lock(out):
         return _open_track_unlocked(
-            base,
+            out,
             actor,
             title=title,
             target=target,
@@ -193,14 +186,13 @@ def remembers(track: dict, ts: float, now: float) -> float:
 
 def confirm_move(out, actor: str, tid: str, note: str) -> dict:
     """Immune found less left to prove. The step's memory ends here."""
-    base = _base(out)
     now = time.time()
-    with db.lock(base):
+    with db.lock(out):
         track = get(out, tid)
         history = [*(track.get("history") or []), dict(ts=now, actor=actor, op="moved", phase=track["phase"], note=norm(note))]
         track.update(moved_at=now, history=history[-30:], updated=now)
-        db.write(base, "tracks/" + track["id"], track)
-    db.wake(base, dict(event="step_moved", track=track["id"], title=track["title"], moved=norm(note),
+        db.write(out, "tracks/" + track["id"], track)
+    db.wake(out, dict(event="step_moved", track=track["id"], title=track["title"], moved=norm(note),
                        change=f"Immune found less left to prove on {track['id']}: {norm(note)} "
                               "Check whether the theorem is ready to submit or work should shift."))
     return track
@@ -220,8 +212,7 @@ def update_plan(out, actor: str, role: str, tid: str, plan: str, new_step: bool 
 
     if role in provider_sessions.INDEPENDENT:
         raise ValueError("Isolated reviewers cannot change a track's plan.")
-    base = _base(out)
-    with db.lock(base):
+    with db.lock(out):
         track = get(out, tid)
         if not track or track.get("phase") == "retired":
             raise ValueError(f"No open track {tid}. Use tracks to list them.")
@@ -265,7 +256,7 @@ def update_plan(out, actor: str, role: str, tid: str, plan: str, new_step: bool 
         track.update(plan=str(plan).strip(), plan_by=actor, plan_at=now)
         if role not in CURATORS:
             track["updated"] = now
-        db.write(base, "tracks/" + track["id"], track)
+        db.write(out, "tracks/" + track["id"], track)
     return track
 
 
@@ -291,9 +282,8 @@ def settle_bridge(out, track: dict, check: dict) -> dict:
     result = check.get("result") if isinstance(check.get("result"), dict) else {}
     verdict = result.get("verdict")
     why = norm(result.get("reason") or result.get("error") or str(check.get("result") or "") or "The check did not finish.")
-    base = _base(out)
     now = time.time()
-    with db.lock(base):
+    with db.lock(out):
         track = get(out, track["id"])
         if "I" + db.key(bridge_check(track)) != check["id"] or track.get("bridge_checked") == check["id"]:
             return track
@@ -307,7 +297,7 @@ def settle_bridge(out, track: dict, check: dict) -> dict:
             track["bridge_note"] = "A blind Referee did not accept this bridge yet: " + why
         track["history"] = [*(track.get("history") or []), dict(ts=now, actor="detailed_verifier", op="bridge_checked", phase=track["phase"],
                                                                 bridge_status=track["bridge_status"], refs=[], note=why[:240])][-30:]
-        db.write(base, "tracks/" + track["id"], track)
+        db.write(out, "tracks/" + track["id"], track)
     if verdict == "REFUTED":
         return update_bridge(out, "detailed_verifier", "", track["id"], status="refuted", reason=why)
     return track
@@ -333,7 +323,6 @@ def update_bridge(
     key = clean_tid(tid)
     if not key:
         raise ValueError("Supply a valid track ID such as T1.")
-    base = _base(out)
     now = time.time()
     new_status = str(status or "").strip().lower()
     new_bridge = norm(bridge_text)
@@ -349,8 +338,8 @@ def update_bridge(
         raise ValueError(f"Write on the line below why the target of {key} gives the theorem, citing the evidence (for example L27).")
 
     woke_freeze = False
-    with db.lock(base):
-        track = db.read(base, "tracks/" + key)
+    with db.lock(out):
+        track = db.read(out, "tracks/" + key)
         if not track:
             raise ValueError(f"Unknown track {tid}. Use tracks to list active tracks.")
         if track.get("phase") == "retired":
@@ -418,11 +407,11 @@ def update_bridge(
         updated["history"] = history[-30:]
         if role not in CURATORS:
             updated["updated"] = now
-        db.write(base, "tracks/" + key, updated)
+        db.write(out, "tracks/" + key, updated)
 
     if woke_freeze:
         db.wake(
-            base,
+            out,
             dict(
                 urgent=True,
                 event="track_frozen",
@@ -448,9 +437,8 @@ def doubt_target(out, actor: str, role: str, tid: str, reason: str, refs=(), che
         raise ValueError("Isolated reviewers cannot mutate track target state.")
     if not norm(reason):
         raise ValueError("Provide a concise counterexample or obstruction reason when refuting a track target.")
-    base = _base(out)
     now = time.time()
-    with db.lock(base):
+    with db.lock(out):
         track = get(out, tid)
         if not track or track.get("phase") == "retired":
             raise ValueError(f"No open track {tid}. Use tracks to list them.")
@@ -461,7 +449,7 @@ def doubt_target(out, actor: str, role: str, tid: str, reason: str, refs=(), che
         track.update(target_doubts=[*standing, doubt], history=history[-30:])
         if role not in CURATORS:
             track["updated"] = now
-        db.write(base, "tracks/" + track["id"], track)
+        db.write(out, "tracks/" + track["id"], track)
     return track
 
 
@@ -472,8 +460,7 @@ def settle_doubt(out, track: dict, doubt: dict, check: dict) -> dict:
         return update_target(out, doubt["by"], "", track["id"], refuted=True, reason=doubt["note"],
                              refs=[*filter(None, [result.get("bank_id")]), *doubt["refs"]])
     why = norm(result.get("reason") or result.get("error") or str(check.get("result") or "") or "The check did not finish.")
-    base = _base(out)
-    with db.lock(base):
+    with db.lock(out):
         track = get(out, track["id"])
         doubts = track.get("target_doubts") or []
         if doubt not in doubts:
@@ -482,7 +469,7 @@ def settle_doubt(out, track: dict, doubt: dict, check: dict) -> dict:
         track["target_note"] = f"@{doubt['by']} called this target false. A blind Referee did not confirm it: {why[:600]}"
         track["history"] = [*(track.get("history") or []), dict(ts=time.time(), actor="detailed_verifier", op="doubt_dropped",
                                                                 phase=track["phase"], refs=doubt["refs"], note=why[:240])][-30:]
-        db.write(base, "tracks/" + track["id"], track)
+        db.write(out, "tracks/" + track["id"], track)
     return track
 
 
@@ -506,7 +493,6 @@ def update_target(
     key = clean_tid(tid)
     if not key:
         raise ValueError("Supply a valid track ID such as T1.")
-    base = _base(out)
     now = time.time()
     new_target = norm(target_text)
     new_leverage = norm(leverage_text)
@@ -518,8 +504,8 @@ def update_target(
         raise ValueError("Provide a concise counterexample or obstruction reason when refuting a track target.")
 
     woke_freeze = False
-    with db.lock(base):
-        track = db.read(base, "tracks/" + key)
+    with db.lock(out):
+        track = db.read(out, "tracks/" + key)
         if not track:
             raise ValueError(f"Unknown track {tid}. Use tracks to list active tracks.")
         if track.get("phase") == "retired":
@@ -579,11 +565,11 @@ def update_target(
         updated["history"] = history[-30:]
         if role not in CURATORS:
             updated["updated"] = now
-        db.write(base, "tracks/" + key, updated)
+        db.write(out, "tracks/" + key, updated)
 
     if woke_freeze:
         db.wake(
-            base,
+            out,
             dict(
                 urgent=True,
                 event="track_frozen",
@@ -628,13 +614,12 @@ def verdict(
         raise ValueError(f"Provide a reason for track verdict {key} {op}.")
     parsed_refs = clean_refs(refs)
     max_stalls = stall_limit(cfg)
-    base = _base(out)
     now = time.time()
 
     tension_event = None
     advisory = ""
-    with db.lock(base):
-        track = db.read(base, "tracks/" + key)
+    with db.lock(out):
+        track = db.read(out, "tracks/" + key)
         if not track:
             raise ValueError(f"Unknown track {tid}. Use tracks to list active tracks.")
         phase = track.get("phase", "probe")
@@ -734,7 +719,7 @@ def verdict(
                     "(or use retire to close without replacing)."
                 )
             replacement = _open_track_unlocked(
-                base,
+                out,
                 actor,
                 title=new_title,
                 target=new_target,
@@ -761,20 +746,20 @@ def verdict(
             )
             updated["history"] = history[-30:]
             updated["updated"] = now
-            db.write(base, "tracks/" + key, updated)
+            db.write(out, "tracks/" + key, updated)
             return dict(retired=updated, opened=replacement)
 
         updated["history"] = history[-30:]
         updated["updated"] = now
-        db.write(base, "tracks/" + key, updated)
+        db.write(out, "tracks/" + key, updated)
     if tension_event:
         sig_id = "signals/" + db.key("track-tension", key, tension_event["kind"], updated.get("stall_count", 0), int(now))
         db.write(
-            base,
+            out,
             sig_id,
             dict(id=sig_id, source=f"track/{key}", target="methodologist", created=now, material=tension_event),
         )
-        db.wake(base, tension_event)
+        db.wake(out, tension_event)
     return dict(updated, **({"advisory": advisory} if advisory else {}))
 
 
@@ -785,10 +770,9 @@ def merge(out, actor: str, role: str, tid: str, into: str, why: str) -> dict:
     key, kept = clean_tid(tid), clean_tid(into)
     if not norm(why):
         raise ValueError("Say on the next line why both tracks need the same missing step.")
-    base = _base(out)
     now = time.time()
-    with db.lock(base):
-        track, other = (get(base, key) if key else {}), (get(base, kept) if kept else {})
+    with db.lock(out):
+        track, other = (get(out, key) if key else {}), (get(out, kept) if kept else {})
         if not track or not other or key == kept:
             raise ValueError("Name two different tracks, for example track close T4 duplicate T3.")
         if "retired" in (track.get("phase"), other.get("phase")):
@@ -796,7 +780,7 @@ def merge(out, actor: str, role: str, tid: str, into: str, why: str) -> dict:
         track.update(phase="retired", superseded_by=kept, kill_reason=f"Duplicate of {kept}: {norm(why)}", updated=now,
                      history=[*(track.get("history") or ()), dict(ts=now, actor=actor, op="merge", phase="retired",
                                                                  superseded_by=kept, note=norm(why))][-30:])
-        db.write(base, "tracks/" + key, track)
+        db.write(out, "tracks/" + key, track)
     return track
 
 
@@ -972,8 +956,7 @@ def two_routes(track: dict) -> str:
 
 def views(out, cfg=None, jobs=None, questions=None) -> list[dict]:
     """Return enriched read-only Track Contract views with deterministic usage and gate state."""
-    base = _base(out)
-    tracks = all_tracks(base)
+    tracks = all_tracks(out)
     if not tracks:
         return []
     q_rows = db.rows(out, "questions") if questions is None else questions

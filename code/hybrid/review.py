@@ -463,6 +463,7 @@ async def verify_claim(out, cfg, tracker, data, *, imported=False):
         return await reexamine(out, cfg, tracker, disputed(data))
     if data.get("cases"):
         return await verify_cases(out, cfg, tracker, data)
+    imported = imported or bool(data.get("settles"))  # What a subproject sends home cites its own numbers.
     doubted = data.get("counterexample")
     if doubted:
         assumed = bank.get(out, data["args"][0])

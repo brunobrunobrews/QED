@@ -57,6 +57,9 @@ function renderInline(line: string): string {
       continue;
     }
     let h = esc(p);
+    // Web links open; a link to a file in the run keeps its label and shows the path on hover.
+    h = h.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s()*]+|[^\s()*]+\.[A-Za-z0-9]{1,5}(?:#[^\s()*]*)?)\)/g, (_, label, href) =>
+      /^https?:/.test(href) ? `<a href="${href}" target="_blank" rel="noreferrer">${label}</a>` : `<span title="${href}">${label}</span>`);
     h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     h = h.replace(/\*([^*]+)\*/g, '<em>$1</em>');
     rendered.push(h);

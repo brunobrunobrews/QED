@@ -214,7 +214,13 @@ export function ActivityView({ projectId, activity, onConnect = () => {}, projec
   // Minimized stays minimized across visits and projects.
   const [traceOpen, setTraceOpen] = useState(() => localStorage.getItem('qed.activity.trace') !== 'closed');
   const [flowOpen, setFlowOpen] = useState(() => localStorage.getItem('qed.activity.flow') !== 'closed');
-  const [flowRef, flowSeen] = useOnScreen<HTMLDivElement>(flowOpen);
+  const [deckOpen, setDeckOpen] = useState(() => localStorage.getItem('qed.activity.deck') !== 'closed');
+  const [deckTab, setDeckTab] = useState<'swimlane' | 'roles' | 'trace' | 'direction'>('swimlane');
+  const toggleDeck = () => setDeckOpen((open) => {
+    localStorage.setItem('qed.activity.deck', open ? 'closed' : 'open');
+    return !open;
+  });
+  const [flowRef, flowSeen] = useOnScreen<HTMLDivElement>(flowOpen || Boolean(useSkin().activity.pulseDeck));
   const flowFull = useFullScreen(flowRef);
   // The stage bar above the full-screen flow; minimized stays minimized.
   const [stagesOpen, setStagesOpen] = useState(() => localStorage.getItem('qed.activity.flow.stages') !== 'closed');
@@ -235,13 +241,14 @@ export function ActivityView({ projectId, activity, onConnect = () => {}, projec
   const [lookupResult, setLookupResult] = useState<any>(null);
 
   const skin = useSkin();
-  const { SwimFrame, Agents, TraceHeader } = skin.activity;
+  const { SwimFrame, Agents, TraceHeader, pulseDeck } = skin.activity;
   const roleText = skin.text;
 
   const swim = activity?.swimlane ?? { lanes: [], events: [], span: 0 };
   const selectedCall = currentCall<any>(swim.lanes, selection?.projectId === projectId ? selection : null);
   const agents: any[] = activity?.agents ?? [];
   const calls: any[] = activity?.calls ?? [];
+  const liveAgentCount = agents.reduce((sum, a) => sum + (!a.waiting ? (a.active?.length ?? 0) : 0), 0);
   const orchestrator = agents.find((a) => a.role === 'strategist');
   const deciding = orchestrator?.active?.[0]
     ? { task: orchestrator.active[0].task || orchestrator.now_text, elapsed: orchestrator.now_elapsed, waiting: orchestrator.waiting }
@@ -262,6 +269,260 @@ export function ActivityView({ projectId, activity, onConnect = () => {}, projec
     }
   };
 
+  const flowCanvasBlock = (
+    <div className={`act-flow${pulseDeck ? ' act-pulse-flow-box' : ' card'}${flowFull.fallback ? ' is-full' : ''}`} id="act-flow" ref={flowRef}>
+      {flowFull.on ? (
+        <div className="act-flow-top">
+          {stages.length && stagesOpen ? (
+            <StageBar
+              project={project}
+              className="act-flow-stages"
+              extra={
+                <button type="button" className="btn-icon act-flow-min" aria-label="Minimize stages" title="Minimize stages" onClick={toggleStages}>
+                  –
+                </button>
+              }
+            />
+          ) : stages.length ? (
+            <button type="button" className="btn-pill act-flow-full act-flow-stages-pill" aria-label="Show stages" onClick={toggleStages}>
+              <span className="act-flow-pct">{project.stage_flow.percent ?? 0}%</span>
+              {stageNow ? stageNow.label : 'Stages'}
+              <span aria-hidden>▾</span>
+            </button>
+          ) : null}
+          <button type="button" className="btn-pill act-flow-full" onClick={flowFull.toggle}>Exit full screen</button>
+        </div>
+      ) : null}
+      {flowSeen && activity?.flowActions ? (
+        <Suspense fallback={<FlowCanvasSkeleton />}>
+          <RunFlow key={projectId} projectId={projectId} activity={activity} />
+        </Suspense>
+      ) : (
+        <FlowCanvasSkeleton />
+      )}
+    </div>
+  );
+
+  const swimlaneBlock = (
+    <SwimFrame calls={swim.events.length} span={fmtDur(swim.span)}>
+      {!swim.lanes.length ? (
+        <p className="muted" style={{ margin: '0.4rem 0 0' }}>
+          Execution bars appear live per branch once agents start running.
+        </p>
+      ) : (
+        <div className="lanes">
+          {swim.lanes.map((lane: any) => (
+            <div key={lane.branch} className="lane">
+              <span className="lane-lbl">{lane.branch}</span>
+              <div className="track">
+                {lane.events.map((ev: any, idx: number) => {
+                  const left = Math.max(0, Math.min(98.2, Number(ev.left_pct) || 0));
+                  const rawW = Math.max(1.4, Number(ev.width_pct) || 1.4);
+                  const width = Math.min(rawW, 100 - left);
+                  const lbl = width >= 18 ? ev.role_name : width >= 8 ? (skin.shortRole(ev.role_name) ?? shortRole(ev.role_name)) : '';
+                  return (
+                    <button
+                      key={[ev.call, ev.start, idx].join('-')}
+                      type="button"
+                      className={`bar${ev.active ? ' live' : ''}${!ev.ok ? ' bad' : ''}${selectedCall === ev ? ' picked' : ''}${!lbl ? ' micro' : ''}`}
+                      style={{ left: `${left}%`, width: `${width}%`, background: ev.color }}
+                      title={[roleText(ev.role_name), ev.assignmentLabel || ev.mode, ev.task, ev.model || 'default', fmtDur(ev.seconds)].filter(Boolean).join(' · ')}
+                      onClick={() => setSelection(selectedCall === ev ? null :
+                        { projectId, branch: lane.branch, call: ev.call, start: ev.start })}
+                    >
+                      {lbl ? <span className="bar-lbl">{roleText(lbl)}</span> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {selectedCall ? (
+        <div className="call-pop">
+          <div className="cp-top">
+            <div className="cp-left">
+              <strong>{roleText(selectedCall.role_name)}</strong>
+              <span className="badge accent">{selectedCall.assignmentLabel || selectedCall.mode}</span>
+              <span>{selectedCall.task}</span>
+              <span className={`badge ${selectedCall.active ? 'accent' : selectedCall.ok ? 'ok' : 'bad'}`}>
+                <i />
+                {selectedCall.waiting ? 'waiting for quota' : selectedCall.active ? 'running' : selectedCall.ok ? 'ok' : 'failed'}
+              </span>
+            </div>
+            <div className="cp-right">
+              <span className="mono muted">
+                {selectedCall.model || 'default'} · {fmtDur(selectedCall.seconds)}
+              </span>
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ width: '1.65rem', height: '1.65rem', flex: 'none' }}
+                aria-label="Close call details"
+                onClick={() => setSelection(null)}
+              >
+                ×
+              </button>
+            </div>
+          </div>
+          {selectedCall.artifacts?.length ? (
+            <div className="cp-arts">
+              {selectedCall.artifacts.slice(0, 6).map((addr: string) => (
+                <CopyPill doneLabel={skin.copy.copied} key={addr} value={addr} />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SwimFrame>
+  );
+
+  const rolesBlock = Agents ? <Agents agents={agents} calls={calls} onConnect={onConnect} /> : <RoleGrid agents={agents} />;
+
+  const traceBoxBlock = (
+    <div className="trace-box card" id="act-trace">
+      {TraceHeader ? <TraceHeader calls={calls} /> : null}
+      <div className="lookup-row">
+        <input
+          className="act-search-pill"
+          value={lookupQuery}
+          onChange={(e) => setLookupQuery(e.currentTarget.value)}
+          placeholder="Who made this? e.g. qed:a2/r1/p1/proof.md or qed:bank/L3…"
+          onKeyDown={(e) => e.key === 'Enter' && doLookup()}
+        />
+        <button type="button" className="btn-pill accent" onClick={doLookup}>
+          Lookup
+        </button>
+      </div>
+      {lookupResult ? (
+        <div className="lookup-res">
+          {lookupResult.makers?.length ? (
+            <div className="badge ok">
+              <i />
+              {lookupResult.makers.map((m: any) => `@${publicHandle(m.author)} (${m.call}, ${m.ts})`).join(' · ')}
+            </div>
+          ) : (
+            <span className="muted">
+              No recorded call produced <code>{lookupResult.address}</code>.
+            </span>
+          )}
+          {lookupResult.path ? <CopyPill doneLabel={skin.copy.copied} value={lookupResult.path} label="Resolved file" /> : null}
+        </div>
+      ) : null}
+
+      <div className="trace-list">
+        {calls.map((c, idx) => (
+          <div key={c.call + idx} className="trow">
+            <span className="mono dim">{c.ts}</span>
+            <span className="trole" title={'@' + publicHandle(c.author.slice(1))}>
+              <i style={{ background: c.color }} />
+              {'@' + roleText(publicHandle(c.author.slice(1)))}
+            </span>
+            <span className="mono tcall" title={c.call}>{c.assignmentLabel ? [c.assignmentLabel, c.task].filter(Boolean).join(' · ') : c.call}</span>
+            <span className="mono muted tmodel" title={c.model || '—'}>{c.model || '—'}</span>
+            <span className="mono muted tdur">{c.seconds}s</span>
+            <span className={`badge ${c.ok ? 'ok' : 'bad'}`}>
+              <i />
+              {c.ok ? 'ok' : 'failed'}
+            </span>
+            <span className="mono dim tart" title={c.artifacts.join(', ')}>
+              {c.artifacts.join(', ') || '—'}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  const directionBlock = rail ? (
+    <div className="act-direction-stack">
+      {showOrchestrator && <OrchestratorActivity key={'orchestrator-' + projectId} projectId={projectId}
+        running={Boolean(project?.meta?.running)} version={activity?.orchestrator ?? ''} calls={calls} now={deciding} formatDuration={fmtDur} />}
+      {activity?.methodologist && <MethodologistActivity key={'methodologist-' + projectId} projectId={projectId}
+        info={activity.methodologist}
+        task={agents.find(a=>a.role==='methodologist')?.active?.[0]?.task}
+        posts={[...(activity.messages??[]),...(activity.flowHistory??[]).slice().reverse()].filter(m=>/^methodologist(?:_j\d+)?$/.test(m.from))} />}
+    </div>
+  ) : null;
+
+  if (pulseDeck) {
+    const activeDeckTab = deckTab === 'direction' && !rail ? 'swimlane' : deckTab;
+    return (
+      <div className="act-pulse">
+        <div className="act-pulse-head">
+          <div className="act-pulse-title">
+            {liveAgentCount > 0 ? <span className="lens-live-dot" aria-hidden /> : null}
+            <strong>Flow</strong>
+            <span className="act-flow-credit">Based on Agent Flow by Simon Patole</span>
+          </div>
+          <button type="button" className="btn-pill act-flow-full" aria-pressed={flowFull.on} onClick={flowFull.toggle}>
+            {flowFull.on ? 'Exit full screen' : 'Full screen'}
+          </button>
+        </div>
+
+        <div className="act-pulse-flow">{flowCanvasBlock}</div>
+
+        <section className="act-pulse-deck" aria-label="Activity telemetry deck">
+          <div className="act-deck-bar">
+            <div className="act-deck-tabs" role="tablist" aria-label="Telemetry tabs">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={deckOpen && activeDeckTab === 'swimlane'}
+                className={deckOpen && activeDeckTab === 'swimlane' ? 'on' : undefined}
+                onClick={() => { setDeckTab('swimlane'); setDeckOpen(true); }}
+              >
+                Execution Swimlane <span className="mono dim">{swim.events.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={deckOpen && activeDeckTab === 'roles'}
+                className={deckOpen && activeDeckTab === 'roles' ? 'on' : undefined}
+                onClick={() => { setDeckTab('roles'); setDeckOpen(true); }}
+              >
+                Active Roles {liveAgentCount > 0 ? <span className="mono" style={{ color: 'var(--ok)' }}>({liveAgentCount} live)</span> : null}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={deckOpen && activeDeckTab === 'trace'}
+                className={deckOpen && activeDeckTab === 'trace' ? 'on' : undefined}
+                onClick={() => { setDeckTab('trace'); setDeckOpen(true); }}
+              >
+                Call Trace &amp; Provenance <span className="mono dim">{calls.length}</span>
+              </button>
+              {rail ? (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={deckOpen && activeDeckTab === 'direction'}
+                  className={deckOpen && activeDeckTab === 'direction' ? 'on' : undefined}
+                  onClick={() => { setDeckTab('direction'); setDeckOpen(true); }}
+                >
+                  Direction
+                </button>
+              ) : null}
+            </div>
+            <button type="button" className="act-deck-toggle mono" aria-expanded={deckOpen} onClick={toggleDeck}>
+              {deckOpen ? 'Collapse deck ▾' : 'Expand deck ▴'}
+            </button>
+          </div>
+          {deckOpen ? (
+            <div className="act-deck-body">
+              {activeDeckTab === 'swimlane' ? swimlaneBlock
+                : activeDeckTab === 'roles' ? rolesBlock
+                : activeDeckTab === 'trace' ? traceBoxBlock
+                : directionBlock}
+            </div>
+          ) : null}
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="act-shell">
     <div className={`act-cols${rail ? ' has-rail' : ''}`}>
@@ -278,114 +539,9 @@ export function ActivityView({ projectId, activity, onConnect = () => {}, projec
           </button>
         ) : null}
       </h3>
-      {flowOpen ? (
-        <div className={`act-flow card${flowFull.fallback ? ' is-full' : ''}`} id="act-flow" ref={flowRef}>
-          {flowFull.on ? (
-            <div className="act-flow-top">
-              {stages.length && stagesOpen ? (
-                <StageBar
-                  project={project}
-                  className="act-flow-stages"
-                  extra={
-                    <button type="button" className="btn-icon act-flow-min" aria-label="Minimize stages" title="Minimize stages" onClick={toggleStages}>
-                      –
-                    </button>
-                  }
-                />
-              ) : stages.length ? (
-                <button type="button" className="btn-pill act-flow-full act-flow-stages-pill" aria-label="Show stages" onClick={toggleStages}>
-                  <span className="act-flow-pct">{project.stage_flow.percent ?? 0}%</span>
-                  {stageNow ? stageNow.label : 'Stages'}
-                  <span aria-hidden>▾</span>
-                </button>
-              ) : null}
-              <button type="button" className="btn-pill act-flow-full" onClick={flowFull.toggle}>Exit full screen</button>
-            </div>
-          ) : null}
-          {flowSeen ? (
-            <Suspense fallback={<FlowCanvasSkeleton />}>
-              <RunFlow key={projectId} projectId={projectId} activity={activity} />
-            </Suspense>
-          ) : (
-            <FlowCanvasSkeleton />
-          )}
-        </div>
-      ) : null}
-      <SwimFrame calls={swim.events.length} span={fmtDur(swim.span)}>
-        {!swim.lanes.length ? (
-          <p className="muted" style={{ margin: '0.4rem 0 0' }}>
-            Execution bars appear live per branch once agents start running.
-          </p>
-        ) : (
-          <div className="lanes">
-            {swim.lanes.map((lane: any) => (
-              <div key={lane.branch} className="lane">
-                <span className="lane-lbl">{lane.branch}</span>
-                <div className="track">
-                  {lane.events.map((ev: any, idx: number) => {
-                    const left = Math.max(0, Math.min(98.2, Number(ev.left_pct) || 0));
-                    const rawW = Math.max(1.4, Number(ev.width_pct) || 1.4);
-                    const width = Math.min(rawW, 100 - left);
-                    const lbl = width >= 18 ? ev.role_name : width >= 8 ? (skin.shortRole(ev.role_name) ?? shortRole(ev.role_name)) : '';
-                    return (
-                      <button
-                        key={[ev.call, ev.start, idx].join('-')}
-                        type="button"
-                        className={`bar${ev.active ? ' live' : ''}${!ev.ok ? ' bad' : ''}${selectedCall === ev ? ' picked' : ''}${!lbl ? ' micro' : ''}`}
-                        style={{ left: `${left}%`, width: `${width}%`, background: ev.color }}
-                        title={[roleText(ev.role_name), ev.assignmentLabel || ev.mode, ev.task, ev.model || 'default', fmtDur(ev.seconds)].filter(Boolean).join(' · ')}
-                        onClick={() => setSelection(selectedCall === ev ? null :
-                          { projectId, branch: lane.branch, call: ev.call, start: ev.start })}
-                      >
-                        {lbl ? <span className="bar-lbl">{roleText(lbl)}</span> : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {selectedCall ? (
-          <div className="call-pop">
-            <div className="cp-top">
-              <div className="cp-left">
-                <strong>{roleText(selectedCall.role_name)}</strong>
-                <span className="badge accent">{selectedCall.assignmentLabel || selectedCall.mode}</span>
-                <span>{selectedCall.task}</span>
-                <span className={`badge ${selectedCall.active ? 'accent' : selectedCall.ok ? 'ok' : 'bad'}`}>
-                  <i />
-                  {selectedCall.waiting ? 'waiting for quota' : selectedCall.active ? 'running' : selectedCall.ok ? 'ok' : 'failed'}
-                </span>
-              </div>
-              <div className="cp-right">
-                <span className="mono muted">
-                  {selectedCall.model || 'default'} · {fmtDur(selectedCall.seconds)}
-                </span>
-                <button
-                  type="button"
-                  className="btn-icon"
-                  style={{ width: '1.65rem', height: '1.65rem', flex: 'none' }}
-                  aria-label="Close call details"
-                  onClick={() => setSelection(null)}
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-            {selectedCall.artifacts?.length ? (
-              <div className="cp-arts">
-                {selectedCall.artifacts.slice(0, 6).map((addr: string) => (
-                  <CopyPill doneLabel={skin.copy.copied} key={addr} value={addr} />
-                ))}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </SwimFrame>
-
-      {Agents ? <Agents agents={agents} calls={calls} onConnect={onConnect} /> : <RoleGrid agents={agents} />}
+      {flowOpen ? flowCanvasBlock : null}
+      {swimlaneBlock}
+      {rolesBlock}
 
       <h3 className="sub-cap act-trace-cap">
         <button type="button" className="act-trace-toggle" aria-expanded={traceOpen} aria-controls="act-trace" onClick={toggleTrace}>
@@ -393,69 +549,11 @@ export function ActivityView({ projectId, activity, onConnect = () => {}, projec
           Call Trace &amp; Provenance ({calls.length})
         </button>
       </h3>
-      {traceOpen ? (
-        <div className="trace-box card" id="act-trace">
-          {TraceHeader ? <TraceHeader calls={calls} /> : null}
-          <div className="lookup-row">
-            <input
-              className="act-search-pill"
-              value={lookupQuery}
-              onChange={(e) => setLookupQuery(e.currentTarget.value)}
-              placeholder="Who made this? e.g. qed:a2/r1/p1/proof.md or qed:bank/L3…"
-              onKeyDown={(e) => e.key === 'Enter' && doLookup()}
-            />
-            <button type="button" className="btn-pill accent" onClick={doLookup}>
-              Lookup
-            </button>
-          </div>
-          {lookupResult ? (
-            <div className="lookup-res">
-              {lookupResult.makers?.length ? (
-                <div className="badge ok">
-                  <i />
-                  {lookupResult.makers.map((m: any) => `@${publicHandle(m.author)} (${m.call}, ${m.ts})`).join(' · ')}
-                </div>
-              ) : (
-                <span className="muted">
-                  No recorded call produced <code>{lookupResult.address}</code>.
-                </span>
-              )}
-              {lookupResult.path ? <CopyPill doneLabel={skin.copy.copied} value={lookupResult.path} label="Resolved file" /> : null}
-            </div>
-          ) : null}
-
-          <div className="trace-list">
-            {calls.map((c, idx) => (
-              <div key={c.call + idx} className="trow">
-                <span className="mono dim">{c.ts}</span>
-                <span className="trole" title={'@' + publicHandle(c.author.slice(1))}>
-                  <i style={{ background: c.color }} />
-                  {'@' + roleText(publicHandle(c.author.slice(1)))}
-                </span>
-                <span className="mono tcall" title={c.call}>{c.assignmentLabel ? [c.assignmentLabel, c.task].filter(Boolean).join(' · ') : c.call}</span>
-                <span className="mono muted tmodel" title={c.model || '—'}>{c.model || '—'}</span>
-                <span className="mono muted tdur">{c.seconds}s</span>
-                <span className={`badge ${c.ok ? 'ok' : 'bad'}`}>
-                  <i />
-                  {c.ok ? 'ok' : 'failed'}
-                </span>
-                <span className="mono dim tart" title={c.artifacts.join(', ')}>
-                  {c.artifacts.join(', ') || '—'}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      {traceOpen ? traceBoxBlock : null}
     </div>
       {rail ? (
         <aside className="act-rail" aria-label="Direction">
-          {showOrchestrator && <OrchestratorActivity key={'orchestrator-' + projectId} projectId={projectId}
-            running={Boolean(project?.meta?.running)} version={activity?.orchestrator ?? ''} calls={calls} now={deciding} formatDuration={fmtDur} />}
-          {activity?.methodologist && <MethodologistActivity key={'methodologist-' + projectId} projectId={projectId}
-            info={activity.methodologist}
-            task={agents.find(a=>a.role==='methodologist')?.active?.[0]?.task}
-            posts={[...(activity.messages??[]),...(activity.flowHistory??[]).slice().reverse()].filter(m=>/^methodologist(?:_j\d+)?$/.test(m.from))} />}
+          {directionBlock}
         </aside>
       ) : null}
     </div>

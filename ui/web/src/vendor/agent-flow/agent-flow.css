@@ -77,10 +77,10 @@
   width: min(320px, calc(100% - 24px)); max-height: calc(100% - 70px); overflow: auto; overflow-wrap: anywhere; }
 .qed-usage-tabs { display:flex; margin: 10px 0 6px; gap: 5px; }
 .qed-usage-tabs button { flex:1; padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; color:var(--text-dim); }
-.qed-usage-tabs button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
+.qed-usage-tabs button[aria-pressed=true] { border-color:var(--accent-text); color:var(--accent-text); }
 .qed-flow-row { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
 .qed-flow-row span { display: block; color: var(--text-dim); }
-.qed-flow-row progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.qed-flow-row progress { width: 100%; height: 6px; accent-color: var(--accent-text); }
 .qed-agent-flow .qed-flow-close { float: right; padding: 0 6px; font-size: 18px; line-height: 1.1; }
 .qed-flow-file { width: min(760px, 90vw); max-height: 75vh; color: var(--text); overflow-wrap: anywhere; }
 .qed-flow-file::backdrop { background: rgb(0 0 0 / .4); }

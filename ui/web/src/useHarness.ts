@@ -38,6 +38,8 @@ export function useHarness() {
   const [draftPrompt, setDraftPrompt] = useState('');
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeId;
+  const lensRef = useRef(lens);
+  lensRef.current = lens;
 
   const [ready, setReady] = useState(false);
   const applyPrefs = useCallback((p: Prefs) => {
@@ -89,12 +91,16 @@ export function useHarness() {
       return;
     }
     try {
-      const snap = await api.getProject(target);
+      const snap = await api.getProject(target, lensRef.current);
       if (activeIdRef.current === target && order > applied.current.project) {
         applied.current.project = order;
         toast.dismiss('stale-project');
         labelActivity(snap.activity);
-        setProject(snap);
+        // Only Activity and Board receive the long histories. Keep the last ones for a quick return.
+        setProject((prev: any) => prev?.meta.id !== snap.meta.id ? snap : {
+          ...snap,
+          activity: { flowActions: prev.activity?.flowActions, flowHistory: prev.activity?.flowHistory, ...snap.activity },
+        });
         setLoadingProject(false);
         if (document.activeElement?.id !== 'inline-title') {
           setTitleDraft(snap.meta.name);
@@ -109,6 +115,10 @@ export function useHarness() {
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (lens === 'activity' || lens === 'board') void refreshProject();
+  }, [lens, refreshProject]);
 
   const refreshDefaults = useCallback(async () => {
     try {
@@ -127,6 +137,7 @@ export function useHarness() {
       activeIdRef.current = id;
       setScreen('workspace');
       setLens('overview');
+      lensRef.current = 'overview';
       setInboxOpen(false);
       setDraftPrompt('');
       if (id) {

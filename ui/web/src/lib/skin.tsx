@@ -91,6 +91,8 @@ export interface Skin {
     Agents?: ComponentType<{ agents: any[]; calls: any[]; onConnect: (role: string) => void }>;
     MessagesHeader?: ComponentType<{ count: number; escalations: number }>;
     TraceHeader?: ComponentType<{ calls: any[] }>;
+    /** Use the full-width Flow + collapsible tabbed bottom telemetry deck layout. */
+    pulseDeck?: boolean;
   };
 }
 
@@ -195,7 +197,7 @@ export const defaultSkin: Skin = {
       Node: DagNode,
     },
   },
-  activity: { SwimFrame },
+  activity: { SwimFrame, pulseDeck: true },
 };
 
 export const SkinContext = createContext<Skin>(defaultSkin);

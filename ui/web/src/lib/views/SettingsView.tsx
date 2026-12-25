@@ -243,6 +243,7 @@ export function SettingsView({
         </div>
         <input
           className="set-search-pill"
+          aria-label="Search settings"
           value={query}
           onChange={(e) => setQuery(e.currentTarget.value)}
           placeholder="Search settings…"
@@ -261,7 +262,7 @@ export function SettingsView({
               </div>
             </div>
             <div className="seg-track" ref={harnessPillRef}>
-              {(['hybrid', 'tight', 'loose'] as const).map(choice =>
+              {(['tight', 'hybrid', 'loose'] as const).map(choice =>
                 <button key={choice} type="button" disabled={mode === 'project' && !!project?.meta?.running}
                   className={harnessMode === choice ? 'on' : undefined} onClick={() => setHarnessMode(choice)}>
                   {choice[0].toUpperCase() + choice.slice(1)}
@@ -300,7 +301,7 @@ export function SettingsView({
           <div className="sw-row" style={{ marginTop: '0.35rem' }}>
             <div>
               <div className="flbl">Approval mode</div>
-              <div className="fhelp">Automatic runs end-to-end without pausing. HITL pauses cleanly at enabled gates for approval.</div>
+              <div className="fhelp">Auto runs end to end without pausing. HITL (human in the loop) pauses at the enabled gates for your approval.</div>
             </div>
             <div className="seg-track" ref={hitlPillRef}>
               <button
@@ -308,7 +309,7 @@ export function SettingsView({
                 className={hitlCfg.mode !== 'hitl' ? 'on' : undefined}
                 onClick={() => mutateDecomp((d) => { d.hitl.mode = 'auto'; })}
               >
-                Automatic
+                Auto
               </button>
               <button
                 type="button"
@@ -321,7 +322,7 @@ export function SettingsView({
                   })
                 }
               >
-                Human-in-the-Loop
+                HITL
               </button>
             </div>
           </div>

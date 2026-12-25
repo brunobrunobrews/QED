@@ -17,6 +17,7 @@ from shared import knowledge
 from shared import lemma_bank as bank
 from hybrid import method_watch, migrate
 from shared import settings
+from store import assumptions
 from store import immune as immune_store
 from store import jobs as db
 from store import questions as question_queue
@@ -447,9 +448,9 @@ def scan(out, cfg) -> None:
                 parse_mentions=False,
                 context=dict(urgent=load_bearing, chair_dispatch="change-" + stamp),
             )
-            account = db.read(out if knowledge.independent(out) else db.root(out), "account")
+            account = db.read(out, "account")
             if account:
-                db.write(out if knowledge.independent(out) else db.root(out), "account", dict(account, stale=True, stale_at=time.time()))
+                db.write(out, "account", dict(account, stale=True, stale_at=time.time()))
             if load_bearing:
                 db.wake(out, dict(urgent=True, changed_claim=item["id"], status=item["status"]))
         db.write(out, name, dict(revision=stamp, status=item["status"]))
@@ -824,6 +825,32 @@ def route(out, cfg) -> list[dict]:
     return messages
 
 
+def _settled_here(out, row, child) -> bool:
+    """The parent proved, refuted or dropped the statement itself. Nobody waits for the subproject any more, so it ends."""
+    lid = row["data"].get("settles")
+    if not lid or assumptions.is_open(bank.get(out, lid)):
+        return False
+    with sp.lock(out):
+        child = next(r for r in sp.requests(out) if r["id"] == child["id"])
+        if child["state"] in sp.WAITING:
+            child.update(state="parked", reason=f"The parent project settled {lid} itself.")
+            sp.save(out, child)
+    return True
+
+
+def come_home(out, row, child) -> None:
+    """A subproject's proof, or its counterexample, goes to a blind Referee here under the statement's own ID."""
+    lid = row["data"].get("settles")
+    if not lid or not child or not assumptions.is_open(bank.get(out, lid)):
+        return
+    if child["state"] == "returned":
+        found = dict(proof=sp.read(Path(out, "subprojects", child["id"] + "-proof.md")))
+    else:
+        found = dict(counterexample=(child.get("report") or {}).get("witness") or "")
+    if any(found.values()):
+        db.enqueue(out, "home/" + child["id"], "verify", row["actor"], dict(args=[lid], settles=lid, **found), rank=1)
+
+
 def resume(out, cfg, rows, messages) -> None:
     jobs_map = {r["id"]: r for r in rows}
     children = {r["id"]: r for r in sp.requests(out)}
@@ -831,8 +858,9 @@ def resume(out, cfg, rows, messages) -> None:
     for row in rows:
         if row["state"] == "child":
             child = children.get(row["child"])
-            if child and child["state"] in sp.WAITING:
+            if child and child["state"] in sp.WAITING and not _settled_here(out, row, child):
                 continue
+            come_home(out, row, child)
             row.update(
                 state="done",
                 finished=time.time(),

@@ -47,7 +47,7 @@ class KnowledgeActivity(unittest.IsolatedAsyncioTestCase):
         import threading
         from types import SimpleNamespace
         started, release = threading.Event(), threading.Event()
-        def slow(path):
+        def slow(path, view):
             started.set()
             if not release.wait(5):
                 raise TimeoutError("Snapshot blocked the server loop")
@@ -66,8 +66,14 @@ class KnowledgeActivity(unittest.IsolatedAsyncioTestCase):
             finally:
                 release.set()
             self.assertEqual((await second).status_code, 200)
-            build.assert_called_once_with(self.out)
-            self.assertNotIn(self.out, server._snapshot_tasks)
+            build.assert_called_once_with(self.out, None)
+            self.assertFalse(server._snapshot_tasks)
+
+    def test_long_histories_only_reach_the_views_that_show_them(self):
+        keys = {"flowActions", "flowHistory"}
+        for view, want in ((None, keys), ("activity", keys), ("board", {"flowHistory"}), ("overview", set())):
+            got = server._build_activity(self.out, self.cfg, {"active": []}, view)
+            self.assertEqual(keys & set(got), want, view)
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

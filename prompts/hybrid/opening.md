@@ -16,6 +16,17 @@ Which chain of claims would prove the whole theorem, by a route no open track al
 ## [lead-assumed]
 The work so far only assumes <<ref>>. Which argument proves it, or which example refutes it? <<statement>>
 
+## [lead-bud]
+Several attempts at <<ref>> have stopped, and much of the work rests on it. Does it need a subproject of its own, or is there a shorter way past it? <<statement>>
+
+## [bud-guide]
+Whoever tries <<ref>> between other tasks starts again and leaves again. In a subproject it is the theorem: it gets its own tracks, its own memory and colleagues who work on nothing else, while everyone here goes on as if it held. `attempts_so_far` holds the reports that stopped at it.
+Read them first. Is the statement right as it stands, with every hypothesis, and truly easier than the theorem? Would something weaker be enough for what rests on it? Do the attempts stop because it is large, or because it is false or badly put?
+- **If it is a real problem in its own right:** `start project <<ref>>`, with `context:` saying what the attempts have in common and where you would begin. The exact statement, the checked lemmas around it and every report go along. Its proof, or a counterexample, comes back under the same ID.
+- **If something weaker is enough:** record that with `assume --track T#`, and say what now rests on it instead.
+- **If it is the theorem in other words, or probably false:** say so, and why.
+Subprojects share the agents of the whole family, so one that is not needed slows everything else.
+
 ## [lead-whole]
 Taking the verified results of every track together, what is the shortest whole proof of the theorem, and what exactly is still missing from it?
 
@@ -24,7 +35,7 @@ Taking the verified results of every track together, what is the shortest whole 
 
 ## [assumed]
 `assumed_not_proved` lists statements that the work needs and nobody has proved, with what rests on each one.
-- **To prove one,** use `verify L7` with `proof:`, naming the ID so that everything waiting for it hears. A weaker statement may be all the plans need. A counterexample is as useful as a proof. If it is a theorem in its own right, too large for one investigation, it can have a project of its own with colleagues of its own: `start project --mode hybrid` with the exact statement as `question:`, plus `context:` and `success:`.
+- **To prove one,** use `verify L7` with `proof:`, naming the ID so that everything waiting for it hears. A weaker statement may be all the plans need. A counterexample is as useful as a proof. If it is a theorem in its own right, too large for one investigation, it can have a subproject of its own, with colleagues who do nothing else: `start project L7`, with `context:` saying what makes it hard and where to begin. Its answer comes back under the same ID. An entry with a `subproject` already has one.
 - **To see what it would give,** build on it as if it held: `verify --depends L3,L7` with `statement:` and `proof:` has the step checked under that assumption. `what-if L7` lists what has been checked so far.
 - **To put the pieces together,** write the whole proof of the theorem from the lemmas of every track, naming each one. Send it in cases, so that a gap stops only its own case:
 ```qed
@@ -35,7 +46,7 @@ uses: L3, L7
 proof: the argument for this case.
 case: Every graph of the second kind has the property.
 ```
-  Each `case:` is a complete statement, or the ID of a Bank entry. Leave out its `proof:` when nobody has one: the case is then open, and others are drawn to it. Referees first check that the cases cover the theorem, then each case alone. Repair one case with `verify L7` and `proof:`, without sending the rest again. If there is a `whole_proof_so_far`, build on it instead of starting again, and answer the Referee's reason if the last attempt was rejected. A new one is worth sending when it needs less than the proofs in `state_of_proof`, or something easier. Has another track already settled the case you think is open? The Referee's answer shows what is really missing. A gap it finds is a lemma to prove, or a statement to `assume`.
+  Each `case:` is a complete statement, or the ID of a Bank entry. It says what holds for everything it covers, as above. "G is of the first kind" is only a condition, and two such cases contradict each other. Leave out its `proof:` when nobody has one: the case is then open, and others are drawn to it. Referees first check that the cases cover the theorem, then each case alone. Repair one case with `verify L7` and `proof:`, without sending the rest again. If there is a `whole_proof_so_far`, build on it instead of starting again, and answer the Referee's reason if the last attempt was rejected. A new one is worth sending when it needs less than the proofs in `state_of_proof`, or something easier. Has another track already settled the case you think is open? The Referee's answer shows what is really missing. A gap it finds is a lemma to prove, or a statement to `assume`.
 
 ## [mutate]
 <<track>> (<<title>>): <<attempts>> attempts have stopped at the same step. What did they all lack or assume, and which different way in would change that?

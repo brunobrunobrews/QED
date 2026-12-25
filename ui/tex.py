@@ -16,6 +16,7 @@ Code fences and inline code are left alone.
 
 from __future__ import annotations
 
+import functools
 import re
 
 _THEOREMS = ("theorem", "lemma", "proposition", "corollary", "conjecture", "claim", "definition",
@@ -67,6 +68,8 @@ def _convert(t: str) -> str:
     return "".join(p if i % 2 else _text_only(p) for i, p in enumerate(parts))
 
 
+# Every snapshot converts the whole board again; the text of a message never changes.
+@functools.lru_cache(maxsize=4096)
 def md(text: str | None) -> str:
     if not text:
         return text or ""
@@ -112,13 +115,17 @@ _FUNCS = {"sin", "cos", "tan", "log", "ln", "exp", "max", "min", "gcd", "lcm", "
 _OPS = {"=", "+", "-", "*", "/", "<", ">", "<=", ">=", "!=", "|", "·", "−", "≤", "≥", "→"}
 
 
+_FILE = re.compile(r"\w\.(?:md|py|jsonl?|txt|tex|lean|ya?ml|csv|log|pdf|html|sqlite|db|ipynb|sage)\b")
+
+
 def _kind(tok: str) -> str:
     """'S' surely math, 'W' could be (operand or operator), 'N' prose."""
     if tok in ("<=", ">=", "!="):
         return "S"
     if tok in _OPS:
         return "W"
-    if "**" in tok or "__" in tok or "://" in tok or ":\\" in tok or tok.startswith(("\\\\", "`")) or "$" in tok:
+    if "**" in tok or "__" in tok or "://" in tok or ":\\" in tok or tok.startswith(("\\\\", "`")) or "$" in tok \
+            or _FILE.search(tok):
         return "N"
     body = tok.rstrip(".,;:")
     if not body or not _WEAK_CHARS.match(body):

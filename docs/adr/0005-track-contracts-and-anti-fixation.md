@@ -321,6 +321,7 @@ had no entry for it. A needed but unproved statement had nowhere to live.
 - **The pieces get put together.** `verify --theorem --depends L3,L7` has a proof of the whole theorem checked with its
   gaps stated as assumptions. If one statement is all that a standing proof needs, it pulls as hard as a step can.
 - **Size decides, not the code.** Colleagues on such a statement are told that it can have a project of its own. Nothing starts one for them.
+  Since 24 December a tiring statement also asks for one (see the last update).
 - **It ends cleanly.** `verify L7` with `proof:` proves it for everyone who waits. If it is refuted, or dropped with
   `assume withdraw L7`, the questions waiting for it open again. When everything a whole proof assumed is verified, the
   lead says it is ready for `submit`, which still accepts verified support only.
@@ -392,3 +393,31 @@ reply replaced the whole brief, and that was gone. No plan ever named the lemma.
   The match cuts its pull to half or less, and ends when Immune passes it.
 - **Immune can refute an assumption without certifying anything.** `antibody challenge L#` sends its counterexample to a
   blind Referee. Only REFUTED changes the statement. Any other answer leaves it assumed, with the Referee's reason.
+- **Assumptions that clash prove nothing.** Two whole proofs in run 8 were accepted because their cases contradicted each
+  other ("G is of this kind", "G is not"), and anything follows from a contradiction. The Referee had noticed it. Now it
+  asks whether the assumptions could all be true if the conclusion is, and answers INSUFFICIENT if not. A proof by
+  contradiction about smallest counterexamples passes this test. Authors are told that a case is a claim, not a condition.
+
+## Update (2026-12-24): a hole that tires everyone grows a project of its own
+
+In Grotzsch run 8 much of the work rested on L185. The attempts on it stopped, its pull faded as designed, and colleagues
+went elsewhere. The wording that a statement can have its own project was in view for an hour, and nobody started one.
+
+- **Tiredness changes the pull, it does not remove it.** A failed attempt says that one more lone try is worth less, not
+  that the statement matters less. What the lead `assumed/L#` loses through attempts, the lead `bud/L#` gains: with `n` stopped
+  attempts one keeps `3/(3+n)` of the demand and the other gets `n/(n+3)`. The bud shows from three stopped attempts on.
+  It goes to one colleague, who starts a project, tries something weaker, or says why neither fits. The code starts none.
+- **A statement that restates the theorem grows no bud.** Once Immune matches it to a failure pattern, a project would only move the
+  whole problem elsewhere.
+- **It takes what is known and brings the answer home.** `start project L7` gives the child the exact statement, the related verified
+  lemmas, the last attempts and the last rejected proof. Its proof comes back as a check of L7 by a blind Referee here. So does a
+  counterexample, sent with `report` and `witness:`. If the child stops with neither, its report stays beside L7.
+- **The parent moves on.** While the child works, L7 and its bud call nobody here, and the work goes on as if L7 held. If the parent
+  settles L7 first, the child stops. If the child gives up, the pull returns.
+- **One field for each theorem.** A child used to read and write its parent's tracks, `STATE.md`, reading signals, Immune state and
+  Petri dish. Its agents were told that the parent's bridge "proves the theorem", though their theorem was another one and their
+  Bank had no such lemma. Every project now has its own. Results, colleagues and the Connector are still shared by the family.
+- **Cost:** a Hybrid child has its own Synthesizer and Immune, within the family's limit on agents at once. One more Referee check
+  when the answer comes home.
+- **Limits:** one project per exact statement, also if it failed to start. A weaker statement can have its own. Projects start only
+  while the Harness viewer runs the parent. No new numbers: three attempts is the half point of a missing step.

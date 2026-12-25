@@ -1,5 +1,6 @@
 import { Institution, ResearchStrip, pendingCount } from '../../../web/src/lib/components/ResearchView';
 import { RetryQuota } from '../../../web/src/lib/components/RetryQuota';
+import { Inbox } from '../../../web/src/lib/components/Inbox';
 import { Subprojects } from '../../../web/src/lib/components/Subprojects';
 import { StopDialog, type StopTarget } from '../../../web/src/lib/components/StopDialog';
 import { useBoard } from '../../../web/src/Workspace';
@@ -254,6 +255,16 @@ export default function App({session}: {session: HarnessSession}) {
     }
   };
 
+  const act = async (run: () => Promise<unknown>, done?: () => void) => {
+    try {
+      await run();
+      done?.();
+      refreshProject();
+    } catch (e: any) {
+      toast.error('That did not go through', { description: e.message });
+    }
+  };
+
   const steer = useCallback((prompt: string) => {
     setHideDock(false);
     composerRef.current?.focusWith(prompt);
@@ -505,72 +516,18 @@ export default function App({session}: {session: HarnessSession}) {
                     activeCount={activeAvatars.length}
                   />
 
-                  <div className="inbox-anchor">
-                    <button
-                      type="button"
-                      className={`btn-pill${inbox.length > 0 ? ' warn' : ''}`}
-                      onClick={() => setInboxOpen((v) => !v)}
-                      title="Attention Inbox"
-                    >
-                      <span>Inbox</span>
-                      {inbox.length > 0 ? <span className="cnt">{inbox.length}</span> : null}
-                    </button>
-                    <AnimatePresence>
-                      {inboxOpen ? (
-                        <motion.div key="inbox-pop" className="inbox-pop card" {...POP_MOTION}>
-                          <div className="ip-head">Attention Inbox</div>
-                          {!inbox.length ? (
-                            <div className="ip-empty">All clear — no pending approvals, questions, or escalations.</div>
-                          ) : (
-                            inbox.map((it: any) => (
-                              <div key={it.id} className={`icard ${it.severity}`}>
-                                <div className="ititle">{it.title}</div>
-                                <div className="idetail">{it.detail}</div>
-                                {it.kind === 'question' ? (
-                                  <div className="ireply">
-                                    <input
-                                      placeholder={`Reply to ${magiDisplayText(roleName(it.from))}…`}
-                                      value={inboxReplies[it.msg_id] || ''}
-                                      onChange={(e) =>
-                                        setInboxReplies((prev) => ({ ...prev, [it.msg_id]: e.currentTarget.value }))
-                                      }
-                                      onKeyDown={(e) => e.key === 'Enter' && sendInboxReply(it.msg_id, it.from)}
-                                    />
-                                    <button
-                                      type="button"
-                                      className="btn-pill accent"
-                                      onClick={() => sendInboxReply(it.msg_id, it.from)}
-                                    >
-                                      Send
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="btn-pill"
-                                    style={{ height: '1.8rem', fontSize: '0.76rem', marginTop: '0.35rem' }}
-                                    onClick={() => {
-                                      setInboxOpen(false);
-                                      setScreen('workspace');
-                                      setLens(
-                                        it.target_view === 'Strategies'
-                                          ? 'routes'
-                                          : it.target_view === 'Progress'
-                                            ? 'proof'
-                                            : 'activity',
-                                      );
-                                    }}
-                                  >
-                                    Inspect →
-                                  </button>
-                                )}
-                              </div>
-                            ))
-                          )}
-                        </motion.div>
-                      ) : null}
-                    </AnimatePresence>
-                  </div>
+                  <Inbox
+                    key={project.meta.id}
+                    projectId={project.meta.id}
+                    items={inbox}
+                    open={inboxOpen}
+                    setOpen={setInboxOpen}
+                    replies={inboxReplies}
+                    setReply={(id, text) => setInboxReplies((prev) => ({ ...prev, [id]: text }))}
+                    send={sendInboxReply}
+                    go={(view) => { setScreen('workspace'); setLens(view); }}
+                    pop={POP_MOTION}
+                  />
 
                   <button
                     type="button"
@@ -671,32 +628,25 @@ export default function App({session}: {session: HarnessSession}) {
                             <button
                               type="button"
                               className="btn-pill primary"
-                              onClick={async () => {
-                                await api.gateAction(project.meta.id, 'approve');
+                              onClick={() => act(() => api.gateAction(project.meta.id, 'approve'), () => {
                                 toast.success('Approved', { description: 'Resuming pipeline.' });
-                                refreshProject();
-                              }}
+                              })}
                             >
                               Approve & Continue
                             </button>
                             <button
                               type="button"
                               className="btn-pill accent"
-                              onClick={async () => {
-                                await api.gateAction(project.meta.id, 'auto');
+                              onClick={() => act(() => api.gateAction(project.meta.id, 'auto'), () => {
                                 toast.success('Automatic mode enabled', { description: 'Resuming uninterrupted.' });
-                                refreshProject();
-                              }}
+                              })}
                             >
                               Switch to Auto & Continue
                             </button>
                             <button
                               type="button"
                               className="btn-pill"
-                              onClick={async () => {
-                                await api.gateAction(project.meta.id, 'dismiss');
-                                refreshProject();
-                              }}
+                              onClick={() => act(() => api.gateAction(project.meta.id, 'dismiss'))}
                             >
                               Dismiss
                             </button>
@@ -740,20 +690,14 @@ export default function App({session}: {session: HarnessSession}) {
                             <button
                               type="button"
                               className="btn-pill primary"
-                              onClick={async () => {
-                                await api.pauseAction(project.meta.id, 'continue', pauseExtra, true);
-                                refreshProject();
-                              }}
+                              onClick={() => act(() => api.pauseAction(project.meta.id, 'continue', pauseExtra, true))}
                             >
                               Continue Run
                             </button>
                             <button
                               type="button"
                               className="btn-pill"
-                              onClick={async () => {
-                                await api.pauseAction(project.meta.id, 'stop');
-                                refreshProject();
-                              }}
+                              onClick={() => act(() => api.pauseAction(project.meta.id, 'stop'))}
                             >
                               Stop Here
                             </button>

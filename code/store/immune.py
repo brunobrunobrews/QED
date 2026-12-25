@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 import time
 
-from shared import knowledge
 from shared import lemma_bank as bank
 from store import assumptions
 from store import jobs as db
@@ -27,10 +26,6 @@ SEVERITIES = frozenset({"partial", "critical"})
 _TARGET_RE = re.compile(r"^[TL][1-9]\d*$")
 _ANTIBODY_RE = re.compile(r"^A[1-9]\d*$")
 _WORD_RE = re.compile(r"[a-z0-9][a-z0-9_-]{2,}")
-
-
-def _base(out):
-    return out if knowledge.independent(out) else db.root(out)
 
 
 def norm(text: str | None) -> str:
@@ -65,8 +60,8 @@ def config_limits(cfg=None) -> dict[str, float]:
     )
 
 
-def _load_state(base) -> dict:
-    raw = db.read(base, "immune") or {}
+def _load_state(out) -> dict:
+    raw = db.read(out, "immune") or {}
     return dict(
         targets=dict(raw.get("targets") or {}),
         opsonizations=list(raw.get("opsonizations") or []),
@@ -76,8 +71,8 @@ def _load_state(base) -> dict:
     )
 
 
-def _save_state(base, state: dict) -> None:
-    db.write(base, "immune", state)
+def _save_state(out, state: dict) -> None:
+    db.write(out, "immune", state)
 
 
 def _record(state: dict, key: str, rev: str, **fresh) -> dict:
@@ -128,8 +123,7 @@ def resolve_target(out, target_id: str) -> tuple[str, dict]:
 
 def all_antibodies(out, forgotten: bool = False) -> list[dict]:
     """The failure families still remembered. With `forgotten`, those whose refutation fell are listed too."""
-    base = _base(out)
-    rows = [a for a in db.rows(base, "antibodies") if forgotten or not a.get("forgotten")]
+    rows = [a for a in db.rows(out, "antibodies") if forgotten or not a.get("forgotten")]
     rows.sort(
         key=lambda a: (
             int(a["id"][1:]) if _ANTIBODY_RE.fullmatch(str(a.get("id") or "")) else 0,
@@ -141,7 +135,7 @@ def all_antibodies(out, forgotten: bool = False) -> list[dict]:
 
 def get_antibody(out, aid: str) -> dict:
     key = clean_antibody_id(aid)
-    return db.read(_base(out), "antibodies/" + key) if key else {}
+    return db.read(out, "antibodies/" + key) if key else {}
 
 
 def digest(out, limit: int = 15) -> list[dict]:
@@ -168,7 +162,7 @@ def all_opsonizations(out, target: str = "", active_only: bool = True) -> list[d
     has moved, or when the claim it marked has changed.
     """
     key = clean_target(target) if target else ""
-    tags = [op for op in _load_state(_base(out))["opsonizations"] if not key or op.get("target") == key]
+    tags = [op for op in _load_state(out)["opsonizations"] if not key or op.get("target") == key]
     if not active_only or not tags:
         return tags
     now = time.time()
@@ -220,10 +214,9 @@ def remember(
         kw = list(dict.fromkeys(_WORD_RE.findall(ep.lower())))[:6]
     src = norm(source_ref).upper()
     assay = norm(assay_path)
-    base = _base(out)
     now = time.time()
-    with db.lock(base):
-        existing = all_antibodies(base, forgotten=True)
+    with db.lock(out):
+        existing = all_antibodies(out, forgotten=True)
         for item in existing:
             if norm(item.get("epitope")).casefold() == ep.casefold():
                 updated = dict(
@@ -235,13 +228,13 @@ def remember(
                 )
                 if updated.pop("forgotten", None):
                     updated["visit"] = visit
-                db.write(base, "antibodies/" + item["id"], updated)
-                state = _load_state(base)
+                db.write(out, "antibodies/" + item["id"], updated)
+                state = _load_state(out)
                 if src:
                     state["unharvested_refutations"] = [
                         r for r in state["unharvested_refutations"] if r.get("ref") != src
                     ]
-                    _save_state(base, state)
+                    _save_state(out, state)
                 return updated
         nums = [int(a["id"][1:]) for a in existing if _ANTIBODY_RE.fullmatch(str(a.get("id") or ""))]
         aid = f"A{max(nums, default=0) + 1}"
@@ -258,13 +251,13 @@ def remember(
             created=now,
             updated=now,
         )
-        db.write(base, "antibodies/" + aid, entry)
-        state = _load_state(base)
+        db.write(out, "antibodies/" + aid, entry)
+        state = _load_state(out)
         if src:
             state["unharvested_refutations"] = [
                 r for r in state["unharvested_refutations"] if r.get("ref") != src
             ]
-            _save_state(base, state)
+            _save_state(out, state)
     return entry
 
 
@@ -273,13 +266,12 @@ def forget(out, tid: str, visit: str, why: str) -> list[str]:
 
     The record stays on disk. Learning the same family again, from something that holds, brings it back.
     """
-    base = _base(out)
     gone = []
-    with db.lock(base):
-        for ab in all_antibodies(base):
+    with db.lock(out):
+        for ab in all_antibodies(out):
             about = re.findall(r"[TL][1-9]\d*", ab.get("source_ref") or "")
             if visit and ab.get("visit") == visit and (not about or tid in about):
-                db.write(base, "antibodies/" + ab["id"], dict(ab, forgotten=norm(why), updated=time.time()))
+                db.write(out, "antibodies/" + ab["id"], dict(ab, forgotten=norm(why), updated=time.time()))
                 gone.append(ab["id"])
     return gone
 
@@ -304,14 +296,13 @@ INHERITED = (
 
 def inherit(out) -> None:
     """Give a project each inherited antibody once, after any it already has."""
-    base = _base(out)
-    with db.lock(base):
-        existing = all_antibodies(base, forgotten=True)
+    with db.lock(out):
+        existing = all_antibodies(out, forgotten=True)
         known = {a.get("epitope") for a in existing if a.get("author") == "inherited"}
         last = max((int(a["id"][1:]) for a in existing if _ANTIBODY_RE.fullmatch(str(a.get("id") or ""))), default=0)
         now = time.time()
         for n, (epitope, witness) in enumerate((x for x in INHERITED if x[0] not in known), last + 1):
-            db.write(base, f"antibodies/A{n}", dict(id=f"A{n}", epitope=epitope, keywords=[], source_ref="", witness=witness,
+            db.write(out, f"antibodies/A{n}", dict(id=f"A{n}", epitope=epitope, keywords=[], source_ref="", witness=witness,
                                                     assay_path="", author="inherited", hits=0, created=now, updated=now))
 
 
@@ -338,10 +329,9 @@ def opsonize(
     if not ep:
         raise ValueError("antibody opsonize requires epitope: describing the concrete weak seam.")
     rev = target_revision(kind, obj)
-    base = _base(out)
     now = time.time()
-    with db.lock(base):
-        state = _load_state(base)
+    with db.lock(out):
+        state = _load_state(out)
         op_id = f"OP{len(state['opsonizations']) + 1}"
         op = dict(
             id=op_id,
@@ -368,7 +358,7 @@ def opsonize(
         rec["last_probed"] = now
         rec["manual_probe"] = False
         state["targets"][key] = rec
-        _save_state(base, state)
+        _save_state(out, state)
     return dict(op, mature_scheduled=bool(rec.get("mature_requested")))
 
 
@@ -380,10 +370,9 @@ def matched_patterns(out) -> dict[str, list[dict]]:
     rewording leaves it in place, but unless someone sees the pattern again it has faded after one half-life.
     """
     now = time.time()
-    base = _base(out)
-    born = {a["id"]: a for a in all_antibodies(base) if a.get("author") == "inherited"}
+    born = {a["id"]: a for a in all_antibodies(out) if a.get("author") == "inherited"}
     found = {}
-    for tid, marks in _load_state(base)["patterns"].items():
+    for tid, marks in _load_state(out)["patterns"].items():
         track = (track_store.get(out, tid) if tid.startswith("T") else bank.get(str(out), tid)) or {}
         if track.get("phase") not in ("probe", "deepen") and not assumptions.is_open(track):
             continue
@@ -431,11 +420,10 @@ def record_pass(
     if norm(moved) and (kind != "track" or actor != "immune"):
         raise ValueError("moved: is Immune's judgment on a track's missing step.")
     rev = target_revision(kind, obj)
-    base = _base(out)
     now = time.time()
     receipt = dict(actor=actor, attempted=att, why=reason, reopen_if=reopen, ts=now)
-    with db.lock(base):
-        state = _load_state(base)
+    with db.lock(out):
+        state = _load_state(out)
         rec = _record(state, key, rev, stage=1)
         rec["stage"] = max(int(rec.get("stage") or 0), 1)
         rec["anergic"] = True
@@ -447,7 +435,7 @@ def record_pass(
             for mark in state["patterns"].get(key, {}).values():
                 mark["lifted"] = now
         state["targets"][key] = rec
-        _save_state(base, state)
+        _save_state(out, state)
     if norm(moved):
         track_store.confirm_move(out, actor, key, moved)
     return dict(target=key, revision=rev, anergic=True, receipt=receipt)
@@ -472,11 +460,10 @@ def present(out, actor: str, target_id: str, antibody_id: str, *, why: str = "",
     if not note:
         raise ValueError("antibody present requires why: explaining the structural analogy.")
     rev = target_revision(kind, obj)
-    base = _base(out)
     now = time.time()
     reopened = False
-    with db.lock(base):
-        state = _load_state(base)
+    with db.lock(out):
+        state = _load_state(out)
         rec = _record(state, key, rev)
         pres = list(rec.get("presentations") or [])
         already = any(p.get("antibody_id") == aid and p.get("revision") == rev for p in pres)
@@ -487,7 +474,7 @@ def present(out, actor: str, target_id: str, antibody_id: str, *, why: str = "",
             rec.update(stage=max(int(rec.get("stage") or 0), 1), anergic=True, mature_requested=False, manual_probe=False, last_probed=now)
             state["targets"][key] = rec
         if matches or actor == "immune":
-            _save_state(base, state)
+            _save_state(out, state)
         if not already and actor != "immune":
             pres.append(dict(antibody_id=aid, by=actor, why=note, revision=rev, ts=now))
             rec["presentations"] = pres[-12:]
@@ -499,8 +486,8 @@ def present(out, actor: str, target_id: str, antibody_id: str, *, why: str = "",
                     rec["stage"] = 1
                 reopened = True
             state["targets"][key] = rec
-            _save_state(base, state)
-            db.write(base, "antibodies/" + aid, dict(ab, hits=int(ab.get("hits") or 0) + 1, updated=now))
+            _save_state(out, state)
+            db.write(out, "antibodies/" + aid, dict(ab, hits=int(ab.get("hits") or 0) + 1, updated=now))
     return dict(target=key, antibody=aid, already_presented=already, reopened_anergy=reopened)
 
 
@@ -511,16 +498,15 @@ def challenge(out, actor: str, target_id: str, witness: str) -> dict:
         raise ValueError("Name an assumed statement that is still open, such as L7. For a track, use track target T1 refuted.")
     if not norm(witness):
         raise ValueError("antibody challenge requires witness: the counterexample, with the check that it meets every hypothesis.")
-    base = _base(out)
     now = time.time()
-    with db.lock(base):
-        state = _load_state(base)
+    with db.lock(out):
+        state = _load_state(out)
         rec = _record(state, claim["id"], target_revision(kind, claim))
         rec["challenged"] = now
         if actor == "immune":
             rec.update(stage=max(int(rec.get("stage") or 0), 1), anergic=True, mature_requested=False, manual_probe=False, last_probed=now)
         state["targets"][claim["id"]] = rec
-        _save_state(base, state)
+        _save_state(out, state)
     return claim
 
 
@@ -531,27 +517,25 @@ def record_refutation(out, ref_id: str, *, kind: str, summary: str, actor: str =
     """
     if actor == "immune":
         return
-    base = _base(out)
     ref = str(ref_id or "").strip().upper()
     if not ref:
         return
-    with db.lock(base):
-        state = _load_state(base)
+    with db.lock(out):
+        state = _load_state(out)
         if any(r.get("ref") == ref for r in state["unharvested_refutations"]):
             return
         state["unharvested_refutations"].append(
             dict(ref=ref, kind=kind, summary=norm(summary)[:320], actor=actor, ts=time.time())
         )
         state["unharvested_refutations"] = state["unharvested_refutations"][-20:]
-        _save_state(base, state)
+        _save_state(out, state)
 
 
 def mark_wake_issued(out, target_revs: list[tuple[str, str, int]]) -> None:
     """Record wake timestamp and stage transitions when an @immune turn is queued."""
-    base = _base(out)
     now = time.time()
-    with db.lock(base):
-        state = _load_state(base)
+    with db.lock(out):
+        state = _load_state(out)
         state["last_wake_ts"] = now
         for key, rev, stage in target_revs:
             rec = _record(state, key, rev)
@@ -560,7 +544,7 @@ def mark_wake_issued(out, target_revs: list[tuple[str, str, int]]) -> None:
             if stage >= 2:
                 rec["mature_requested"] = False
             state["targets"][key] = rec
-        _save_state(base, state)
+        _save_state(out, state)
 
 
 def unjudged(out, row: dict) -> list[str]:
@@ -568,7 +552,7 @@ def unjudged(out, row: dict) -> list[str]:
     since = float(row.get("started") or row.get("created") or 0)
     targets = [t["target"] for e in (row.get("data") or {}).get("evidence") or () if isinstance(e, dict)
                for t in e.get("targets") or () if isinstance(t, dict) and t.get("target")]
-    state = _load_state(_base(out))
+    state = _load_state(out)
     untested = {t["track"] for t in track_store.untested_bridges(out)}
     tagged = {op["target"] for op in state["opsonizations"] if float(op.get("ts") or 0) >= since}
     left = []
@@ -594,10 +578,9 @@ def mark_auto_apoptosis(out, batch_targets: list[dict], looked: float = 0.0) -> 
     `looked` is when the visit began. What happened while Immune was reading is still unseen."""
     if not batch_targets:
         return
-    base = _base(out)
     now = time.time()
-    with db.lock(base):
-        state = _load_state(base)
+    with db.lock(out):
+        state = _load_state(out)
         changed = False
         for item in batch_targets:
             key = clean_target(item.get("target"))
@@ -617,7 +600,7 @@ def mark_auto_apoptosis(out, batch_targets: list[dict], looked: float = 0.0) -> 
                 state["targets"][key] = rec
                 changed = True
         if changed:
-            _save_state(base, state)
+            _save_state(out, state)
 
 
 def force_probe(out, target_id: str, *, actor: str = "human") -> dict:
@@ -625,9 +608,8 @@ def force_probe(out, target_id: str, *, actor: str = "human") -> dict:
     kind, obj = resolve_target(out, target_id)
     key = obj["id"]
     rev = target_revision(kind, obj)
-    base = _base(out)
-    with db.lock(base):
-        state = _load_state(base)
+    with db.lock(out):
+        state = _load_state(out)
         rec = _record(state, key, rev)
         rec["anergic"] = False
         if not rec.get("manual_probe"):
@@ -635,7 +617,7 @@ def force_probe(out, target_id: str, *, actor: str = "human") -> dict:
         rec["manual_probe"] = True
         rec["requested_by"] = actor
         state["targets"][key] = rec
-        _save_state(base, state)
+        _save_state(out, state)
     return dict(target=key, revision=rev, manual_probe=True)
 
 
@@ -661,10 +643,9 @@ def danger_scan(
     neo_antigens: set[str] | None = None,
 ) -> dict:
     """Pure, zero-token Danger Theory projection across unverified track bridges and unverified claims."""
-    base = _base(out)
     limits = config_limits(cfg)
-    state = _load_state(base)
-    ab_list = all_antibodies(base)
+    state = _load_state(out)
+    ab_list = all_antibodies(out)
     remembered = {a["id"] for a in ab_list}
     tags = all_opsonizations(out)
     all_jobs = db.rows(out) if jobs is None else list(jobs)

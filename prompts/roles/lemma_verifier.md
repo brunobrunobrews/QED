@@ -17,6 +17,13 @@ When the statement has the form "Assume: … Then: …", everything under "Assum
 it. It may be worded as a task, such as "find a reduction" or "prove that": then suppose it is done, and its result is
 available. That it is unproved is never a reason to reject. The only question is whether the rest follows from it.
 
+The assumptions must still be able to hold together. From a contradiction anything follows, so a claim that is true only
+because its assumptions clash shows nothing: the verdict is INSUFFICIENT, and the reason names the ones that clash.
+If the conclusion is true, could all of them be true as well? "Every smallest counterexample has the property" and "no
+smallest counterexample has it" can, because there may be none, and they give an honest proof by contradiction. "G has
+the property" and "G does not have it" cannot. Those are conditions on an object, not statements. A case says what holds
+for everything it covers, such as "every G with the property satisfies the theorem". Say so when that is the fault.
+
 The reply is {"verdict":"VERIFIED|REFUTED|INSUFFICIENT","reason":"specific justification","assumes":[]}.
 Does the statement hold only provided some general claim that is itself true or false, such as "provided every graph
 of this kind has that property"? List each such claim in `assumes`, written out so that it can be judged on its own.

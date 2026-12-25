@@ -8,9 +8,9 @@
   font-size: calc(16px * var(--ui, 1));
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-  --font-display: 'Quicksand', 'Open Sans', system-ui, sans-serif;
-  --font-ui: 'Molengo', 'Open Sans', system-ui, sans-serif;
-  --font-body: 'Open Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Inter', 'Open Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-ui: 'Inter', 'Open Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-body: 'Inter', 'Open Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* Warm obsidian-charcoal dark (default) */
@@ -24,7 +24,7 @@
   --text: #ecebe4;
   --text-secondary: #b4b2a9;
   --text-muted: #9a998f;
-  --text-dim: #6f6e68;
+  --text-dim: #8c8b82;
   --accent-bg: #173a52;
   --accent-hover: #1e4b6a;
   --accent-text: #9dd3f5;
@@ -43,6 +43,7 @@
   --violet: #c2a3f5;
   --teal: #67d5c8;
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+  --r-card: 0.95rem;
   color-scheme: dark;
 }
 
@@ -57,19 +58,19 @@
   --text: #22221f;
   --text-secondary: #5f5e5a;
   --text-muted: #6f6e68;
-  --text-dim: #929089;
+  --text-dim: #6c6b65;
   --accent-bg: #dcecf7;
   --accent-hover: #cde3f3;
   --accent-text: #0b5a8c;
   --accent-border: rgba(11, 90, 140, 0.28);
   --pill-fill: #22221f;
   --pill-ink: #fbfbf9;
-  --ok: #1b8a4b;
-  --ok-bg: rgba(27, 138, 75, 0.12);
-  --ok-border: rgba(27, 138, 75, 0.3);
-  --warn: #a86b08;
-  --warn-bg: rgba(168, 107, 8, 0.12);
-  --warn-border: rgba(168, 107, 8, 0.3);
+  --ok: #157040;
+  --ok-bg: rgba(21, 112, 64, 0.12);
+  --ok-border: rgba(21, 112, 64, 0.3);
+  --warn: #8a5606;
+  --warn-bg: rgba(138, 86, 6, 0.12);
+  --warn-border: rgba(138, 86, 6, 0.3);
   --bad: #b3261e;
   --bad-bg: #f9e3e1;
   --bad-border: rgba(179, 38, 30, 0.3);
@@ -81,6 +82,8 @@
 
 * {
   box-sizing: border-box;
+  scrollbar-color: var(--border) transparent;
+  scrollbar-width: thin;
 }
 
 html,
@@ -94,15 +97,13 @@ body,
   font-family: var(--font-body);
   font-variant-numeric: tabular-nums;
   overscroll-behavior: none;
-  user-select: none;
 }
 
-input,
-textarea,
-pre,
-code,
-.selectable {
-  user-select: text;
+button,
+[role='tab'],
+[role='menuitem'],
+.seg-track {
+  user-select: none;
 }
 
 h1, h2, h3, h4 {

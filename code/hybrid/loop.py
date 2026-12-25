@@ -41,6 +41,7 @@ from shared import research_projects as projects
 from shared import roles
 from shared import safe_stop
 from shared import settings
+from store import assumptions
 from store import immune
 from store import jobs as db
 from shared import strategist_panel
@@ -84,6 +85,13 @@ def launch_child(out, cfg, row):
             mode="tight",
             success="Verified proof of this statement",
         )
+    known = {}
+    if data.get("settles") and not data.get("independent"):
+        entry = lemma_bank.get(out, data["settles"])
+        if not assumptions.is_open(entry):
+            raise ValueError(f"{data['settles']} is no longer an open assumed statement.")
+        context, known = assumptions.handoff(out, entry, data["context"])
+        data = dict(data, context=context)
     child = projects.propose(out, row["actor"], dict(data, _origin=row["id"]), cfg=cfg)
     rid = child["id"]
     family_chair.authority(out)
@@ -120,6 +128,7 @@ def launch_child(out, cfg, row):
             parent=sp.read(Path(out, "problem.tex")),
             checkpoints=projects.checkpoints(out, 3),
             evidence=knowledge.recent(out, 4),
+            **known,
         )
         if child["independent"]:
             packet = {k: packet[k] for k in ("objective", "context", "success")}
@@ -305,8 +314,7 @@ async def turn(out, cfg, tracker, row):
         from store import records
         row["comparisons"] = discovery.packet(out, network_events.records(out))
         row["graph_snapshot"] = records.graph_revisions(out)
-        base = out if knowledge.independent(out) else db.root(out)
-        row["seen_verdicts"] = {c["id"]: c["status"] for c in lemma_bank.load(base)}
+        row["seen_verdicts"] = {c["id"]: c["status"] for c in lemma_bank.load(out)}
         db.save(out,row)
     filename = "turns/" + db.key(source)
     cached = db.read(out, filename)
@@ -557,7 +565,8 @@ async def perform(out, cfg, tracker, prompts, opts, row, pipeline):
         if passed:
             row["verified"] = d["proof"]
     elif kind == "report":
-        if not projects.is_research_child(out) or not d.get("evidence"):
+        d = dict(d, evidence=d.get("evidence") or d.get("witness"))
+        if not projects.is_research_child(out) or not d["evidence"]:
             raise ValueError("Only a child can return a report with evidence.")
         projects.report(
             out,
@@ -565,6 +574,7 @@ async def perform(out, cfg, tracker, prompts, opts, row, pipeline):
             d.get("why") or d["body"],
             conditions=d.get("conditions"),
             evidence=d["evidence"],
+            witness=d.get("witness") or "",
         )
         result = "Reported to parent."
     elif kind in commands.PRIVATE:
@@ -767,7 +777,7 @@ async def close(out, cfg, tracker, row):
                 prompt_text.load("hybrid/watch#close"),
                 dict(
                     proof=proof,
-                    account=db.read(out if knowledge.independent(out) else db.root(out), "account"),
+                    account=db.read(out, "account"),
                     recent=knowledge.recent(out, 12),
                     outstanding=[r["data"] for r in db.rows(out) if r["state"] == "withdrawn"],
                 ),

@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 import time
 
-from shared import knowledge
 from store import jobs as db
 
 _PY_FENCE_RE = re.compile(r"```(?:python|py)[ \t]*\r?\n(.*?)\r?\n```", re.S | re.I)
@@ -17,10 +16,6 @@ _SPECIMEN_ID_RE = re.compile(r"^P[1-9]\d*$")
 _CANDIDATE_FN_RE = re.compile(r"^\s*def\s+(test_claim|check_specimen)\s*\(", re.M)
 _SPECIMEN_DEF_RE = re.compile(r"(?:^\s*def\s+specimen\s*\(|^\s*SPECIMEN\s*=)", re.M)
 MAX_CODE_CHARS = 16000
-
-
-def _base(out):
-    return out if knowledge.independent(out) else db.root(out)
 
 
 def norm(text: str | None) -> str:
@@ -39,8 +34,7 @@ def harvest_code(text: str | None) -> str:
 
 
 def all_specimens(out) -> list[dict]:
-    base = _base(out)
-    rows = db.rows(base, "petri")
+    rows = db.rows(out, "petri")
     rows.sort(key=lambda s: int(s["id"][1:]) if clean_id(s.get("id")) else 10**9)
     return rows
 
@@ -49,7 +43,7 @@ def get_specimen(out, pid: str) -> dict | None:
     key = clean_id(pid)
     if not key:
         return None
-    return db.read(_base(out), "petri/" + key) or None
+    return db.read(out, "petri/" + key) or None
 
 
 def add(
@@ -70,10 +64,9 @@ def add(
     if len(src_code) > MAX_CODE_CHARS:
         raise ValueError(f"Specimen exceeds {MAX_CODE_CHARS} characters.")
     code_hash = db.key("petri-code", src_code)
-    base = _base(out)
     now = time.time()
-    with db.lock(base):
-        existing = all_specimens(base)
+    with db.lock(out):
+        existing = all_specimens(out)
         for item in existing:
             if item.get("code") == src_code:
                 return item
@@ -93,7 +86,7 @@ def add(
             created=now,
             updated=now,
         )
-        db.write(base, "petri/" + pid, record)
+        db.write(out, "petri/" + pid, record)
     return record
 
 
@@ -126,7 +119,6 @@ def screen(out, candidate_code: str, runner) -> dict:
 
     tested = 0
     inconclusive = []
-    base = _base(out)
     for spec in specimens:
         src = spec["code"]
         build = "specimen()" if re.search(r"^def\s+specimen\s*\(", src, re.M) else "SPECIMEN"
@@ -138,10 +130,10 @@ def screen(out, candidate_code: str, runner) -> dict:
             continue
         tested += 1
         if res["value"] is False:
-            with db.lock(base):
-                cur = db.read(base, "petri/" + spec["id"])
+            with db.lock(out):
+                cur = db.read(out, "petri/" + spec["id"])
                 if cur:
-                    db.write(base, "petri/" + spec["id"], dict(cur, hits=int(cur.get("hits") or 0) + 1, updated=time.time()))
+                    db.write(out, "petri/" + spec["id"], dict(cur, hits=int(cur.get("hits") or 0) + 1, updated=time.time()))
             return dict(ok=False, outcome="counterexample", tested=tested, inconclusive=inconclusive,
                         specimen=spec["id"], title=spec["title"], source=spec.get("source", ""),
                         detail=f"{fn_name} returned False.")

@@ -288,6 +288,32 @@ def _challenge(out, cfg, row, lid, witness, check=""):
                 advisory="A blind Referee will check this. The statement stays assumed until the counterexample is confirmed.")
 
 
+def _for_statement(out, cfg, d, lid=""):
+    """`start project L7` gives an assumed statement a subproject of its own. Its exact wording comes from the Bank."""
+    from shared import lemma_bank
+    asked = str(d.get("question") or d.get("statement") or "").strip()
+    if not lid and (named := re.match(r"(L\d+)[.:]?(?:\n|$)", asked)):
+        lid, asked = named[1], asked[named.end():].strip()
+    if not lid:
+        lid = next((c["id"] for c in lemma_bank.load(out) if assumptions.is_open(c) and sp.canonical(c["statement"]) == sp.canonical(asked)), "")
+        if not lid:
+            return
+        asked = ""
+    entry = lemma_bank.get(out, lid.rstrip(".:"))
+    if not assumptions.is_open(entry):
+        raise ValueError(f"{lid} is not an open assumed statement. Record it first with assume --track T1, or give question: for another problem.")
+    before = assumptions.subproject(out, entry["statement"])
+    if before or entry["id"] in assumptions.in_hand(db.rows(out)):
+        raise ValueError(f"{entry['id']} already has a subproject. " + (assumptions.bud_note(before) or "It is about to start."))
+    if not assumptions.can_bud(out, cfg):
+        raise ValueError("No subproject can start from here. Work on the statement inside this project.")
+    if "statement" not in d:
+        d.setdefault("mode", "hybrid")
+        d.update(question=entry["statement"], context="\n\n".join(filter(None, [d.get("context"), asked])) or entry.get("why") or "The work rests on it.")
+        d.setdefault("success", "A proof of exactly this statement, or a counterexample to it.")
+    d["settles"] = entry["id"]
+
+
 def _execute_track(out, cfg, row, d, source):
     args = d["args"]
     actor = row["target"]
@@ -720,9 +746,12 @@ async def execute(out,cfg,row,verb,d,source):
                         gated=family_chair.human_review(out,cfg))
         return dict(id=work["id"],state=work["state"]),False
     if verb=="start":
+        lid=args.pop() if len(args)==2 and args[0]=="project" and re.fullmatch(r"L\d+[.:]?",args[1]) else ""
         if args not in (["investigation"],["project"]):
             raise ValueError("Use start investigation or start project.")
         verb=args[0]
+        if verb=="project":
+            _for_statement(out,cfg,d,lid)
         if not d.get("question"):
             raise ValueError("Supply question:.")
         if verb=="project" and (d.get("mode") not in ("tight","hybrid","loose") or
@@ -731,6 +760,8 @@ async def execute(out,cfg,row,verb,d,source):
     if verb=="pipeline" and any(r["kind"]=="pipeline" and r["state"] not in db.FINAL
                                 and r["origin"]!=source for r in db.rows(out)):
         raise ValueError("A local Tight pipeline already exists. See status and contact its participants.")
+    if verb=="prove":
+        _for_statement(out,cfg,d)
     if verb in ("project","prove"):
         if d.get("thread"):
             history=cmd.lookup(out,cfg,row["seat"],"board",["thread",d["thread"]])

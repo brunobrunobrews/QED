@@ -9,10 +9,13 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+import hashlib
+import os
 import re
 import time
 
 from shared import lemma_bank as bank
+from shared import prompt_text
 from shared import subprojects as sp
 from store import jobs as db
 from store import tracks as track_store
@@ -93,6 +96,57 @@ def notice(out, lid: str, statements, track: str = "") -> list[dict]:
     return found
 
 
+def subproject(out, statement: str) -> dict:
+    """The subproject that was given exactly this statement, if there is one."""
+    digest = hashlib.sha256(sp.canonical(statement).encode()).hexdigest()
+    return next((r for r in sp.requests(out) if r["digest"] == digest and r["state"] not in ("proposed", "declined")), {})
+
+
+def in_hand(jobs) -> set[str]:
+    """Assumed statements a subproject is working on, or whose answer from one is with a Referee."""
+    return {j["data"]["settles"] for j in jobs if (j.get("data") or {}).get("settles") and j["state"] not in db.FINAL | {"approval", "parked"}}
+
+
+def can_bud(out, cfg) -> bool:
+    """Only the Harness starts subprojects, and only so deep."""
+    limit = sp.max_depth(out, cfg)
+    return bool(os.environ.get("QED_HARNESS")) and sp.research_enabled(out, cfg or {}) and (not limit or sp.depth(out) < limit)
+
+
+def attempts(jobs, lid: str) -> list[dict]:
+    """Finished investigations that took up this statement and left it open, oldest first."""
+    return sorted((j for j in jobs if j["kind"] == "investigation" and j["state"] == "done" and j.get("report_ref")
+                   and any(x.get("assumed") == lid and track_store.disposition(j, x) == "open" for x in j["data"].get("sample") or ())),
+                  key=lambda j: float(j.get("finished") or 0))
+
+
+def tried(jobs, lid: str) -> list[dict]:
+    """The last reports of those attempts, short enough to brief a colleague."""
+    return [dict(report=j["report_ref"], text=str(j.get("result") or "")[:800]) for j in attempts(jobs, lid)[-5:]]
+
+
+def handoff(out, entry: dict, context: str = "", limit: int = 16000) -> tuple[str, dict]:
+    """What a subproject starts with: why the statement matters, the checked lemmas around it, and every attempt at it.
+
+    The text fills its limit with the lemmas, then the newest reports. The material keeps all of it.
+    """
+    lid, home = entry["id"], Path(out).name
+    reports = [dict(report=f"{home}/{j['report_ref']}", text=str(j.get("result") or "")) for j in attempts(db.rows(out), lid)]
+    draft = dict(proof=entry["tried"], referee=entry.get("note") or "") if entry.get("tried") else {}
+    claims = bank.load(str(out))
+    named = set(re.findall(r"\bL[1-9]\d*\b", " ".join([context, entry.get("why") or "", *draft.values(), *(r["text"] for r in reports)])))
+    lemmas = {f"{home}/{c['id']}": c["statement"] for c in claims if c["status"] == "verified" and c.get("kind") != "failed_approach"
+              and (c["id"] in named or lid in (c.get("given") or ()))}
+    text = "\n\n".join(filter(None, [prompt_text.load("shared/subprojects#statement", ref=f"{home}/{lid}"), context, entry.get("why")]))
+    parts = [*(f"Checked in the parent project, {k}: {v}" for k, v in lemmas.items()),
+             *([f"The last proof offered. The Referee did not accept it: {draft['referee']}\n{draft['proof']}"] if draft else []),
+             *(f"An attempt that left it open, {r['report']}:\n{r['text']}" for r in reversed(reports))]
+    for part in parts:
+        if len(text) + len(part) + 2 <= limit:
+            text += "\n\n" + part
+    return text, dict(lemmas=lemmas, attempts=reports, last_proof=draft)
+
+
 def whole_proofs(out, claims=None) -> list[dict]:
     """Checked proofs of the whole theorem, each with what it still needs: unproved statements, or a track's target.
 
@@ -124,6 +178,17 @@ def whole_proofs(out, claims=None) -> list[dict]:
     return [dict(r, needs=sorted(r["needs"])) for r in sorted(kept, key=lambda r: len(r["needs"]))]
 
 
+def bud_note(row: dict) -> str:
+    if not row:
+        return ""
+    if row["state"] in sp.WAITING:
+        return f"{row['step']} is working on it. Go on as if it held."
+    if row["state"] == "returned":
+        return f"{row['step']} sent a proof home. If it still counts as open, last_attempt says why the Referee here did not accept it."
+    learned = (row.get("report") or {}).get("finding") or row.get("reason") or row.get("error") or ""
+    return f"{row['step']} stopped without settling it. {str(learned)[:600]}".strip()
+
+
 def open_ones(out) -> list[dict]:
     """Each assumed statement, with the live tracks, questions and checked results that rest on it."""
     claims = bank.load(str(out))
@@ -142,7 +207,8 @@ def open_ones(out) -> list[dict]:
         results = [r["id"] for r in claims if r["status"] == "verified" and lid in (r.get("given") or ())]
         on = {*(c.get("needed_by") or ()), *(q.get("track") for q in asked),
               *(t["id"] for t in live.values() if names.search(" ".join(str(t.get(k) or "") for k in ("plan", "bridge", "target"))))}
-        rows.append(dict(id=lid, statement=c["statement"], last_attempt=c.get("note") or "" if c.get("tried") else "", why=c.get("why") or "", tracks=sorted(on & set(live)),
+        budded = subproject(out, c["statement"])
+        rows.append(dict(id=lid, statement=c["statement"], subproject=bud_note(budded), last_attempt=c.get("note") or "" if c.get("tried") else "", why=c.get("why") or "", tracks=sorted(on & set(live)),
                          questions=[q["id"] for q in asked], results=results,
                          completes=[w["id"] for w in whole if w["needs"] == [lid]],
                          in_whole=[w["id"] for w in whole if lid in w["needs"]]))

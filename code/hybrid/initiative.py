@@ -438,7 +438,8 @@ def available(pool,jobs,records,*,messages=None,opsonizations=None,now=None,veri
         k = len(occupants)
         pheromone = _compute_pheromone(x, messages=messages, referrals=referrals, opsonizations=opsonizations, now=now_ts, verified=verified)
         # Routine cold questions stay solo (k=0); hot attractors allow bounded Quorum-Sensing throngs (k < MAX_THRONG_CELLS).
-        if k >= MAX_THRONG_CELLS or (k > 0 and pheromone < THRONG_PHEROMONE_MIN):
+        # Whether to start a subproject is one person's decision.
+        if k >= MAX_THRONG_CELLS or (k > 0 and (x.get("bud") or pheromone < THRONG_PHEROMONE_MIN)):
             continue
         quorum_weight = round(pheromone / (1.0 + k * k), 3)
         edition=db.key(x["revision"],sorted({i["revision"] for i in interests}),
@@ -471,7 +472,7 @@ def call(q):
 
 
 def side_of(q):
-    return "theorem" if q.get("theorem") else "whole" if q.get("whole") or q.get("assumed") and not q.get("track") else q.get("track") or ""
+    return "theorem" if q.get("theorem") else "whole" if q.get("whole") or (q.get("assumed") or q.get("bud")) and not q.get("track") else q.get("track") or ""
 
 
 def sample(options,rng,size=4):
@@ -644,7 +645,7 @@ def trail(out,cfg,jobs,pool):
         last=mine[0] if mine else {}
         if last.get("declined") or not last.get("report_ref"):
             continue
-        left=[q for q in pool if not q.get("resting") and visits([last],person["address"],q)
+        left=[q for q in pool if not q.get("resting") and not q.get("bud") and visits([last],person["address"],q)
               and not any(x["key"]==q["key"] and disposition(last,x)=="resolved" for x in last["data"].get("sample") or ())]
         if not left:
             continue
@@ -679,18 +680,26 @@ def tiredness(step,matched):
     return STEP_HALF/(STEP_HALF+tired),STEP_HALF/(STEP_HALF+max(0.0,tired-1))
 
 
-def assumed_leads(out,advisories):
-    """What the work so far only assumes. Everything that rests on a statement pulls on that one lead, on the strongest track that needs it."""
+def assumed_leads(out,advisories,jobs,cfg=None):
+    """What the work so far only assumes. Everything that rests on a statement pulls on that one lead, on the strongest track that needs it.
+
+    Attempts that stop there tire the lead. The same attempts feed its bud: a call to give the statement a subproject
+    of its own, where it is the theorem and nobody tires of it. While one is at work, the statement calls nobody here.
+    """
     from store import immune as immune_store
     matched=immune_store.matched_patterns(out)
+    away,can_bud=assumptions.in_hand(jobs),assumptions.can_bud(out,cfg)
     leads=[]
     for a in assumptions.open_ones(out):
+        if a["id"] in away:
+            continue
         live=[t for t in a["tracks"] if advisories.get(t,{}).get("phase") in ("probe","deepen")]
         if not live and not a["in_whole"]:
             continue
         rests=[*a["tracks"],*a["questions"],*a["results"]]
         habituation,share=tiredness(dict(tired=0),a["id"] in matched)
-        need=round(habituation*STEP_PULL_MAX*(1 if a["completes"] else len(rests)/(len(rests)+STEP_HALF)),3)
+        demand=STEP_PULL_MAX*(1 if a["completes"] else len(rests)/(len(rests)+STEP_HALF))
+        need=round(habituation*demand,3)
         note="assumed so far; resting on it: "+", ".join(rests)
         if a["completes"]:
             note+="; "+", ".join(a["completes"])+" proves the whole theorem from it alone"
@@ -702,6 +711,13 @@ def assumed_leads(out,advisories):
         place=dict(track=max(live,key=lambda t:advisories[t]["weight"])) if live else dict(track_weight=round(habituation,3),track_tension=note)
         leads.append(dict(key=key,revision=key,source=ref,group=ref,**place,apart=True,habituation=round(habituation,3),share=share,need=need,reach=need,note=note,assumed=a["id"],
                           question=prompt_text.load("hybrid/opening#lead-assumed",ref=a["id"],statement=a["statement"])))
+        stopped=len(assumptions.attempts(jobs,a["id"]))
+        # A statement as hard as the theorem would only move the whole problem elsewhere, so a matched pattern grows no bud.
+        if stopped>=STEP_HALF and can_bud and not a["subproject"] and a["id"] not in matched:
+            pull=round(demand*stopped/(stopped+STEP_HALF),3)
+            key,ref=db.key("bud",a["id"]),"bud/"+a["id"]
+            leads.append(dict(key=key,revision=key,source=ref,group=ref,**(place if live else dict(place,track_weight=1.0)),apart=True,bud=a["id"],need=pull,reach=pull,habituation=1.0,
+                              note=f"{stopped} attempts stopped here; "+note,question=prompt_text.load("hybrid/opening#lead-bud",ref=a["id"],statement=a["statement"])))
     return leads
 
 
@@ -734,7 +750,7 @@ def whole_leads(out,jobs):
     return [lead("whole",STEP_PULL_MAX*len(new)/(len(new)+STEP_HALF),note,"|".join(",".join(p["needs"]) for p in proofs))]
 
 
-def standing_leads(out,advisories,jobs,now=None):
+def standing_leads(out,advisories,jobs,now=None,cfg=None):
     """What the theorem still lacks: the missing step of each live track, and a route when tracks fail.
 
     These are the terrain, not entries in the queue. No answer, attempt or refusal takes them away, only a proof,
@@ -786,7 +802,7 @@ def standing_leads(out,advisories,jobs,now=None):
                 share=1.0-share,
                 need=round(1.8 * pressure, 3),
             ))
-    leads+=[lead(**q) for q in [*assumed_leads(out,advisories),*whole_leads(out,jobs)]]
+    leads+=[lead(**q) for q in [*assumed_leads(out,advisories,jobs,cfg),*whole_leads(out,jobs)]]
     question=prompt_text.load("hybrid/opening#theorem")
     key=db.key("theorem",norm(question))
     need=max(THEOREM_SCENT_MIN,round(1.0-health,3))
@@ -806,7 +822,7 @@ def offer_pool(out,cfg,messages,jobs,now=None):
     weary={t["id"]:tiredness(track_store.step_state(t,jobs),True) for t in track_store.all_tracks(out) if t["id"] in matched}
     verified = verified_ids(out)
     leads = [dict(q,share=weary[q["track"]][1]) if q.get("track") in weary else q for q in catalogue(out,messages)]
-    leads += standing_leads(out,advisories,jobs,now)
+    leads += standing_leads(out,advisories,jobs,now,cfg)
     for q in available(leads,jobs,network_events.records(out),messages=messages,opsonizations=opsonizations,now=now,verified=verified):
         tid = q.get("track") or ""
         if tid in retired_tracks:

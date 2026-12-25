@@ -559,8 +559,12 @@ def _flow_family(out_dir):
     return dict(root=Path(out_dir).name, projects=nodes, transfers=list(transfers.values()))
 
 
-def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
-    """Graphical Activity lens: swimlanes, role grid, messages, comm edges, provenance calls."""
+def _build_activity(out_dir: str, cfg: dict, hb: dict, view: str | None = None) -> dict:
+    """Graphical Activity lens: swimlanes, role grid, messages, comm edges, provenance calls.
+
+    The action log and older messages are most of a long run's snapshot. A named view gets
+    them only if it shows them; no view means everything.
+    """
     if hb.get("state") == "quiet" or hb.get("ended"):
         hb = {**hb, "active": []}
     tl = agents_panel.timeline_lanes(out_dir, hb)
@@ -690,8 +694,9 @@ def _build_activity(out_dir: str, cfg: dict, hb: dict) -> dict:
         "swimlane": tl,
         "familyFlow": _s()._flow_family(out_dir),
         "flowUsage": agents_panel.flow_usage(out_dir),
-        "flowActions": flow_events.read(out_dir),
-        "flowHistory": [{k:m[k] for k in ("id","from","to","type","at","text")} for m in messages[:-160]],
+        **({"flowActions": flow_events.read(out_dir)} if view in (None, "activity") else {}),
+        **({"flowHistory": [{k:m[k] for k in ("id","from","to","type","at","text")} for m in messages[:-160]]}
+           if view in (None, "activity", "board") else {}),
         "agents": rows,
         "messages": list(reversed(messages[-160:])),
         "total_messages": len(raw_msgs),
@@ -782,7 +787,7 @@ def _quick_controls(cfg: dict, out_dir=None) -> dict:
     }
 
 
-def build_project_snapshot(out_dir: str) -> dict:
+def build_project_snapshot(out_dir: str, view: str | None = None) -> dict:
     cfg = _s().projects.config(out_dir)
     running = _s().projects.running(out_dir)
     status = _s().projects.status(out_dir)
@@ -892,7 +897,7 @@ def build_project_snapshot(out_dir: str) -> dict:
         "graph": constellation.graph_data(out_dir),
         "routes": _s()._build_routes(out_dir),
         "proof": _s()._build_proof_view(out_dir, scan),
-        "activity": _s()._build_activity(out_dir, cfg, hb),
+        "activity": _s()._build_activity(out_dir, cfg, hb, view),
         "telemetry": {
             "usage": telemetry.usage_summary(out_dir),
             "context": telemetry.active_context(out_dir),

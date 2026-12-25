@@ -42,7 +42,7 @@ function SeminarRecord({ data }: { data: any }) {
       if (!turns.length) return null;
       return <details key={phase} style={{ paddingBlock: 6 }}>
         <summary style={{ cursor: 'pointer' }}>{i + 1} / {phase === 'Presentation' ? 'Presentations' : phase} ({turns.length})</summary>
-        {turns.map((turn, j) => <article key={j} style={{ padding: '0.6rem 1rem', borderLeft: '2px solid var(--accent)' }}>
+        {turns.map((turn, j) => <article key={j} style={{ padding: '0.6rem 1rem', borderLeft: '2px solid var(--accent-text)' }}>
           <strong>{turn.speaker}</strong>
           {phase === 'Q&A' && <div className="muted">For {turn.target}</div>}
           <p><MathText text={turn.result} /></p>

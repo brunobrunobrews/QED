@@ -248,6 +248,7 @@ def inbox_items(out_dir: str, running: bool = False) -> list[dict]:
 
     unanswered: list[dict] = []
     escalations: list[dict] = []
+    notices: list[dict] = []
     for m in reversed(msgs):
         mid = int(m.get("id", 0))
         frm = m.get("from", "agent")
@@ -257,14 +258,15 @@ def inbox_items(out_dir: str, running: bool = False) -> list[dict]:
         if "human" in to and frm != "human" and mtype != "answer":
             already_answered = mid in replied_ids or last_human_to.get(frm, 0) > mid
             if not already_answered:
-                unanswered.append({
+                asks = mtype == "question" or mtype in board.ESCALATION_TYPES
+                (unanswered if asks else notices).append({
                     "id": f"ask_{mid}",
-                    "kind": "question",
-                    "severity": "accent",
+                    "kind": "question" if asks else "notice",
+                    "severity": "accent" if asks else "info",
                     "msg_id": mid,
                     "from": frm,
                     "ts": (m.get("ts") or "")[11:16],
-                    "title": f"@{frm} asks you (#{mid})",
+                    "title": f"@{frm} asks you (#{mid})" if asks else f"@{frm} (#{mid})",
                     "detail": snippet,
                     "target_view": "Board",
                 })
@@ -283,4 +285,5 @@ def inbox_items(out_dir: str, running: bool = False) -> list[dict]:
 
     items.extend(unanswered)
     items.extend(escalations)
+    items.extend(notices)
     return items

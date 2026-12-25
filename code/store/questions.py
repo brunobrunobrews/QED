@@ -10,7 +10,6 @@ import re
 import time
 
 from shared import board
-from shared import knowledge
 from shared import lemma_bank as bank
 from store import assumptions
 from store import jobs as db
@@ -50,20 +49,17 @@ def _compose_state(out, body: str, claims=None) -> str:
 
 def refresh_verdicts(out, claims):
     """Refresh the saved brief without marking any evidence as read by the Synthesizer."""
-    base = _field_base(out)
-    if Path(base).resolve() != Path(out).resolve():
-        return  # The family brief uses the parent's local Bank IDs.
-    path = db.folder(base) / "STATE.md"
+    path = db.folder(out) / "STATE.md"
     if not path.is_file():
         return
-    with db.lock(base):
+    with db.lock(out):
         prior = path.read_text("utf8").strip()
-        revised = _compose_state(base, prior, claims)
+        revised = _compose_state(out, prior, claims)
         if revised != prior:
             path.write_text(revised + "\n", "utf8")
-            account = db.read(base, "account")
+            account = db.read(out, "account")
             if account:
-                db.write(base, "account", dict(account, statement=revised))
+                db.write(out, "account", dict(account, statement=revised))
 
 
 def norm(text: str | None) -> str:
@@ -78,18 +74,17 @@ def state_path(out) -> Path:
 
 def read_state(out) -> str:
     """Read the living STATE.md brief (with live Track Contracts injected), falling back to account.json."""
-    base = out if knowledge.independent(out) else db.root(out)
     body = ""
-    p = db.folder(base) / "STATE.md"
+    p = db.folder(out) / "STATE.md"
     if p.is_file():
         try:
             body = p.read_text("utf8").strip()
         except OSError:
             body = ""
     if not body:
-        acc = db.read(base, "account")
+        acc = db.read(out, "account")
         body = str(acc.get("statement") or "").strip()
-    return _compose_state(base, body)
+    return _compose_state(out, body)
 
 
 def _latest(account: dict) -> str:
@@ -121,17 +116,16 @@ def write_summary(out, text: str, *, seen_at: float) -> dict:
     text = str(text or "").strip()
     if not text:
         raise ValueError("Put the whole account on the lines below `state`. The one you have stays as it is.")
-    base = _field_base(out)
-    with db.lock(base):
-        account = db.read(base, "account")
+    with db.lock(out):
+        account = db.read(out, "account")
         said = "\n".join([str(account.get("summary") or ""), *notes(out, account)])
         gone = set(_ID_TOKEN_RE.findall(said)) - set(_ID_TOKEN_RE.findall(text))
         account.update(summary=text, summary_at=seen_at, created=time.time(), reviewed=account.get("reviewed") or seen_at,
                        role="synthesizer", status="advisory", latest=_latest(account),
                        left_out=list(dict.fromkeys(ln.strip() for ln in said.splitlines() if gone & set(_ID_TOKEN_RE.findall(ln)))))
-        account["statement"] = _compose_state(base, _state_body(account))
-        state_path(base).write_text(account["statement"] + "\n", "utf8")
-        db.write(base, "account", account)
+        account["statement"] = _compose_state(out, _state_body(account))
+        state_path(out).write_text(account["statement"] + "\n", "utf8")
+        db.write(out, "account", account)
     return dict(saved=True, no_longer_named=sorted(gone, key=lambda i: (i[0], int(i[1:]))))
 
 
@@ -139,35 +133,29 @@ DEFAULT_HOMEOSTASIS_THRESHOLD = 6.0
 _ID_TOKEN_RE = re.compile(r"\b([LQT][1-9]\d*)\b")
 
 
-def _field_base(out):
-    return out if knowledge.independent(out) else db.root(out)
-
-
 def record_state_read(out, actor: str) -> dict:
     """Record that an active colleague inhaled STATE.md (metabolic consumption signal)."""
     if not actor or actor in ("synthesizer", "teacher"):
         return {}
-    base = _field_base(out)
-    with db.lock(base):
-        field = dict(db.read(base, "field") or {})
+    with db.lock(out):
+        field = dict(db.read(out, "field") or {})
         reads = int(field.get("reads_since_synthesis") or 0) + 1
         readers = list(field.get("readers") or [])
         if actor not in readers:
             readers.append(actor)
         field.update(reads_since_synthesis=reads, readers=readers[-24:], last_read=time.time())
-        db.write(base, "field", field)
+        db.write(out, "field", field)
     return field
 
 
 def flag_state_stale(out, actor: str, reason: str = "") -> dict:
     """Allow any consumer to raise a chemical staleness signal when STATE.md diverges from reality."""
-    base = _field_base(out)
-    with db.lock(base):
-        field = dict(db.read(base, "field") or {})
+    with db.lock(out):
+        field = dict(db.read(out, "field") or {})
         flags = list(field.get("stale_flags") or [])
         flags.append(dict(actor=actor or "researcher", reason=norm(reason)[:200], ts=time.time()))
         field.update(stale_flags=flags[-12:], last_flagged=time.time())
-        db.write(base, "field", field)
+        db.write(out, "field", field)
     return field
 
 
@@ -177,20 +165,19 @@ def write_state(out, text: str, *, sources=(), author="synthesizer", decision_ne
     `text` is a note on what is new. The lasting account above it stays until `write_summary` replaces it.
     `seen_at` is when the writer started reading. Whatever arrived after that is still news.
     """
-    base = _field_base(out)
-    claims = bank.load(base)
-    prior = db.read(base, "account")
+    claims = bank.load(out)
+    prior = db.read(out, "account")
     now = time.time()
     kept = {k: prior[k] for k in ("summary", "summary_at", "left_out") if k in prior}
     kept.update(latest=_strip_tracks_block(text) or _latest(prior), latest_at=now)
-    body = _compose_state(base, _state_body(kept), claims)
-    p = state_path(base)
+    body = _compose_state(out, _state_body(kept), claims)
+    p = state_path(out)
     p.write_text(body + ("\n" if body else ""), "utf8")
     snapshot = seen_verdicts if seen_verdicts is not None else {c["id"]: c["status"] for c in claims}
     verified_ids = sorted(k for k, status in snapshot.items() if status == "verified")
     refuted_ids = sorted(k for k, status in snapshot.items() if status == "refuted")
     seen_at = seen_at or now
-    stale_at = float(db.read(base, "account").get("stale_at") or 0)
+    stale_at = float(db.read(out, "account").get("stale_at") or 0)
     record = dict(
         **kept,
         statement=body,
@@ -207,8 +194,8 @@ def write_state(out, text: str, *, sources=(), author="synthesizer", decision_ne
         refuted_snapshot=refuted_ids,
         question_count=len([q for q in all_questions(out) if q["status"] in ("open", "reopened")]),
     )
-    db.write(base, "account", record)
-    _field_read(base, seen_at, synthesized_at=now)
+    db.write(out, "account", record)
+    _field_read(out, seen_at, synthesized_at=now)
     return record
 
 
@@ -217,19 +204,18 @@ def last_read(account: dict) -> float:
     return float(account.get("reviewed") or account.get("created") or 0)
 
 
-def _field_read(base, seen_at: float, **extra) -> None:
-    with db.lock(base):
-        field = dict(db.read(base, "field") or {})
+def _field_read(out, seen_at: float, **extra) -> None:
+    with db.lock(out):
+        field = dict(db.read(out, "field") or {})
         field.update(reads_since_synthesis=0, readers=[], **extra,
                      stale_flags=[f for f in field.get("stale_flags") or [] if float(f.get("ts") or 0) > seen_at])
-        db.write(base, "field", field)
+        db.write(out, "field", field)
 
 
 def acknowledge_review(out, reviewed_at: float, deltas) -> None:
     """The Synthesizer saw these changes and kept STATE.md as it is. Later changes still count."""
-    base = _field_base(out)
-    with db.lock(base):
-        account = db.read(base, "account")
+    with db.lock(out):
+        account = db.read(out, "account")
         verified = set(account.get("verified_snapshot") or ())
         refuted = set(account.get("refuted_snapshot") or ())
         for delta in deltas:
@@ -242,8 +228,8 @@ def acknowledge_review(out, reviewed_at: float, deltas) -> None:
             reviewed=reviewed_at,
             stale=bool(account.get("stale")) and float(account.get("stale_at") or 0) > reviewed_at,
         )
-        db.write(base, "account", account)
-    _field_read(base, reviewed_at)
+        db.write(out, "account", account)
+    _field_read(out, reviewed_at)
 
 
 def _next_qid(existing: list[dict]) -> str:
@@ -475,9 +461,8 @@ def wording(out, messages=None, first=(), limit=12) -> list[dict]:
 
 def curation_delta(out, cfg, messages=None, jobs=None) -> dict:
     """Symbiotic homeostasis: couple Field Divergence (D) with active Consumption (C) of STATE.md."""
-    base = _field_base(out)
-    account = db.read(base, "account")
-    field = db.read(base, "field") or {}
+    account = db.read(out, "account")
+    field = db.read(out, "field") or {}
     last_ts = last_read(account)
     prev_verified = set(account.get("verified_snapshot") or ())
     prev_refuted = set(account.get("refuted_snapshot") or ())

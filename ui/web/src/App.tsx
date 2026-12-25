@@ -1,5 +1,6 @@
 import { Institution, ResearchStrip, pendingCount } from './lib/components/ResearchView';
 import { RetryQuota } from './lib/components/RetryQuota';
+import { Inbox } from './lib/components/Inbox';
 import { Subprojects } from './lib/components/Subprojects';
 import { StopDialog, type StopTarget } from './lib/components/StopDialog';
 import type { HarnessSession } from './useHarness';
@@ -58,8 +59,15 @@ export default function App({session}: {session: HarnessSession}) {
   const [extOpen, setExtOpen] = useState(false);
   const [extPath, setExtPath] = useState('');
   const [editingTitle, setEditingTitle] = useState(false);
+  const [theoremOpen, setTheoremOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('qed.sidebar.collapsed') === '1');
   const [giveUpExtra, setGiveUpExtra] = useState(5);
   const [overridingGiveUp, setOverridingGiveUp] = useState(false);
+  const toggleSidebar = () => setSidebarCollapsed((c) => {
+    const next = !c;
+    localStorage.setItem('qed.sidebar.collapsed', next ? '1' : '0');
+    return next;
+  });
   const searchRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<ComposerDockHandle | null>(null);
   const institution = project?.controls?.institution;
@@ -72,11 +80,11 @@ export default function App({session}: {session: HarnessSession}) {
   );
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
   const filterPillRef = useSlidingPill(filter);
-  const lensPillRef = useSlidingPill(screen === 'workspace' ? lens : '');
 
-  // Reset scroll to top on view or project change
+  // Reset scroll & popovers on view or project change
   useEffect(() => {
     scrollBodyRef.current?.scrollTo({ top: 0 });
+    setTheoremOpen(false);
   }, [lens, screen, activeId]);
 
   // Global keyboard shortcuts & outside click close
@@ -88,6 +96,7 @@ export default function App({session}: {session: HarnessSession}) {
       if (e.key === 'Escape') {
         setInboxOpen(false);
         setExtOpen(false);
+        setTheoremOpen(false);
         if (el === searchRef.current) searchRef.current?.blur();
         return;
       }
@@ -107,6 +116,7 @@ export default function App({session}: {session: HarnessSession}) {
     };
     const onClick = (e: MouseEvent) => {
       if (!(e.target as HTMLElement)?.closest('.inbox-anchor')) setInboxOpen(false);
+      if (!(e.target as HTMLElement)?.closest('.thm-anchor')) setTheoremOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('click', onClick);
@@ -184,45 +194,77 @@ export default function App({session}: {session: HarnessSession}) {
     }
   };
 
+  const act = async (run: () => Promise<unknown>, done?: () => void) => {
+    try {
+      await run();
+      done?.();
+      refreshProject();
+    } catch (e: any) {
+      toast.error('That did not go through', { description: e.message });
+    }
+  };
+
   const steer = useCallback((prompt: string) => {
     composerRef.current?.focusWith(prompt);
   }, []);
 
   return (
     <MotionConfig reducedMotion={prefs.motion === 'off' ? 'always' : 'user'}>
-      <div className="shell">
+      <div className={`shell${sidebarCollapsed ? ' sb-collapsed' : ''}`}>
         <aside className="sidebar">
           <div className="sb-top">
-            <div className="brand">QED</div>
-            <button type="button" className="btn-pill" style={{ width: '100%' }} onClick={() => openProject(null)}>
+            <div className="sb-head">
+              <div className="brand sb-hide">QED</div>
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ width: '1.9rem', height: '1.9rem' }}
+                title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                onClick={toggleSidebar}
+              >
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <line x1="9" y1="4" x2="9" y2="20" />
+                </svg>
+              </button>
+            </div>
+            <button
+              type="button"
+              className="btn-pill"
+              style={{ width: '100%', justifyContent: sidebarCollapsed ? 'center' : undefined, padding: sidebarCollapsed ? 0 : undefined }}
+              title="New project"
+              onClick={() => openProject(null)}
+            >
               <span>+</span>
-              <span>New project</span>
+              <span className="sb-hide">New project</span>
             </button>
             <input
               ref={searchRef}
-              className="sb-search"
+              aria-label="Search projects"
+              className="sb-search sb-hide"
               value={search}
               onChange={(e) => setSearch(e.currentTarget.value)}
               placeholder="Search projects…  ( / )"
             />
-            <div className="seg-track sb-filters" ref={filterPillRef}>
-              <button type="button" className={filter === 'all' ? 'on' : undefined} onClick={() => setFilter('all')}>
+            <div className="seg-track sb-filters sb-hide" ref={filterPillRef}>
+              <button type="button" aria-pressed={filter === 'all'} className={filter === 'all' ? 'on' : undefined} onClick={() => setFilter('all')}>
                 All
               </button>
-              <button type="button" className={filter === 'running' ? 'on' : undefined} onClick={() => setFilter('running')}>
+              <button type="button" aria-pressed={filter === 'running'} className={filter === 'running' ? 'on' : undefined} onClick={() => setFilter('running')}>
                 Run
               </button>
-              <button type="button" className={filter === 'open' ? 'on' : undefined} onClick={() => setFilter('open')}>
+              <button type="button" aria-pressed={filter === 'open'} className={filter === 'open' ? 'on' : undefined} onClick={() => setFilter('open')}>
                 Open
               </button>
-              <button type="button" className={filter === 'proved' ? 'on' : undefined} onClick={() => setFilter('proved')}>
+              <button type="button" aria-pressed={filter === 'proved'} className={filter === 'proved' ? 'on' : undefined} onClick={() => setFilter('proved')}>
                 Proved
               </button>
             </div>
           </div>
 
-          <div className="sb-cap">Projects</div>
-          <div className={`sb-list${activeId ? ' has-active' : ''}`}>
+          <div className="sb-cap sb-hide">Projects</div>
+          <div className={`sb-list sb-hide${activeId ? ' has-active' : ''}`}>
             {!listLoaded ? (
               <SidebarListSkeleton />
             ) : !filteredProjects.length ? (
@@ -252,11 +294,12 @@ export default function App({session}: {session: HarnessSession}) {
           </div>
 
           <div className="sb-foot">
-            <ThemeSwitch />
+            <div className="sb-hide"><ThemeSwitch /></div>
             <button
               type="button"
               className={`btn-pill${screen === 'defaults' ? ' accent' : ''}`}
-              style={{ width: '100%' }}
+              style={{ width: '100%', justifyContent: sidebarCollapsed ? 'center' : undefined, padding: sidebarCollapsed ? 0 : undefined }}
+              title="Preferences & Defaults"
               onClick={() => {
                 setActiveId(null);
                 activeIdRef.current = null;
@@ -269,7 +312,7 @@ export default function App({session}: {session: HarnessSession}) {
                 <circle cx="12" cy="12" r="3" />
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
               </svg>
-              <span>Preferences & Defaults</span>
+              <span className="sb-hide">Preferences & Defaults</span>
             </button>
           </div>
         </aside>
@@ -335,7 +378,7 @@ export default function App({session}: {session: HarnessSession}) {
           ) : (
             <>
               <header className={showResearch ? "topbar with-research" : "topbar"}>
-                <div className="tb-left">
+                <div className="tb-left thm-anchor">
                   {editingTitle ? (
                     <input
                       id="inline-title"
@@ -369,18 +412,41 @@ export default function App({session}: {session: HarnessSession}) {
                       <MathText text={project.meta.name} />
                     </button>
                   )}
+                  {project.meta?.statement ? (
+                    <button
+                      type="button"
+                      className="thm-pop-btn"
+                      aria-expanded={theoremOpen}
+                      title="Read full theorem statement"
+                      onClick={() => setTheoremOpen((v) => !v)}
+                    >
+                      ▾
+                    </button>
+                  ) : null}
                   <span className={`badge tb-status ${statusTone(project.meta.status)}`}>
                     <i />
                     {project.meta.status}
                   </span>
+                  <AnimatePresence>
+                    {theoremOpen && project.meta?.statement ? (
+                      <motion.div key="thm-pop" className="thm-popover" {...POP_MOTION}>
+                        <div className="thm-popover-head">
+                          <span>Theorem Statement</span>
+                          <button type="button" className="thm-pop-btn" onClick={() => setTheoremOpen(false)}>Close</button>
+                        </div>
+                        <MathText text={project.meta.statement} block />
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
                 </div>
 
                 <nav className="tb-center" aria-label="Workspace views">
-                  <div className="seg-track" ref={lensPillRef}>
+                  <div className="lens-underline">
                     {visibleLenses.map((item, i) => (
                       <button
                         key={item.id}
                         type="button"
+                        aria-current={screen === 'workspace' && lens === item.id ? 'page' : undefined}
                         className={screen === 'workspace' && lens === item.id ? 'on' : undefined}
                         title={`${item.label} (${i + 1})`}
                         onClick={() => {
@@ -389,6 +455,9 @@ export default function App({session}: {session: HarnessSession}) {
                         }}
                       >
                         {item.label}
+                        {item.id === 'activity' && project.meta.running && !project.telemetry?.quota?.waiting ? (
+                          <span className="lens-live-dot" aria-hidden />
+                        ) : null}
                         {item.id === 'research' && pendingCount(institution) > 0 &&
                           <span className="rs-count">{pendingCount(institution)}</span>}
                       </button>
@@ -398,7 +467,12 @@ export default function App({session}: {session: HarnessSession}) {
 
                 <div className="tb-right">
                   {project.meta.running && !project.telemetry?.quota?.waiting && activeAvatars.length ? (
-                    <div className="stack" title="Agents working now">
+                    <button
+                      type="button"
+                      className="stack"
+                      title="Agents working now — click to open Activity"
+                      onClick={() => { setScreen('workspace'); setLens('activity'); }}
+                    >
                       <span className="spin" style={{ width: '0.75rem', height: '0.75rem', marginRight: '0.25rem' }} />
                       {activeAvatars.slice(0, 4).map((av: any, idx: number) => (
                         <span key={idx} className="av" style={{ background: av.color }} title={av.name}>
@@ -406,80 +480,28 @@ export default function App({session}: {session: HarnessSession}) {
                         </span>
                       ))}
                       {activeAvatars.length > 4 ? <span className="av more">+{activeAvatars.length - 4}</span> : null}
-                    </div>
+                    </button>
                   ) : null}
 
-                  <div className="inbox-anchor">
-                    <button
-                      type="button"
-                      className={`btn-pill${inbox.length > 0 ? ' warn' : ''}`}
-                      onClick={() => setInboxOpen((v) => !v)}
-                      title="Attention Inbox"
-                    >
-                      <span>Inbox</span>
-                      {inbox.length > 0 ? <span className="cnt">{inbox.length}</span> : null}
-                    </button>
-                    <AnimatePresence>
-                      {inboxOpen ? (
-                        <motion.div key="inbox-pop" className="inbox-pop card" {...POP_MOTION}>
-                          <div className="ip-head">Attention Inbox</div>
-                          {!inbox.length ? (
-                            <div className="ip-empty">All clear — no pending approvals, questions, or escalations.</div>
-                          ) : (
-                            inbox.map((it: any) => (
-                              <div key={it.id} className={`icard ${it.severity}`}>
-                                <div className="ititle">{it.title}</div>
-                                <div className="idetail">{it.detail}</div>
-                                {it.kind === 'question' ? (
-                                  <div className="ireply">
-                                    <input
-                                      placeholder={`Reply to ${roleName(it.from)}…`}
-                                      value={inboxReplies[it.msg_id] || ''}
-                                      onChange={(e) =>
-                                        setInboxReplies((prev) => ({ ...prev, [it.msg_id]: e.currentTarget.value }))
-                                      }
-                                      onKeyDown={(e) => e.key === 'Enter' && sendInboxReply(it.msg_id, it.from)}
-                                    />
-                                    <button
-                                      type="button"
-                                      className="btn-pill accent"
-                                      onClick={() => sendInboxReply(it.msg_id, it.from)}
-                                    >
-                                      Send
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="btn-pill"
-                                    style={{ height: '1.8rem', fontSize: '0.76rem', marginTop: '0.35rem' }}
-                                    onClick={() => {
-                                      setInboxOpen(false);
-                                      setScreen('workspace');
-                                      setLens(
-                                        it.target_view === 'Strategies'
-                                          ? 'routes'
-                                          : it.target_view === 'Progress'
-                                            ? 'proof'
-                                            : 'activity',
-                                      );
-                                    }}
-                                  >
-                                    Inspect →
-                                  </button>
-                                )}
-                              </div>
-                            ))
-                          )}
-                        </motion.div>
-                      ) : null}
-                    </AnimatePresence>
-                  </div>
+                  <Inbox
+                    key={project.meta.id}
+                    projectId={project.meta.id}
+                    items={inbox}
+                    open={inboxOpen}
+                    setOpen={setInboxOpen}
+                    replies={inboxReplies}
+                    setReply={(id, text) => setInboxReplies((prev) => ({ ...prev, [id]: text }))}
+                    send={sendInboxReply}
+                    go={(view) => { setScreen('workspace'); setLens(view); }}
+                    pop={POP_MOTION}
+                  />
 
                   <button
                     type="button"
                     className={`btn-icon${screen === 'settings' ? ' on' : ''}`}
                     title="Project settings ( , )"
+                    aria-label="Project settings"
+                    aria-pressed={screen === 'settings'}
                     onClick={() => setScreen((s) => (s === 'settings' ? 'workspace' : 'settings'))}
                   >
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -494,12 +516,22 @@ export default function App({session}: {session: HarnessSession}) {
                 </div>
               </header>
 
-              <div className={`scroll-body${screen === 'workspace' && (lens === 'overview' || lens === 'board') ? ' full-h' : ''}`} ref={scrollBodyRef}>
+              <div className={`scroll-body${screen === 'workspace' && (lens === 'overview' || lens === 'board') ? ' full-h' : ''}${screen === 'workspace' && lens === 'activity' ? ' act-full' : ''}`} ref={scrollBodyRef}>
                 <Subprojects project={project} open={openProject} refresh={() => { refreshList(); refreshProject(); }}
- />
+                  portfolio={screen === 'workspace' && lens === (showResearch ? 'research' : 'overview')} />
                 {project.controls?.quick?.quota_brakes?.hit && (
-                  <div className="banner warn" role="status"><strong>Quota brake</strong> {project.controls.quick.quota_brakes.hit}
-                    {' '}Change the threshold in Settings or wait for the weekly reset before continuing.</div>
+                  <div className="banner warn" role="status">
+                    <div className="b-top">
+                      <div style={{ flex: '1 1 20rem' }}>
+                        <strong>Quota brake</strong>
+                        <div className="b-sub">{project.controls.quick.quota_brakes.hit}
+                          {' '}Change the threshold or wait for the weekly reset before continuing.</div>
+                      </div>
+                      {screen !== 'settings' && <button type="button" className="btn-pill" onClick={() => setScreen('settings')}>
+                        Change threshold
+                      </button>}
+                    </div>
+                  </div>
                 )}
                 {project.telemetry?.quota && (project.telemetry.quota.waiting || project.meta.status === 'Usage limit') ? (
                   <div className="banner warn">
@@ -580,33 +612,26 @@ export default function App({session}: {session: HarnessSession}) {
                         <button
                           type="button"
                           className="btn-pill primary"
-                          onClick={async () => {
-                            await api.gateAction(project.meta.id, 'approve');
+                          onClick={() => act(() => api.gateAction(project.meta.id, 'approve'), () => {
                             toast.success('Approved', { description: project.controls.gate.kind === 'family_release'
                               ? 'Closing the child safely. The parent will continue without assuming the claim.' : 'Resuming pipeline.' });
-                            refreshProject();
-                          }}
+                          })}
                         >
                           {project.controls.gate.kind === 'family_release' ? 'Approve release' : 'Approve & Continue'}
                         </button>
                         {project.controls.gate.kind !== 'family_release' && <button
                           type="button"
                           className="btn-pill accent"
-                          onClick={async () => {
-                            await api.gateAction(project.meta.id, 'auto');
+                          onClick={() => act(() => api.gateAction(project.meta.id, 'auto'), () => {
                             toast.success('Automatic mode enabled', { description: 'Resuming uninterrupted.' });
-                            refreshProject();
-                          }}
+                          })}
                         >
                           Switch to Auto & Continue
                         </button>}
                         <button
                           type="button"
                           className="btn-pill"
-                          onClick={async () => {
-                            await api.gateAction(project.meta.id, 'dismiss');
-                            refreshProject();
-                          }}
+                          onClick={() => act(() => api.gateAction(project.meta.id, 'dismiss'))}
                         >
                           Dismiss
                         </button>
@@ -643,20 +668,14 @@ export default function App({session}: {session: HarnessSession}) {
                         <button
                           type="button"
                           className="btn-pill primary"
-                          onClick={async () => {
-                            await api.pauseAction(project.meta.id, 'continue', pauseExtra, true);
-                            refreshProject();
-                          }}
+                          onClick={() => act(() => api.pauseAction(project.meta.id, 'continue', pauseExtra, true))}
                         >
                           Continue Run
                         </button>
                         <button
                           type="button"
                           className="btn-pill"
-                          onClick={async () => {
-                            await api.pauseAction(project.meta.id, 'stop');
-                            refreshProject();
-                          }}
+                          onClick={() => act(() => api.pauseAction(project.meta.id, 'stop'))}
                         >
                           Stop Here
                         </button>
@@ -781,6 +800,7 @@ export default function App({session}: {session: HarnessSession}) {
               <ComposerDock
                 ref={composerRef}
                 mode="project"
+                layout={screen === 'settings' || lens === 'board' || lens === 'activity' ? 'compact' : 'input'}
                 onStop={() => setStopTarget(project.meta)}
                 project={project}
                 defaultsQuick={defaults?.quick}

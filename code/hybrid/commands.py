@@ -555,7 +555,7 @@ def context(out, cfg, row, args):
     if list(args) == ["handoff"]:
         return db.read(out, "opening-released").get("handoff", "")
     if list(args) in (["synthesizer"], ["teacher"]):
-        return db.read(out if knowledge.independent(out) else db.root(out), "account")
+        return db.read(out, "account")
     if list(args) == ["recent"]:
         return knowledge.recent(out, 4)
     if row["role"] != "strategist":
@@ -707,6 +707,9 @@ def prompt(out, cfg, row):
             reference.append(prompt_text.load("hybrid/opening#mutate-guide"))
         if any(q.get("apart") for q in data.get("sample") or ()) and not independent_start:
             reference.append(prompt_text.load("hybrid/opening#assumed"))
+        if (buds := [q["bud"] for q in data.get("sample") or () if q.get("bud")]) and not independent_start:
+            inputs["attempts_so_far"] = {lid: assumptions.tried(db.rows(out), lid) for lid in buds}
+            reference.append(prompt_text.load("hybrid/opening#bud-guide", ref=buds[0]))
         if any(q.get("whole") for q in data.get("sample") or ()) and not independent_start:
             from shared import lemma_bank
             inputs["verified"] = {c["id"]: c["statement"] for c in lemma_bank.load(out) if c["status"] == "verified"}
@@ -727,7 +730,7 @@ def prompt(out, cfg, row):
         seeking = any(q.get("theorem") for q in data.get("sample") or ())
         if seeking:
             reference.append(prompt_text.load("hybrid/opening#route"))
-        elif not any(q.get("connection") or q.get("whole") or q.get("assumed") for q in data.get("sample",[])):
+        elif not any(q.get("connection") or q.get("whole") or q.get("assumed") or q.get("bud") for q in data.get("sample",[])):
             reference.append(prompt_text.load("hybrid/opening#unattached"))
     if any(q.get("connection") for q in data.get("sample",[])):
         reference.append(prompt_text.load("hybrid/opening#revisit"))
@@ -835,14 +838,13 @@ def prompt(out, cfg, row):
         material.update(initiative.recommendation_context(out, cfg, "synthesizer"))
         if matched := immune_store.matched_patterns(out):
             material["failure_patterns"] = matched
-        base = out if knowledge.independent(out) else db.root(out)
-        account = db.read(base, "account")
+        account = db.read(out, "account")
         material["previous_state"] = state_brief or account
         material["notes_since_account"] = [n for n in question_queue.notes(out, account) if n != account.get("latest")]
         if account.get("summary") and question_queue.last_read(account) <= account["summary_at"]:
             material["left_out"] = account.get("left_out")  # Shown once, right after the rewrite.
         # Curators can reconcile a Board result even when its Bank ID never appeared in the prose.
-        current = lemma_bank.load(base)
+        current = lemma_bank.load(out)
         cited = set(re.findall(r"\bL[1-9]\d*\b", question_queue._strip_tracks_block(state_brief) + "\n" + question))
         seen = {lid: status for status in ("verified", "refuted")
                 for lid in account.get(status + "_snapshot", ())}
@@ -904,7 +906,7 @@ def changes(out, row, limit=12):
 
 def teacher_change(out, row):
     """The Field Synthesizer's account only when it changed since the previous sitting or may be stale."""
-    account = db.read(out if knowledge.independent(out) else db.root(out), "account")
+    account = db.read(out, "account")
     last = previous_sitting(out, row)
     if not account or (not account.get("stale") and account.get("created", 0) <= last):
         return None

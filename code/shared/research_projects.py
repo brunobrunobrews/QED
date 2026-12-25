@@ -325,7 +325,7 @@ def is_research_child(out):
                     for r in sp.requests(parent)))
 
 
-def report(out, finding, reason, *, conditions=None, evidence=None):
+def report(out, finding, reason, *, conditions=None, evidence=None, witness=""):
     """Return a useful non-proof through the existing cooperative withdrawal protocol.
     The parent receives a local copy of the claim that its verify_memory can check."""
     from modes.tight import research
@@ -337,4 +337,4 @@ def report(out, finding, reason, *, conditions=None, evidence=None):
     if parent and Path(parent).is_dir():
         knowledge.save_note(Path(parent), "research child", dict(note,
             next=f"Unverified report from child project {Path(out).name}. Check it with verify_memory before reuse."))
-    research._release(out,finding,report=True)
+    research._release(out,finding,report=True,witness=witness)

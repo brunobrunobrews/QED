@@ -145,25 +145,26 @@ async def api_put_defaults(request: Request) -> JSONResponse:
     return JSONResponse({"config": redact_config(cfg), "quick": _s()._quick_controls(cfg)})
 
 
-_snapshot_tasks: dict[str, asyncio.Task] = {}
+_snapshot_tasks: dict[tuple[str, str | None], asyncio.Task] = {}
 
 
-async def _project_response(out_dir: str) -> JSONResponse:
+async def _project_response(out_dir: str, view: str | None) -> JSONResponse:
     try:
         # Keep the event loop free for WebSockets, static assets and stop requests.
-        return await asyncio.to_thread(lambda: JSONResponse(_s().build_project_snapshot(out_dir)))
+        return await asyncio.to_thread(lambda: JSONResponse(_s().build_project_snapshot(out_dir, view)))
     finally:
-        _snapshot_tasks.pop(out_dir, None)
+        _snapshot_tasks.pop((out_dir, view), None)
 
 
 async def api_project_snapshot(request: Request) -> JSONResponse:
     out_dir = _s()._resolve_project(request.query_params.get("id"))
     if not out_dir:
         return JSONResponse({"error": "Project not found."}, status_code=404)
-    task = _snapshot_tasks.get(out_dir)
+    view = request.query_params.get("view")
+    task = _snapshot_tasks.get((out_dir, view))
     if task is None:
-        task = asyncio.create_task(_s()._project_response(out_dir))
-        _snapshot_tasks[out_dir] = task
+        task = asyncio.create_task(_s()._project_response(out_dir, view))
+        _snapshot_tasks[out_dir, view] = task
     return await asyncio.shield(task)
 
 

@@ -900,6 +900,7 @@ export function BoardView({ projectId, activity, mentions, onRefresh, project }:
               ref={inputRef}
               rows={2}
               value={draft}
+              aria-label={newThread ? 'New thread' : `Message @${publicHandle(target)}`}
               disabled={sending !== 'none'}
               placeholder={
                 newThread

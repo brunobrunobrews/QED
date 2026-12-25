@@ -25,6 +25,9 @@ class AgentSandboxTests(unittest.TestCase):
             self.assertIn("--strict-mcp-config", cmd)
             self.assertNotIn("bypassPermissions", cmd)
             self.assertEqual(cmd[cmd.index("--tools") + 1], allowed)
+        # A read-only turn is never told it may not act.
+        cmd = runner.claude_cli_flags(dict(tools=[], permission_mode="plan"))
+        self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "dontAsk")
 
     def test_no_cli_cuts_off_a_long_silent_thought(self):
         from kernel.providers import claude

@@ -99,7 +99,7 @@ export const api = {
   getDefaults: () => req<{ config: any; quick: any }>('/api/defaults'),
   putDefaults: (payload: { config?: any; quick?: any }) =>
     req<{ config: any; quick: any }>('/api/defaults', jsonInit('PUT', payload)),
-  getProject: (id: string) => req<any>(`/api/project?id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(20000) }),
+  getProject: (id: string, view: string) => req<any>(`/api/project?id=${encodeURIComponent(id)}&view=${view}`, { signal: AbortSignal.timeout(20000) }),
   getBoardMessage: (id: string, message: number) =>
     req<{ text: string }>(`/api/project/board/message?id=${encodeURIComponent(id)}&message=${message}`),
   getDb: (id: string, table = '', q = '', limit = 80) =>

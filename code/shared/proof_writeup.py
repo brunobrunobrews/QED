@@ -57,6 +57,11 @@ def _load_prompt(prompts_dir: str, rel: str, **kwargs: Any) -> str:
     return prompt_text.file(os.path.join(prompts_dir, rel), **kwargs)
 
 
+# A verdict cell, never the mathematical word: "4-critical" or "the colouring would fail" is not a finding.
+_FAILED_CELL = re.compile(r"\b(?:FAIL|UNCERTAIN|UNABLE_TO_VERIFY)\b"
+                          r"|(?i:^\W*(?:fail|uncertain|unable_to_verify)\b|^\W*critical\W*$|\bcritical error\b)")
+
+
 def parse_verdict(report_text: str) -> bool:
     """Return True iff the referee report ends with Overall Verdict: PASS and no table row contradicts it."""
     text = report_text or ""
@@ -73,7 +78,7 @@ def parse_verdict(report_text: str) -> bool:
             continue
         if "verdict" in cells[1].lower() or "status" in cells[1].lower():
             continue
-        if re.search(r"\b(FAIL|UNCERTAIN|UNABLE_TO_VERIFY|CRITICAL)\b", cells[1].upper()):
+        if _FAILED_CELL.search(cells[1]):
             return False
     return True
 

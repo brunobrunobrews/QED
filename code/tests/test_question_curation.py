@@ -493,7 +493,7 @@ class Curation(unittest.IsolatedAsyncioTestCase):
 
     def test_an_older_project_receives_only_the_inherited_antibody_it_lacks(self):
         from store import immune
-        (immune._base(self.out) / "research/hybrid/antibodies/A2.json").unlink()
+        (Path(self.out) / "research/hybrid/antibodies/A2.json").unlink()
         immune.inherit(self.out)
         born = immune.all_antibodies(self.out)
         self.assertEqual(sorted(a["epitope"] for a in born), sorted(e for e, _ in immune.INHERITED))

@@ -7,6 +7,7 @@ from pathlib import Path
 from shared import agent_runner
 from modes.tight import prover as dp
 from modes.tight import prechecks
+from shared import proof_writeup
 
 PROMPTS = str(Path(__file__).resolve().parents[2] / "prompts")
 PASS = "## Summary\n| Step | Verdict |\n|---|---|\n| S1 | PASS |\n\nOverall Verdict: PASS\n"
@@ -23,6 +24,16 @@ class AcceptanceGateTest(unittest.TestCase):
         self.assertEqual(dp.parse_report_verdict(""), "FAIL")
         self.assertIsNone(dp.parse_report_verdict("Overall Verdict: [PASS/FAIL]"))
         self.assertIsNone(dp.parse_report_verdict("Looks fine to me."))
+
+
+class ReviewVerdictTest(unittest.TestCase):
+    def test_a_mathematical_word_is_not_a_finding(self):
+        def verdict(cell):
+            return proof_writeup.parse_verdict(f"| Step | Verdict |\n|---|---|\n| S1 | {cell} |\n\nOverall Verdict: PASS")
+        for fine in ("PASS", "Definition of 4-critical", "Critical graphs have minimum degree 3", "Else the colouring would fail"):
+            self.assertTrue(verdict(fine), fine)
+        for found in ("FAIL", "**Fail**", "UNCERTAIN", "Critical", "**Critical Error**", "PASS, but S2 is UNCERTAIN"):
+            self.assertFalse(verdict(found), found)
 
 
 class KeyStepIntegrityTest(unittest.TestCase):

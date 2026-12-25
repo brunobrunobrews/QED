@@ -1,4 +1,5 @@
 """A statement the work needs and nobody has proved. Disposable families only. No live providers."""
+import shutil
 import tempfile
 import time
 import unittest
@@ -8,10 +9,12 @@ from unittest.mock import AsyncMock, patch
 from hybrid import actions
 from hybrid import commands as cmd
 from hybrid import initiative as i
+from hybrid import loop
 from hybrid import review
 from hybrid import wakes as dispatch
 from shared import board
 from shared import lemma_bank as bank
+from shared import subprojects as sp
 from store import assumptions, immune
 from store import jobs as db
 from store import map as research_map
@@ -164,6 +167,16 @@ class Assumed(unittest.IsolatedAsyncioTestCase):
         await self.cases(f"verify {odd}\nproof: By parity.", {})
         self.assertIn("`submit`", questions.read_state(self.out))
 
+    async def test_the_referee_and_the_author_know_that_cases_must_not_clash(self):
+        """In a real run a whole proof passed because its cases contradicted each other, so anything followed."""
+        cases = "verify --theorem\nproof: Either way.\ncase: G has the property.\ncase: G lacks the property."
+        verb, d = cmd.parse(cases)
+        with patch("shared.private_review.ask", new=AsyncMock(return_value=dict(verdict="INSUFFICIENT", reason="The cases clash.", assumes=[]))) as referee:
+            result = await review.private_check(self.out, self.cfg, None, 1, verb, d)
+        self.assertIn("must still be able to hold together", str(referee.await_args))
+        self.assertEqual((result["reason"], assumptions.whole_proofs(self.out), assumptions.open_ones(self.out)), ("The cases clash.", [], []))
+        self.assertIn("bare condition", str(cmd.guide("assume")))
+
     async def test_cases_that_do_not_cover_the_theorem_leave_nothing_behind(self):
         said = await self.cases(self.WHOLE, {"every graph.": "INSUFFICIENT"})
         self.assertEqual(said["verdict"], "INSUFFICIENT")
@@ -263,6 +276,133 @@ class Assumed(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tracks.step_state(track, db.rows(self.out))["attempts"], 0, "not an attempt on the track's own step")
         with patch.object(immune, "matched_patterns", lambda out: {shared["track"]: [dict(id="A5", pattern="Circling")]}):
             self.assertEqual(self.leads("assumed")[0]["track_weight"], tired["track_weight"])
+
+    def visit(self, lead, n, result, **more):
+        row = db.enqueue(self.out, f"visit/{lead['source']}/{n}", "investigation", "harness", dict(sample=[lead], question=i.description([lead])), target=f"researcher_j{n}")
+        db.save(self.out, dict(row, state="done", started=time.time() - 60, finished=time.time() - 50 + n, report_ref=f"M{n}", result=result, **more))
+
+    async def test_a_hole_that_tires_everyone_grows_a_subproject(self):
+        await self.assume()
+        await self.check("verify\nstatement: Every critical graph is connected.\nproof: Look.")
+        with patch.dict("os.environ", QED_HARNESS="1"):
+            lead, = self.leads("assumed")
+            for n in range(3):
+                self.assertEqual(self.leads("bud"), [], "a few tries come first")
+                self.visit(lead, n + 1, f"Attempt {n}: L2 gives connection, and then I am stuck.")
+            bud, = self.leads("bud")
+            self.assertEqual(bud["track"], "T1", "it is that track's work")
+            self.assertLess(self.leads("assumed")[0]["freshness"], bud["freshness"], "what tires the hole feeds its bud")
+            row = db.enqueue(self.out, "n", "investigation", "harness", dict(sample=[bud], question=i.description([bud]), track="T1"), target="researcher_j8")
+            text = cmd.prompt(self.out, self.cfg, dict(row, role="researcher", seat="researcher#8", number=1))
+            self.assertIn("Attempt 2: L2 gives connection", text)
+            self.assertIn("`start project L1`", text)
+            self.assertEqual(self.leads("bud"), [], "one person decides")
+            db.save(self.out, dict(row, state="withdrawn"))
+            with patch("store.immune.matched_patterns", return_value={"L1": [dict(pattern="It restates the theorem", needs="something easier")]}):
+                self.assertEqual(self.leads("bud"), [], "the theorem in other words would only move elsewhere")
+            with patch.object(sp, "depth", return_value=2):
+                self.assertEqual(self.leads("bud"), [], "no deeper than the family allows")
+        self.assertEqual(self.leads("bud"), [], "nothing outside the Harness could start one")
+
+    def bud(self, name="project"):
+        """Launch the waiting subproject as the loop does. Only the process itself is missing."""
+        row = next(j for j in db.rows(self.out) if j["kind"] == name)
+        row = dict(db.claim(self.out, row["id"], self.cfg), number=1)
+        row.update(child=loop.launch_child(self.out, self.cfg, row), state="child")
+        db.save(self.out, row)
+        return sp.requests(self.out)[-1]
+
+    def end(self, child, **result):
+        sp.save(self.out, dict(child, **result))
+        dispatch.resume(self.out, self.cfg, db.rows(self.out), [])
+        return [j for j in db.rows(self.out) if j["origin"].startswith("home/")]
+
+    async def test_a_subproject_takes_what_is_known_and_brings_the_answer_home(self):
+        await self.assume()
+        await self.check("verify\nstatement: Every critical graph is connected.\nproof: Look.")
+        await self.check("verify --depends L1\nstatement: Flat graphs work.\nproof: Count the edges.")
+        with self.assertRaisesRegex(ValueError, "No subproject can start"):
+            await self.act("start project L1")
+        with patch.dict("os.environ", QED_HARNESS="1"):
+            self.visit(self.leads("assumed")[0], 1, "L2 gives connection, and then I am stuck.")
+            await self.act("start project L1\ncontext: Begin with the smallest degree.")
+            for again in ("start project L1", f"start project --mode tight\nquestion: {BOUND}\ncontext: c\nsuccess: s", f"prove\nstatement: {BOUND}"):
+                with self.assertRaisesRegex(ValueError, "already has a subproject"):
+                    await self.act(again)
+            self.assertEqual(self.leads("assumed"), [], "the hole is quiet from the first moment")
+            child = self.bud()
+            with self.assertRaisesRegex(ValueError, "is working on it"):
+                await self.act("start project L1", target="researcher_j2")
+        self.assertEqual((child["theorem"], child["mode"]), (BOUND, "hybrid"))
+        home = self.out.name
+        for part in ("Begin with the smallest degree.", f"{home}/L2: Every critical graph is connected.", "then I am stuck", f"{home}/L3"):
+            self.assertIn(part, child["context"])
+        packet = sp.read_object(self.out / "subprojects" / (child["id"] + ".md"))
+        self.assertEqual([a["report"] for a in packet["attempts"]], [f"{home}/M1"])
+        self.assertIn("is working on it", assumptions.digest(self.out)[0]["subproject"])
+        self.assertEqual(self.leads("assumed") + self.leads("bud"), [])
+        # Its own L2 is not ours.
+        (self.out / "subprojects" / (child["id"] + "-proof.md")).write_text("By L2 of this subproject and M99, done.")
+        job, = self.end(child, state="returned")
+        self.assertEqual(self.leads("assumed"), [], "quiet until the Referee has read it")
+        with patch("shared.private_review.ask", new=AsyncMock(return_value=dict(verdict="VERIFIED", reason="Because."))) as asked:
+            result = await review.verify_claim(str(self.out), self.cfg, None, job["data"])
+        self.assertEqual((result["bank_id"], bank.get(self.out, "L1")["status"]), ("L1", "verified"))
+        self.assertEqual(asked.await_args.args[5]["verified_dependencies"], {})
+        self.assertEqual(len(self.end(child, state="returned")), 1, "it comes home once")
+
+    async def test_a_subproject_may_bring_home_a_counterexample_or_nothing(self):
+        for n, (report, verdict, status) in enumerate([(dict(finding="It fails at n=4.", witness="K4 has 6 edges."), "REFUTED", "refuted"),
+                                                       (dict(finding="Only the sparse case is left."), None, "proposed")], 1):
+            await self.assume(statement=f"Bound {n} holds for every graph.")
+            with patch.dict("os.environ", QED_HARNESS="1"):
+                await self.act(f"start project L{n}")
+                row = next(j for j in db.rows(self.out) if j["data"].get("settles") == f"L{n}")
+                row = dict(db.claim(self.out, row["id"], self.cfg), number=n)
+                row.update(child=loop.launch_child(self.out, self.cfg, row), state="child")
+                db.save(self.out, row)
+                child = next(c for c in sp.requests(self.out) if c["id"] == row["child"])
+                home = [j for j in self.end(child, state="parked", report=report) if j["data"]["settles"] == f"L{n}"]
+                self.assertEqual(len(home), bool(verdict))
+                for job in home:
+                    with patch("shared.private_review.ask", new=AsyncMock(return_value=dict(verdict=verdict, reason="Because."))):
+                        await review.verify_claim(str(self.out), self.cfg, None, job["data"])
+                    db.save(self.out, dict(job, state="done"))
+                self.assertEqual(bank.get(self.out, f"L{n}")["status"], status)
+                self.assertEqual(self.leads("bud"), [])
+        self.assertEqual([q["source"] for q in self.leads("assumed")], ["assumed/L2"], "its pull returns")
+        self.assertIn("Only the sparse case is left.", assumptions.digest(self.out)[0]["subproject"], "with what was learned")
+
+    async def test_a_subproject_has_tracks_and_a_brief_of_its_own(self):
+        await self.assume()
+        questions.state_path(self.out).write_text("What the parent knows.", "utf8")
+        rid = "a" * 16
+        with tempfile.TemporaryDirectory() as temp:
+            parent, child = Path(temp, "parent").resolve(), Path(temp, "subproject-" + rid).resolve()
+            shutil.copytree(self.out, parent)
+            child.mkdir()
+            (child / "problem.tex").write_text(BOUND, "utf8")
+            sp.write(child / "subproject_origin.json", dict(parent=str(parent), request=rid))
+            with sp.lock(parent):
+                sp.save(parent, dict(id=rid, actor="strategist", created=1, attempt=1, revision=1, state="started", theorem=BOUND, digest="", direct=True,
+                                     strategy="", step="P", context="", branch="b"))
+            self.assertEqual(db.root(child), parent)
+            self.assertEqual(tracks.all_tracks(child), [])
+            self.assertNotIn("What the parent knows.", questions.read_state(child))
+            opened = tracks.open_track(child, "strategist", title="Own", target="A step here", bridge="It gives the bound", kill_condition="No", plan="Begin.")
+            self.assertNotIn(opened["title"], [t["title"] for t in tracks.all_tracks(parent)])
+
+    async def test_a_subproject_ends_when_the_parent_settles_the_statement(self):
+        await self.assume()
+        with patch.dict("os.environ", QED_HARNESS="1"):
+            await self.act("start project L1")
+            child = self.bud()
+        self.end(child, state="started")
+        self.assertEqual(db.job(self.out, child["execution"])["state"], "child")
+        await self.check("verify L1\nproof: By hand.")
+        self.assertEqual(self.end(child, state="started"), [])
+        self.assertEqual(sp.requests(self.out)[0]["state"], "parked")
+        self.assertEqual(db.job(self.out, child["execution"])["state"], "done")
 
     async def test_a_restated_theorem_loses_its_pull(self):
         await self.assume()

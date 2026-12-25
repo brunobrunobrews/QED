@@ -102,7 +102,7 @@ def _needs_approval(out, config, gid):
     return family_chair.human_review(out, config) and not hitl.approved(out, gid)
 
 
-def _release(out, reason, *, report=False):
+def _release(out, reason, *, report=False, witness=""):
     """Only a completed stop can free the parent's slot. The UI imports the receipt."""
     from shared import model_runner
     run = model_runner.run_id(out)
@@ -110,7 +110,7 @@ def _release(out, reason, *, report=False):
     if not run or not chain or any(r["state"] in sp.WAITING for r in sp.requests(out)):
         _stop(out, "Cannot safely release this project. " + reason)
     sp.write(knowledge.folder(out) / "withdrawal.json", dict(run=run, root=root.name,
-             request=chain[-1]["request"], reason=reason, report=report))
+             request=chain[-1]["request"], reason=reason, report=report, witness=witness))
     _note(out, ("Returning provisional evidence. " if report else "Family Orchestrator ended this investment without a proof. ") + reason)
     safe_stop.request(out, run)
     raise safe_stop.SafeStop()

@@ -117,7 +117,7 @@ def details(out, cfg):
     messages = board.read_all(out)
     work = project_work(out, jobs, messages)
     members = family(out, cfg)
-    account = store.read(store.root(out), "account")
+    account = store.read(out, "account")
     report = Path(out, "research", "final-report.md")
     done = [r for r in work if r["state"] in store.FINAL]
     return dict(family=members, work=[r for r in work if r["state"] not in store.FINAL],

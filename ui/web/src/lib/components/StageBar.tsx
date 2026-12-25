@@ -60,7 +60,7 @@ export function StageBar({
       {stageFlow.live_detail ? (
         <span className="badge accent">{stageFlow.live_detail}</span>
       ) : stageFlow.proved && onOpenProof ? (
-        <button type="button" className="btn-pill accent stage-cta" onClick={onOpenProof}>
+        <button type="button" className="btn-pill primary stage-cta" onClick={onOpenProof}>
           Read proof →
         </button>
       ) : null}

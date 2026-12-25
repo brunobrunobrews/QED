@@ -1,0 +1,10 @@
+/* Shared by both themes; the cards themselves are styled in each theme's components.css. */
+.idetail .math-block { font-size: inherit; line-height: inherit; }
+.idetail .math-block > :first-child { margin-top: 0; }
+.idetail .math-block > :last-child { margin-bottom: 0; }
+.idetail.clamp { max-height: 5.6em; overflow: hidden; }
+.ib-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.35rem; }
+.ib-acts { display: flex; gap: 0.9rem; margin-top: 0.3rem; }
+.ib-link { min-height: 1.5rem; padding: 0; font-size: 0.76rem; text-transform: none; letter-spacing: 0; color: var(--accent-text); }
+.ib-link:hover { text-decoration: underline; }
+.cnt.quiet { background: var(--hover); color: var(--text-secondary); }

@@ -66,6 +66,18 @@ class BoardExpansionTests(unittest.TestCase):
         self.assertEqual(telemetry.inbox_items(str(self.root))[0]["detail"], reply)
         self.assertEqual(json.loads(self.fetch(item["id"]).body)["text"], reply)
 
+    def test_inbox_separates_questions_from_notices(self):
+        board.post(self.root, "orchestrator", "Quota brake triggered.", to=["human"], type="event")
+        board.post(self.root, "teacher", "Can you clarify?", to=["human"], type="question")
+        items = telemetry.inbox_items(str(self.root))
+        self.assertEqual([(i["kind"], i["from"]) for i in items], [("question", "teacher"), ("notice", "orchestrator")])
+
+    def test_file_names_are_not_math(self):
+        import tex
+        link = "the [90-vertex certificate](tmp/kempe_32_both_90.md) and tmp/kempe_32_both.py hold"
+        self.assertEqual(tex.md(link), link)
+        self.assertEqual(tex.md("T_k^2 = k^3"), "$T_k^2 = k^3$")
+
     def test_strategy_fields_survive_storage_and_table_rendering(self):
         Path(strategies.map_file(self.root)).write_text("strategies: [{id: ST1}]", encoding="utf8")
         strategies.assign(self.root, 1)

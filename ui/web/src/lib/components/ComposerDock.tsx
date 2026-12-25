@@ -28,6 +28,8 @@ interface ComposerDockProps {
   onRefresh: () => void;
   onOpenSettings: () => void;
   onStop?: () => void;
+  /** 'input' leaves out the theorem; 'compact' also folds the text box behind a button. */
+  layout?: 'full' | 'input' | 'compact';
 }
 
 function fmtTok(n: number): string {
@@ -37,7 +39,7 @@ function fmtTok(n: number): string {
 }
 
 export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(function ComposerDock(
-  { mode, project, defaultsQuick, draftText, onDraftChange, onCreated, onRefresh, onOpenSettings, onStop },
+  { mode, project, defaultsQuick, draftText, onDraftChange, onCreated, onRefresh, onOpenSettings, onStop, layout = 'full' },
   ref,
 ) {
   const { newTheorem, setNewTheorem, newBrief, setNewBrief, showBriefBox, setShowBriefBox } = useNewDraft();
@@ -48,6 +50,8 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
   const [mentionItems, setMentionItems] = useState<{ name: string; desc: string; kind?: RecipientKind }[]>([]);
   const [mentionSel, setMentionSel] = useState(0);
   const [sending, setSending] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
+  const folded = layout === 'compact' && !unfolded;
 
   const attachments = usePromptFiles(mode === 'new' ? 'new' : project?.meta?.id, sending);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
@@ -67,8 +71,20 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
       project?.meta?.status === 'Usage limit' ||
       project?.meta?.status === 'Waiting for quota');
 
+  const proved = ['Complete', 'Proof verified'].includes(project?.meta?.status);
+  const brake: string | undefined = quick?.quota_brakes?.hit;
+
   const activeInput = mode === 'new' ? newTheorem : draftText;
   const hasTex = /\$|\\[a-zA-Z]|\\\(|\\\[/.test(activeInput);
+  const routeBadge = (() => {
+    if (mode !== 'project') return null;
+    const trimmed = draftText.trim();
+    const tagged = /(^|[^\w@])@([a-zA-Z0-9_]+)/g;
+    const matched = Array.from(trimmed.matchAll(tagged)).find((m) => mentions.some((h: any) => h.name === m[2].toLowerCase()));
+    if (matched) return { label: `→ @${matched[2].toLowerCase()}`, direct: true };
+    if (!started && !hasMap && !trimmed.startsWith('@')) return { label: '→ Brief', direct: false };
+    return { label: '→ Guidance', direct: false };
+  })();
 
   const hitlRef = useSlidingPill(quick?.hitl_mode);
   const harnessMode = quick?.chair_led ? 'hybrid' : quick?.harness_mode;
@@ -76,6 +92,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
 
   useImperativeHandle(ref, () => ({
     focusWith(prefix: string) {
+      setUnfolded(true);
       onDraftChange(prefix);
       requestAnimationFrame(() => {
         taRef.current?.focus();
@@ -287,7 +304,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
           ) : null}
         </AnimatePresence>
 
-        {mode === 'project' && project?.meta?.statement ? (
+        {mode === 'project' && layout === 'full' && project?.meta?.statement ? (
           <div className="thm-strip">
             <span className="thm-lbl">Theorem</span>
             <div className="thm-body">
@@ -296,13 +313,19 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
           </div>
         ) : null}
 
-        {attachments.chips}
-        <div {...attachments.drop}>
+        {folded ? null : attachments.chips}
+        {folded ? null : <div {...attachments.drop}>
+          {routeBadge ? (
+            <span className={`route-tag${routeBadge.direct ? ' direct' : ''}`} title="Where this message will be routed when sent">
+              {routeBadge.label}
+            </span>
+          ) : null}
           {mode === 'new' ? (
             <textarea
               ref={taRef}
               value={newTheorem}
               rows={2}
+              aria-label="Theorem"
               placeholder="State a theorem — plain text or LaTeX… (Ctrl+Enter to create)"
               onChange={(e) => setNewTheorem(e.currentTarget.value)}
               onFocus={() => setPreviewFocused(true)}
@@ -314,6 +337,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
               ref={taRef}
               value={draftText}
               rows={2}
+              aria-label="Guidance for the agents"
               placeholder={
                 hasMap
                   ? skin.copy.composerHint
@@ -345,18 +369,19 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 {showBriefBox ? 'Hide brief' : '+ Brief'}
               </button>
             ) : null}
-            <button type="button" className="send-btn" aria-busy={sending} disabled={sending} onClick={submit} title="Send (Ctrl+Enter)">
+            <button type="button" className="send-btn" aria-busy={sending} disabled={sending} onClick={submit} title="Send (Ctrl+Enter)" aria-label="Send">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 19V5M5 12l7-7 7 7" />
               </svg>
             </button>
           </div>
-        </div>
+        </div>}
 
         {mode === 'new' && showBriefBox ? (
           <textarea
             className="brief-extra"
             value={newBrief}
+            aria-label="Brief"
             onChange={(e) => setNewBrief(e.currentTarget.value)}
             rows={2}
             placeholder={skin.copy.newBriefHint}
@@ -364,6 +389,14 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
         ) : null}
 
         <div className="chips-bar">
+          {layout === 'compact' ? (
+            <button type="button" className="btn-pill" aria-expanded={unfolded} onClick={() => {
+              setUnfolded(!unfolded);
+              if (!unfolded) requestAnimationFrame(() => taRef.current?.focus());
+            }}>
+              {unfolded ? 'Hide guidance' : draftText.trim() ? 'Edit draft' : 'Write guidance'}
+            </button>
+          ) : null}
           {quick ? (
             <>
               <div className="pop-anchor">
@@ -475,6 +508,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
               <div className="seg-track compact" ref={harnessRef}>
                 <button
                   type="button"
+                  aria-pressed={harnessMode === 'tight'}
                   className={harnessMode === 'tight' ? 'on' : undefined}
                   disabled={running}
                   title="Tight Mode: structured multi-agent decomposition, verification cascade & regulator"
@@ -482,7 +516,8 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 >
                   Tight
                 </button>
-                  <button type="button" className={harnessMode === 'hybrid' ? 'on' : undefined}
+                  <button type="button" aria-pressed={harnessMode === 'hybrid'}
+                  className={harnessMode === 'hybrid' ? 'on' : undefined}
                     disabled={running}
                     title="Explorers start research and share discoveries. The Attention Allocator sets priorities."
                     onClick={() => pickQuick({ harness_mode: 'hybrid' })}>
@@ -490,6 +525,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                   </button>
                 <button
                   type="button"
+                  aria-pressed={quick.harness_mode === 'loose'}
                   className={quick.harness_mode === 'loose' ? 'on' : undefined}
                   disabled={running}
                   title="Loose Mode: unhobbled frontier session with direct tools & warm verification loop"
@@ -502,6 +538,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
               <div className="seg-track compact" ref={hitlRef}>
                 <button
                   type="button"
+                  aria-pressed={quick.hitl_mode !== 'hitl'}
                   className={quick.hitl_mode !== 'hitl' ? 'on' : undefined}
                   title="Run autonomously without pausing"
                   onClick={() => pickQuick({ hitl_mode: 'auto' })}
@@ -510,6 +547,7 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
                 </button>
                 <button
                   type="button"
+                  aria-pressed={quick.hitl_mode === 'hitl'}
                   className={quick.hitl_mode === 'hitl' ? 'on' : undefined}
                   title={harnessMode === 'hybrid' ? 'Review new investigations, subprojects, Seminars and submissions. Join as a contributor in Research → People.' : quick.harness_mode === 'loose' ? 'Pause after brainstorming and before proof revisions' : 'Pause after strategy map and plans for human approval'}
                   onClick={() => pickQuick({ hitl_mode: 'hitl' })}
@@ -605,7 +643,8 @@ export const ComposerDock = forwardRef<ComposerDockHandle, ComposerDockProps>(fu
               ) : project?.meta?.launch_blocked ? (
                 <span className="set-muted" title={project.meta.launch_blocked}>Resume from parent</span>
               ) : (
-                <button type="button" className="btn-pill primary" disabled={project?.meta?.inherited_stop} onClick={startRun}>
+                <button type="button" className={`btn-pill${proved ? '' : ' primary'}`} disabled={project?.meta?.inherited_stop || !!brake}
+                  title={brake || undefined} onClick={startRun}>
                   {project?.meta.resume_children ? 'Continue (+' + project.meta.resume_children + ')' : started ? 'Continue' : 'Start'}
                 </button>
               )}

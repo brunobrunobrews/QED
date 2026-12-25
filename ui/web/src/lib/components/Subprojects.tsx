@@ -328,10 +328,12 @@ function useDecide(project: any, refresh: () => void) {
 }
 
 /** Live family business, shown above every view. */
-export function Subprojects({ project, open, refresh }: {
+export function Subprojects({ project, open, refresh, portfolio = true }: {
   project: any;
   open: (id: string) => void;
   refresh: () => void;
+  /** Show the saved questions and the form that proposes one. */
+  portfolio?: boolean;
 }) {
   const { busy, decide } = useDecide(project, refresh);
   const [reviewing, setReviewing] = useState(false);
@@ -356,8 +358,12 @@ export function Subprojects({ project, open, refresh }: {
     finally { setReviewing(false); }
   }
 
-  return <section className="fam" aria-label="Project family">
-    <details className="fam-portfolio">
+  const empty = !portfolio && !chair.length && !items.length && !data.origin && !project.meta.resume_children
+    && !project.meta.inherited_stop && !project.meta.launch_blocked;
+
+  // Hidden, not unmounted: a half-written proposal survives a change of view.
+  return <section className="fam" aria-label="Project family" style={empty ? { display: 'none' } : undefined}>
+    <details className="fam-portfolio" hidden={!portfolio}>
       <summary>Research questions · {dormant.length} saved · Propose a subproject</summary>
       <form onSubmit={async e => {
         e.preventDefault();

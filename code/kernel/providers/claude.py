@@ -48,7 +48,9 @@ def claude_cli_flags(options: dict) -> list[str]:
     tools = [tool for tool in DEFAULT_CLAUDE_TOOLS if tool in requested]
     mode = options.get("permission_mode")
     flags = ["--restricted", "--strict-mcp-config", "--disable-slash-commands",
-             "--permission-mode", mode if mode in ("plan", "dontAsk") else "acceptEdits",
+             # Claude's own plan mode tells the agent it may not act, so it holds back its answer. "dontAsk" is as
+             # read-only and says nothing.
+             "--permission-mode", "dontAsk" if mode in ("plan", "dontAsk") else "acceptEdits",
              "--tools", ",".join(tools)]
     if options.get("reasoning_effort"):
         flags += ["--effort", str(options["reasoning_effort"])]

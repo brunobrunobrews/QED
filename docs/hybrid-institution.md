@@ -240,7 +240,8 @@ the Orchestrator enough context to decide whether to return. This is part of
 ordinary synthesis and requires no additional review round.
 
 The Teacher maintains a **family account** in the existing Knowledge Bank.
-It covers the parent and linked descendants. It has two readers. A specialist
+Since 24 December 2026 every project has its own account, tracks and Immune memory,
+because a subproject's theorem is not its parent's. Records are still shared. It has two readers. A specialist
 needs a precise answer about one question. The Orchestrator needs to see what
 has changed across the programme. Both answers draw on the same cited records.
 
@@ -762,7 +763,7 @@ Section 7 distinguishes a yield from a park and a project pause.
 |---|---|
 | `propose [--kind …] [--track T1]` | Enqueue an open hypothesis, lemma, counterexample or method into the unified Question Queue (`code/store/questions.py`). |
 | `disposition Q… <open\|answered\|duplicate\|obsolete>` | Curate and resolve a Question Queue item (Teacher / Orchestrator) without losing history. |
-| `assume --track T1` | Record a precise statement the work needs and nobody has proved, so that plans, questions and results share one Bank entry (`code/store/assumptions.py`). `verify --theorem` checks the whole proof around it, one `case:` at a time, and `WHOLE_PROOF.md` keeps the text. |
+| `assume --track T1` | Record a precise statement the work needs and nobody has proved, so that plans, questions and results share one Bank entry (`code/store/assumptions.py`). `verify --theorem` checks the whole proof around it, one `case:` at a time, and `WHOLE_PROOF.md` keeps the text. `start project L7` gives the statement a subproject whose answer comes back as a check of L7. |
 | `track open` | Orchestrator opens a Track Contract (`T1`…) with `title:`, `target:`, `bridge:` (`A ⇒ Main Theorem`), and `kill:` condition in `probe` phase (`code/store/tracks.py`, [ADR 0005](adr/0005-track-contracts-and-anti-fixation.md)). |
 | `track bridge T1 <untested\|plausible\|verified\|refuted> [REF…]` | Record or update the bridge verdict connecting the track's target to the main theorem; required before deepening. |
 | `track verdict T1 <promote\|refine\|pivot\|retire> [REF…]` | Orchestrator checkpoint decision: promote `probe → deepen`, refine scope, pivot to a replacement track, or retire to the Retired Graveyard with a concrete obstruction. |

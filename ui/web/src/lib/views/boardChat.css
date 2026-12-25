@@ -48,6 +48,7 @@
 }
 .bc-item:hover { background: var(--hover); color: var(--text); }
 .bc-item.on { background: var(--accent-bg); color: var(--accent-text); font-weight: 600; }
+.bc-item.on .bc-cnt { color: inherit; }
 
 .bc-item-txt {
   flex: 1;
